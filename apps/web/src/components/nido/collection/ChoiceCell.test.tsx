@@ -152,6 +152,7 @@ function show(shown: FieldDefinition, now: FieldValue, id: string | null = null)
       return HttpResponse.json({
         revision,
         fields: request.url.includes("renew-passport") ? itemNow().fields : [],
+        collection: null,
         issues: [],
         cut: false,
       });

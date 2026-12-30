@@ -118,6 +118,17 @@ test("audit records include the browser name and sign-in ID but omit the cookie"
   await ask("POST", `/moves/${move.id}/run`, { confirmed: true });
   await until("complete");
 
+  await writeFile(join(nest.path, "inbox/from.md"), "One\n\nTwo\n");
+  await writeFile(join(nest.path, "inbox/to.md"), "Three\n");
+  const { revision } = await ask("GET", "/items/document?path=inbox/from.md");
+  const moved = await ask("POST", "/items/document/move-blocks", {
+    path: "inbox/from.md",
+    revision,
+    blocks: { parent: null, from: 1, to: 2 },
+    target: "inbox/to.md",
+  });
+  expect(moved.status).toBe("moved");
+
   const form = new FormData();
   form.append("plan", JSON.stringify({ folder: "inbox", choices: { "e.txt": "replace" } }));
   form.append("path", "e.txt");
@@ -133,7 +144,15 @@ test("audit records include the browser name and sign-in ID but omit the cookie"
   expect(upload.statusCode).toBe(200);
 
   const sender = { kind: "browser", session, browser: "Safari on iPhone" };
-  const expected = { trash: 6, restores: 2, deletes: 1, retitles: 1, transfers: 2, uploads: 1 };
+  const expected = {
+    trash: 6,
+    restores: 2,
+    deletes: 1,
+    retitles: 1,
+    transfers: 2,
+    uploads: 1,
+    "block-moves": 1,
+  };
   for (const [kind, count] of Object.entries(expected)) {
     const found = await records(kind);
     expect(`${kind} ${found.length}`).toBe(`${kind} ${count}`);
@@ -190,15 +209,32 @@ test("each undo and redo step records the requesting browser", async () => {
   const page = await send(program, "/items/create", { kind: "page", folder: "inbox" });
   const titled = await send(program, "/items/title", { path: page.path, title: "Trip plan" });
   const { entry } = await send(program, "/trash", { path: "inbox/a.txt" });
-  const kinds = ["transfers", "retitles", "restores", "trash", "undos"];
+  await writeFile(join(nest.path, "inbox/from.md"), "One\n\nTwo\n");
+  await writeFile(join(nest.path, "inbox/to.md"), "Three\n");
+  const { revision } = await send(program, "/items/document?path=inbox/from.md");
+  const moved = await send(program, "/items/document/move-blocks", {
+    path: "inbox/from.md",
+    revision,
+    blocks: { parent: null, from: 1, to: 2 },
+    target: "inbox/to.md",
+  });
+  const kinds = ["transfers", "retitles", "restores", "trash", "undos", "block-moves"];
   const before = new Set((await Promise.all(kinds.map(records))).flat().map(({ id }) => id));
 
   // The page rename covers moves and title changes. The file covers restore and trash.
   await undo(await undo(titled.changeId));
   await undo(await undo(entry.id));
+  await undo(await undo(moved.changeId));
 
   const sender = { kind: "browser", session, browser: "Safari on iPhone" };
-  const expected = { transfers: 2, retitles: 2, restores: 1, trash: 1, undos: 4 };
+  const expected = {
+    transfers: 2,
+    retitles: 2,
+    restores: 1,
+    trash: 1,
+    undos: 6,
+    "block-moves": 2,
+  };
   for (const [kind, count] of Object.entries(expected)) {
     const added = (await records(kind)).filter(({ id }) => !before.has(id));
     expect(`${kind} ${added.length}`).toBe(`${kind} ${count}`);

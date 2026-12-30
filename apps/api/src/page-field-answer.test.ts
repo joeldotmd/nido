@@ -8,6 +8,7 @@ const field = (name: string, written: unknown, definition: FieldDefinition | nul
 const page = (fields: PageField[], messages: string[] = []): PageFieldsAt => ({
   revision: "r1",
   fields,
+  collection: null,
   issues: messages.map((message) => ({ kind: "field", name: null, message })),
 });
 

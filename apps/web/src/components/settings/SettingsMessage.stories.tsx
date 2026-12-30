@@ -32,21 +32,21 @@ export const BrokenFile: Story = {
   args: {
     block: {
       reason:
-        "Fix settings.json first: Missing comma on line 3, column 1. Run `nido settings validate` to check it.",
+        "Fix “settings.json” first: Missing comma on line 3, column 1. Run `nido settings validate` to check it.",
       brokenFile: true,
     },
   },
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
     await expect(canvas.getByRole("alert")).toHaveTextContent(
-      "Fix settings.json first: Missing comma on line 3, column 1. Run nido settings validate to check it.",
+      "Fix “settings.json” first: Missing comma on line 3, column 1. Run nido settings validate to check it.",
     );
     // The command shows as code, in the app's mono font; its text stays plain.
     const command = canvas.getByText("nido settings validate", { selector: "code" });
     await expect(getComputedStyle(command).fontFamily).toContain("Mono");
     await expect(command).toHaveClass("nido-inline-code");
-    await expect(canvas.getByText(/^Fix settings\.json first/)).toHaveTextContent(
-      "Fix settings.json first: Missing comma on line 3, column 1. Run nido settings validate to check it.",
+    await expect(canvas.getByText(/^Fix “settings\.json” first/)).toHaveTextContent(
+      "Fix “settings.json” first: Missing comma on line 3, column 1. Run nido settings validate to check it.",
     );
     const button = canvas.getByRole("button", { name: "Open settings.json" });
     await expect(button).toBeDisabled();

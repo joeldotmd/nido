@@ -1,0 +1,706 @@
+import type { FieldDefinition, FieldValue, PageField } from "@nido/core/fields-contract";
+import { Toaster } from "@nido/ui";
+import { QueryClientProvider } from "@tanstack/react-query";
+import { act, render, renderHook, screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { delay, http, HttpResponse } from "msw";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { createNidoQueryClient } from "@/api/query-client";
+import { seenPath, type SeenPath } from "@/api/readings";
+import { readNow } from "@/test/move-labels";
+import { server } from "@/test/msw-server";
+import { pageIsAt } from "@/test/page-lookup";
+import { propertyAnswers } from "../../../../.storybook/demo-properties";
+import { StoryRouter, storyWorkspace } from "../../../../.storybook/story-router";
+import { WorkspaceContext } from "../workspace-context";
+import { PageProperties } from "./PageProperties";
+import { usePageProperties } from "./use-page-properties";
+
+const PAGE = { id: null, path: "tasks/renew-passport", title: "Renew passport" };
+const EMPTY: FieldValue = { kind: "empty" };
+
+function property(
+  name: string,
+  type: FieldDefinition["type"],
+  value: FieldValue = EMPTY,
+  more: Partial<FieldDefinition> = {},
+): PageField {
+  return { name, definition: { name, type, choices: [], show: null, ...more }, value };
+}
+const BUDGET = property("Budget", "number", { kind: "number", number: 1200 });
+const BOOKED = property("Booked", "checkbox", { kind: "checkbox", checked: true });
+const LEAVE = property("Leave", "date", { kind: "date", date: "2027-03-12" });
+const ROOMS = property("Rooms", "url", { kind: "url", url: "https://example.com/rooms" });
+const NOTES = property("Notes", "text");
+
+function Area({ editable, seen }: { editable: boolean; seen: SeenPath["seen"] }) {
+  const { data } = usePageProperties(storyWorkspace.nest.id, PAGE.id, PAGE.path);
+  return data ? (
+    <>
+      <PageProperties page={{ ...PAGE, seen }} read={data} editable={editable} />
+      <textarea aria-label="Page text" />
+    </>
+  ) : null;
+}
+
+let client = createNidoQueryClient();
+async function show(
+  fields: PageField[],
+  {
+    shared = [],
+    editable = true,
+    cut = false,
+    strict = false,
+  }: { shared?: string[]; editable?: boolean; cut?: boolean; strict?: boolean } = {},
+) {
+  const collection = shared.length > 0 ? { path: "tasks", title: "Tasks", fields: shared } : null;
+  const { handlers, sent } = propertyAnswers({ fields, collection, cut });
+  server.use(...handlers);
+  const { seen } = seenPath(readNow({ ...PAGE }));
+  client = createNidoQueryClient();
+  render(
+    <QueryClientProvider client={client}>
+      <StoryRouter address="/">
+        <WorkspaceContext value={storyWorkspace}>
+          <Area editable={editable} seen={seen} />
+          <Toaster />
+        </WorkspaceContext>
+      </StoryRouter>
+    </QueryClientProvider>,
+    { reactStrictMode: strict },
+  );
+  await screen.findByRole("group", { name: "Properties" });
+  return sent;
+}
+
+/** Another app changes the page's values, and the page is read again. */
+async function changedElsewhere(...fields: PageField[]) {
+  const { handlers, sent } = propertyAnswers({ fields, collection: null });
+  server.use(...handlers);
+  await act(() => client.invalidateQueries());
+  return sent;
+}
+
+const value = (name: string) => screen.findByRole("button", { name });
+const labels = () =>
+  [...document.querySelectorAll<HTMLElement>("[data-property]")].map((row) => row.dataset.property);
+async function openMenu(name: string) {
+  await userEvent.pointer({
+    keys: "[MouseRight]",
+    target: screen.getByRole("button", { name }),
+  });
+  return screen.findByRole("menu", { name });
+}
+
+let phone = false;
+beforeEach(() => {
+  phone = false;
+  vi.spyOn(window, "matchMedia").mockImplementation((query) =>
+    Object.assign(new EventTarget(), {
+      matches: phone,
+      media: query,
+      onchange: null,
+      addListener: () => undefined,
+      removeListener: () => undefined,
+    }),
+  );
+});
+afterEach(() => {
+  vi.restoreAllMocks();
+});
+
+describe("PageProperties", () => {
+  it("shows properties with a value, and those set to always show", async () => {
+    await show([
+      BUDGET,
+      NOTES,
+      property("Fee", "number", { kind: "number", number: 5 }, { show: "never" }),
+      property("Place", "text", EMPTY, { show: "always" }),
+    ]);
+    expect(labels()).toEqual(["Budget", "Place"]);
+    expect(screen.getByRole("button", { name: "Budget: 1200" })).toBeVisible();
+    expect(screen.getByRole("button", { name: "Place: Empty" })).toHaveTextContent("Empty");
+    expect(screen.getByRole("button", { name: "Add property" })).toBeVisible();
+  });
+
+  it("doesn't let a value be changed that was too large to come in full", async () => {
+    const lost: PageField = { name: "Plan", definition: null, value: BUDGET.value };
+    await show([BUDGET, { ...ROOMS, value: { kind: "written", written: null } }, lost], {
+      cut: true,
+    });
+    expect(screen.getByRole("button", { name: "Budget: 1200" })).toBeVisible();
+    expect(screen.getAllByText("This value can't be shown or edited here.")).toHaveLength(2);
+    expect(screen.queryByRole("button", { name: /^(Rooms|Plan)/u })).toBeNull();
+  });
+
+  it("saves typed text with Enter, and keeps the old value with Escape", async () => {
+    const sent = await show([BUDGET]);
+    await userEvent.click(await value("Budget: 1200"));
+    await userEvent.keyboard("0{Escape}");
+    expect(await value("Budget: 1200")).toHaveFocus();
+    expect(sent).toEqual([]);
+    await userEvent.keyboard("{Enter}5{Enter}");
+    expect(await value("Budget: 12005")).toHaveFocus();
+    await waitFor(() => expect(sent).toMatchObject([{ body: { name: "Budget", value: 12005 } }]));
+  });
+
+  it("keeps the line breaks of a text with several lines", async () => {
+    const lines = "Call first\nThen visit";
+    const sent = await show([property("Notes", "text", { kind: "text", text: lines })]);
+    await userEvent.click(await screen.findByRole("button", { name: /^Notes: Call first/u }));
+    await userEvent.keyboard("{Shift>}{Enter}{/Shift}Pay{Enter}");
+    await waitFor(() => expect(sent).toMatchObject([{ body: { value: `${lines}\nPay` } }]));
+  });
+
+  it("changes a value with no type only to the type it has", async () => {
+    const count: FieldValue = { kind: "written", written: 5 };
+    const sent = await show([{ name: "count", definition: null, value: count }]);
+    await userEvent.click(await value("count: 5"));
+    await userEvent.keyboard("x{Enter}");
+    expect(screen.getByRole("alert")).toHaveTextContent("Enter a number, such as 1200.");
+    await userEvent.keyboard("{Backspace}0{Enter}");
+    await waitFor(() => expect(sent).toMatchObject([{ body: { name: "count", value: 50 } }]));
+  });
+
+  it("doesn't save over a text or a date changed elsewhere since it was opened", async () => {
+    await show([BUDGET, LEAVE]);
+    await userEvent.click(await value("Budget: 1200"));
+    await userEvent.keyboard("0");
+    const budget = property("Budget", "number", { kind: "number", number: 900 });
+    let sent = await changedElsewhere(budget, LEAVE);
+    await userEvent.keyboard("{Enter}");
+    expect(await screen.findByText("Budget was changed elsewhere.")).toBeVisible();
+    expect(sent).toEqual([]);
+    await userEvent.keyboard("{Escape}");
+
+    await userEvent.click(await value("Leave: Mar 12, 2027"));
+    const leave = property("Leave", "date", { kind: "date", date: "2027-04-02" });
+    sent = await changedElsewhere(budget, leave);
+    await userEvent.click(await screen.findByRole("button", { name: "Clear" }));
+    expect(await screen.findByText("Leave was changed elsewhere.")).toBeVisible();
+    expect(sent).toEqual([]);
+    expect(await value("Leave: Apr 2, 2027")).toBeVisible();
+  });
+
+  it("says under a number what's wrong with it, and doesn't save it", async () => {
+    const sent = await show([BUDGET]);
+    await userEvent.click(await value("Budget: 1200"));
+    await userEvent.keyboard(" about{Enter}");
+    expect(screen.getByRole("alert")).toHaveTextContent("Enter a number, such as 1200.");
+    expect(screen.getByRole("textbox", { name: "Budget" })).toHaveValue("1200 about");
+    expect(sent).toEqual([]);
+  });
+
+  it("hides a cleared property, leaving focus on Add property", async () => {
+    await show([BUDGET, BOOKED]);
+    await userEvent.click(await value("Budget: 1200"));
+    await userEvent.clear(screen.getByRole("textbox", { name: "Budget" }));
+    await userEvent.keyboard("{Enter}");
+    await waitFor(() => expect(labels()).toEqual(["Booked"]));
+    expect(screen.getByRole("button", { name: "Add property" })).toHaveFocus();
+  });
+
+  it("saves where the page is now, when its folder moved since it was read", async () => {
+    const sent = await show([BOOKED]);
+    const asked = pageIsAt("errands/renew-passport");
+    await userEvent.click(screen.getByRole("checkbox", { name: "Booked" }));
+    await waitFor(() =>
+      expect(sent).toMatchObject([
+        { body: { path: "errands/renew-passport", seen: "demo.0", value: false } },
+      ]),
+    );
+    expect(asked).toEqual([{ path: "tasks/renew-passport", seen: "demo.0" }]);
+  });
+
+  it("changes a checkbox with one click", async () => {
+    const sent = await show([BOOKED]);
+    await userEvent.click(screen.getByRole("checkbox", { name: "Booked" }));
+    await waitFor(() => expect(sent).toMatchObject([{ body: { value: false } }]));
+  });
+
+  it("takes a date typed or picked, and clears it", async () => {
+    const sent = await show([LEAVE]);
+    await userEvent.click(await value("Leave: Mar 12, 2027"));
+    let picker = within(await screen.findByRole("dialog", { name: "Leave" }));
+    const field = picker.getByRole("textbox", { name: "Leave" });
+    expect(field).toHaveFocus();
+    await userEvent.clear(field);
+    await userEvent.type(field, "next week{Enter}");
+    expect(picker.getByRole("alert")).toHaveTextContent("Enter a date, such as Jan 6, 2027.");
+    await userEvent.clear(field);
+    await userEvent.type(field, "Apr 2, 2027");
+    // The calendar follows what's typed.
+    expect(picker.getByText("April 2027")).toBeVisible();
+    await userEvent.keyboard("{Enter}");
+    await userEvent.click(await value("Leave: Apr 2, 2027"));
+    picker = within(await screen.findByRole("dialog", { name: "Leave" }));
+    await userEvent.click(picker.getByRole("button", { name: "Tuesday, April 6, 2027" }));
+    await userEvent.click(await value("Leave: Apr 6, 2027"));
+    picker = within(await screen.findByRole("dialog", { name: "Leave" }));
+    await userEvent.click(picker.getByRole("button", { name: "Clear" }));
+    await waitFor(() => expect(labels()).toEqual([]));
+    expect(sent).toMatchObject([
+      { body: { value: "2027-04-02" } },
+      { body: { value: "2027-04-06" } },
+      { body: { value: null } },
+    ]);
+  });
+
+  it("saves a typed date when you click away, but not with Escape", async () => {
+    const sent = await show([LEAVE]);
+    const type = async (typed: string) => {
+      await userEvent.click(await value("Leave: Mar 12, 2027"));
+      const field = await screen.findByRole("textbox", { name: "Leave" });
+      await userEvent.clear(field);
+      await userEvent.type(field, typed);
+    };
+    await type("Apr 2, 2027{Escape}");
+    await type("next week");
+    await userEvent.click(screen.getByRole("textbox", { name: "Page text" }));
+    expect(await value("Leave: Mar 12, 2027")).toBeVisible();
+    expect(sent).toEqual([]);
+    await type("Apr 2, 2027");
+    await userEvent.click(screen.getByRole("textbox", { name: "Page text" }));
+    await waitFor(() => expect(sent).toMatchObject([{ body: { value: "2027-04-02" } }]));
+  });
+
+  it.each(["Apr 2, 2027", "next week", ""])(
+    "leaves the focus in the page's text when it's clicked with “%s” typed in a date",
+    async (typed) => {
+      await show([LEAVE]);
+      await userEvent.click(await value("Leave: Mar 12, 2027"));
+      const field = await screen.findByRole("textbox", { name: "Leave" });
+      await userEvent.clear(field);
+      if (typed !== "") await userEvent.type(field, typed);
+      const text = screen.getByRole("textbox", { name: "Page text" });
+      await userEvent.click(text);
+      await userEvent.keyboard("hello world");
+      expect(text).toHaveValue("hello world");
+      expect(text).toHaveFocus();
+      expect(screen.queryByRole("dialog")).toBeNull();
+    },
+  );
+
+  it("closes the calendar with a second click on the date, saving what was typed", async () => {
+    const sent = await show([LEAVE]);
+    const date = await value("Leave: Mar 12, 2027");
+    await userEvent.click(date);
+    await screen.findByRole("dialog", { name: "Leave" });
+    await userEvent.click(date);
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    expect(date).toHaveFocus();
+    expect(sent).toEqual([]);
+
+    await userEvent.click(date);
+    const field = await screen.findByRole("textbox", { name: "Leave" });
+    await userEvent.clear(field);
+    await userEvent.type(field, "Apr 2, 2027");
+    await userEvent.click(date);
+    await waitFor(() => expect(sent).toMatchObject([{ body: { value: "2027-04-02" } }]));
+    expect(screen.queryByRole("dialog")).toBeNull();
+  });
+
+  it("opens a link beside it, and changes it with a click", async () => {
+    await show([ROOMS]);
+    const link = screen.getByRole("link", { name: "Open example.com/rooms" });
+    expect(link).toHaveAttribute("href", "https://example.com/rooms");
+    await userEvent.click(await value("Rooms: https://example.com/rooms"));
+    expect(screen.getByRole("textbox", { name: "Rooms" })).toHaveValue("https://example.com/rooms");
+  });
+
+  it("shows a value that doesn't fit as written, with what's wrong", async () => {
+    await show([
+      property("Due", "date", { kind: "written", written: "next week" }),
+      property("Status", "status", { kind: "choice", choice: "Waiting" }),
+    ]);
+    expect(await value("Due: next week")).toHaveTextContent("Not a date");
+    expect(await value("Status: Waiting")).toHaveTextContent("Not in the list of choices");
+  });
+
+  it("only shows a list that has no kind, which text would replace", async () => {
+    await show([
+      {
+        name: "aliases",
+        definition: null,
+        value: { kind: "written", written: ["Passport", "Travel papers"] },
+      },
+    ]);
+    expect(screen.getByText("Passport, Travel papers")).toBeVisible();
+    expect(screen.queryByRole("button", { name: /^aliases:/u })).toBeNull();
+  });
+
+  it("only shows choices when picking one would lose part of the value", async () => {
+    await show([
+      property("Tags", "multi-choice", { kind: "written", written: ["travel", 7, null] }),
+      property("Topics", "multi-choice", { kind: "written", written: ["travel", null] }),
+    ]);
+    expect(await value('Topics: ["travel",null]')).toBeVisible();
+    expect(screen.queryByRole("button", { name: /^Tags: /u })).toBeNull();
+  });
+
+  it("brings back an empty property with its editor open", async () => {
+    const sent = await show([BUDGET, NOTES], { shared: ["Budget", "Notes"] });
+    await userEvent.click(screen.getByRole("button", { name: "Add property" }));
+    const menu = within(await screen.findByRole("menu"));
+    expect(menu.getByText("Existing properties")).toBeVisible();
+    expect(menu.queryByText(/every page/u)).toBeNull();
+    await userEvent.click(menu.getByRole("menuitem", { name: /Notes/u }));
+    await waitFor(() => expect(screen.getByRole("textbox", { name: "Notes" })).toHaveFocus());
+    await userEvent.keyboard("Photo first{Enter}");
+    await waitFor(() => expect(sent).toMatchObject([{ body: { value: "Photo first" } }]));
+  });
+
+  it("tells the hidden properties from the empty ones", async () => {
+    const fee = property("Fee", "number", { kind: "number", number: 80 }, { show: "never" });
+    await show([NOTES, fee]);
+    await userEvent.click(screen.getByRole("button", { name: "Add property" }));
+    const menu = within(await screen.findByRole("menu"));
+    const crossedEye = (name: RegExp) =>
+      menu.getByRole("menuitem", { name }).querySelector("svg:last-child:not(:first-child)");
+    expect(menu.getByRole("menuitem", { name: /Fee/u })).toHaveTextContent("Hidden");
+    expect(crossedEye(/Fee/u)).toBeInTheDocument();
+    expect(menu.getByRole("menuitem", { name: /Notes/u })).toHaveTextContent("Empty");
+    expect(crossedEye(/Notes/u)).toBeNull();
+  });
+
+  it("adds a property to the page, then takes its value", async () => {
+    const sent = await show([BUDGET]);
+    await userEvent.click(screen.getByRole("button", { name: "Add property" }));
+    await userEvent.click(await screen.findByRole("menuitem", { name: "Number" }));
+    const name = await screen.findByRole("textbox", { name: "Property name" });
+    await waitFor(() => expect(name).toHaveFocus());
+    await userEvent.keyboard("Budget{Enter}");
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "This page already has a property named Budget.",
+    );
+    await userEvent.clear(name);
+    await userEvent.type(name, "Nights{Enter}");
+    await waitFor(() => expect(screen.getByRole("textbox", { name: "Nights" })).toHaveFocus());
+    await userEvent.keyboard("4{Enter}");
+    expect(await value("Nights: 4")).toBeVisible();
+    expect(sent.map(({ route }) => route)).toEqual(["page", "page", "value"]);
+    expect(sent[1]).toMatchObject({
+      body: { seen: "demo.0", change: { kind: "add", name: "Nights" } },
+    });
+  });
+
+  it("leaves the focus where it went while a new property's name was saved", async () => {
+    await show([]);
+    await userEvent.click(screen.getByRole("button", { name: "Add property" }));
+    await userEvent.click(await screen.findByRole("menuitem", { name: "Text" }));
+    const name = await screen.findByRole("textbox", { name: "Property name" });
+    await waitFor(() => expect(name).toHaveFocus());
+    await userEvent.keyboard("Nights");
+    const text = screen.getByRole("textbox", { name: "Page text" });
+    await userEvent.click(text);
+    await userEvent.keyboard("h");
+    expect(await value("Nights: Empty")).toBeVisible();
+    await userEvent.keyboard("ello world");
+    expect(text).toHaveValue("hello world");
+    expect(screen.queryByRole("textbox", { name: "Nights" })).toBeNull();
+  });
+
+  it("names another new property while the first saves, and says when the first is refused", async () => {
+    const sent = await show([BUDGET]);
+    const pick = async (kind: string) => {
+      await userEvent.click(screen.getByRole("button", { name: "Add property" }));
+      await userEvent.click(await screen.findByRole("menuitem", { name: kind }));
+      const field = await screen.findByRole("textbox", { name: "Property name" });
+      await waitFor(() => expect(field).toHaveFocus());
+      expect(field).toHaveValue("");
+    };
+    let letGo = () => {};
+    const held = new Promise<void>((resolve) => {
+      letGo = resolve;
+    });
+    server.use(http.post("*/v1/nests/:nestId/items/fields/change", () => held, { once: true }));
+    await pick("Number");
+    await userEvent.keyboard("Budget");
+    await pick("Text");
+    await userEvent.keyboard("Mood");
+    letGo();
+    expect(await screen.findByText("The change to “Budget” wasn't saved.")).toBeVisible();
+    expect(screen.getByRole("textbox", { name: "Property name" })).toHaveValue("Mood");
+    await userEvent.keyboard("{Enter}");
+    await waitFor(() => expect(screen.getByRole("textbox", { name: "Mood" })).toHaveFocus());
+    expect(sent).toHaveLength(2);
+  });
+
+  it("opens a new text property's editor in StrictMode too", async () => {
+    await show([], { strict: true });
+    await userEvent.click(screen.getByRole("button", { name: "Add property" }));
+    await userEvent.click(await screen.findByRole("menuitem", { name: "Text" }));
+    await waitFor(() =>
+      expect(screen.getByRole("textbox", { name: "Property name" })).toHaveFocus(),
+    );
+    await userEvent.keyboard("Nights{Enter}");
+    await waitFor(() => expect(screen.getByRole("textbox", { name: "Nights" })).toHaveFocus());
+  });
+
+  it("puts the focus back on a property's name after its rename, also one that changes nothing", async () => {
+    await show([BUDGET]);
+    const rename = async (typed: string) => {
+      await userEvent.click(
+        within(await openMenu("Budget")).getByRole("menuitem", { name: "Rename" }),
+      );
+      const name = await screen.findByRole("textbox", { name: "Property name" });
+      await waitFor(() => expect(name).toHaveFocus());
+      await userEvent.keyboard(typed);
+    };
+    await rename("s{Escape}");
+    expect(screen.getByRole("button", { name: "Budget" })).toHaveFocus();
+    await rename("{Enter}");
+    expect(screen.getByRole("button", { name: "Budget" })).toHaveFocus();
+    // Holding Enter doesn't open the menu of the name that gets the focus.
+    await rename("{Enter>4/}");
+    expect(screen.queryByRole("menu")).toBeNull();
+    await rename("s{Enter}");
+    await waitFor(() => expect(screen.getByRole("button", { name: "Budgets" })).toHaveFocus());
+  });
+
+  it("doesn't send a refused name again when the focus leaves it", async () => {
+    const sent = await show([BUDGET]);
+    await userEvent.click(screen.getByRole("button", { name: "Add property" }));
+    await userEvent.click(await screen.findByRole("menuitem", { name: "Number" }));
+    const name = await screen.findByRole("textbox", { name: "Property name" });
+    await waitFor(() => expect(name).toHaveFocus());
+    await userEvent.keyboard("Budget{Enter}");
+    expect(await screen.findByRole("alert")).toBeVisible();
+    await userEvent.click(screen.getByRole("textbox", { name: "Page text" }));
+    expect(screen.getByRole("alert")).toBeVisible();
+    expect(sent).toHaveLength(1);
+  });
+
+  it("adds, renames and changes a Collection's property in the Collection", async () => {
+    const sent = await show([BUDGET], { shared: ["Budget"] });
+    let menu = within(await openMenu("Budget"));
+    expect(menu.getByText("Changes apply to all pages in “Tasks”.")).toBeVisible();
+    await userEvent.click(menu.getByRole("menuitem", { name: "Rename" }));
+    const name = await screen.findByRole("textbox", { name: "Property name" });
+    await userEvent.clear(name);
+    await userEvent.type(name, "Cost{Enter}");
+    await waitFor(() => expect(labels()).toEqual(["Cost"]));
+    menu = within(await openMenu("Cost"));
+    await userEvent.click(menu.getByRole("menuitem", { name: "Type" }));
+    await userEvent.click(await screen.findByRole("menuitem", { name: "Text" }));
+    await waitFor(() => expect(sent).toHaveLength(2));
+    expect(sent).toMatchObject([
+      {
+        route: "collection",
+        body: { path: "tasks", change: { change: { kind: "rename", name: "Budget", to: "Cost" } } },
+      },
+      { route: "collection", body: { change: { change: { kind: "type", type: "text" } } } },
+    ]);
+    // Changing its type opens nothing.
+    const area = within(screen.getByRole("group", { name: "Properties" }));
+    expect(area.queryByRole("textbox")).toBeNull();
+  });
+
+  it("changes a Collection's property where the Collection is now", async () => {
+    const sent = await show([BUDGET], { shared: ["Budget"] });
+    const asked = pageIsAt("errands");
+    const menu = within(await openMenu("Budget"));
+    await userEvent.click(menu.getByRole("menuitem", { name: "Type" }));
+    await userEvent.click(await screen.findByRole("menuitem", { name: "Text" }));
+    await waitFor(() =>
+      expect(sent).toMatchObject([
+        { route: "collection", body: { path: "errands", seen: "demo.0" } },
+      ]),
+    );
+    expect(asked).toEqual([{ path: "tasks", seen: "demo.0" }]);
+  });
+
+  it("asks before it deletes a Collection's property from every page", async () => {
+    const sent = await show([BUDGET], { shared: ["Budget"] });
+    const menu = within(await openMenu("Budget"));
+    await userEvent.click(menu.getByRole("menuitem", { name: "Delete property" }));
+    const dialog = within(await screen.findByRole("dialog", { name: "Delete property" }));
+    expect(
+      dialog.getByText("Deleting “Budget” will also delete its values from all pages in “Tasks”."),
+    ).toBeVisible();
+    expect(sent).toEqual([]);
+    await userEvent.click(dialog.getByRole("button", { name: "Delete property" }));
+    await waitFor(() => expect(labels()).toEqual([]));
+    expect(sent).toMatchObject([{ route: "collection" }]);
+  });
+
+  it("goes back to the property's name when deleting it is canceled, and to Add property when it's gone", async () => {
+    await show([BUDGET], { shared: ["Budget"] });
+    const ask = async () => {
+      const menu = within(await openMenu("Budget"));
+      await userEvent.click(menu.getByRole("menuitem", { name: "Delete property" }));
+      return within(await screen.findByRole("dialog", { name: "Delete property" }));
+    };
+    await userEvent.click((await ask()).getByRole("button", { name: "Cancel" }));
+    await waitFor(() => expect(screen.getByRole("button", { name: "Budget" })).toHaveFocus());
+    await userEvent.click((await ask()).getByRole("button", { name: "Delete property" }));
+    await waitFor(() => expect(labels()).toEqual([]));
+    await waitFor(() => expect(screen.getByRole("button", { name: "Add property" })).toHaveFocus());
+  });
+
+  it("leaves the focus on a checkbox just added or brought back", async () => {
+    await show([BUDGET, property("Paid", "checkbox")]);
+    await userEvent.click(screen.getByRole("button", { name: "Add property" }));
+    await userEvent.click(await screen.findByRole("menuitem", { name: /Paid/u }));
+    await waitFor(() => expect(screen.getByRole("checkbox", { name: "Paid" })).toHaveFocus());
+    await userEvent.click(screen.getByRole("button", { name: "Add property" }));
+    await userEvent.click(await screen.findByRole("menuitem", { name: "Checkbox" }));
+    const name = await screen.findByRole("textbox", { name: "Property name" });
+    await waitFor(() => expect(name).toHaveFocus());
+    await userEvent.keyboard("Packed{Enter}");
+    await waitFor(() => expect(screen.getByRole("checkbox", { name: "Packed" })).toHaveFocus());
+  });
+
+  it("deletes the page's own property at once, and one with no type by its value", async () => {
+    const sent = await show([
+      BUDGET,
+      { name: "mood", definition: null, value: { kind: "written", written: "good" } },
+    ]);
+    await userEvent.click(
+      within(await openMenu("Budget")).getByRole("menuitem", { name: "Delete property" }),
+    );
+    await waitFor(() => expect(labels()).toEqual(["mood"]));
+    const menu = within(await openMenu("mood"));
+    expect(menu.queryByRole("menuitem", { name: "Rename" })).toBeNull();
+    await userEvent.click(menu.getByRole("menuitem", { name: "Delete property" }));
+    await waitFor(() => expect(labels()).toEqual([]));
+    expect(sent).toMatchObject([
+      { route: "page", body: { change: { kind: "remove", name: "Budget" } } },
+      { route: "value", body: { name: "mood", value: null } },
+    ]);
+  });
+
+  it("says why a change wasn't saved", async () => {
+    await show([BUDGET], { shared: ["Budget"] });
+    server.use(
+      http.post("*/v1/nests/:nestId/items/collection/change", () =>
+        HttpResponse.json({ status: "items-read-only", paths: ["a", "b"] }, { status: 409 }),
+      ),
+    );
+    await userEvent.click(
+      within(await openMenu("Budget")).getByRole("menuitem", { name: "Rename" }),
+    );
+    await userEvent.type(await screen.findByRole("textbox", { name: "Property name" }), "s{Enter}");
+    expect(await screen.findByRole("alert")).toHaveTextContent("2 pages in “Tasks” are read-only.");
+  });
+
+  it.each([
+    [["a"], "one page"],
+    [["a", "b"], "2 pages"],
+  ])("says how many pages a saved change couldn't reach: %j", async (paths, pages) => {
+    await show([BUDGET], { shared: ["Budget"] });
+    server.use(
+      http.post("*/v1/nests/:nestId/items/collection/change", () =>
+        HttpResponse.json({
+          status: "saved",
+          text: "",
+          revision: "r2",
+          issues: [],
+          view: null,
+          skipped: paths.map((path) => ({ path, reason: "changed" })),
+          blocks: null,
+        }),
+      ),
+    );
+    await userEvent.click(within(await openMenu("Budget")).getByRole("menuitem", { name: "Type" }));
+    await userEvent.click(await screen.findByRole("menuitem", { name: "Text" }));
+    expect(
+      await screen.findByText(`The change to “Budget” wasn't saved on ${pages}.`),
+    ).toBeVisible();
+  });
+
+  it("changes a property again from a fresh read when the file changed in between", async () => {
+    const sent = await show([BUDGET]);
+    let refused = 0;
+    server.use(
+      http.post(
+        "*/v1/nests/:nestId/items/fields/change",
+        () => {
+          refused += 1;
+          return HttpResponse.json({ status: "send-start-text" }, { status: 409 });
+        },
+        { once: true },
+      ),
+    );
+    await userEvent.click(
+      within(await openMenu("Budget")).getByRole("menuitem", { name: "Delete property" }),
+    );
+    await waitFor(() => expect(labels()).toEqual([]));
+    expect(refused).toBe(1);
+    expect(sent).toMatchObject([{ body: { change: { kind: "remove" } } }]);
+  });
+
+  it("changes nothing on a page Nido can't write", async () => {
+    await show([BUDGET, BOOKED, ROOMS], { editable: false });
+    expect(screen.getByText("1200")).toBeVisible();
+    expect(screen.getByRole("checkbox", { name: "Booked" })).toBeDisabled();
+    expect(screen.getByRole("link", { name: "example.com/rooms" })).toBeVisible();
+    expect(screen.queryByRole("button")).toBeNull();
+  });
+
+  it("goes back to what opened a panel on a phone when it closes", async () => {
+    phone = true;
+    const status = property("Status", "status", { kind: "choice", choice: "To do" });
+    await show([BUDGET, LEAVE, status]);
+    const openers: Record<string, string> = {
+      Leave: "Leave: Mar 12, 2027",
+      Status: "Status: To do",
+    };
+    for (const title of ["Budget", "Add property", "Leave", "Status"]) {
+      const button = await value(openers[title] ?? title);
+      button.focus();
+      await userEvent.keyboard("{Enter}");
+      const panel = await screen.findByRole("dialog", { name: title });
+      await waitFor(() => expect(panel.contains(document.activeElement)).toBe(true));
+      await userEvent.keyboard("{Escape}");
+      await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+      await waitFor(() => expect(button).toHaveFocus());
+    }
+    await userEvent.click(await value("Leave: Mar 12, 2027"));
+    const picker = within(await screen.findByRole("dialog", { name: "Leave" }));
+    await userEvent.click(picker.getByRole("button", { name: "Today" }));
+    await waitFor(() => expect(screen.getByRole("button", { name: /^Leave: /u })).toHaveFocus());
+  });
+
+  it("shows its menus as panels on a phone", async () => {
+    phone = true;
+    const sent = await show([BUDGET]);
+    await userEvent.pointer({
+      keys: "[MouseRight]",
+      target: screen.getByRole("button", { name: "Budget" }),
+    });
+    const panel = within(await screen.findByRole("dialog", { name: "Budget" }));
+    await userEvent.click(panel.getByRole("button", { name: "Type" }));
+    await userEvent.click(panel.getByRole("button", { name: "Text" }));
+    await waitFor(() => expect(sent).toMatchObject([{ body: { change: { type: "text" } } }]));
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    await userEvent.click(screen.getByRole("button", { name: "Add property" }));
+    const add = within(await screen.findByRole("dialog", { name: "Add property" }));
+    await userEvent.click(add.getByRole("button", { name: "Date" }));
+    await waitFor(() =>
+      expect(screen.getByRole("textbox", { name: "Property name" })).toHaveFocus(),
+    );
+  });
+});
+
+it("keeps a page's properties on screen while they're read where it moved to", async () => {
+  const { handlers } = propertyAnswers({ fields: [BUDGET], collection: null });
+  server.use(...handlers);
+  const own = createNidoQueryClient();
+  const { result, rerender } = renderHook(
+    ({ id, path }) => usePageProperties(storyWorkspace.nest.id, id, path),
+    {
+      initialProps: { id: "p1", path: "tasks/passport" },
+      wrapper: ({ children }) => <QueryClientProvider client={own}>{children}</QueryClientProvider>,
+    },
+  );
+  await waitFor(() => expect(result.current.data?.fields).toHaveLength(1));
+  server.use(http.get("*/v1/nests/:nestId/items/fields", () => delay("infinite")));
+  rerender({ id: "p1", path: "errands/passport" });
+  expect(result.current.isPending).toBe(false);
+  expect(result.current.data?.fields.map(({ name }) => name)).toEqual(["Budget"]);
+  // Another page has its own.
+  rerender({ id: "p2", path: "errands/visa" });
+  expect(result.current.isPending).toBe(true);
+  expect(result.current.data).toBeUndefined();
+});

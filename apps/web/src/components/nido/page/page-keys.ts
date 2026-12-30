@@ -201,44 +201,39 @@ export function setBlocks(name: string, attrs: Attrs = {}) {
 }
 
 /**
- * Find the list that holds the whole selection, and where it starts. A list that fills the page
- * counts when the whole page is selected.
+ * Find the list that holds the whole selection. A list that fills the page counts when the whole
+ * page is selected.
  */
-function listSelected(tr: Transaction): { list: ProseMirrorNode; at: number } | null {
+function listSelected(tr: Transaction): ProseMirrorNode | null {
   const { $from, $to, from, to } = tr.selection;
   const only = tr.doc.childCount === 1 ? tr.doc.child(0) : null;
   if (from === 0 && to === tr.doc.content.size && only !== null && isList(only)) {
-    return { list: only, at: 0 };
+    return only;
   }
   const range = $from.blockRange($to);
   let depth = range?.depth ?? 0;
   while (depth > 0 && !isList($from.node(depth))) depth--;
   // A quote in an item is a place of its own, where a new list goes.
   if (range === null || depth === 0 || range.depth - depth > 1) return null;
-  return { list: $from.node(depth), at: $from.before(depth) };
+  return $from.node(depth);
 }
 
 /** Where each text block the selection touches starts. A list key keeps them all, in order. */
 const textsSelected = (tr: Transaction) => textblocks(tr.doc, tr.selection.from, tr.selection.to);
 
-/** Where the items whose own text the selection touches start. */
+/**
+ * Where the selected items start, in page order: the closest item around each selected text, which
+ * can be a later paragraph or in a quote.
+ */
 function itemsSelected(tr: Transaction): number[] {
-  const { from, to } = tr.selection;
-  const items = new Set<number>();
-  tr.doc.nodesBetween(from, to, (node, position, parent) => {
-    if (node.isTextblock && parent !== null && isListItem(parent)) {
-      items.add(tr.doc.resolve(position).before());
-    }
-    return !node.isTextblock;
+  const items = textsSelected(tr).flatMap((text) => {
+    const $text = tr.doc.resolve(text);
+    let depth = $text.depth;
+    while (depth > 0 && !isListItem($text.node(depth))) depth--;
+    return depth > 0 ? [$text.before(depth)] : [];
   });
-  return [...items];
-}
-
-/** Where each item of the list at `at` starts. */
-function itemsOf(list: ProseMirrorNode, at: number): number[] {
-  const items: number[] = [];
-  list.forEach((_item, offset) => items.push(at + 1 + offset));
-  return items;
+  // An item's later text comes after the items nested in it.
+  return [...new Set(items)].sort((a, b) => a - b);
 }
 
 /** Add an empty box to each item at `items`, or remove its box. Items with a box keep their tick. */
@@ -263,12 +258,15 @@ function partsOf(node: ProseMirrorNode, at: number, { from, to }: Selection) {
   return { above, inside, below };
 }
 
-/** Check whether a selected quote or callout gives up its blocks: a callout keeps a selected title. */
+/** A selection can take blocks out of a quote or callout unless it includes the callout title. */
 const comesApart = ({ type }: ProseMirrorNode, { inside }: ReturnType<typeof partsOf>) =>
   type.name === "blockquote" ||
   (type.name === "callout" && inside[0]?.child.type.name !== "calloutTitle");
 
-/** Check whether the block at `at` is a list, or a quote or callout that gives up a selected one. */
+/**
+ * Check whether the selection includes a list directly or inside a quote or callout that can be
+ * split.
+ */
 function givesList(block: ProseMirrorNode, at: number, selection: Selection): boolean {
   if (isList(block) || block.isTextblock) return isList(block);
   const parts = partsOf(block, at, selection);
@@ -383,22 +381,109 @@ function joinIntoLists(tr: Transaction, name: "bulletList" | "orderedList"): boo
   return true;
 }
 
+/** The innermost list around the start of the selection. */
+function listAtStart({ selection: { $from } }: Transaction): ProseMirrorNode | null {
+  let depth = $from.depth;
+  while (depth > 0 && !isList($from.node(depth))) depth--;
+  return depth > 0 ? $from.node(depth) : null;
+}
+
+/** Run `change`, then select the same text again. */
+function keepSelection(tr: Transaction, change: () => boolean): boolean {
+  const { anchor, head } = tr.selection;
+  const steps = tr.mapping.maps.length;
+  const changed = change();
+  const [from, to] = [anchor, head].map((end) => tr.mapping.slice(steps).map(end));
+  tr.setSelection(TextSelection.create(tr.doc, from!, to!));
+  return changed;
+}
+
 /**
- * Makes the selected blocks to-dos (`boxes`) or bullets. In a bulleted list only the selected items
- * change, as one list holds both, and items that are all that already leave it. A numbered list
- * changes whole: Markdown can't have a bullet between its numbers.
+ * Select `from` to `to` for the kit's next command. Its `state` keeps the selection and document
+ * from the last time `state.tr` was read, so read that again.
+ */
+function selectFor({ tr, state }: CommandProps, from: number, to = from) {
+  tr.setSelection(TextSelection.create(tr.doc, from, to));
+  void state.tr;
+}
+
+/**
+ * Switch the list that holds the whole selection to the type `name`, or take the selected items out
+ * if it has that type. The kit's command changes the list around the start of the selection, so
+ * select from the start of the outer item while it runs.
+ */
+function toggleSelectedList(props: CommandProps, name: string): boolean {
+  const { tr, commands } = props;
+  const toggle = () =>
+    name === "bulletList" ? commands.toggleBulletList() : commands.toggleOrderedList();
+  const list = listSelected(tr);
+  const nested = listAtStart(tr);
+  if (list === null || nested === null || nested === list) return toggle();
+  // A nested list of another type switches first, before anything leaves the list.
+  if (list.type.name === name) return nested.type.name === name ? takeOut(props) : toggle();
+  return keepSelection(tr, () => {
+    const { $from, to } = tr.selection;
+    let depth = $from.depth;
+    while (depth > 0 && $from.node(depth) !== list) depth--;
+    const start = $from.start(depth + 1) + 1;
+    selectFor(props, start, to);
+    // The key's own `keepKeys` starts at the nested list, below where this list's ID is found.
+    return toggle() && keepKeys(start, to)(props);
+  });
+}
+
+/**
+ * Take each selected item out of its own list. A nested item moves to the list around it. An item
+ * inside another selected item moves with that one.
+ */
+function takeOut(props: CommandProps): boolean {
+  const { tr, commands } = props;
+  const { to } = tr.selection;
+  let end = 0;
+  const items = itemsSelected(tr).filter((item) => {
+    if (item < end) return false;
+    end = item + tr.doc.nodeAt(item)!.nodeSize;
+    return true;
+  });
+  const [first] = items;
+  if (first === undefined) return false;
+  const start = first + 2;
+  const steps = tr.mapping.maps.length;
+  return keepSelection(tr, () => {
+    // From the last, so the places of the others stay as they were.
+    for (const item of items.reverse()) {
+      selectFor(props, item + 2);
+      if (!commands.liftListItem("listItem")) return false;
+    }
+    // The key's own `keepKeys` starts below the outer item, whose text takes the list's ID.
+    selectFor(props, tr.mapping.slice(steps).map(start), tr.mapping.slice(steps).map(to));
+    return keepKeys(start, to)(props);
+  });
+}
+
+/**
+ * Within one list, To-do adds checkboxes to the selected items without changing their numbers. If
+ * all selected items already have the requested type, take them out of the list. Bulleted list
+ * converts the whole numbered list because a bullet would split it. Only the selected items lose
+ * their checkboxes.
  */
 export function toggleItems(boxes: boolean) {
-  return ({ tr, commands }: CommandProps) => {
-    const { list, at } = listSelected(tr) ?? { list: null, at: 0 };
-    if (list?.type.name === "bulletList") {
+  return (props: CommandProps) => {
+    const { tr } = props;
+    const list = listSelected(tr);
+    if (list !== null && (boxes || list.type.name === "bulletList")) {
       const items = itemsSelected(tr);
       const others = items.filter((item) => (tr.doc.nodeAt(item)?.attrs.checked != null) !== boxes);
-      if (others.length === 0) return commands.toggleBulletList();
+      if (others.length === 0) {
+        const { name } = list.type;
+        const nested = listAtStart(tr);
+        if (boxes && nested !== null && nested !== list) return takeOut(props);
+        return toggleSelectedList(props, name);
+      }
       setBoxes(tr, others, boxes);
       return true;
     }
-    if (list !== null) setBoxes(tr, [...itemsOf(list, at), ...itemsSelected(tr)], boxes);
+    if (list !== null) setBoxes(tr, itemsSelected(tr), false);
     if (list === null && joinIntoLists(tr, "bulletList")) {
       setBoxes(tr, itemsSelected(tr), boxes);
       return true;
@@ -407,7 +492,7 @@ export function toggleItems(boxes: boolean) {
     const ticked = textsSelected(tr).map(
       (text) => tr.doc.resolve(text).parent.attrs.checked === true,
     );
-    if (!commands.toggleBulletList()) return false;
+    if (!toggleSelectedList(props, "bulletList")) return false;
     if (list !== null) return true;
     setBoxes(tr, itemsSelected(tr), boxes);
     textsSelected(tr).forEach((text, index) => {
@@ -420,28 +505,26 @@ export function toggleItems(boxes: boolean) {
   };
 }
 
-/** Makes the selected blocks a numbered list, or takes them out of one. To-dos lose their boxes. */
-export function toggleNumbers({ tr, commands }: CommandProps) {
-  const { list, at } = listSelected(tr) ?? { list: null, at: 0 };
-  if (list !== null) {
-    if (list.type.name === "bulletList") setBoxes(tr, itemsOf(list, at), false);
-    return commands.toggleOrderedList();
+/**
+ * In a numbered list, remove checkboxes from selected to-dos and keep the numbers. If no numbered
+ * to-dos are selected, take the selected items out of the list. A bulleted list is converted in
+ * full, but only the selected items lose their checkboxes.
+ */
+export function toggleNumbers(props: CommandProps) {
+  const { tr } = props;
+  const list = listSelected(tr);
+  // A nested bullet gets no number, so it can stay a to-do.
+  const numbered = () =>
+    itemsSelected(tr).filter((item) => tr.doc.resolve(item).parent.type.name === "orderedList");
+  if (list?.type.name === "orderedList") {
+    const todos = numbered().filter((item) => tr.doc.nodeAt(item)?.attrs.checked !== null);
+    if (todos.length === 0) return toggleSelectedList(props, "orderedList");
+    setBoxes(tr, todos, false);
+    return true;
   }
-  const listOf = (text: number) => {
-    const $text = tr.doc.resolve(text);
-    return isListItem($text.parent) ? $text.node($text.depth - 1).type.name : null;
-  };
-  const bulleted = textsSelected(tr).map((text) => listOf(text) === "bulletList");
-  if (!joinIntoLists(tr, "orderedList") && !commands.toggleOrderedList()) return false;
-  // Only an item that got a number loses its box: a nested one can stay a to-do.
-  const numbered = textsSelected(tr).filter(
-    (text, index) => bulleted[index] && listOf(text) === "orderedList",
-  );
-  setBoxes(
-    tr,
-    numbered.map((text) => tr.doc.resolve(text).before()),
-    false,
-  );
+  const joined = list === null && joinIntoLists(tr, "orderedList");
+  if (!joined && !toggleSelectedList(props, "orderedList")) return false;
+  setBoxes(tr, numbered(), false);
   return true;
 }
 

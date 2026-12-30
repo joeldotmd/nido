@@ -23,6 +23,10 @@ export const undoText = {
     `Unable to undo \`${id}\`: that undo didn't finish. Recover it first.`,
   tooOld: (path: string) =>
     `Unable to undo: the change to \`${path}\` was made before Nido could undo changes.`,
+  /** The text of moved blocks is kept only for a while. */
+  textsDeleted: (days: number) =>
+    `Unable to undo: moved blocks can be put back for ${days} days only.`,
+  alreadyUndone: "Unable to undo: this change was already undone.",
   refused: (reason: string) => `Unable to undo: ${reason}`,
   /** `message` is the failed step's own sentence. */
   incomplete: (message: string) => `Unable to finish the undo. ${message}`,

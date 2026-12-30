@@ -68,6 +68,7 @@ describe("Move counts on API responses", () => {
       `${base}/items/by-path?path=${path}`,
       `/v1/items/${id}`,
       `${base}/items/collection?path=${path}&today=2027-01-14`,
+      `${base}/items/fields?path=${path}`,
     ];
     for (const url of reads) {
       const answer = await app.inject({ method: "GET", url });

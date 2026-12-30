@@ -228,6 +228,11 @@ export {
   type PageRestoreRequest,
 } from "./page-edit/page-file-restore.js";
 export { textRevision } from "./page-edit/text-revision.js";
+export {
+  moveBlocksToPage,
+  type MoveBlocksOptions,
+  type MoveBlocksRequest,
+} from "./block-move/move-blocks.js";
 export { ProtectedContentPathError, type ProtectedName } from "./mutation-safety.js";
 export {
   listTrash,
@@ -250,6 +255,7 @@ export {
   trashTimeLeft,
   type TrashTimeLeft,
 } from "./trash-text.js";
+export { deleteExpiredBlockMoveTexts } from "./block-move/block-move-texts.js";
 export { purgeExpiredTrash, type TrashPurgeOptions, type TrashPurgeResult } from "./trash-purge.js";
 export {
   emptyTrashText,

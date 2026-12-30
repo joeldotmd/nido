@@ -23,10 +23,13 @@ export const isSentAsRead = (node: ProseMirrorNode) =>
 export const isList = (node: ProseMirrorNode) => LIST_TYPES.includes(node.type.name);
 export const isListItem = (node: ProseMirrorNode) => node.type.name === "listItem";
 
-/** What an item of `list` is, as the menus' rows name it: a number's box doesn't make it a to-do. */
+/**
+ * Name the type of an item in `list`, as the menus do. An item with a checkbox is a to-do, also in
+ * a numbered list.
+ */
 export function itemRowId(list: ProseMirrorNode, item: ProseMirrorNode) {
-  if (list.type.name === "orderedList") return "numberedList";
-  return item.attrs.checked === null ? "bulletedList" : "toDo";
+  if (item.attrs.checked !== null) return "toDo";
+  return list.type.name === "orderedList" ? "numberedList" : "bulletedList";
 }
 
 /** The row of the list item or quote nearest around the cursor, or null outside both. */

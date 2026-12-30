@@ -258,7 +258,7 @@ export const FileInvalid: Story = {
     await expect(canvas.getByRole("button", { name: "Change Home destination" })).toBeDisabled();
     await expect(canvas.getByRole("button", { name: "Reset Home destination" })).toBeDisabled();
     await expect(canvas.getByRole("group", { name: "Icons" })).toHaveAccessibleDescription(
-      "Fix settings.json first: Missing comma on line 3, column 1. Run nido settings validate to check it.",
+      "Fix “settings.json” first: Missing comma on line 3, column 1. Run nido settings validate to check it.",
     );
     // The banner shows the reason once; the section has no copy of it.
     await expect(canvas.getAllByRole("alert")).toHaveLength(1);

@@ -165,7 +165,12 @@ test("shows a list of bullets and to-dos with its boxes, and changes one item at
   await reads("* [ ] Boots", "* [x]  Map", "    * Compass", "* Rope");
   await content.getByRole("checkbox", { name: "To-do: Boots" }).click();
   await reads("* [x] Boots", "* [x]  Map", "    * Compass", "* Rope");
-  for (let step = 0; step < 3; step++) await page.keyboard.press(`${mod}+z`);
+  // A numbered item keeps its number with a box and without one.
+  await turn("First", "To-do", "Numbered list");
+  await expect.poll(() => saved(page, file)).toMatch(/\n1\. First\n$/);
+  await turn("First", "Numbered list", "To-do");
+  await expect.poll(() => saved(page, file)).toMatch(/\n1\. \[ \] First\n$/);
+  for (let step = 0; step < 5; step++) await page.keyboard.press(`${mod}+z`);
   await expect.poll(() => saved(page, file)).toBe(opened);
 });
 

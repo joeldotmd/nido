@@ -32,6 +32,7 @@ import {
   isVideoCaptions,
 } from "@/api/api-guards";
 import { nestPath } from "@/api/content-queries";
+import { isPageFieldsAnswer } from "@/api/page-field-queries";
 import { demoChatReply, demoChatStreams } from "./chats-answers";
 import chatsAnswers from "./chats-answers.json";
 import { demoAnswers } from "./demo-answers";
@@ -101,6 +102,7 @@ describe("demo handlers", () => {
     }
     for (const path of Object.keys(demoAnswers.documents)) {
       await expectAnswer(nestPath(nestId, "/items/document", { path }), isPageDocument);
+      await expectAnswer(nestPath(nestId, "/items/fields", { path }), isPageFieldsAnswer);
     }
     for (const path of Object.keys(demoAnswers.captions)) {
       await expectAnswer(nestPath(nestId, "/items/captions", { path }), isVideoCaptions);

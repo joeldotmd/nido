@@ -1,7 +1,7 @@
 import { spawn, type ChildProcess } from "node:child_process";
 import { dirname } from "node:path";
 import { fileURLToPath } from "node:url";
-import { limiter } from "./catalog-parallel-read.js";
+import { limiter } from "../utils/limiter.js";
 import type { MatchedText, MatchingLinesOptions } from "./matching-lines.js";
 
 export type ExpressionInput = {

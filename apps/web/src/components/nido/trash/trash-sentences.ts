@@ -76,7 +76,7 @@ function trashReason(
         ? "You can't delete a Nest from here."
         : "You can't move a Nest to trash.";
     case "no-nido-folder":
-      return { above: "This Nest has no `.nido` folder." };
+      return { above: "This Nest has no “.nido” folder." };
   }
   if (path === null) return null;
   const at = code(path);
@@ -168,7 +168,7 @@ function protectedText({ folder, path }: NonNullable<ApiErrorBody["error"]["prot
   const isFolder = path.toLowerCase().split("/").at(-1) === folder;
   return isFolder
     ? `The folder ${code(path)} is protected.`
-    : `${code(path)} is inside the protected folder ${code(folder)}.`;
+    : `${code(path)} is inside the protected folder “${folder}”.`;
 }
 
 /**

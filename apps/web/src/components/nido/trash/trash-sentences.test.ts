@@ -95,7 +95,7 @@ describe("trashError", () => {
       { reason: "nest-not-a-folder" },
       "The path to this Nest doesn't lead to a folder.\n`docs/notes`",
     ],
-    ["no-nido-folder", {}, "This Nest has no `.nido` folder.\n`docs/notes`"],
+    ["no-nido-folder", {}, "This Nest has no “.nido” folder.\n`docs/notes`"],
     [
       "trash-damaged",
       {},
@@ -170,7 +170,7 @@ describe("trashError", () => {
     const inside = { folder: ".git", path: ".git/config" };
     expect(
       trashError(refused({ code: "protected", protectedPath: inside }), null, { nestName }),
-    ).toBe("`.git/config` is inside the protected folder `.git`.");
+    ).toBe("`.git/config` is inside the protected folder “.git”.");
     const itself = { folder: ".git", path: "code/app/.git" };
     expect(
       trashError(refused({ code: "protected", protectedPath: itself }), null, { nestName }),
