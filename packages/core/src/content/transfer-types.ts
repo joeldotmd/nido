@@ -447,6 +447,7 @@ export const TransferSourceRecordSchema = z.object({
   operation: z.literal("move"),
   principal: z.literal("local-owner"),
   authority: TransferAuthoritySchema,
+  sender: RecordedSenderSchema,
   /** Original path relative to the source Nest root. */
   sourcePath: z.string(),
   /**

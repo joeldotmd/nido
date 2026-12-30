@@ -490,6 +490,7 @@ export async function writeTransferSourceRecord(
     operation: "move",
     principal: "local-owner",
     authority: tx.authority,
+    sender: tx.sender,
     sourcePath: toDomainPath(relative(nestRoot, sourceAbsolute)) || ".",
     target: {
       nestId: tx.targetNestId,

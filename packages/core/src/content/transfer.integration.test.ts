@@ -719,6 +719,7 @@ describe("safe content transfer", () => {
       await rm(targetNest, { recursive: true, force: true });
     });
 
+    const sender = { kind: "browser", session: "s1", browser: "Safari on iPhone" } as const;
     const plan = (operation: "move" | "copy" = "move") =>
       planContentTransfer(operation, sourceNest, "docs/plan.md", targetNest, "plan.md");
     const recordPath = (nest: string, id: string) =>
@@ -755,7 +756,7 @@ describe("safe content transfer", () => {
         },
       };
 
-      const result = await executeContentTransfer(move, approve(move), { fs });
+      const result = await executeContentTransfer(move, { ...approve(move), sender }, { fs });
 
       expect(result).toMatchObject({ status: "complete", undo: null });
       expect(seen).toEqual(["interrupted", true]);
@@ -766,6 +767,7 @@ describe("safe content transfer", () => {
         operation: "move",
         principal: "local-owner",
         authority: "local-scripted",
+        sender,
         sourcePath: "docs/plan.md",
         target: { nestId: TARGET_ID, nestName: "Work", path: "plan.md" },
         startedAt: expect.any(String),
@@ -776,6 +778,7 @@ describe("safe content transfer", () => {
       });
       expect(await read(targetNest, move.id)).toMatchObject({
         schema: "nido.transfer-audit.v4",
+        sender,
         source: {
           scope: "nest",
           relation: "other",
@@ -813,11 +816,19 @@ describe("safe content transfer", () => {
 
     test("doesn't count as running once the move stopped, and recovery finishes it", async () => {
       const move = await plan();
-      const stopped = await executeContentTransfer(move, approve(move), { fs: stopsAtRemoval() });
+      const stopped = await executeContentTransfer(
+        move,
+        { ...approve(move), sender },
+        { fs: stopsAtRemoval() },
+      );
 
       expect(stopped).toMatchObject({ status: "interrupted", recovery: "required" });
-      expect(await sourceRecord(move.id)).toMatchObject({ outcome: "interrupted", runner: null });
-      expect(await read(targetNest, move.id)).toMatchObject({ outcome: "interrupted" });
+      expect(await sourceRecord(move.id)).toMatchObject({
+        outcome: "interrupted",
+        sender,
+        runner: null,
+      });
+      expect(await read(targetNest, move.id)).toMatchObject({ outcome: "interrupted", sender });
 
       // Remove both files to verify that recovery uses the names saved when the move started.
       for (const nest of [sourceNest, targetNest]) await rm(join(nest, ".nido", "nest.json"));
@@ -826,10 +837,12 @@ describe("safe content transfer", () => {
       expect(await sourceRecord(move.id)).toMatchObject({
         outcome: "complete",
         recovered: true,
+        sender,
         target: { nestId: TARGET_ID, nestName: "Work" },
       });
       expect(await read(targetNest, move.id)).toMatchObject({
         outcome: "complete",
+        sender,
         source: { nestId: SOURCE_ID, nestName: "Home" },
       });
     });
@@ -930,6 +943,9 @@ describe("safe content transfer", () => {
 
       const record = await sourceRecord(move.id);
       expect(record.target).toEqual({ nestId: TARGET_ID, nestName: null, path: "plan.md" });
+      expect(record.sender).toBeNull();
+      const { sender: _sender, ...unsent } = record;
+      expect(TransferSourceRecordSchema.parse(unsent).sender).toBeNull();
       const { nestName: _name, ...target } = record.target;
       expect(TransferSourceRecordSchema.parse({ ...record, target }).target.nestName).toBeNull();
       const audit = TransferAuditRecordSchema.parse(await read(targetNest, move.id));

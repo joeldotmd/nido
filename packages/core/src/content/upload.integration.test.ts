@@ -628,14 +628,22 @@ describe("uploading", () => {
   });
 
   test("records a plain upload, with everything it added and how many files that was", async () => {
-    await upload(
-      { folder: "docs", choices: { "report.pdf": "keep-both" }, folders: ["trip/empty"] },
-      { "report.pdf": "a", "new.txt": "b", "trip/days/one.md": "1", "trip/two.md": "2" },
+    const sender = { kind: "browser", session: "s1", browser: "Safari on iPhone" } as const;
+    await receiveUpload(
+      nest,
+      parseUploadPlan({
+        folder: "docs",
+        choices: { "report.pdf": "keep-both" },
+        folders: ["trip/empty"],
+      }),
+      filesOf({ "report.pdf": "a", "new.txt": "b", "trip/days/one.md": "1", "trip/two.md": "2" }),
+      { ...byApi, sender },
     );
     const digest = expect.any(String);
     expect(await records()).toMatchObject([
       {
         outcome: "complete",
+        sender,
         files: 4,
         replaced: [],
         added: [
