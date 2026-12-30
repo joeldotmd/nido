@@ -11,6 +11,7 @@ import {
   type RefObject,
 } from "react";
 import { flushSync } from "react-dom";
+import { roomAboveFooter } from "../nido/use-floating-footer";
 import { isMacPlatform } from "../nido/use-show-hidden";
 import { boxesOf, drawMarks, markRow, placeOf, type Mark } from "./match-marks";
 import { shownMatches, wordsAround, type ShownRow } from "./shown-matches";
@@ -39,6 +40,7 @@ export function useFindInChat({
   timelineRef,
   scrollRef,
   loadOlder,
+  drawRest,
   stay,
   inPanel,
 }: {
@@ -48,6 +50,8 @@ export function useFindInChat({
   timelineRef: RefObject<TimelineHandle | null>;
   scrollRef: RefObject<HTMLElement | null>;
   loadOlder(limit?: number): Promise<boolean>;
+  /** Draws the remaining loaded messages before Find scrolls to a match. */
+  drawRest(): void;
   /** Stops following the newest reply, so a match keeps its place while the reply grows. */
   stay(): void;
   /** Whether the chat is in a side panel. */
@@ -174,6 +178,7 @@ export function useFindInChat({
       setFailed(true);
       return;
     }
+    drawRest();
     const scroller = scrollRef.current;
     const rows = timelineRef.current;
     if (!scroller || !rows) return;
@@ -192,7 +197,7 @@ export function useFindInChat({
     const box = at && found && span ? boxesOf(at.row, found, span, { reveal: true })[0] : null;
     if (box) {
       const view = scroller.getBoundingClientRect();
-      scroller.scrollTop += (box.top + box.bottom) / 2 - (view.top + view.height / 2);
+      scroller.scrollTop += (box.top + box.bottom) / 2 - (view.top + roomAboveFooter(scroller) / 2);
     } else rows.showRow(match.itemId);
     stay();
     paint();
@@ -434,7 +439,8 @@ export function useFindInChat({
 
   // Handle the code view's F3 and Ctrl/Cmd+G shortcuts anywhere in the chat.
   const onKey = useEffectEvent((event: KeyboardEvent) => {
-    const page = scrollRef.current?.parentElement;
+    const scroller = scrollRef.current;
+    const page = scroller?.closest("[data-workspace-page]") ?? scroller?.parentElement;
     const { target } = event;
     if (event.defaultPrevented || !(target instanceof Element)) return;
     // The main panel handles shortcuts when the document body has focus.

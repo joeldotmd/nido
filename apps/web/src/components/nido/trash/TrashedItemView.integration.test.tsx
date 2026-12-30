@@ -66,6 +66,7 @@ function serveTrash(trashed: TrashListItem[]) {
         path: restored.path,
         beside: false,
         replaced: null,
+        changeId: null,
       });
     }),
   );

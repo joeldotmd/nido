@@ -110,16 +110,18 @@ type SearchResult = NameSearchResult & { unreadable?: number; stopped?: boolean 
 function searchNotes({ items, truncated, unreadable = 0, stopped }: SearchResult): string[] {
   const notes: string[] = [];
   if (truncated) notes.push(`Showing the first ${items.length} matches`);
-  if (unreadable > 0) {
-    notes.push(`${unreadable} ${unreadable === 1 ? "folder" : "folders"} couldn't be read.`);
-  }
-  if (stopped) {
-    const limit = DEFAULT_MAX_ENTRIES.toLocaleString("en-US");
-    notes.push(
-      `Search stopped after checking ${limit} files and folders. Some matches may be missing.`,
-    );
-  }
+  if (unreadable > 0) notes.push(unreadableFoldersNote(unreadable));
+  if (stopped) notes.push(entryLimitNote());
   return notes;
+}
+
+export function unreadableFoldersNote(folders: number): string {
+  return `${folders} ${folders === 1 ? "folder" : "folders"} couldn't be read.`;
+}
+
+export function entryLimitNote(): string {
+  const limit = DEFAULT_MAX_ENTRIES.toLocaleString("en-US");
+  return `Search stopped after checking ${limit} files and folders. Some matches may be missing.`;
 }
 
 export function formatNameSearch(

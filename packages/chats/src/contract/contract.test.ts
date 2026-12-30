@@ -8,6 +8,7 @@ import {
   SpeechInstallEventSchema,
   AgentListAnswerSchema,
   AgentOptionsAnswerSchema,
+  FavoritesAnswerSchema,
   ChangeThreadBodySchema,
   type ChatsEvent,
   ChatsEventSchema,
@@ -41,6 +42,7 @@ import {
 import {
   isAgentInstallAnswer,
   isAgentOptionsAnswer,
+  isFavoritesAnswer,
   isSpeechAnswer,
   isSpeechInstallEvent,
   isAgentInstallEvent,
@@ -381,6 +383,12 @@ const cases: Case[] = [
       recent: [{ agent: "claude-code", model: "opus", effort: null }],
     },
     guard: isAgentOptionsAnswer,
+  },
+  {
+    name: "favorites answer",
+    schema: FavoritesAnswerSchema,
+    value: { favorites: [{ agent: "claude-code", model: "opus", effort: "high" }] },
+    guard: isFavoritesAnswer,
   },
   {
     name: "speech answer",

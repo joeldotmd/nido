@@ -43,6 +43,7 @@ const errorStatus: Record<ChatsRequestErrorCode, number> = {
   "attachment-not-found": 404,
   "too-large": 413,
   "uploads-full": 409,
+  "favorites-full": 409,
   "disk-full": 409,
   "invalid-request": 400,
 };

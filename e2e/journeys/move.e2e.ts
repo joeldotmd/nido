@@ -38,6 +38,24 @@ test("moves a Page to another folder from its menu, and a link to it still opens
     ).toBeVisible();
     await expect(dialog).toHaveCount(0);
     await expect(page.getByRole("dialog", { name: /^Moved from/ })).toHaveCount(0);
+
+    // The open page should follow both Undo and Redo without showing a second move message.
+    const moved = page.getByRole("dialog", {
+      name: "Moved resources/move-target.md to move-archive/move-target.md",
+    });
+    await moved.getByRole("button", { name: "Undo" }).click();
+    const undone = page.getByRole("dialog", {
+      name: "Moved move-archive/move-target.md to resources/move-target.md",
+    });
+    await expect(undone).toBeVisible();
+    await expect(page.getByRole("dialog")).toHaveCount(1);
+    await expect(page.getByRole("heading", { name: "Move target", exact: true })).toBeVisible();
+    expect(await readFile(nido.at("resources/move-linker.md"), "utf8")).toContain(
+      "[the target](move-target.md)",
+    );
+    await undone.getByRole("button", { name: "Redo" }).click();
+    await expect(moved.getByRole("button", { name: "Undo" })).toBeVisible();
+    await expect(page.getByRole("dialog")).toHaveCount(1);
     await expect(page.getByRole("link", { name: "move-archive" })).toBeVisible();
     expect(await readFile(nido.at("resources/move-linker.md"), "utf8")).toContain(
       "[the target](../move-archive/move-target.md)",

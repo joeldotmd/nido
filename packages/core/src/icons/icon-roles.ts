@@ -339,7 +339,7 @@ export const ICON_ROLES = defineIconRoles({
     title: "Favorite",
     keywords: ["favorite", "star", "bookmark", "pin"],
     default: { library: "solar", name: "star" },
-    hasActiveState: false,
+    hasActiveState: true,
     group: "viewer",
   },
   "ui.action.share": {
@@ -927,7 +927,7 @@ export const ICON_ROLES = defineIconRoles({
     group: "controls",
   },
   "ui.property.change-kind": {
-    title: "Change a property's type",
+    title: "Property type",
     keywords: ["change", "kind", "type", "replace", "convert"],
     default: { library: "hugeicons", name: "ReplaceIcon" },
     hasActiveState: false,

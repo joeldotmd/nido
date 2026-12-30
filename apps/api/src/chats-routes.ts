@@ -38,6 +38,7 @@ import {
 import { registerChatsAttachmentsRoute } from "./chats-attachments-route.js";
 import { acceptByteBodies } from "./chats-byte-body.js";
 import { registerChatsSearchRoute } from "./chats-search-route.js";
+import { registerChatsFavoritesRoutes } from "./chats-favorites-routes.js";
 import { registerChatsQueueRoutes } from "./chats-queue-routes.js";
 import { registerChatsRetryRoute } from "./chats-retry-route.js";
 import { registerChatsSpeechRoutes } from "./chats-speech-routes.js";
@@ -128,10 +129,11 @@ async function withService<Result>(
 const segment = encodeURIComponent;
 
 /**
- * Chats' routes: a Nest's chats under `/v1/nests/:nestId/chats/`, and the agents under
- * `/v1/chats/agents`. Each checks its request with the contract's schemas and passes it to the
- * Chats service over its socket, which runs the agents, so a restart of the API leaves them
- * running. Without the service they answer 503 `chats-not-running`.
+ * Each Nest has chats under `/v1/nests/:nestId/chats/`. The Home shares agents at
+ * `/v1/chats/agents` and favorites at `/v1/chats/favorites`. The API checks requests
+ * against the contract and forwards them over a socket to the Chats service.
+ * The service runs the agents so they keep running when the API restarts.
+ * If the service is unavailable, the routes return 503 `chats-not-running`.
  */
 export async function registerChatsRoutes(
   app: FastifyInstance,
@@ -222,6 +224,9 @@ export async function registerChatsRoutes(
   });
 
   registerChatsSearchRoute(app, chats, pass);
+  registerChatsFavoritesRoutes(app, chats, (reply, send, schema) =>
+    withService(reply, async () => passOn(reply, await send(), schema)),
+  );
   await app.register(async (scope) => {
     acceptByteBodies(scope);
     registerChatsAttachmentsRoute(scope, chats, pass);

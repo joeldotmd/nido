@@ -1,5 +1,15 @@
-import { createItem, NEW_PROJECT_TEMPLATES, type NewItem } from "@nido/core";
+import {
+  createFileAction,
+  createFolderAction,
+  createPageAction,
+  createProjectAction,
+  NEW_PROJECT_TEMPLATES,
+  runAction,
+  type ActionTurn,
+  type NewItem,
+} from "@nido/core";
 import type { FastifyInstance } from "fastify";
+import { takeTurn } from "./action-turn.js";
 import type { KeptIdMaps } from "./kept-id-maps.js";
 import { NestQueue } from "./nest-queue.js";
 import { nestParamsSchema, withRegisteredNest, type NestParams } from "./registered-nest.js";
@@ -24,6 +34,31 @@ const newItemSchema = {
   if: { properties: { kind: { not: { const: "project" } } } },
   then: { not: { required: ["template"] } },
 } as const;
+
+type CreateContext = Parameters<typeof createPageAction.run>[1] &
+  Parameters<typeof createFolderAction.run>[1];
+
+/** When a name is required, Core reports the same error for missing and empty names. */
+function createFrom(
+  { kind, folder, name, template }: NewItem,
+  context: CreateContext,
+): Promise<{ path: string }> {
+  switch (kind) {
+    case "page":
+    case "collection":
+      return runAction(
+        createPageAction,
+        { folder, title: name, collection: kind === "collection" },
+        context,
+      );
+    case "project":
+      return runAction(createProjectAction, { folder, title: name ?? "", template }, context);
+    case "folder":
+      return runAction(createFolderAction, { folder, name: name ?? "" }, context);
+    case "file":
+      return runAction(createFileAction, { folder, name: name ?? "" }, context);
+  }
+}
 
 /**
  * `POST /v1/nests/:nestId/items/create` creates a page, Collection, folder, empty file, or project
@@ -50,19 +85,22 @@ export async function registerCreateRoutes(
         // Wait for moves to finish so a new item can't appear halfway through a folder copy.
         // Capture the count inside the shared task, before a title save can move the new item in
         // this Nest.
-        const { created, label } = await (options.moves ?? new NestQueue()).share(
-          nest.id,
-          async () => {
-            const { folderSeen, ...item } = request.body;
-            const folder = counts.follow(nest.id, item.folder, folderSeen);
-            const made = await createItem(nest.rootPath, { ...item, folder }, { naming });
-            // The app can request a new page by ID before the watcher reports its creation. Drop
-            // the cached ID map and file list now.
-            options.idMaps.forget(nest.id);
-            return { created: made, label: counts.label(nest.id) };
-          },
-        );
-        return reply.code(201).header(MOVE_COUNT_HEADER, label).send(created);
+        let label = "";
+        const { path } = await createFrom(request.body, {
+          folder: nest.rootPath,
+          naming,
+          currentPath: (folder) => counts.follow(nest.id, folder, request.body.folderSeen),
+          inTurn: <T>(turn: ActionTurn, task: () => Promise<T>) =>
+            takeTurn(options.moves ?? new NestQueue(), nest.id, turn, async () => {
+              const made = await task();
+              // The app can request a new page by ID before the watcher reports its creation. Drop
+              // the cached ID map and file list now.
+              options.idMaps.forget(nest.id);
+              label = counts.label(nest.id);
+              return made;
+            }),
+        });
+        return reply.code(201).header(MOVE_COUNT_HEADER, label).send({ path });
       }),
   );
 }

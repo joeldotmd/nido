@@ -639,14 +639,21 @@ export const Dictating: Story = {
     await expect(getComputedStyle(tail).color).not.toBe(getComputedStyle(text).color);
     await expect(canvas.queryByRole("textbox")).toBeNull();
     await expect(canvas.queryByRole("button", { name: "Stop" })).toBeNull();
+    await expect(canvasElement.querySelector("[data-message-box]")).toHaveAttribute("data-tall");
     await expect(canvas.getByRole("status")).toHaveTextContent("Dictating");
     await expect(canvas.getByRole("button", { name: "Stop dictating" })).toHaveFocus();
     const hide = canvas.getByRole("button", { name: "Hide dictated text" });
     // At level 0.8, the middle bar reaches 19.8px, 80% of the way from 3px to 24px.
-    const middle = hide.querySelectorAll<HTMLElement>("span > span")[4];
+    const wave = [...hide.querySelectorAll<HTMLElement>("[data-slot=sound-bars] > span")];
+    const middle = wave[(wave.length - 1) / 2];
     // With reduced motion, the bar keeps its full height of 24px.
     const height = window.matchMedia("(prefers-reduced-motion: reduce)").matches ? 24 : 19.8;
     await waitFor(() => expect(parseFloat(middle?.style.height ?? "")).toBeCloseTo(height, 1));
+    // The bars fill the row between Discard dictation and Stop dictating.
+    const edge = (name: string) => canvas.getByRole("button", { name }).getBoundingClientRect();
+    const [first, last] = [wave.at(0), wave.at(-1)].map((bar) => bar?.getBoundingClientRect());
+    await expect((first?.left ?? 0) - edge("Discard dictation").right).toBeLessThan(16);
+    await expect(edge("Stop dictating").left - (last?.right ?? 0)).toBeLessThan(16);
     await expect(hide).toHaveAttribute("aria-expanded", "true");
     await userEvent.click(hide);
     await expect(text).not.toBeVisible();

@@ -5,6 +5,8 @@ import {
   changeChat,
   currentEffort,
   currentModel,
+  favoriteChoice,
+  favoriteRows,
   recentRows,
   shortModelName,
   withModel,
@@ -118,4 +120,34 @@ test.each([
   ["(recommended)", "(recommended)"],
 ])("shows %s as %s on the model button", (name, short) => {
   expect(shortModelName(name)).toBe(short);
+});
+
+describe("favorites", () => {
+  test("resolves default model and effort before saving", () => {
+    expect(favoriteChoice(choice(null), options)).toEqual(choice("big", "low"));
+    expect(favoriteChoice(choice("big", "high"), options)).toEqual(choice("big", "high"));
+    expect(favoriteChoice(choice("small"), options)).toEqual(choice("small"));
+    expect(favoriteChoice(choice("unseen"), options)).toEqual(choice("unseen"));
+    expect(favoriteChoice(choice(null), { ...options, model: null, models: [] })).toBeNull();
+  });
+
+  test("matches defaults and hides unavailable choices", () => {
+    const saved = [
+      choice("big", "low"),
+      choice("big", "high"),
+      choice("small"),
+      choice("gone"),
+      choice("big", "gone"),
+      choice("big", "low", "two"),
+      choice(null, "high"),
+    ];
+    const rows = favoriteRows(saved, choice(null), optionsOf);
+    expect(rows.map((row) => [row.model, row.effort, row.current])).toEqual([
+      ["Big", "Low", true],
+      ["Big", "High", false],
+      ["Small", null, false],
+      ["Big", "High", false],
+    ]);
+    expect(favoriteRows(saved, null, optionsOf).some(({ current }) => current)).toBe(false);
+  });
 });

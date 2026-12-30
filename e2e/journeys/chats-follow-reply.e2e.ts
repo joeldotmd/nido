@@ -29,6 +29,18 @@ test(
     const newest = page.getByText("Working on it", { exact: true });
     await expect(jump).toHaveCount(0);
 
+    // The conversation scrolls behind the box, but its last line stays above it
+    // even as the box grows.
+    const glass = page.locator("[data-message-box]");
+    const clearance = async () => {
+      const last = await page.getByText("pong", { exact: true }).last().boundingBox();
+      return (await glass.boundingBox())!.y - last!.y - last!.height;
+    };
+    await expect.poll(clearance).toBeGreaterThan(0);
+    await box.fill("One\nTwo\nThree\nFour");
+    await expect.poll(clearance).toBeGreaterThan(0);
+    await box.fill("");
+
     // Closing the thought at the end should let the chat follow the next reply.
     const thought = page.getByRole("button", { name: /^Thought/ }).last();
     await thought.click();

@@ -4,7 +4,6 @@ import type {
   FieldValue,
   FrontmatterValue,
 } from "@nido/core/fields-contract";
-import { toast } from "@nido/ui";
 import { useRef, useState, type ReactNode } from "react";
 import { cn } from "@/lib/utils";
 import { ChoiceChip } from "./ChoiceChip";
@@ -12,6 +11,7 @@ import { ChoicePicker } from "./ChoicePicker";
 import { choicesOf, fieldText } from "./field-text";
 import { ignoreHeldEnter } from "./held-enter";
 import { useChoiceChanges } from "./use-choice-changes";
+import { sayNotSaved } from "./say-not-saved";
 import type { SaveResult } from "./use-item-saves";
 import type { PropertyOwner } from "./use-property-changes";
 
@@ -53,9 +53,6 @@ export function ChoiceCell({
     setOpen(false);
     if (!away) button.current?.focus();
   };
-  const report = (result: SaveResult, title: string) => {
-    if (!result.saved && result.problem !== null) toast.add({ title, description: result.problem });
-  };
   const pick = (next: string[]) => {
     setSent(next);
     const turn = (sends.current += 1);
@@ -63,7 +60,7 @@ export function ChoiceCell({
     void saving.then((result) => {
       // A later pick has this one's choices too.
       if (turn === sends.current) setSent(null);
-      report(result, `The change to “${item.title}” wasn't saved.`);
+      sayNotSaved(item.title, result);
     });
   };
 
@@ -96,7 +93,7 @@ export function ChoiceCell({
           onPick={pick}
           onChangeChoice={(choice, change) =>
             void changeChoice(definition, choice, change).then((result) =>
-              report(result, `The change to “${choice}” wasn't saved.`),
+              sayNotSaved(choice, result),
             )
           }
           onClose={close}

@@ -37,6 +37,8 @@ export const ChatsLimits = {
   filesPerTurn: 2_000,
   /** Timeline items in one window. */
   windowItems: 200,
+  /** Favorites per Home, including hidden choices. */
+  favorites: 100,
   /** Query length before removing accents. */
   searchChars: 1_000,
   /** Matches per page. The total counts every match in the chat. */

@@ -183,6 +183,11 @@ export type ApiErrorBody = {
       insideTrashed?: InsideTrashed;
       /** For a create's `name-taken`: what has the name, when Core could tell. */
       existing?: CreateItemExisting;
+      /**
+       * For `undo-not-found`, the API can include the item’s location if the client supplied
+       * `changeId`.
+       */
+      places?: UndoPlaces;
       retryAfterSeconds?: number;
       /** Details of the trash action that failed. */
       refusal?: TrashRefusal;
@@ -820,11 +825,36 @@ export type UndoResult = {
   steps: UndoStep[];
 };
 
-/** Send the original change ID to `POST /v1/nests/:nestId/undos`. */
-export type UndoBody = { changeId: string };
+/**
+ * Send `changeId` to `POST /v1/nests/:nestId/undos` to reverse that change. Supply a UUIDv7 as `id`
+ * to look up the result even if the first response is lost. Reuse that ID for the same request so
+ * the API can recognize duplicates.
+ */
+export type UndoBody = { changeId: string; id?: string };
 
-/** The API returns a new ID for the undo in the 202 response. */
+/** The API returns the client’s undo ID or creates one if the client omitted it. */
 export type UndoStarted = { id: string };
+
+/**
+ * `not-checked` means the app couldn’t tell whether files changed. `item-gone` means the item is
+ * absent from both the Nest and its trash. `restored` and `deleted` describe how an item left the
+ * trash.
+ */
+export type UndoCause =
+  "folder-missing" | "name-taken" | "not-checked" | "item-gone" | "restored" | "deleted";
+
+/** The item’s path in the Nest or confirmation that it’s in the trash. */
+export type UndoItemPlace = { in: "nest"; path: string } | { in: "trash" };
+
+/**
+ * `item` gives the main item’s location, or `null` if unknown. `leftover` is the path of an
+ * incomplete copy. For Replace, `replaced` gives the other item’s location, or `null` if unknown.
+ */
+export type UndoPlaces = {
+  item: UndoItemPlace | null;
+  leftover?: string;
+  replaced?: UndoItemPlace | null;
+};
 
 /** The status and result of `GET /v1/nests/:nestId/undos/:id`. */
 export type UndoAnswer =
@@ -844,7 +874,9 @@ export type UndoAnswer =
       /**
        * The error code and message from Core. An unexpected error returns only `internal-error`.
        */
-      error: { code: string; message?: string };
+      error: { code: string; message?: string; cause?: UndoCause };
+      /** For `incomplete` only, the locations found just after the undo stopped. */
+      places?: UndoPlaces;
       /**
        * Only `incomplete` includes completed steps. The list is empty if the first move stopped
        * partway.

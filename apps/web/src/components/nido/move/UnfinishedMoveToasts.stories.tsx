@@ -159,6 +159,8 @@ export const Finishing: Story = {
     await expect(shown).toHaveTextContent("Updating links: 40 of 132 files");
     await expect(shown).not.toHaveTextContent("safe to close");
     await expect(within(shown).getByRole("progressbar")).toBeVisible();
+    const title = shown.querySelector("[data-slot=toast-title]")!;
+    await expect(getComputedStyle(title).fontWeight).toBe("400");
   },
 };
 

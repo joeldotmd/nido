@@ -259,6 +259,88 @@ describe("undo by change ID", () => {
 });
 
 describe("undo results after an API restart", () => {
+  test("runs an undo only once when the client sends the same ID twice and again after a restart", async () => {
+    const moveId = await move("inbox/notes.md", "archive/meeting.md");
+    const id = createId();
+    const send = () => post("/undos", { changeId: moveId, id });
+    const [first, second] = await Promise.all([send(), send()]);
+    expect([first.json(), second.json()]).toEqual([{ id }, { id }]);
+    expect((await undoEnded(id)).state).toBe("complete");
+    expect(await text("inbox/notes.md")).toBe("# Notes\n");
+
+    await app.close();
+    app = await createSignedInApp({ homePath: home });
+    expect((await send()).statusCode).toBe(202);
+    expect((await undoEnded(id)).state).toBe("complete");
+    expect((await readdir(join(nest, ".nido/audit/undos"))).length).toBe(1);
+  });
+
+  test("rejects an undo ID that isn’t a UUIDv7 or already belongs to another change", async () => {
+    const changeId = await move("inbox/notes.md", "archive/meeting.md");
+    for (const id of ["undo-1", crypto.randomUUID(), changeId]) {
+      expect((await post("/undos", { changeId, id })).statusCode).toBe(400);
+    }
+    expect(await text("archive/meeting.md")).toBe("# Notes\n");
+  });
+
+  test("rejects a late request after confirming that it never arrived", async () => {
+    const changeId = await move("inbox/notes.md", "archive/meeting.md");
+    const code = async (url: string) =>
+      (await get(url)).json<{ error: { code: string } }>().error.code;
+    const id = createId();
+    await Bun.sleep(5);
+    // Without a wait, or with one from before the API started, it can't be sure.
+    expect(await code(`/undos/${id}`)).toBe("undo-not-found");
+    expect(await code(`/undos/${id}?waitedMs=3600000`)).toBe("undo-not-found");
+    expect(await code(`/undos/${id}?waitedMs=1`)).toBe("undo-not-received");
+
+    const late = await post("/undos", { changeId, id });
+    expect([late.statusCode, late.json()]).toEqual([409, { error: { code: "undo-not-received" } }]);
+    expect(await text("archive/meeting.md")).toBe("# Notes\n");
+  });
+
+  test("returns the item’s location when the undo result is missing and rejects a late request with the same ID", async () => {
+    const changeId = await move("inbox/notes.md", "archive/meeting.md");
+    const id = createId();
+    const missing = await get(`/undos/${id}?waitedMs=3600000&changeId=${changeId}`);
+    expect([missing.statusCode, missing.json<unknown>()]).toEqual([
+      404,
+      {
+        error: {
+          code: "undo-not-found",
+          places: { item: { in: "nest", path: "archive/meeting.md" } },
+        },
+      },
+    ]);
+    expect((await post("/undos", { changeId, id })).statusCode).toBe(409);
+    expect(await text("archive/meeting.md")).toBe("# Notes\n");
+  });
+
+  test("reports an incomplete undo when only its journal remains after a restart", async () => {
+    const changeId = await move("inbox/notes.md", "archive/meeting.md");
+    const id = createId();
+    const folder = join(nest, ".nido/transactions/undos");
+    await mkdir(folder, { recursive: true });
+    const journal = {
+      schema: "nido.undo-transaction.v1",
+      id,
+      authority: "local-api",
+      undoes: changeId,
+      startedAt: new Date().toISOString(),
+      actions: [{ action: "move", from: "archive/meeting.md", to: "inbox/notes.md" }],
+      done: [],
+      pendingTransferId: null,
+    };
+    await writeFile(join(folder, `${id}.json`), JSON.stringify(journal));
+    expect(await undoState(id)).toEqual({
+      id,
+      state: "failed",
+      error: { code: "incomplete" },
+      places: { item: { in: "nest", path: "archive/meeting.md" } },
+      steps: [],
+    });
+  });
+
   test("reads a completed undo from disk without a move count and returns 404 for a move ID", async () => {
     const id = await move("inbox/notes.md", "archive/meeting.md");
     const back = await undone(id);
@@ -309,6 +391,7 @@ describe("undo refusals", () => {
     expect((await refused(id)).error).toEqual({
       code: "refused",
       message: "Unable to undo: “notes.md” already exists in `inbox`.",
+      cause: "name-taken",
     });
 
     expect(await text("inbox/notes.md")).toBe("new\n");

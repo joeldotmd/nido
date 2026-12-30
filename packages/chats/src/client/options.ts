@@ -103,3 +103,49 @@ export function recentRows(
     return [{ choice, model: model?.name ?? null, effort: effort?.name ?? null }];
   });
 }
+
+export const sameChoice = (a: RecentChoice, b: RecentChoice) =>
+  a.agent === b.agent && a.model === b.model && a.effort === b.effort;
+
+/** Resolve defaults before saving or comparing choices. */
+export function favoriteChoice(
+  { agent, model, effort }: RecentChoice,
+  options: AgentOptionsAnswer,
+): RecentChoice | null {
+  const used = currentModel(options, model);
+  if (used === null) return null;
+  return {
+    agent,
+    model: used.id,
+    effort: used.efforts === null ? effort : currentEffort(used, effort),
+  };
+}
+
+export type FavoriteRow = RecentRow & { current: boolean };
+
+/** Keep the original choice for removal even when its defaults match another favorite. */
+export function favoriteRows(
+  favorites: readonly RecentChoice[],
+  current: RecentChoice | null,
+  optionsOf: (agent: string) => AgentOptionsAnswer | null,
+): FavoriteRow[] {
+  const currentOptions = current && optionsOf(current.agent);
+  const now = current && currentOptions && favoriteChoice(current, currentOptions);
+  return favorites.flatMap((choice) => {
+    const options = optionsOf(choice.agent);
+    const model = options && currentModel(options, choice.model);
+    if (!model || (choice.model !== null && model.id !== choice.model)) return [];
+    const level = (id: string | null) => model.efforts?.find((effort) => effort.id === id) ?? null;
+    if (choice.effort !== null && model.efforts !== null && level(choice.effort) === null)
+      return [];
+    const used = favoriteChoice(choice, options) ?? choice;
+    return [
+      {
+        choice,
+        model: shortModelName(model.name),
+        effort: level(used.effort)?.name ?? null,
+        current: now !== null && sameChoice(used, now),
+      },
+    ];
+  });
+}
