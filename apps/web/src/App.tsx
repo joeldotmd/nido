@@ -91,6 +91,8 @@ function AppContent({ isDemo, startDemo }: { isDemo: boolean; startDemo: () => P
       styleTemplate={chosenStyleTemplate ?? lastStyleTemplate}
       // And the size, as index.html drew it.
       size={chosenSize ?? lastSize}
+      interfaceIconSize={settings.snapshot?.values["appearance.interfaceIconSize"]}
+      fileIconSize={settings.snapshot?.values["appearance.fileIconSize"]}
     >
       <IconProvidersProvider providers={defaultIconProviders}>
         <ChosenIconsProvider>

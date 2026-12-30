@@ -182,7 +182,7 @@ describe("Delete", () => {
       fireEvent.click(remove);
       const dialog = await question();
       expect(dialog).toHaveTextContent(
-        "This will permanently delete the “resources” folder and all of its (14) items. You can still find earlier versions in this Nest's version history.",
+        "This will permanently delete the “resources” folder and all 14 items inside it. You can still find earlier versions in this Nest's version history.",
       );
       const buttons = within(dialog)
         .getAllByRole("button")
@@ -258,14 +258,25 @@ describe("Delete", () => {
     const refusal = "Unable to delete `resources`: you don't have the necessary permissions.";
     serveDeletes({
       press: () =>
-        HttpResponse.json({ error: { code: "not-allowed", message: refusal } }, { status: 403 }),
+        HttpResponse.json(
+          {
+            error: {
+              code: "not-permitted",
+              message: refusal,
+              refusal: { action: "delete", path: "resources", systemCode: "EACCES", partial: true },
+            },
+          },
+          { status: 403 },
+        ),
     });
     renderNido(nest);
     fireEvent.click(
       within(await openMenuOn("resources")).getByRole("menuitem", { name: "Delete" }),
     );
     fireEvent.click(within(await question()).getByRole("button", { name: "Delete" }));
-    await findToast("Unable to delete resources: you don't have the necessary permissions.");
+    await findToast(
+      "You don't have permission to delete resources. Some items inside it may already have been deleted.",
+    );
     expect(add).toHaveBeenCalledWith(expect.objectContaining({ timeout: 0 }));
   });
 
@@ -400,7 +411,7 @@ describe("Empty trash", () => {
     await rowOf("health");
     fireEvent.click(screen.getByRole("button", { name: "Empty trash" }));
     const dialog = await question();
-    expect(dialog).toHaveTextContent("This will permanently delete all (2) items in the trash.");
+    expect(dialog).toHaveTextContent("This will permanently delete all 2 items in the trash.");
     fireEvent.click(within(dialog).getByRole("button", { name: "Empty trash" }));
     await findToast("Deleted 2 items from the trash");
     expect(sent).toEqual([
@@ -428,7 +439,7 @@ describe("Empty trash", () => {
     fireEvent.click(screen.getByRole("button", { name: "Empty trash" }));
     const dialog = await question();
     expect(dialog).toHaveTextContent(
-      "This will permanently delete all (2) items under “Pages” in the trash.",
+      "This will permanently delete all 2 items shown under “Pages” in the trash. This includes everything inside any listed folder.",
     );
     fireEvent.click(within(dialog).getByRole("button", { name: "Empty trash" }));
     await findToast("from the trash");
@@ -441,13 +452,13 @@ describe("Empty trash", () => {
     ]);
   });
 
-  it("says the (1) item for one", firstPageTest, async () => {
+  it("refers to the only item when the trash contains one item", firstPageTest, async () => {
     serveDeletes({ start: [health] });
     renderNido(trashAddress);
     await rowOf("health");
     fireEvent.click(screen.getByRole("button", { name: "Empty trash" }));
     expect(await question()).toHaveTextContent(
-      "This will permanently delete the (1) item in the trash.",
+      "This will permanently delete the only item in the trash.",
     );
   });
 });

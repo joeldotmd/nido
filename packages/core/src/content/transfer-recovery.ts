@@ -1,4 +1,5 @@
 import { basename, dirname, join, posix, relative, resolve, sep } from "node:path";
+import { fileErrorCode } from "../filesystem/file-errors.js";
 import { fileLockPath, fileLockTakeoverPath, takeFileLock } from "../filesystem/file-lock.js";
 import { nodeFileSystem } from "../filesystem/filesystem.js";
 import { isNidoTempName, nidoTempName } from "../filesystem/nest-exclusions.js";
@@ -21,6 +22,7 @@ import {
 import { claimTransfer, lockRecovery, releaseTransfer } from "./transfer-runner.js";
 import { absoluteFromSnapshot, verifySnapshotAt } from "./transfer-snapshot.js";
 import {
+  TransferRecordError,
   auditSource,
   checkpointTransfer,
   listTransferTransactionIds,
@@ -46,7 +48,11 @@ function unfinishedTransfer(
   id: string,
 ): Omit<UnfinishedTransfer, "running"> {
   // Recovery finds a record by its file name, so a record naming another ID can't be recovered.
-  if (tx.id !== id) throw new Error(`The record names another transfer: "${tx.id}"`);
+  if (tx.id !== id)
+    throw new TransferRecordError(
+      "other-transfer",
+      `The record names another transfer: "${tx.id}"`,
+    );
   const source = auditSource(tx);
   const target = resolvePathWithinRoot(tx.targetRootPath, tx.targetPath).absolutePath;
   return {
@@ -57,6 +63,15 @@ function unfinishedTransfer(
     startedAt: tx.startedAt,
     recovery: tx.stage === "copying" ? "roll-back" : "finish",
   };
+}
+
+/**
+ * Keep the reason from the record check. For file errors, report only a known permission failure.
+ */
+function unreadableReason(error: unknown): Pick<UnreadableTransfer, "reason"> {
+  if (error instanceof TransferRecordError) return { reason: error.reason };
+  const code = fileErrorCode(error);
+  return code === "EACCES" || code === "EPERM" ? { reason: "not-allowed" } : {};
 }
 
 /**
@@ -88,6 +103,7 @@ export async function listUnfinishedTransfers(
         id,
         path: transactionRelativePath(id),
         message: error instanceof Error ? error.message : String(error),
+        ...unreadableReason(error),
       });
     }
   }
@@ -354,7 +370,15 @@ async function recoverTransfer(
     return await completeTransferTransaction(fs, tx, true, now);
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);
+    const systemCode = fileErrorCode(error);
     await tryWriteTransferAudit(fs, tx, "interrupted", true, now);
-    return { status: "interrupted", id: tx.id, message, recovery: "required", transactionPath };
+    return {
+      status: "interrupted",
+      id: tx.id,
+      message,
+      ...(systemCode !== undefined && { systemCode }),
+      recovery: "required",
+      transactionPath,
+    };
   }
 }

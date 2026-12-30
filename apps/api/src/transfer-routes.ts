@@ -1,4 +1,5 @@
 import {
+  fileErrorCode,
   listUnfinishedTransfers,
   readTransferProgress,
   recoverContentTransfer,
@@ -31,7 +32,7 @@ const transferParamsSchema = {
 } as const;
 
 /** A finish the API started: running until Core answers, then why it failed, if it did. */
-type Finish = { running: boolean; error?: { code: string; message?: string } };
+type Finish = { running: boolean; error?: UnfinishedTransfers["transfers"][number]["error"] };
 
 /**
  * `GET /v1/nests/:nestId/transfers` and `POST /v1/nests/:nestId/transfers/:id/recover`: the Nest's
@@ -143,11 +144,12 @@ export async function registerTransferRoutes(
                 finish.error = {
                   code: "transfer-interrupted",
                   message: fromNestTop(nest, result.message),
+                  systemCode: result.systemCode,
                 };
               }
             },
             (error: unknown) => {
-              finish.error = thrownAnswer(nest, error);
+              finish.error = { ...thrownAnswer(nest, error), systemCode: fileErrorCode(error) };
             },
           )
           .finally(() => {

@@ -15,7 +15,8 @@ export function restoreNameTakenText(path: string): string {
   return `“${name}” already exists in ${where}.`;
 }
 
-const VERSION_HISTORY = {
+/** Sentences about version history for the Delete confirmation. */
+export const VERSION_HISTORY = {
   kept: "You can still find earlier versions in this Nest's version history.",
   "deleted-too": "The version history for this folder will be deleted too.",
 } as const;

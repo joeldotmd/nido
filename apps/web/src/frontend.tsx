@@ -4,6 +4,7 @@ import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 import { App } from "./App";
 import { followScrollbarHover } from "./lib/scrollbar-hover";
+import { keepLoadingOutline, removeOutlineOnceDrawn } from "./loading-outline/loading-outline";
 
 const rootElement = document.getElementById("root");
 if (!rootElement) {
@@ -11,6 +12,8 @@ if (!rootElement) {
 }
 
 followScrollbarHover(document);
+removeOutlineOnceDrawn(rootElement);
+keepLoadingOutline(rootElement);
 
 createRoot(rootElement).render(
   <StrictMode>

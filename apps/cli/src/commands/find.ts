@@ -1,4 +1,4 @@
-import { findItemsByName } from "@nido/core";
+import { findAction, runAction } from "@nido/core";
 import { requireNestRoot } from "./content-catalog.js";
 import type { CliPlatform } from "./content-format.js";
 import { contentView, warnOnStderr, type ContentView, type ViewFlags } from "./content-view.js";
@@ -22,10 +22,10 @@ export async function runFindCommand(name: string, deps: FindCommandDeps): Promi
   try {
     const nestRoot = await requireNestRoot(deps.rootPath);
     const view = await deps.view?.(nestRoot);
-    const result = await findItemsByName(
-      nestRoot,
-      name,
-      view && { hidden: view.hidden, sortOrder: view.sortOrder, types: view.types },
+    const result = await runAction(
+      findAction,
+      { name, types: view?.types },
+      { folder: deps.rootPath, nestRoot, hidden: view?.hidden, sortOrder: view?.sortOrder },
     );
     for (const line of formatNameSearch(result, deps.iconMode, deps.platform)) deps.print(line);
     return true;

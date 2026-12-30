@@ -35,11 +35,13 @@ export function settingsStatusMessage(status: SettingsStatus): string | null {
     case "connecting":
       return null;
     case "offline":
-      return "Unable to connect to the server.";
+      return "The server couldn’t be reached.";
     case "broken-file": {
       // Core's issue messages end with a period and never name the Home's path.
-      const problem = status.problem ? `: ${status.problem.replace(/\.$/, "")}` : "";
-      return `Fix settings.json first${problem}. Run \`nido settings validate\` to check it.`;
+      if (!status.problem) {
+        return "Run `nido settings validate` to see what to fix in `settings.json`.";
+      }
+      return `Fix settings.json first: ${status.problem.replace(/\.$/, "")}. Run \`nido settings validate\` to check it.`;
     }
     case "fine":
       return status.error ? `settings.json: ${status.error}` : null;

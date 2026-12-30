@@ -12,7 +12,7 @@ const onRetry = fn();
 type Shown =
   | { toast: "uploading" | "uploaded"; names: string[] }
   | { toast: "incomplete"; sent: string[]; landed: string[]; failed: UploadFailedItem[] }
-  | { toast: "error"; error: unknown };
+  | { toast: "error"; error: unknown; file?: string };
 
 /** Shows one of Upload's toasts, as an upload into `Docs` would. */
 function UploadToast({ shown }: { shown: Shown }) {
@@ -23,9 +23,13 @@ function UploadToast({ shown }: { shown: Shown }) {
       case "uploaded":
         return showUploaded(id, shown.names, "Docs");
       case "incomplete":
-        return showIncomplete(id, shown, onRetry);
+        return showIncomplete(
+          id,
+          { ...shown, kinds: new Map([["photos", "folder"]]), nestName: "Personal" },
+          onRetry,
+        );
       case "error":
-        return showUploadError(id, shown.error);
+        return showUploadError(id, shown.error, shown.file);
     }
   }, [shown]);
   return <Toaster timeout={0} />;
@@ -41,7 +45,7 @@ const meta = {
       story: { inline: false, iframeHeight: 200 },
       description: {
         component:
-          "An upload's one toast, updated in place: sending, then what landed. When some items didn't land, it lists them with why, offers Retry for just those, and stays until it's closed. The folder reloads either way.",
+          "One notice shows upload progress and the result. If some items didn’t upload, it lists the reasons. Retry sends only the missing items.",
       },
     },
   },
@@ -89,9 +93,9 @@ export const Incomplete: Story = {
   play: async () => {
     const shown = await body().findByRole("dialog");
     await expect(shown).toHaveTextContent(
-      "3 of 5 items uploaded. “photos” and “notes.md” didn't: the disk is full.",
+      "3 of 5 items uploaded. The disk is full. “photos” and “notes.md” couldn’t be uploaded.",
     );
-    await userEvent.click(within(shown).getByRole("button", { name: "Retry" }));
+    await userEvent.click(within(shown).getByRole("button", { name: "Retry missing items" }));
     await expect(onRetry).toHaveBeenCalledOnce();
   },
 };
@@ -112,7 +116,7 @@ export const IncompleteForSeveralReasons: Story = {
     },
   },
   play: says(
-    "1 of 4 items uploaded. “photos” didn't: something has the file open. “notes.md” didn't: something went wrong (EIO). “late.txt” didn't: the upload stopped first.",
+    "1 of 4 items uploaded. “photos” is in use. The drive reported an error while uploading “notes.md”. The upload stopped before it reached “late.txt”.",
   ),
 };
 
@@ -135,15 +139,31 @@ export const Refused: Story = {
       error: new ApiError(
         "refused",
         400,
-        { code: "protected", message: "Unable to upload into `.nido`." },
+        {
+          code: "protected",
+          message: "Unable to write in `.nido`: `.nido/a`",
+          uploadRefusal: { reason: "protected", path: ".nido" },
+        },
         "",
       ),
     },
   },
-  play: says("Unable to upload: Unable to upload into .nido."),
+  play: says("You can't upload files to .nido."),
 };
 
-/** A Replace whose old item couldn't move to trash: Core's sentence, with its reason. */
+/** The server rejected this file as too large without specifying a size limit. */
+export const TooLarge: Story = {
+  args: {
+    shown: {
+      toast: "error",
+      error: new ApiError("refused", 413, null, "Request refused."),
+      file: "report.pdf",
+    },
+  },
+  play: says("report.pdf is too large to upload."),
+};
+
+/** A Replace whose old item couldn't move to trash: the trash's reason. */
 export const IncompleteReplace: Story = {
   args: {
     shown: {
@@ -155,12 +175,16 @@ export const IncompleteReplace: Story = {
           name: "budget.xlsx",
           reason: "other",
           message: "Unable to move `Docs/budget.xlsx` to trash: it is being used by another app.",
+          trash: {
+            code: "not-permitted",
+            refusal: { action: "trash", path: "Docs/budget.xlsx", systemCode: "EBUSY" },
+          },
         },
       ],
     },
   },
   play: says(
-    "1 of 2 items uploaded. Unable to move Docs/budget.xlsx to trash: it is being used by another app.",
+    "1 of 2 items uploaded. The existing item Docs/budget.xlsx is in use and couldn't be moved to trash.",
   ),
 };
 export const IncompleteReplaceDark: Story = { ...IncompleteReplace, ...dark };

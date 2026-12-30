@@ -6,10 +6,10 @@ import {
   findTrashedById,
   insideTrashedFolderError,
   plainFileErrorReason,
-  readContent,
-  readContentOrTrashed,
+  readAction,
   readTrashedItem,
   requireHomePath,
+  runAction,
   TrashError,
   trashExpirySentence,
   type ContentReadResult,
@@ -205,9 +205,9 @@ async function readWithTrash(
   env: Readonly<Record<string, string | undefined>>,
 ): Promise<ContentReadWithTrash> {
   const nestRoot = await findNidoNestRoot(rootPath);
-  if (!nestRoot) return readContent(rootPath, inputPath);
-  const retention = (await cliSettings(env))["trash.retention"];
-  return readContentOrTrashed(rootPath, inputPath, { nestRoot, retention });
+  if (!nestRoot) return runAction(readAction, { path: inputPath }, { folder: rootPath });
+  const trashRetention = (await cliSettings(env))["trash.retention"];
+  return runAction(readAction, { path: inputPath }, { folder: rootPath, nestRoot, trashRetention });
 }
 
 export async function runContentReadCommand(

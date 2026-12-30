@@ -2,11 +2,12 @@ import { useProjects } from "@/api/content-queries";
 import { cn } from "@/lib/utils";
 import { ItemIcon } from "./ItemIcon";
 import { contentKind, hiddenReason, itemTitle } from "./item-labels";
+import { rememberedRows, useRememberRows } from "./list-shapes";
 import { LoadError } from "./LoadError";
 import { ItemSidebarEntry } from "./ItemSidebarEntry";
 import { RowButtons, useRowButtonsShown } from "./row-buttons/RowButtons";
 import { SidebarItemLabel } from "./SidebarItemLabel";
-import { SidebarRowsSkeleton } from "./SidebarRowsSkeleton";
+import { ITEM_ROWS, SidebarRowsSkeleton } from "./SidebarRowsSkeleton";
 import { useListUploadDrop } from "./upload/use-upload-drop";
 import { useShowHidden } from "./use-show-hidden";
 import { useWorkspace } from "./workspace-context";
@@ -32,8 +33,26 @@ export function SidebarProjects({
   const dropPath = drop.target?.path ?? null;
   const rowButtons = useRowButtonsShown();
 
+  const activeIndex = projects.data?.items.findIndex(({ path }) => path === activePath) ?? -1;
+  useRememberRows(
+    nest.id,
+    "projects",
+    projects.data?.items.map((project) => ({
+      ...ITEM_ROWS[0]!,
+      length: itemTitle(project).length,
+    })) ?? null,
+    activePath === null || activeIndex < 0 ? null : { key: activePath, index: activeIndex },
+  );
+
   if (projects.isPending) {
-    return <SidebarRowsSkeleton label="Loading projects" className="px-1.5" />;
+    return (
+      <SidebarRowsSkeleton
+        label="Loading projects"
+        rows={ITEM_ROWS}
+        {...rememberedRows(nest.id, "projects", activePath)}
+        className="px-1.5"
+      />
+    );
   }
   if (projects.isError) {
     return (

@@ -4,9 +4,11 @@ import {
   SETTING_TEXT,
 } from "@nido/core/setting-choices";
 import { useEffect, useRef, useState, type FormEvent } from "react";
-import { Button, Input, Skeleton } from "@nido/ui";
+import { Button, Input } from "@nido/ui";
+import { TextSkeleton } from "@/components/nido/TextSkeleton";
 import { useSettings } from "@/settings/settings-context";
 import type { PatternListSettingKey } from "./settings-categories";
+import { settingsListClass, SettingsListSkeleton } from "./ControlSkeletons";
 import { SettingsMessage } from "./SettingsMessage";
 import { SettingsRow } from "./SettingsRow";
 import { useSettingChoice } from "./use-setting-choice";
@@ -19,6 +21,9 @@ function addProblem(pattern: string, patterns: readonly string[]): string | null
   const problem = hidePatternProblem(pattern);
   return problem && `Unable to add "${pattern}": it ${problem}.`;
 }
+
+const rowClass =
+  "flex flex-wrap items-center justify-between gap-x-(--pattern-row-gap) py-(--settings-list-row-padding-y) pr-(--settings-list-row-padding-end) pl-(--settings-list-row-padding-start)";
 
 const sameList = (a: readonly string[], b: readonly string[]) =>
   a.length === b.length && a.every((pattern, index) => pattern === b[index]);
@@ -91,25 +96,27 @@ export function PatternListSetting({ settingKey }: { settingKey: PatternListSett
       </SettingsRow>
       <div className="space-y-2">
         {shown === undefined ? (
-          <div className="space-y-2">
-            <Skeleton className="h-(--control-height-sm) w-full" />
-            <Skeleton className="h-(--control-height-sm) w-full" />
-            <Skeleton className="h-(--control-height-sm) w-full" />
-          </div>
+          <SettingsListSkeleton
+            count={DEFAULT_HIDDEN_PATTERNS.length}
+            rowClassName={rowClass}
+            row={(index) => (
+              <>
+                <code className="nido-inline-code">
+                  <TextSkeleton length={DEFAULT_HIDDEN_PATTERNS[index]!.length} />
+                </code>
+                <Button variant="ghost" size="sm">
+                  Remove
+                </Button>
+              </>
+            )}
+          />
         ) : shown.length === 0 ? (
           <p className="nido-settings-description">No patterns.</p>
         ) : (
-          <ul
-            ref={listRef}
-            aria-labelledby={titleId}
-            className="rounded-card divide-y border-(length:--inset-border-width)"
-          >
+          <ul ref={listRef} aria-labelledby={titleId} className={settingsListClass}>
             {shown.map((pattern, index) => (
               // A hand-edited file may list a pattern twice.
-              <li
-                key={`${index}-${pattern}`}
-                className="flex flex-wrap items-center justify-between gap-x-(--pattern-row-gap) py-(--settings-list-row-padding-y) pr-(--settings-list-row-padding-end) pl-(--settings-list-row-padding-start)"
-              >
+              <li key={`${index}-${pattern}`} className={rowClass}>
                 <code className="nido-inline-code min-w-0 break-all">{pattern}</code>
                 <Button
                   variant="ghost"

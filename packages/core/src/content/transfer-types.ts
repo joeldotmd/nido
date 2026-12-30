@@ -170,6 +170,8 @@ export type ContentTransferExecutionResult =
       status: "interrupted";
       id: string;
       message: string;
+      /** The file system error code that stopped recovery, if available. */
+      systemCode?: string;
       recovery: "rolled-back" | "required";
       transactionPath: string | null;
       replaced?: TrashEntry;

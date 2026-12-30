@@ -81,7 +81,7 @@ export function StepRow({
     </>
   );
   const row =
-    "text-ui-sm text-muted-foreground flex min-h-7.5 min-w-0 items-center gap-2 max-sm:min-h-9";
+    "text-ui-sm text-muted-foreground flex min-h-(--chat-row-height) min-w-0 items-center gap-2 max-sm:min-h-(--control-height)";
   if (!onOpen || !mark) return <li className={row}>{parts}</li>;
   return (
     <li

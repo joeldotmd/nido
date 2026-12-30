@@ -69,7 +69,7 @@ export const Failing: Story = {
   parameters: { demoState: "error" },
   play: async ({ canvasElement }) => {
     await expect(await within(canvasElement).findByRole("alert")).toHaveTextContent(
-      "Unknown error.",
+      "The folder couldn't be loaded.",
     );
   },
 };

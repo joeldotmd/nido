@@ -93,7 +93,7 @@ export function ItemIcon({
   provider,
   expanded = false,
   active = false,
-  size = "text",
+  size = "file",
   className,
 }: ItemIconProps) {
   const iconProviders = useIconProviders();

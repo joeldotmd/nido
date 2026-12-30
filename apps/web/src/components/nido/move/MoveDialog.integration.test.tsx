@@ -293,7 +293,7 @@ describe("Move", () => {
       fireEvent.click(button(dialog, "Move"));
       const question = await screen.findByRole(
         "dialog",
-        { name: "File already exists" },
+        { name: "Name already taken" },
         { timeout: 3000 },
       );
       return { question, menuButton: opened.button };
@@ -304,7 +304,9 @@ describe("Move", () => {
       const runs = answerRuns();
       const { question } = await moveOntoTakenName();
       expect(screen.queryByRole("dialog", { name: "Move" })).toBeNull();
-      expect(question).toHaveTextContent("“notes.txt” already exists in resources.");
+      expect(question).toHaveTextContent(
+        "An item named “notes.txt” already exists in resources. Replace moves the existing item to trash.",
+      );
       expect(within(question).getByText("resources").tagName).toBe("CODE");
       expect(
         within(question)
@@ -322,7 +324,7 @@ describe("Move", () => {
       const { question, menuButton } = await moveOntoTakenName();
       fireEvent.click(button(question, "Cancel"));
       await waitFor(() =>
-        expect(screen.queryByRole("dialog", { name: "File already exists" })).toBeNull(),
+        expect(screen.queryByRole("dialog", { name: "Name already taken" })).toBeNull(),
       );
       await waitFor(() => expect(menuButton).toHaveFocus());
       await new Promise((resolve) => setTimeout(resolve, 300));

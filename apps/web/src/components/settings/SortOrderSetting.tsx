@@ -6,10 +6,11 @@ import {
   type SettingText,
 } from "@nido/core/setting-choices";
 import { useState } from "react";
-import { Skeleton, Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@nido/ui";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@nido/ui";
 import { useSettings } from "@/settings/settings-context";
 import type { SettingsSaveBlock } from "@/settings/settings-status";
 import type { SortOrderSettingKey } from "./settings-categories";
+import { SelectSkeleton } from "./ControlSkeletons";
 import { SettingsMessage } from "./SettingsMessage";
 import { SettingsRow } from "./SettingsRow";
 import { type SortOrderField, type SortOrderValue, withSortOrderField } from "./sort-order-edit";
@@ -92,7 +93,7 @@ function SortOrderRow({
       footer={shownError && <SettingsMessage id={errorId} error={shownError} />}
     >
       {value === undefined ? (
-        <Skeleton className="h-(--control-height) w-56" />
+        <SelectSkeleton className="min-w-56" />
       ) : (
         <Select value={value} disabled={block !== null} onValueChange={onChoose}>
           <SelectTrigger

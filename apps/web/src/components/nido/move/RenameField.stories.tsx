@@ -20,7 +20,7 @@ function conflict(code: string, message: string) {
   if (preview.state !== "blocked") throw new Error("Not a blocked preview.");
   const [found] = preview.conflicts;
   if (!found) throw new Error("No conflict.");
-  return conflictError(found, { ...renameNotes, rename: true }).message;
+  return conflictError(found, { ...renameNotes, rename: true, nestName: "Personal" }).message;
 }
 
 const meta = {
@@ -31,7 +31,7 @@ const meta = {
     docs: {
       description: {
         component:
-          "An item's name as a field, in place of the name where it's shown: in the sidebar, on a Contents card or row, or in the breadcrumb. It opens with the name before the extension selected. Enter, or clicking away, renames; Escape puts the old name back. A name Core refuses keeps the field open, with why under it. While Core checks the name, it can't be changed.",
+          "Rename opens where the name appears. The name before the extension starts selected. Press Enter or click elsewhere to save. Escape restores the old name. If the name is refused, the field stays open and explains why.",
       },
     },
   },
@@ -122,7 +122,7 @@ export const NameTaken: Story = {
     const field = within(context.canvasElement).getByRole("textbox", { name: "Name" });
     await expect(field).toHaveAttribute("aria-invalid", "true");
     await expect(field).toHaveAccessibleDescription(
-      "A file or folder named meeting-notes.txt already exists at this location. Choose a different name.",
+      /^An item named meeting-notes\.txt already exists in resources\/samples ?\. Choose a different name\.$/,
     );
   },
 };
@@ -162,7 +162,7 @@ export const NamedGit: Story = {
         path: "resources/samples/.git",
         protectedName: { name: ".git", ownName: true },
       },
-      { ...renameNotes, rename: true },
+      { ...renameNotes, rename: true, nestName: "Personal" },
     ).message,
   ),
   play: typed(".git"),
@@ -179,7 +179,7 @@ export const OtherConflictDark: Story = { ...OtherConflict, ...dark };
 const linkChanged = (path: string) =>
   conflictError(
     { code: "stale-links", reason: "links-changed", message: "", path },
-    { ...renameNotes, rename: true },
+    { ...renameNotes, rename: true, nestName: "Personal" },
   );
 
 /** One line per file that changed. */
@@ -199,7 +199,7 @@ export const TookTooLong: Story = {
 export const TookTooLongDark: Story = { ...TookTooLong, ...dark };
 
 export const Failed: Story = {
-  ...withError(failedError({ code: "internal", message: "The disk is read-only." }).message),
+  ...withError(failedError({ code: "internal", message: "The disk is read-only." }, true).message),
   play: typed("meeting-notes.txt"),
 };
 export const FailedDark: Story = { ...Failed, ...dark };

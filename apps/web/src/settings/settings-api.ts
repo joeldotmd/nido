@@ -3,7 +3,7 @@ import type { IconRoleId, IconRoleSource } from "@nido/core/icon-roles";
 import { ApiError, apiSend } from "@/api/api-client";
 
 const SETTINGS_URL = "/v1/settings";
-const UNREACHABLE = "Unable to connect to the server. Nothing was saved.";
+const UNREACHABLE = "The server couldn’t be reached. Your change may not have been saved.";
 
 // The new values come back through the settings stream, so the answer isn't read.
 const ignoreAnswer = (_answer: unknown): _answer is unknown => true;
@@ -14,7 +14,7 @@ export class SettingsSaveError extends Error {
 }
 
 // A failure that the API didn't explain.
-const FAILURE_MESSAGE = "Unable to save the setting. Nothing was saved.";
+const FAILURE_MESSAGE = "Your change may not have been saved.";
 
 /**
  * What to say when a save failed: the reason the `SettingsSaveError` carries, or `fallback` when
@@ -68,10 +68,12 @@ async function sendEdit(edit: object): Promise<void> {
     await apiSend("PATCH", SETTINGS_URL, { ...edit, client: "web" }, ignoreAnswer);
   } catch (error) {
     if (!(error instanceof ApiError)) throw error;
-    if (error.details?.message) throw new SettingsSaveError(error.details.message);
+    if (error.details?.message) throw new SettingsSaveError(error.message);
     if (error.kind === "unreachable") throw new SettingsSaveError(UNREACHABLE);
     throw new SettingsSaveError(
-      `The Nido API refused the change (HTTP ${error.status}). Nothing was saved.`,
+      error.kind === "server"
+        ? "The server couldn't confirm the change. Check the setting before trying again."
+        : "The server refused the change.",
     );
   }
 }

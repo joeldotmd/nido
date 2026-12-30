@@ -94,8 +94,9 @@ Use the **Controls** panel to try \`icon\`, \`size\` and \`active\`. Use the glo
     },
     size: {
       control: "select",
-      options: ["default", "text", ...sizes],
-      description: "Default = 1.125rem; text = 1.4em; numbers = px.",
+      options: ["default", "text", "activity-bar", "top-row", "file", "tree-arrow", ...sizes],
+      description:
+        "Use `default` for 1.125rem or `text` for 1.4em. The other four names follow Appearance → Icons. A number sets the size in pixels.",
     },
     active: {
       control: "boolean",

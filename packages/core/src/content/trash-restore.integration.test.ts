@@ -248,6 +248,7 @@ describe("restoreFromTrash", () => {
     expect(error.message).toBe(
       "Unable to restore `inbox/budget.xlsx`: every “(restored)” name is taken.",
     );
+    expect(error.refusal?.restoredPath).toBe("inbox/budget (restored).xlsx");
     expect(await listedIds()).toEqual([entry.id]);
   });
 
@@ -627,6 +628,11 @@ describe("restoreFromTrash, stops and stale state", () => {
     expect(unmapped.message).toBe(
       "Unable to restore `inbox/budget.xlsx`: the file system returned `ENOSPC`.",
     );
+    expect(unmapped.refusal).toEqual({
+      action: "restore",
+      path: "inbox/budget.xlsx",
+      systemCode: "ENOSPC",
+    });
     expect(await listedIds()).toEqual([entry.id]);
   });
 

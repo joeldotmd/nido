@@ -13,7 +13,7 @@ import { readNestCatalog, summarizeCatalogEntries } from "./catalog-items.js";
 import { refreshNestCatalog } from "./catalog.js";
 import type { TrashRetention } from "../settings/setting-choices.js";
 import { claimChange } from "./change-runner.js";
-import type { TrashListItem } from "./content-contract.js";
+import type { TrashListItem, TrashRefusal } from "./content-contract.js";
 import { findItemByPath } from "./item-lookup.js";
 import { ProtectedContentPathError, resolveSafeContentMutationTarget } from "./mutation-safety.js";
 import { listTransferTransactionIds, peekTransferTransaction } from "./transfer-state.js";
@@ -33,7 +33,7 @@ import {
 } from "./trash-state.js";
 import { isShownInTrash, type TrashShow } from "./trash-shows.js";
 import { trashExpiresAt } from "./trash-text.js";
-import { TrashError, type TrashEntry } from "./trash-types.js";
+import { TrashError, type TrashEntry, type TrashErrorCode } from "./trash-types.js";
 import { ContentInspectError } from "./types.js";
 import { uploadPlacesInUse } from "./upload-journal.js";
 import { listedPath } from "../filesystem/listed-name.js";
@@ -69,6 +69,17 @@ const ENTRY_ID_ATTEMPTS = 5;
 
 const cannot = (path: string, reason: string) => `Unable to move \`${path}\` to trash: ${reason}.`;
 
+/**
+ * Keep Core’s message and include the path and failure details for clients reporting a move to
+ * trash.
+ */
+const refused = (
+  code: TrashErrorCode,
+  path: string,
+  reason: string,
+  details: Pick<TrashRefusal, "reason" | "systemCode"> = {},
+) => new TrashError(code, cannot(path, reason), null, { action: "trash", path, ...details });
+
 /** What follows every "this Nest's trash folder is damaged." */
 export const TRASH_DAMAGED_FIX =
   " To fix it, remove the file or link at `.nido/trash` in this Nest.";
@@ -76,23 +87,17 @@ export const TRASH_DAMAGED_FIX =
 /** The error for a file system error while the item moves. */
 function moveFailure(path: string, error: unknown): TrashError {
   const code = fileErrorCode(error);
-  if (code === "ENOENT")
-    return new TrashError("not-found", cannot(path, "it was moved or deleted"));
-  if (code === "EXDEV") return new TrashError("other-drive", cannot(path, "it's on another drive"));
+  const details = { systemCode: code };
+  if (code === "ENOENT") return refused("not-found", path, "it was moved or deleted", details);
+  if (code === "EXDEV") return refused("other-drive", path, "it's on another drive", details);
   // Something holds the item open, such as another app on Windows: not a permission the user lacks.
   if (code === "EBUSY") {
-    return new TrashError("not-permitted", cannot(path, "it is being used by another app"));
+    return refused("not-permitted", path, "it is being used by another app", details);
   }
   if (code === "EACCES" || code === "EPERM") {
-    return new TrashError(
-      "not-permitted",
-      cannot(path, "you don't have the necessary permissions"),
-    );
+    return refused("not-permitted", path, "you don't have the necessary permissions", details);
   }
-  return new TrashError(
-    "failed",
-    cannot(path, failureReason(error, "Nido couldn't move it to trash")),
-  );
+  return refused("failed", path, failureReason(error, "Nido couldn't move it to trash"), details);
 }
 
 /**
@@ -109,11 +114,22 @@ export function failureReason(error: unknown, step: string): string {
 /** The error for a file system error while the trash is made ready, where ENOENT isn't the item's. */
 function trashFailure(path: string, error: unknown): TrashError {
   return fileErrorCode(error) === "ENOENT" || fileErrorCode(error) === undefined
-    ? new TrashError(
-        "failed",
-        cannot(path, failureReason(error, "Nido couldn't prepare the trash folder")),
-      )
+    ? refused("failed", path, failureReason(error, "Nido couldn't prepare the trash folder"), {
+        reason: "trash-folder",
+        systemCode: fileErrorCode(error),
+      })
     : moveFailure(path, error);
+}
+
+/** Map the path check to the reason code that corresponds to `pathChainReason`. */
+export function pathChainRefusal(issue: PathChainIssue): TrashRefusal["reason"] {
+  if (issue.kind === "root-ancestor-symlink" || issue.kind === "root-symlink") {
+    return "nest-symlink";
+  }
+  if (issue.kind === "root-ancestor-not-directory" || issue.kind === "root-not-directory") {
+    return "nest-not-a-folder";
+  }
+  return issue.kind === "symlink" ? "symlink" : "not-a-folder";
 }
 
 /** Why a path chain issue stops a move to trash. */
@@ -142,12 +158,20 @@ async function unsafePathError(
   try {
     relativePath = resolvePathWithinRoot(nestRoot, inputPath).relativePath;
   } catch {
-    return new ContentInspectError("outside-root", cannot(typedPath, "it's outside this Nest"));
+    return new ContentInspectError("outside-root", cannot(typedPath, "it's outside this Nest"), {
+      action: "trash",
+      path: typedPath,
+      reason: "outside-nest",
+    });
   }
   const parent = relativePath === "." ? "." : posix.dirname(relativePath);
   const issue = await inspectPathChain(fs, resolve(nestRoot), parent);
   const reason = issue ? pathChainReason(issue) : "part of the path isn't a folder";
-  return new ContentInspectError("outside-root", cannot(relativePath, reason));
+  return new ContentInspectError("outside-root", cannot(relativePath, reason), {
+    action: "trash",
+    path: relativePath,
+    reason: issue ? pathChainRefusal(issue) : "not-a-folder",
+  });
 }
 
 /** Whether one of the two paths is the other or inside it. */
@@ -253,34 +277,45 @@ export async function moveToTrash(
   });
   let path = typedPath;
   if (path === ".") {
-    throw new TrashError("nest-top", "Unable to move a Nest to trash. Delete the Nest instead.");
+    throw new TrashError(
+      "nest-top",
+      "Unable to move a Nest to trash. Delete the Nest instead.",
+      null,
+      { action: "trash", path },
+    );
   }
   // A file where a folder above the item should be makes the item look missing; the folder above
   // tells the two apart.
   const underFile = () =>
-    new ContentInspectError("outside-root", cannot(path, "part of the path isn't a folder"));
+    new ContentInspectError("outside-root", cannot(path, "part of the path isn't a folder"), {
+      action: "trash",
+      path,
+      reason: "not-a-folder",
+    });
   const found = await fs.stat(absolutePath).catch((error: unknown) => {
     throw moveFailure(path, error);
   });
   if (!found) {
     const folder = await fs.stat(dirname(absolutePath)).catch(() => null);
     if (folder && folder.kind !== "directory") throw underFile();
-    throw new TrashError("not-found", cannot(path, "it was moved or deleted"));
+    throw refused("not-found", path, "it was moved or deleted");
   }
   // Record the full path as listed so Replace can invalidate the old row even if a parent folder’s
   // name differs in case.
   path = await listedPath(fs, nestRoot, path);
   if (await isInUse(nestRoot, absolutePath, now(), options.uploadJournal)) {
-    throw new TrashError("busy", cannot(path, "it is being used by another move or upload"));
+    throw refused("busy", path, "it is being used by another move or upload");
   }
 
   if ((await fs.stat(join(nestRoot, ".nido")))?.kind !== "directory") {
-    throw new TrashError("no-nido-folder", cannot(path, "the Nest has no `.nido` folder"));
+    throw refused("no-nido-folder", path, "the Nest has no `.nido` folder");
   }
   if ((await trashFolderState(fs, nestRoot)) === "damaged") {
     throw new TrashError(
       "trash-damaged",
       `${cannot(path, "this Nest's trash folder is damaged")}${TRASH_DAMAGED_FIX}`,
+      null,
+      { action: "trash", path },
     );
   }
   const trashFolder = await ensureTrashFolder(fs, nestRoot).catch((error: unknown) => {
@@ -386,6 +421,8 @@ export async function listTrash(
     throw new TrashError(
       "trash-damaged",
       `Unable to list trash: this Nest's trash folder is damaged.${TRASH_DAMAGED_FIX}`,
+      null,
+      { action: "list", path: null },
     );
   }
   const rows = await readTrashRows(fs, join(nestRoot, TRASH_RELATIVE_DIR));

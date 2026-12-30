@@ -1,4 +1,4 @@
-import { listPagesByFolder, nestDisplayName, pageFolders, readNestCatalog } from "@nido/core";
+import { nestDisplayName, pagesAction, runAction } from "@nido/core";
 import { requireNestRoot } from "./content-catalog.js";
 import {
   contentView,
@@ -27,13 +27,17 @@ export async function runPagesCommand(deps: PagesCommandDeps): Promise<boolean> 
   try {
     const nestRoot = await requireNestRoot(deps.rootPath);
     const view = await deps.view?.(nestRoot);
-    const catalog = await readNestCatalog(nestRoot);
-    const groups = await listPagesByFolder(nestRoot, {
-      catalog,
-      ...(view && { hidden: view.hidden, sortOrder: view.pagesSortOrder }),
-      ...(deps.pagesOnly && { pagesOnly: await pageFolders(nestRoot, catalog) }),
-      nestName: await nestDisplayName({ rootPath: nestRoot }),
-    });
+    const groups = await runAction(
+      pagesAction,
+      { pagesOnly: deps.pagesOnly },
+      {
+        folder: deps.rootPath,
+        nestRoot,
+        nestName: await nestDisplayName({ rootPath: nestRoot }),
+        hidden: view?.hidden,
+        pagesSortOrder: view?.pagesSortOrder,
+      },
+    );
     for (const line of formatPageGroups(groups, deps.iconMode)) deps.print(line);
     return true;
   } catch (error) {

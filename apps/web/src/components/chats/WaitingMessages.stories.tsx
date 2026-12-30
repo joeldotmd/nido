@@ -176,11 +176,11 @@ export const UndoSend: Story = {
 /** Only the first message shows a connection error. You can try Undo send again. */
 export const UndoNotSent: Story = {
   args: {
-    undos: new Map([[messages[0]!.key, { failure: "Unable to connect to the server." }]]),
+    undos: new Map([[messages[0]!.key, { failure: "The server couldn’t be reached." }]]),
   },
   play: async ({ canvasElement }) => {
     await expect(within(bubble(canvasElement)).getByRole("alert").textContent).toBe(
-      "Unable to connect to the server.",
+      "The server couldn’t be reached.",
     );
     await expect(within(bubble(canvasElement, 1)).queryByRole("alert")).toBeNull();
   },

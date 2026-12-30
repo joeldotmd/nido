@@ -11,6 +11,7 @@ import {
 import type { NidoSettings } from "@nido/core/settings-contract";
 import { Label, Skeleton, Checkbox } from "@nido/ui";
 import { useSettings } from "@/settings/settings-context";
+import { notReady } from "./ControlSkeletons";
 import { SettingsMessage } from "./SettingsMessage";
 import { SettingsRow } from "./SettingsRow";
 import { useSettingChoice } from "./use-setting-choice";
@@ -68,41 +69,38 @@ export function PreviewControlsSetting() {
       }
       footer={shownError && <SettingsMessage id={errorId} error={shownError} />}
     >
-      {shown === undefined ? (
-        <Skeleton className="h-32 w-80" />
-      ) : (
-        <div
-          role="group"
-          aria-labelledby={titleId}
-          aria-describedby={`${describedBy} ${noteId}`}
-          className="flex flex-wrap gap-x-10 gap-y-4"
-        >
-          {PREVIEW_CONTROL_TYPES.map((type) => {
-            const { required, optional } = PREVIEW_CONTROLS_CHECKLISTS[type];
-            const shownIds: readonly string[] = shown[type];
-            return (
-              <fieldset key={type} className="min-w-40 space-y-2">
-                <legend className="nido-settings-row-title mb-2">
-                  {PREVIEW_CONTROL_TYPE_LABELS[type]}
-                </legend>
-                {required.map((label) => (
-                  <ChecklistItem key={label} id={`${id}-${type}-${label}`} label={label} checked />
-                ))}
-                {optional.map(({ value, label }) => (
-                  <ChecklistItem
-                    key={value}
-                    id={`${id}-${type}-${value}`}
-                    label={label}
-                    checked={shownIds.includes(value)}
-                    onCheckedChange={(checked) => toggle(shown, type, value, checked)}
-                    disabled={block !== null}
-                  />
-                ))}
-              </fieldset>
-            );
-          })}
-        </div>
-      )}
+      <div
+        {...(shown === undefined ? notReady : {})}
+        role="group"
+        aria-labelledby={titleId}
+        aria-describedby={`${describedBy} ${noteId}`}
+        className="flex flex-wrap gap-x-10 gap-y-4"
+      >
+        {PREVIEW_CONTROL_TYPES.map((type) => {
+          const { required, optional } = PREVIEW_CONTROLS_CHECKLISTS[type];
+          const shownIds: readonly string[] | undefined = shown?.[type];
+          return (
+            <fieldset key={type} className="min-w-40 space-y-2">
+              <legend className="nido-settings-row-title mb-2">
+                {PREVIEW_CONTROL_TYPE_LABELS[type]}
+              </legend>
+              {required.map((label) => (
+                <ChecklistItem key={label} id={`${id}-${type}-${label}`} label={label} checked />
+              ))}
+              {optional.map(({ value, label }) => (
+                <ChecklistItem
+                  key={value}
+                  id={`${id}-${type}-${value}`}
+                  label={label}
+                  checked={shownIds?.includes(value)}
+                  onCheckedChange={(checked) => shown && toggle(shown, type, value, checked)}
+                  disabled={block !== null}
+                />
+              ))}
+            </fieldset>
+          );
+        })}
+      </div>
     </SettingsRow>
   );
 }
@@ -117,18 +115,26 @@ function ChecklistItem({
 }: {
   id: string;
   label: string;
-  checked: boolean;
+  /**
+   * Until the first settings snapshot arrives, `undefined` shows a placeholder. A value of `false`
+   * shows an unchecked box.
+   */
+  checked: boolean | undefined;
   onCheckedChange?: (checked: boolean) => void;
   disabled?: boolean;
 }) {
   return (
     <div className="flex items-center gap-2">
-      <Checkbox
-        id={id}
-        checked={checked}
-        disabled={disabled || !onCheckedChange}
-        onCheckedChange={(state) => onCheckedChange?.(state === true)}
-      />
+      {checked === undefined ? (
+        <Skeleton className="rounded-checkbox size-(--check-size) shrink-0" />
+      ) : (
+        <Checkbox
+          id={id}
+          checked={checked}
+          disabled={disabled || !onCheckedChange}
+          onCheckedChange={(state) => onCheckedChange?.(state === true)}
+        />
+      )}
       <Label htmlFor={id} className="font-normal">
         {label}
       </Label>

@@ -195,7 +195,7 @@ export const NameTakenDialog: Story = {
   play: async () => {
     const dialog = within(await within(document.body).findByRole("dialog", undefined, loaded));
     const title = dialog.getByRole("heading", { name: "File already exists" });
-    const line = dialog.getByText(/already exists here/);
+    const line = dialog.getByText(/already exists in/);
     await expect(
       reversed({
         "Message must be no larger than the “File already exists” title": {
@@ -204,7 +204,7 @@ export const NameTakenDialog: Story = {
         },
         "“Apply to all” label must be no larger than the message": {
           above: line,
-          below: dialog.getByText("Apply to all 3"),
+          below: dialog.getByText("Apply to all 3 when possible"),
         },
       }),
     ).toEqual([]);

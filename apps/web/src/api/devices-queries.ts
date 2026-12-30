@@ -41,7 +41,7 @@ const isAnything = (_value: unknown): _value is unknown => true;
 
 export const deviceErrorReason = (error: unknown): string =>
   error instanceof ApiError && error.kind === "unreachable"
-    ? "Unable to connect to the server."
+    ? "The server couldn’t be reached."
     : "Unknown error.";
 
 export function useDevices() {
