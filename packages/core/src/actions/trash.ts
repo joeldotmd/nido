@@ -18,11 +18,11 @@ export const TRASH_ACTIONS = [
   // Replace also needs `trash add` because it sends the existing item to the trash.
   // The list gives the most an action may need. A permission check must determine
   // whether the request actually replaces an item.
-  { name: "trash add", ...TRASHES },
+  { name: "trash add", ...TRASHES, turn: "alone" },
   // The Nest stores trashed items in `.nido`.
   { name: "trash list", ...TRASHES, rights: ["read", "delete"], runsIn: "main", changes: false },
   { name: "trash show", ...TRASHES, rights: ["read", "delete"], runsIn: "main", changes: false },
-  { name: "trash restore", ...TRASHES, rights: ["create"] },
+  { name: "trash restore", ...TRASHES, rights: ["create"], turn: "alone" },
   { name: "delete preview", ...TRASHES, feature: "delete", changes: false },
   { name: "delete", ...DELETES },
   { name: "trash delete", ...DELETES, runsIn: "main" },

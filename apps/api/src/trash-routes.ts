@@ -6,20 +6,24 @@ import {
   emptyTrash,
   ifNameTaken,
   listTrash,
-  moveToTrash,
   readTrashedItem,
-  restoreTrashEntry,
+  runAction,
   TRASH_SHOWS,
+  trashAddAction,
   TrashError,
+  trashRestoreAction,
+  type ActionTurn,
   type ContentReadWithTrash,
   type DeleteItemResult,
   type DeletePreview,
   type RecordedTrashRestore,
+  type RegisteredNest,
   type TrashEntry,
   type TrashListItem,
   type TrashShow,
 } from "@nido/core";
-import type { FastifyInstance } from "fastify";
+import type { FastifyInstance, FastifyReply } from "fastify";
+import { takeTurn } from "./action-turn.js";
 import { errorReply } from "./error-reply.js";
 import type { KeptIdMaps } from "./kept-id-maps.js";
 import { NestQueue } from "./nest-queue.js";
@@ -158,6 +162,44 @@ export async function registerTrashRoutes(
 ): Promise<void> {
   const { homePath, idMaps, moves = new NestQueue(), counts = new PathLog() } = options;
 
+  const nestFolder = ({ rootPath }: RegisteredNest) => ({ folder: rootPath, nestRoot: rootPath });
+
+  async function counted<Answer>(
+    nest: RegisteredNest,
+    reply: FastifyReply,
+    task: () => Promise<Answer>,
+    hooks: Parameters<typeof counts.during<Answer>>[2],
+  ): Promise<Answer> {
+    const { value, label } = await counts.during(nest.id, task, hooks);
+    reply.header(MOVE_COUNT_HEADER, label);
+    return value;
+  }
+
+  /**
+   * Follow the item until its turn to move to trash or be deleted permanently.
+   * Deletion can stop partway, so require a fresh reading unless we know nothing changed.
+   */
+  const leaving = (
+    nest: RegisteredNest,
+    { path, seen }: PathQuery & SeenQuery,
+    reply: FastifyReply,
+  ) => {
+    const follow = () => counts.follow(nest.id, path, seen);
+    return {
+      currentPath: follow,
+      inTurn: <Answer>(turn: ActionTurn, task: () => Promise<Answer>) =>
+        takeTurn(moves, nest.id, turn, async () => {
+          const from = follow();
+          return counted(nest, reply, task, {
+            // The item and what it held have left the Nest: drop what's kept about them.
+            after: () => idMaps.forget(nest.id),
+            changes: () => [{ kind: "gone", paths: [from] }],
+            failed: unsureUnlessNothing(from),
+          });
+        }),
+    };
+  };
+
   app.post<{ Params: NestParams; Body: PathQuery & SeenQuery }>(
     "/v1/nests/:nestId/trash",
     {
@@ -169,24 +211,11 @@ export async function registerTrashRoutes(
         request.params.nestId,
         reply,
         async (nest): Promise<{ status: "trashed"; nestId: string; entry: TrashEntry }> => {
-          const { value: entry, label } = await moves.run(
-            nest.id,
-            () => {
-              const path = counts.follow(nest.id, request.body.path, request.body.seen);
-              return counts.during(
-                nest.id,
-                () => moveToTrash(nest.rootPath, path, { ...askedBy(request) }),
-                {
-                  // The item and what it held have left the Nest: drop what's kept about them.
-                  after: () => idMaps.forget(nest.id),
-                  changes: () => [{ kind: "gone", paths: [path] }],
-                  failed: unsureUnlessNothing(path),
-                },
-              );
-            },
-            hintFor(counts, nest.id, request.body.path, request.body.seen),
+          const entry = await runAction(
+            trashAddAction,
+            { path: request.body.path },
+            { ...askedBy(request), ...nestFolder(nest), ...leaving(nest, request.body, reply) },
           );
-          reply.header(MOVE_COUNT_HEADER, label);
           return { status: "trashed", nestId: nest.id, entry };
         },
       ),
@@ -244,43 +273,41 @@ export async function registerTrashRoutes(
         request.params.nestId,
         reply,
         async (nest): Promise<{ status: "restored"; nestId: string } & RecordedTrashRestore> => {
-          // Without a choice, the Duplicate names setting decides.
-          const ifTaken = ifNameTaken(request.body.ifTaken, await readDuplicateNames(homePath));
-          const { value: result, label } = await moves.run(
-            nest.id,
-            () =>
-              counts.during(
-                nest.id,
-                () =>
-                  restoreTrashEntry(nest.rootPath, request.params.entryId, {
-                    ...askedBy(request),
-                    ifTaken,
+          const { ifTaken } = request.body;
+          const duplicateNames = await readDuplicateNames(homePath);
+          const result = await runAction(
+            trashRestoreAction,
+            { entryId: request.params.entryId, ifTaken },
+            {
+              ...askedBy(request),
+              ...nestFolder(nest),
+              duplicateNames,
+              inTurn: (turn, task) =>
+                takeTurn(moves, nest.id, turn, () =>
+                  counted(nest, reply, task, {
+                    // The item and what it holds are back, and a replaced item has left. A restore
+                    // that fails after Replace has still moved the other item to trash, so forget
+                    // then too.
+                    after: () => idMaps.forget(nest.id),
+                    // Mark only the replaced item as gone. Use its original path because the
+                    // restored name can differ in case.
+                    changes: (restored) =>
+                      restored.replaced ? [{ kind: "gone", paths: [restored.replaced.path] }] : [],
+                    // If a failed restore identifies the item it sent to the trash, mark that path
+                    // as gone. If Replace may have displaced an unknown item, require fresh
+                    // readings throughout the Nest.
+                    failed: (error) => {
+                      if (error instanceof TrashError && error.replaced !== null) {
+                        return [{ kind: "gone", paths: [error.replaced] }];
+                      }
+                      return ifNameTaken(ifTaken, duplicateNames) === "replace"
+                        ? unsureUnlessNothing(".")(error)
+                        : [];
+                    },
                   }),
-                {
-                  // The item and what it holds are back, and a replaced item has left. A restore
-                  // that fails after Replace has still moved the other item to trash, so forget
-                  // then too.
-                  after: () => idMaps.forget(nest.id),
-                  // Mark only the replaced item as gone. Use its original path because the restored
-                  // name can differ in case.
-                  changes: (restored) =>
-                    restored.replaced ? [{ kind: "gone", paths: [restored.replaced.path] }] : [],
-                  // If a failed restore identifies the item it sent to the trash, mark that path as
-                  // gone. If Replace may have displaced an unknown item, require fresh readings
-                  // throughout the Nest.
-                  failed: (error) => {
-                    if (error instanceof TrashError && error.replaced !== null) {
-                      return [{ kind: "gone", paths: [error.replaced] }];
-                    }
-                    return ifTaken === "replace" ? unsureUnlessNothing(".")(error) : [];
-                  },
-                },
-              ),
-            // Only a restore that replaces an existing item can displace an upload folder. Other
-            // restores can proceed while files arrive.
-            ifTaken === "replace" ? undefined : [],
+                ),
+            },
           );
-          reply.header(MOVE_COUNT_HEADER, label);
           return { status: "restored", nestId: nest.id, ...result };
         },
       ),

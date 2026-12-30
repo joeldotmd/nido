@@ -42,8 +42,12 @@ export type ActionContext = {
 
 export type NestActionContext = ActionContext & { nestRoot: string };
 
-/** Call `paths` on every queue scan. It returns paths relative to the context's `folder`. */
-export type ActionTurn = { kind: "together" } | { kind: "alone"; paths: () => readonly string[] };
+/**
+ * Call `paths` on every queue scan. Paths are relative to the context's `folder`.
+ * Wait for all uploads if it returns `undefined`. An empty list means no uploads need to finish.
+ */
+export type ActionTurn =
+  { kind: "together" } | { kind: "alone"; paths: () => readonly string[] | undefined };
 
 export type WritingContext<Answer> = ActionContext & {
   /** When the turn starts, run `task` once and return its result. */

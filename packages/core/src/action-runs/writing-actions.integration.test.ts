@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
-import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { z } from "zod";
@@ -12,8 +12,9 @@ import {
   createProjectAction,
   pageFromFileAction,
 } from "./create-actions.js";
-import { runAction, type Action } from "./define-action.js";
+import { ActionInputError, runAction, type Action } from "./define-action.js";
 import { renameAction } from "./rename-action.js";
+import { trashAddAction, trashRestoreAction } from "./trash-actions.js";
 
 let folder = "";
 
@@ -95,5 +96,43 @@ describe("renaming", () => {
     const { result, turn } = await answer(renameAction, { path: "draft", title: "Final" });
     expect(result).toMatchObject({ path: "final-2", moved: true });
     expect(turn.kind === "alone" && turn.paths()).toEqual(["draft", "final-2"]);
+  });
+});
+
+describe("moving items to trash and restoring them", () => {
+  const pathsOf = (turn: ActionTurn) => turn.kind === "alone" && turn.paths();
+
+  test("takes an exclusive turn to trash an item and restores it without waiting for uploads", async () => {
+    await mkdir(join(folder, "box"));
+    await writeFile(join(folder, "box/a.txt"), "first");
+    const { result: entry, turn } = await answer(trashAddAction, { path: "box/a.txt" });
+    expect(entry).toMatchObject({ path: "box/a.txt", authority: "local-cli" });
+    expect(pathsOf(turn)).toEqual(["box/a.txt"]);
+
+    const back = await answer(trashRestoreAction, { entryId: entry.id });
+    expect(back.result).toMatchObject({ path: "box/a.txt", beside: false, replaced: null });
+    expect(pathsOf(back.turn)).toEqual([]);
+  });
+
+  test("waits for all uploads before restoring an item with Replace", async () => {
+    await answer(trashAddAction, { path: "box/a.txt" });
+    await writeFile(join(folder, "box/a.txt"), "second");
+    const { result, turn } = await answer(trashRestoreAction, {
+      path: "box/a.txt",
+      ifTaken: "replace",
+    });
+    expect(result.replaced).toMatchObject({ path: "box/a.txt" });
+    expect(await readFile(join(folder, "box/a.txt"), "utf8")).toBe("first");
+    expect(turn.kind).toBe("alone");
+    expect(pathsOf(turn)).toBeUndefined();
+  });
+
+  test("rejects a restore with both an entry ID and a path or with neither", async () => {
+    const before = await readdir(join(folder, "box"));
+    for (const input of [{}, { entryId: "e", path: "box/a.txt" }]) {
+      const refused = await answer(trashRestoreAction, input).catch((error: unknown) => error);
+      expect(refused).toBeInstanceOf(ActionInputError);
+    }
+    expect(await readdir(join(folder, "box"))).toEqual(before);
   });
 });

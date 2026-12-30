@@ -9,7 +9,8 @@ import { defineAction, type Action } from "./define-action.js";
  *
  * For an `alone` turn, supply `paths` to list the paths the action moves or creates relative to
  * the context's `folder`. The queue rechecks them while the action waits. Once the task starts,
- * the list stays fixed so creating a folder can't change it.
+ * the list stays fixed so creating a folder can't change it. If the action can't know its paths
+ * beforehand, return `undefined` to wait for all uploads.
  */
 export function defineWritingAction<
   Input extends z.ZodType,
@@ -19,7 +20,7 @@ export function defineWritingAction<
   facts: ActionFacts,
   schemas: { input: Input; output: Output },
   run: Action<Input, Output, Context>["run"],
-  paths?: (input: z.output<Input>, context: Context) => readonly string[],
+  paths?: (input: z.output<Input>, context: Context) => readonly string[] | undefined,
 ): Action<Input, Output, Context> {
   if (!facts.turn || (facts.turn === "alone") !== (paths !== undefined)) {
     throw new Error(
@@ -40,10 +41,13 @@ export function defineWritingAction<
         return [];
       }
     };
-    let started: readonly string[] | null = null;
-    return context.inTurn({ kind: "alone", paths: () => started ?? pathsNow() }, () => {
-      started = pathsNow();
-      return run(input, context);
-    });
+    let started: { paths: readonly string[] | undefined } | null = null;
+    return context.inTurn(
+      { kind: "alone", paths: () => (started ? started.paths : pathsNow()) },
+      () => {
+        started = { paths: pathsNow() };
+        return run(input, context);
+      },
+    );
   });
 }
