@@ -1,4 +1,5 @@
 import { devNull } from "node:os";
+import { isGitVersionAtLeast } from "./git-program.js";
 
 /**
  * Options for every Git command Nido runs. Another account may be able to write the repository, and
@@ -107,4 +108,13 @@ export function isolatedGitConfigArgs(gitDir?: string): string[] {
   ];
   if (gitDir) settings.push(`safe.directory=${gitDir.replaceAll("\\", "/")}`);
   return [...SAFE_GIT_CONFIG_ARGS, ...settings.flatMap((setting) => ["-c", setting])];
+}
+
+/**
+ * By default, Git can move a branch before its objects reach disk. Git 2.36 and later can
+ * sync loose objects in batches and sync branch updates. Older versions only sync objects.
+ */
+export function syncedGitConfigArgs(version: string): string[] {
+  if (!isGitVersionAtLeast(version, "2.36.0")) return ["-c", "core.fsyncObjectFiles=true"];
+  return ["-c", "core.fsync=loose-object,reference", "-c", "core.fsyncMethod=batch"];
 }

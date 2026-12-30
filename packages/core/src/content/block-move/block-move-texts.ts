@@ -1,6 +1,7 @@
 /**
- * The text an undo of a block move needs. It's outside `.nido/audit/`, ignored by Git, readable
- * only by the owner, and deleted after a week.
+ * Store page text outside `.nido/audit/` in files that Git ignores and only the owner can read.
+ * Clear the text before permanent deletion. Otherwise, remove it after seven days unless an
+ * unfinished undo still needs it.
  */
 
 import { readdir, rm } from "node:fs/promises";
@@ -34,9 +35,13 @@ export type ChangedPage = z.infer<typeof ChangedPageSchema>;
 const TextsSchema = z.object({
   schema: z.literal("nido.block-move-texts.v1"),
   pages: z.array(ChangedPageSchema),
+  /** The recorded path of the page that triggered cleanup. */
+  deletedPage: z.string().min(1).nullable().default(null),
 });
+type Texts = z.infer<typeof TextsSchema>;
 
-const folderOf = (nestRoot: string) => join(nestRoot, ...BLOCK_MOVE_TEXTS_RELATIVE_DIR.split("/"));
+export const blockMoveTextsFolder = (nestRoot: string) =>
+  join(nestRoot, ...BLOCK_MOVE_TEXTS_RELATIVE_DIR.split("/"));
 
 /** Saves the texts and gives the ID the move's record gets. Expired texts are deleted too. */
 export async function writeBlockMoveTexts(
@@ -45,42 +50,48 @@ export async function writeBlockMoveTexts(
   now: Date,
 ): Promise<string> {
   const id = createId();
+  await saveTexts(nestRoot, id, { schema: "nido.block-move-texts.v1", pages, deletedPage: null });
+  await deleteExpiredBlockMoveTexts(nestRoot, now).catch(() => undefined);
+  return id;
+}
+
+async function saveTexts(nestRoot: string, id: string, texts: Texts): Promise<void> {
   const folder = await ensureUntrackedDirectory(
     nodeFileSystem,
     nestRoot,
     BLOCK_MOVE_TEXTS_RELATIVE_DIR,
   );
-  const texts: z.infer<typeof TextsSchema> = { schema: "nido.block-move-texts.v1", pages };
   await writeTextAtomic(nodeFileSystem, join(folder, `${id}.json`), `${JSON.stringify(texts)}\n`, {
     tempMode: 0o600,
   });
-  await deleteExpiredBlockMoveTexts(nestRoot, now).catch(() => undefined);
-  return id;
 }
 
+/** Replace all saved text for the move with the affected page's recorded path. */
+export const clearBlockMoveTexts = (nestRoot: string, id: string, deletedPage: string) =>
+  saveTexts(nestRoot, id, { schema: "nido.block-move-texts.v1", pages: [], deletedPage });
+
 /** The texts of the move with this ID, or null when they're gone or can't be read. */
-export async function readBlockMoveTexts(
-  nestRoot: string,
-  id: string,
-): Promise<ChangedPage[] | null> {
+export async function readBlockMoveTexts(nestRoot: string, id: string): Promise<Texts | null> {
   if (!isValidUuidv7(id)) return null;
   try {
-    const json: unknown = JSON.parse(await readRegularFile(join(folderOf(nestRoot), `${id}.json`)));
-    return TextsSchema.parse(json).pages;
+    const json: unknown = JSON.parse(
+      await readRegularFile(join(blockMoveTextsFolder(nestRoot), `${id}.json`)),
+    );
+    return TextsSchema.parse(json);
   } catch {
     return null;
   }
 }
 
 export const deleteBlockMoveTexts = (nestRoot: string, id: string) =>
-  rm(join(folderOf(nestRoot), `${id}.json`), { force: true });
+  rm(join(blockMoveTextsFolder(nestRoot), `${id}.json`), { force: true });
 
 /** When a UUIDv7 was made. Unlike a file's time, copying the Nest doesn't change it. */
-const madeAt = (id: string) => Number.parseInt(id.replaceAll("-", "").slice(0, 12), 16);
+export const madeAt = (id: string) => Number.parseInt(id.replaceAll("-", "").slice(0, 12), 16);
 
 /** Deletes texts older than a week, except those an unfinished undo still needs. */
 export async function deleteExpiredBlockMoveTexts(nestRoot: string, now: Date): Promise<void> {
-  const names = await readdir(folderOf(nestRoot)).catch(() => []);
+  const names = await readdir(blockMoveTextsFolder(nestRoot)).catch(() => []);
   const oldest = now.getTime() - BLOCK_MOVE_TEXTS_DAYS * 24 * 60 * 60 * 1000;
   const expired = names
     .filter((name) => name.endsWith(".json"))

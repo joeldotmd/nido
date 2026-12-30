@@ -130,6 +130,25 @@ function titleName(title: string, naming: PageNaming): string {
   return name;
 }
 
+/**
+ * Check the title first, then the folder and page path. Report paths outside the root or through
+ * symlinks here so `createPageItem` doesn't report the folder as missing.
+ */
+export async function checkTypedPage(
+  rootPath: string,
+  folderPath: string,
+  title: string,
+  naming: PageNaming = DEFAULT_PAGE_NAMING,
+): Promise<void> {
+  const name = titleName(title, naming);
+  const folder = await resolveSafeContentMutationTarget(nodeFileSystem, rootPath, folderPath);
+  await resolveSafeContentMutationTarget(
+    nodeFileSystem,
+    rootPath,
+    posix.join(folder.relativePath, name),
+  );
+}
+
 export type TitledPageOptions = Omit<PageLifecycleOptions, "title"> & { naming?: PageNaming };
 
 /**
@@ -251,6 +270,37 @@ function validateChildName(childName: string): void {
 }
 
 /**
+ * Validate the child page's title and parent. Return the parent folder's relative path or `null`
+ * if the parent is a standalone Markdown file.
+ */
+export async function childPageFolder(
+  rootPath: string,
+  parentPath: string,
+  title: string,
+  options: TitledPageOptions = {},
+): Promise<string | null> {
+  validateChildName(title);
+  // Check the title before converting the parent so an invalid title leaves it untouched.
+  titleName(title, options.naming ?? DEFAULT_PAGE_NAMING);
+  const fs = options.fs ?? nodeFileSystem;
+  const parent = await inspectContent(rootPath, parentPath, { fs });
+  if (
+    "kind" in parent &&
+    parent.kind === "page" &&
+    parent.representation === "standalone-markdown"
+  ) {
+    return null;
+  }
+  const resolvedParent = await resolveSafeContentMutationTarget(fs, rootPath, parentPath);
+  if ((await fs.stat(resolvedParent.absolutePath))?.kind !== "directory") {
+    throw new Error(
+      `Child page parent must be a directory-backed page or Container: "${parentPath}"`,
+    );
+  }
+  return resolvedParent.relativePath;
+}
+
+/**
  * Create a child with `createTitledPage`. If the parent is a standalone Markdown file, convert it
  * to a folder with `page.md` first.
  */
@@ -260,31 +310,11 @@ export async function createChildPage(
   title: string,
   options: TitledPageOptions = {},
 ): Promise<ChildPageCreationResult> {
-  validateChildName(title);
-  // Check the title before converting the parent so an invalid title leaves it untouched.
-  titleName(title, options.naming ?? DEFAULT_PAGE_NAMING);
-  const fs = options.fs ?? nodeFileSystem;
-  const parent = await inspectContent(rootPath, parentPath, { fs });
-
-  let structuralParentPath = parentPath;
-  let parentConverted = false;
-
-  if (
-    "kind" in parent &&
-    parent.kind === "page" &&
-    parent.representation === "standalone-markdown"
-  ) {
-    structuralParentPath = await convertStandalonePageToContainer(fs, rootPath, parentPath);
-    parentConverted = true;
-  } else {
-    const resolvedParent = await resolveSafeContentMutationTarget(fs, rootPath, parentPath);
-    if ((await fs.stat(resolvedParent.absolutePath))?.kind !== "directory") {
-      throw new Error(
-        `Child page parent must be a directory-backed page or Container: "${parentPath}"`,
-      );
-    }
-    structuralParentPath = resolvedParent.relativePath;
-  }
+  const folder = await childPageFolder(rootPath, parentPath, title, options);
+  const parentConverted = folder === null;
+  const structuralParentPath =
+    folder ??
+    (await convertStandalonePageToContainer(options.fs ?? nodeFileSystem, rootPath, parentPath));
 
   const created = await createTitledPage(rootPath, structuralParentPath, title, options);
   return {

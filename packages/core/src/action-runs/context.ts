@@ -3,6 +3,7 @@ import type { PageSortOrder, SortOrder } from "../content/content-contract.js";
 import type { HiddenRules } from "../content/hidden-rules.js";
 import type { PageFolders } from "../content/page-folders.js";
 import type { PageHeadCache } from "../content/page-head-cache.js";
+import type { PageNaming } from "../content/page-names.js";
 import type { FoundFile } from "../content/text-search.js";
 import type { ContentTreeEvent } from "../content/types.js";
 import type { TrashRetention } from "../settings/setting-choices.js";
@@ -40,3 +41,22 @@ export type ActionContext = {
 };
 
 export type NestActionContext = ActionContext & { nestRoot: string };
+
+/** Call `paths` on every queue scan. It returns paths relative to the context's `folder`. */
+export type ActionTurn = { kind: "together" } | { kind: "alone"; paths: () => readonly string[] };
+
+export type WritingContext<Answer> = ActionContext & {
+  /** When the turn starts, run `task` once and return its result. */
+  inTurn: (turn: ActionTurn, task: () => Promise<Answer>) => Promise<Answer>;
+  /** Settings for naming page and project folders from their titles. */
+  naming?: PageNaming;
+  /** Resolve the item's current path in case it moved while the action waited. */
+  currentPath?: (path: string) => string;
+};
+
+export function currentPath(
+  context: Pick<WritingContext<never>, "currentPath">,
+  path: string,
+): string {
+  return context.currentPath ? context.currentPath(path) : path;
+}

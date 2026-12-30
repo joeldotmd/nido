@@ -20,6 +20,8 @@
     "./durations": "./src/durations.ts",
     "./trash-shows": "./src/content/trash-shows.ts",
     "./windows-process-tree": "./src/filesystem/windows-process-tree.ts",
+    "./versioning": "./src/versioning/index.ts",
+    "./versioning-write": "./src/versioning/versioning-write.ts",
     "./testing": "./src/testing/index.ts"
   },
   "type": "module",

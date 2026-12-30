@@ -1,7 +1,9 @@
 import {
-  createContainer as createContainerCore,
-  createFile as createFileCore,
-  createMarkdown as createMarkdownCore,
+  createFileAction,
+  createFolderAction,
+  createMarkdownAction,
+  runAction,
+  typedItemPlace,
   type FilesystemCreationKind,
   type FilesystemCreationResult,
 } from "@nido/core";
@@ -13,6 +15,8 @@ import {
 } from "./content-format.js";
 import { getCliIcons, iconValue, type CliIconMode } from "../ui/icons.js";
 import { danger, successStrong } from "../ui/style.js";
+import { inTurn } from "../nest-turn.js";
+import { createFailure } from "./create-failure.js";
 
 type FilesystemCreateDeps = {
   rootPath: string;
@@ -23,6 +27,22 @@ type FilesystemCreateDeps = {
 };
 
 type CreateFunction = (rootPath: string, inputPath: string) => Promise<FilesystemCreationResult>;
+
+const ACTIONS = {
+  container: createFolderAction,
+  file: createFileAction,
+  markdown: createMarkdownAction,
+};
+
+async function createTyped(
+  kind: FilesystemCreationKind,
+  rootPath: string,
+  inputPath: string,
+): Promise<FilesystemCreationResult> {
+  const place = await typedItemPlace(kind, rootPath, inputPath);
+  const context = { folder: rootPath, anyName: true, inTurn };
+  return { kind, path: (await runAction(ACTIONS[kind], place, context)).path };
+}
 
 function createdLabel(
   result: FilesystemCreationResult,
@@ -50,13 +70,7 @@ export async function runCreateFilesystemCommand(
   deps: FilesystemCreateDeps & { create?: CreateFunction },
 ): Promise<boolean> {
   try {
-    const create =
-      deps.create ??
-      (kind === "container"
-        ? createContainerCore
-        : kind === "markdown"
-          ? createMarkdownCore
-          : createFileCore);
+    const create = deps.create ?? ((rootPath, path) => createTyped(kind, rootPath, path));
     const result = await create(deps.rootPath, inputPath);
     deps.print(
       `${successStrong(iconValue(getCliIcons(deps.iconMode).success, "Created"))}: ${createdLabel(
@@ -72,7 +86,7 @@ export async function runCreateFilesystemCommand(
       danger(
         iconValue(
           getCliIcons(deps.iconMode).warning,
-          `Create ${kind === "container" ? "folder" : kind} failed: ${error instanceof Error ? error.message : String(error)}`,
+          createFailure(`Create ${kind === "container" ? "folder" : kind}`, error),
         ),
       ),
     );
