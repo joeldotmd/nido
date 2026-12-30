@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { isValidUuidv7 } from "../../utils/id.js";
+import { RecordedSenderSchema, type ChangeSender } from "../change-sender.js";
 import type { UndoResult, UndoStep } from "../content-contract.js";
 import { TransferAuthoritySchema, type TransferAuthority } from "../transfer-types.js";
 
@@ -51,6 +52,7 @@ export const UndoJournalSchema = z.object({
   schema: z.literal("nido.undo-transaction.v1"),
   id: IdSchema,
   authority: TransferAuthoritySchema,
+  sender: RecordedSenderSchema,
   /** The change it undoes. */
   undoes: IdSchema,
   startedAt: z.string().datetime(),
@@ -69,6 +71,7 @@ export const UndoRecordSchema = z.object({
   id: IdSchema,
   principal: z.literal("local-owner"),
   authority: TransferAuthoritySchema,
+  sender: RecordedSenderSchema,
   /** The change it undid. */
   undoes: IdSchema,
   startedAt: z.string().datetime(),
@@ -93,6 +96,7 @@ export type UnfinishedUndo = {
 export type UndoChangeOptions = {
   /** How the undo was asked: `local-cli` from `nido undo`, `local-api` from the API. */
   authority: TransferAuthority;
+  sender?: ChangeSender;
   now?: () => Date;
   /** Supply a fresh UUIDv7 when the caller needs the undo ID before the undo starts. */
   id?: string;

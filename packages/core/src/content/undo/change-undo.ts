@@ -1,5 +1,6 @@
 import { basename, dirname, join } from "node:path";
 import { nodeFileSystem } from "../../filesystem/filesystem.js";
+import type { ChangeSender } from "../change-sender.js";
 import { moveToTrash } from "../trash.js";
 import { restoreTrashEntry } from "../trash-restore.js";
 import { readTrashEntry, TRASH_RELATIVE_DIR } from "../trash-state.js";
@@ -19,6 +20,7 @@ import { UndoError, type UndoAction, type UndoStep } from "./undo-types.js";
 export type UndoContext = {
   nestRoot: string;
   authority: TransferAuthority;
+  sender?: ChangeSender;
   now: () => Date;
 };
 
@@ -331,7 +333,7 @@ export async function runAction(
   context: UndoContext,
   beforeMove: (transferId: string) => Promise<void>,
 ): Promise<UndoStep> {
-  const options = { authority: context.authority, now: context.now };
+  const options = { authority: context.authority, sender: context.sender, now: context.now };
   if (action.action === "trash") {
     const entry = await moveToTrash(
       context.nestRoot,
@@ -415,6 +417,7 @@ async function move(
     confirmed: true,
     planId: plan.id,
     authority: context.authority,
+    sender: context.sender,
     ...(retitled ? { retitleId: retitled.id } : {}),
   }).catch(async (error: unknown) => {
     // If the move may have started, leave it for recovery. Otherwise, restore the title and report

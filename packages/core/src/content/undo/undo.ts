@@ -105,6 +105,7 @@ async function runJournal(
     id: journal.id,
     principal: "local-owner",
     authority: journal.authority,
+    sender: journal.sender,
     undoes: journal.undoes,
     startedAt: journal.startedAt,
     completedAt: context.now().toISOString(),
@@ -148,12 +149,18 @@ export async function undoChange(
     }
     throw new UndoError("not-found", undoText.notFound(id));
   }
-  const context: UndoContext = { nestRoot, authority: options.authority, now };
+  const context: UndoContext = {
+    nestRoot,
+    authority: options.authority,
+    sender: options.sender,
+    now,
+  };
   await checkChange(change, context);
   const journal: UndoJournal = {
     schema: "nido.undo-transaction.v1",
     id: options.id ?? createId(),
     authority: options.authority,
+    sender: options.sender ?? null,
     undoes: id,
     startedAt: now().toISOString(),
     actions: await planChange(change, context),
@@ -209,6 +216,7 @@ export async function recoverUndo(
   const context: UndoContext = {
     nestRoot,
     authority: options.authority,
+    sender: options.sender,
     now: options.now ?? (() => new Date()),
   };
   const pending = journal.pendingTransferId;
