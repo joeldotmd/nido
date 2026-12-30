@@ -19,6 +19,8 @@ export type KeptLists = {
 export type ActionContext = {
   /** The absolute path of the folder where input paths start. */
   folder: string;
+  /** The Home folder. Omit it when no Home is set up. */
+  homePath?: string;
   /** The Nest's top folder. Omit it outside a Nest. */
   nestRoot?: string;
   nestName?: string;
