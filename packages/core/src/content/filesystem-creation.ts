@@ -129,16 +129,3 @@ export async function createFile(
   await writeNewText(fs, resolved.absolutePath);
   return { kind: "file", path: resolved.relativePath };
 }
-
-export async function createMarkdown(
-  rootPath: string,
-  inputPath: string,
-  options: FilesystemCreationOptions = {},
-): Promise<FilesystemCreationResult> {
-  const markdownPath = normalizeMarkdownPath(inputPath);
-  const fs = options.fs ?? nodeFileSystem;
-  const resolved = await resolveNewTarget(fs, rootPath, markdownPath);
-  await resolveSafeContentMutationTarget(fs, rootPath, markdownPath);
-  await writeNewText(fs, resolved.absolutePath);
-  return { kind: "markdown", path: resolved.relativePath };
-}

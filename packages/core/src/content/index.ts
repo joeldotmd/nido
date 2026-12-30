@@ -533,7 +533,6 @@ export {
 export {
   createContainer,
   createFile,
-  createMarkdown,
   typedItemPlace,
   type FilesystemCreationKind,
   type FilesystemCreationOptions,
