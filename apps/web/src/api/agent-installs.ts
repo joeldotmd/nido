@@ -1,41 +1,32 @@
 import { progressFrom, type InstallProgress } from "@nido/chats/client";
-import { isAgentInstallAnswer, isAgentInstallEvent } from "@nido/chats/contract/guards";
+import {
+  isAgentInstallAnswer,
+  isAgentInstallEvent,
+  isSpeechInstallEvent,
+} from "@nido/chats/contract/guards";
 import { toast } from "@nido/ui";
 import { useQueryClient } from "@tanstack/react-query";
 import { useEffect, useSyncExternalStore } from "react";
 import { apiSend } from "./api-client";
-import { chatAgentsKey, chatAgentsQuery } from "./chats-queries";
+import { chatAgentsKey, chatAgentsQuery, speechKey } from "./chats-queries";
 import { useDataSource } from "./data-source";
 import { followEventStream, parseEventData } from "./event-stream";
-
-// The agents' installs as this window knows them, from the Home's install events: one store for
-// every screen that shows an install row, fed by the one stream `useAgentInstallEvents` follows.
-
-let progress: Readonly<Record<string, InstallProgress>> = {};
-const listeners = new Set<() => void>();
-
-function setProgress(agentId: string, next: InstallProgress): void {
-  progress = { ...progress, [agentId]: next };
-  for (const listener of listeners) listener();
-}
-
-function subscribe(listener: () => void): () => void {
-  listeners.add(listener);
-  return () => listeners.delete(listener);
-}
+import { createInstallStore, refusalText } from "./install-store";
+import {
+  followSpeechInstall,
+  forgetRunningSpeechInstalls,
+  resetSpeechInstallProgress,
+} from "./speech-installs";
 
 const none: InstallProgress = { kind: "none" };
+const store = createInstallStore<InstallProgress>(none);
 
-/** Each agent's install progress, read anew as it changes. */
-export function useInstallProgress(): (agentId: string) => InstallProgress {
-  const current = useSyncExternalStore(subscribe, () => progress);
-  return (agentId) => current[agentId] ?? none;
-}
+export const useInstallProgress = store.use;
 
 /** For tests and stories: forgets every install. */
 export function resetInstallProgress(): void {
-  progress = {};
-  for (const listener of listeners) listener();
+  store.reset();
+  resetSpeechInstallProgress();
 }
 
 function subscribeToVisibility(onChange: () => void) {
@@ -44,11 +35,10 @@ function subscribeToVisibility(onChange: () => void) {
 }
 
 /**
- * Follows the Home's install events while the page shows, unless the data source isn't live. Each
- * step goes to the store; the end loads the agents list again, and an install another agent asked
- * for shows a toast. A stream that opens forgets the installs it thinks are running, as it sends
- * each running one's latest step anew, and loads the list again: an install may have ended, or
- * another window or an agent installed one, while this page was hidden and followed nothing.
+ * Visible windows follow agent and speech model installs on the same live stream.
+ * On reconnect, refresh both lists to catch installs and removals the hidden page missed.
+ * The stream replays the latest step for each install still running.
+ * Show a toast when another agent successfully installs an agent.
  */
 export function useAgentInstallEvents(): void {
   const { liveChanges } = useDataSource();
@@ -61,16 +51,16 @@ export function useAgentInstallEvents(): void {
     if (!liveChanges || !visible || typeof EventSource === "undefined") return;
     const stream = followEventStream("/v1/chats/agents/events", {
       onOpen: () => {
-        const running = Object.entries(progress).filter(([, each]) => each.kind === "running");
-        for (const [agentId] of running) setProgress(agentId, none);
+        store.forgetRunning();
+        forgetRunningSpeechInstalls();
         void queryClient.invalidateQueries({ queryKey: chatAgentsKey });
+        void queryClient.invalidateQueries({ queryKey: speechKey });
       },
       events: {
         install: (data) => {
           const event = parseEventData(data);
           if (!isAgentInstallEvent(event)) return;
-          const previous = progress[event.agentId] ?? none;
-          setProgress(event.agentId, progressFrom(event, Date.now(), previous));
+          store.set(event.agentId, progressFrom(event, Date.now(), store.get(event.agentId)));
           if (event.type !== "install-ended") return;
           void queryClient.invalidateQueries({ queryKey: chatAgentsKey });
           if (event.end.kind === "installed" && event.askedBy === "agent") {
@@ -86,15 +76,18 @@ export function useAgentInstallEvents(): void {
             );
           }
         },
+        "speech-install": (data) => {
+          const event = parseEventData(data);
+          if (!isSpeechInstallEvent(event)) return;
+          followSpeechInstall(event);
+          if (event.type !== "install-step") {
+            void queryClient.invalidateQueries({ queryKey: speechKey });
+          }
+        },
       },
     });
     return () => stream.close();
   }, [liveChanges, visible, queryClient]);
-}
-
-/** Use the request error's message if it has one. */
-function reasonOf(error: unknown): string | null {
-  return error instanceof Error && error.message !== "" ? error.message : null;
 }
 
 const installPath = (agentId: string) => `/v1/chats/agents/${encodeURIComponent(agentId)}/install`;
@@ -107,7 +100,7 @@ export function useAgentInstallActions() {
   const queryClient = useQueryClient();
   return {
     install(agentId: string) {
-      setProgress(agentId, {
+      store.set(agentId, {
         kind: "running",
         step: { kind: "finding-version" },
         startedAt: Date.now(),
@@ -118,20 +111,18 @@ export function useAgentInstallActions() {
           // in place sends no event, and one that ended before downloading may have sent its end
           // while this window wasn't following: the step this window showed ends here, unless an
           // event has replaced it.
-          const shown = progress[agentId];
+          const shown = store.get(agentId);
           if (
             adapter.state !== "installing" &&
-            shown?.kind === "running" &&
+            shown.kind === "running" &&
             shown.step.kind === "finding-version"
           ) {
-            setProgress(agentId, none);
+            store.set(agentId, none);
           }
           void queryClient.invalidateQueries({ queryKey: chatAgentsKey });
         },
         (error: unknown) => {
-          const message = reasonOf(error);
-          const text = message ?? "Unknown error.";
-          setProgress(agentId, { kind: "refused", message: text });
+          store.set(agentId, { kind: "refused", message: refusalText(error) });
         },
       );
     },

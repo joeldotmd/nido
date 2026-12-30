@@ -47,7 +47,13 @@ async function signedInHeaders(): Promise<{ headers: Record<string, string>; ses
   return { headers: { host: HOST, origin: ORIGIN, cookie }, session: state.sessions[0].id };
 }
 
-type SavedRecord = { principal: string; authority: string; sender: unknown; endedSender?: unknown };
+type SavedRecord = {
+  id: string;
+  principal: string;
+  authority: string;
+  sender: unknown;
+  endedSender?: unknown;
+};
 
 async function records(kind: string): Promise<SavedRecord[]> {
   const folder = join(nest.path, ".nido/audit", kind);
@@ -153,4 +159,51 @@ test("the trash record marks program access without saving the API key", async (
   const [record] = await records("trash");
   expect(record).toMatchObject({ sender: { kind: "nido-program" }, endedSender: null });
   expect(JSON.stringify(record)).not.toContain(authorization.slice(7));
+});
+
+test("each undo and redo step records the requesting browser", async () => {
+  const send = async (headers: Record<string, string>, path: string, payload?: object) => {
+    const answer = await app.inject({
+      method: payload ? "POST" : "GET",
+      url: `/v1/nests/${nest.id}${path}`,
+      headers,
+      ...(payload && { payload }),
+    });
+    expect(answer.statusCode).toBeLessThan(300);
+    return answer.json();
+  };
+  const program = {
+    host: HOST,
+    authorization: `Bearer ${await readProgramKey(accessFolder)}`,
+  };
+  const { headers, session } = await signedInHeaders();
+  const undo = async (changeId: string): Promise<string> => {
+    const { id } = await send(headers, "/undos", { changeId });
+    for (let tries = 0; tries < 500; tries += 1) {
+      const answer = await send(headers, `/undos/${id}`);
+      if (answer.state === "complete") return id;
+      if (answer.state !== "running") throw new Error(`The undo ended as ${answer.state}`);
+      await Bun.sleep(20);
+    }
+    throw new Error("The undo never finished");
+  };
+  const page = await send(program, "/items/create", { kind: "page", folder: "inbox" });
+  const titled = await send(program, "/items/title", { path: page.path, title: "Trip plan" });
+  const { entry } = await send(program, "/trash", { path: "inbox/a.txt" });
+  const kinds = ["transfers", "retitles", "restores", "trash", "undos"];
+  const before = new Set((await Promise.all(kinds.map(records))).flat().map(({ id }) => id));
+
+  // The page rename covers moves and title changes. The file covers restore and trash.
+  await undo(await undo(titled.changeId));
+  await undo(await undo(entry.id));
+
+  const sender = { kind: "browser", session, browser: "Safari on iPhone" };
+  const expected = { transfers: 2, retitles: 2, restores: 1, trash: 1, undos: 4 };
+  for (const [kind, count] of Object.entries(expected)) {
+    const added = (await records(kind)).filter(({ id }) => !before.has(id));
+    expect(`${kind} ${added.length}`).toBe(`${kind} ${count}`);
+    for (const record of added) expect(record).toMatchObject({ authority: "local-api", sender });
+  }
+  const trashed = (await records("trash")).find(({ id }) => id === entry.id);
+  expect(trashed).toMatchObject({ sender: { kind: "nido-program" }, endedSender: sender });
 });

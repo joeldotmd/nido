@@ -3,6 +3,7 @@ import { Collapsible, CollapsibleContent, CollapsibleTrigger, UiIcon } from "@ni
 import { cn } from "@/lib/utils";
 import type { SettingsBlock, SettingsSection as Section } from "./settings-categories";
 import { DeviceRows } from "./devices/DeviceRows";
+import { DictationSettings } from "./DictationSettings";
 import { LayoutSetting } from "./LayoutSetting";
 import { NumberSetting } from "./NumberSetting";
 import { OpeningZoomSetting } from "./OpeningZoomSetting";
@@ -113,6 +114,8 @@ function SettingsBlocks({
         return <StyleTemplateSetting key="style-template" />;
       case "devices":
         return <DeviceRows key="devices" />;
+      case "dictation":
+        return <DictationSettings key="dictation" />;
       case "group":
         return <SettingsGroup key={index} block={block} />;
       case "subsection":

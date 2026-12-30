@@ -36,7 +36,16 @@ import type {
 import type { ThreadHead, ThreadState, WaitingMessage } from "./thread";
 import type { PendingRequest, RequestAnswer, TimelineItem } from "./timeline";
 import type { ChatMatch, ChatSearchAnswer } from "./search";
-import type { DictatedText, DictationStarted, SpeechAnswer, SpeechModel } from "./speech";
+import type {
+  DictatedText,
+  DictationStarted,
+  SpeechAnswer,
+  SpeechInstallEnd,
+  SpeechInstallEvent,
+  SpeechInstallFailureReason,
+  SpeechInstallStep,
+  SpeechModel,
+} from "./speech";
 import type { TurnRecord, TurnStatus } from "./turn";
 
 type Guard<T> = (value: unknown) => value is T;
@@ -524,8 +533,37 @@ export function isSpeechAnswer(value: unknown): value is SpeechAnswer {
         isString(model.license) &&
         isStringOrNull(model.credit) &&
         isCount(model.downloadBytes) &&
+        (model.installedBytes === null || isCount(model.installedBytes)) &&
         isArrayOf(model.languages, isString) &&
         isSpeechModelState(model.state),
     )
   );
+}
+
+const isSpeechFailureReason = isOneOf<SpeechInstallFailureReason>({
+  unreachable: true,
+  timeout: true,
+  integrity: true,
+  "disk-full": true,
+  failed: true,
+});
+
+const isSpeechInstallEnd = (value: unknown): value is SpeechInstallEnd =>
+  isRecord(value) &&
+  (value.kind === "installed" ||
+    value.kind === "canceled" ||
+    (value.kind === "failed" && isSpeechFailureReason(value.reason)));
+
+const isSpeechInstallStep = (value: unknown): value is SpeechInstallStep =>
+  isRecord(value) &&
+  value.kind === "downloading" &&
+  isCount(value.bytes) &&
+  isCount(value.totalBytes);
+
+export function isSpeechInstallEvent(value: unknown): value is SpeechInstallEvent {
+  if (!isRecord(value) || !isString(value.modelId)) return false;
+  if (value.type === "removed") return true;
+  if (!isString(value.startedAt) || !isCount(value.elapsedMs)) return false;
+  if (value.type === "install-step") return isSpeechInstallStep(value.step);
+  return value.type === "install-ended" && isSpeechInstallEnd(value.end);
 }

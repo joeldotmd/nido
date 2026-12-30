@@ -1,10 +1,11 @@
 import { Button, cn, Tooltip, TooltipContent, TooltipTrigger, UiIcon } from "@nido/ui";
-import { useEffect, useId, useState } from "react";
+import { useEffect, useId, useState, type ReactNode } from "react";
 import {
   agentInstalled,
   installView,
   type InstallLine,
   type InstallProgress,
+  type InstallView,
 } from "../client/install-view";
 import type { AgentSummary } from "../contract";
 
@@ -157,8 +158,13 @@ function LineMark({ kind }: { kind: InstallLine["kind"] }) {
   }
 }
 
+/** Screen readers announce “Downloading” once and skip the changing numbers. */
+export function LineCount({ line }: { line: InstallLine | undefined }) {
+  return line?.count === undefined ? null : <span aria-live="off"> {line.count}</span>;
+}
+
 /** The seconds' timer: a new time each second while the install runs. */
-function useNow(running: boolean): number {
+export function useNow(running: boolean): number {
   const [now, setNow] = useState(() => Date.now());
   useEffect(() => {
     if (!running) return;
@@ -189,21 +195,47 @@ export function InstallRow({
   onCancel(): void;
 }) {
   const now = useNow(progress.kind === "running");
-  const view = installView(agent, progress, now);
-  const action = view.action;
   return (
-    <div className="flex flex-col gap-2.5" data-slot="install-row">
-      <div className="flex items-center gap-3">
-        {withLogo ? (
+    <InstallRowLayout
+      name={agent.name}
+      mark={
+        withLogo ? (
           <AgentTile
             agent={agent}
             dimmed={!agentInstalled(agent)}
             className="size-11"
             iconClassName="size-6"
           />
-        ) : null}
+        ) : null
+      }
+      view={installView(agent, progress, now)}
+      onInstall={onInstall}
+      onCancel={onCancel}
+    />
+  );
+}
+
+/** Agent installs and the dictation card share this layout. */
+export function InstallRowLayout({
+  name,
+  mark = null,
+  view,
+  onInstall,
+  onCancel,
+}: {
+  name: string;
+  mark?: ReactNode;
+  view: InstallView;
+  onInstall(): void;
+  onCancel(): void;
+}) {
+  const action = view.action;
+  return (
+    <div className="flex flex-col gap-2.5" data-slot="install-row">
+      <div className="flex items-center gap-3">
+        {mark}
         <div className="flex min-w-0 flex-1 flex-col">
-          <span className="text-ui-lg truncate font-semibold">{agent.name}</span>
+          <span className="text-ui-lg truncate font-semibold">{name}</span>
           {view.status !== null ? (
             <span className="text-muted-foreground text-ui-base">{view.status}</span>
           ) : null}
@@ -220,9 +252,10 @@ export function InstallRow({
         ) : null}
       </div>
       <ul role="status" className="text-ui-base flex flex-col gap-2 empty:hidden">
-        {view.lines.map((line) => (
+        {view.lines.map((line, index) => (
           <li
-            key={line.text}
+            // Using the changing download text as the key would restart the spinner.
+            key={index}
             className={cn(
               "flex items-start gap-2",
               line.kind === "done" && "text-muted-foreground",
@@ -235,6 +268,7 @@ export function InstallRow({
             ) : null}
             <span className="min-w-0 break-words">
               <WithCode text={line.text} />
+              <LineCount line={line} />
             </span>
           </li>
         ))}

@@ -11,6 +11,7 @@ export type EngineLogEvent =
   | { event: "chats.engine.events_not_saved"; thread: string; count: number }
   | { event: "chats.engine.transcript_not_written"; thread: string; turn: string }
   | { event: "chats.engine.step_not_saved"; thread: string; turn: string }
+  | { event: "chats.steps.line_skipped"; thread: string; line: number }
   | { event: "chats.engine.turn_not_started"; thread: string; turn: string }
   | { event: "chats.engine.turn_failed"; thread: string; turn: string; agent: string; code: number }
   | { event: "chats.engine.hand_off_not_sent"; thread: string; turn: string }
