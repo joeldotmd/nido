@@ -56,6 +56,7 @@ async function run<Input extends z.ZodType, Output extends z.ZodType>(
   const result = await tool.run(tool.input.parse(input), {
     folder: dir,
     findHome: async () => homePath,
+    idMaps: new Map(),
   });
   expect<unknown>(tool.output.parse(result.answer)).toEqual(result.answer);
   return result;

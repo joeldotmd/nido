@@ -1,3 +1,4 @@
+import type { IdMap } from "@nido/core";
 import type { z } from "zod";
 
 export type ToolImage = { mediaType: string; data: Uint8Array };
@@ -8,6 +9,10 @@ export type ToolContext = {
   folder: string;
   /** Each `list_roots` call checks for a Home, even if none was set up at startup. */
   findHome: () => Promise<string | null>;
+  /** Reuse each Nest's ID map across calls to speed up page lookups. */
+  idMaps: Map<string, IdMap>;
+  /** Aborts when the app cancels the call. */
+  signal?: AbortSignal;
 };
 
 export type Tool<Input extends z.ZodType, Output extends z.ZodType> = {

@@ -1,4 +1,4 @@
-import { findItemByPath, listItems, type ItemSummary } from "@nido/core";
+import { findItemByPath, findItemsByPath, listItems, type ItemSummary } from "@nido/core";
 import { z } from "zod";
 import { absolutePath, type Place } from "./place.js";
 
@@ -25,6 +25,20 @@ export function pageDetails({ kind, role, title, name, id }: ItemSummary): Page 
 export async function pageAt(place: Place, path: string): Promise<Page | null> {
   if (!place.inNest || !path.toLowerCase().endsWith(".md")) return null;
   return pageDetails(await findItemByPath(place.folder, path));
+}
+
+/** Skips unreadable files and files that aren't pages. */
+export async function pagesAt(place: Place, paths: readonly string[]): Promise<Map<string, Page>> {
+  const pages = new Map<string, Page>();
+  if (!place.inNest) return pages;
+  const markdown = paths.filter((path) => path.toLowerCase().endsWith(".md"));
+  // If we can't read the Nest's ID records, keep the matches without page details.
+  const items = await findItemsByPath(place.folder, markdown).catch(() => []);
+  for (const [path, item] of items) {
+    const page = pageDetails(item);
+    if (page) pages.set(path, page);
+  }
+  return pages;
 }
 
 export async function pageWithChildrenAt(
