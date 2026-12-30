@@ -10,7 +10,7 @@ import type { WaitingMessage } from "../contract";
 import { writeClipboard } from "./MessageActions";
 import { MessageBubble } from "./Timeline";
 
-/** While Undo send is pending, `failure` is null. On failure, it holds the reason. */
+/** `failure` is null during Undo send and holds the reason if Undo send or Send now fails. */
 export type UndoState = { failure: string | null };
 
 export type WaitingMessagesProps = {
@@ -21,9 +21,40 @@ export type WaitingMessagesProps = {
   undos?: ReadonlyMap<string, UndoState>;
   /** Takes the message out of the queue and puts its text back in the box. */
   onUndo: (message: WaitingMessage) => void;
+  /** Stops the current reply and sends this message next. Messages in `unsent` don't offer it. */
+  onSendNow: (message: WaitingMessage) => void;
   /** Loads the full text for Copy message when the bubble shows only a preview. */
   loadText: (message: WaitingMessage) => Promise<string>;
 };
+
+/** Each link below a waiting message needs a touch area of at least 44px × 44px. */
+function LineLink({
+  disabled = false,
+  onClick,
+  children,
+}: {
+  disabled?: boolean;
+  onClick: () => void;
+  children: string;
+}) {
+  return (
+    <>
+      <span aria-hidden>·</span>
+      <button
+        type="button"
+        // Keep keyboard focus on the link while the server processes Undo.
+        aria-disabled={disabled || undefined}
+        // Extend most of the touch area below the link to avoid the bubble.
+        className="text-link focus-visible:ring-ring rounded-control-sm relative underline-offset-4 outline-none after:absolute after:-top-1 after:-bottom-6 after:left-1/2 after:w-full after:min-w-11 after:-translate-x-1/2 hover:underline focus-visible:ring-(length:--focus-ring-width) aria-disabled:opacity-(--opacity-dimmed-control)"
+        onClick={() => {
+          if (!disabled) onClick();
+        }}
+      >
+        {children}
+      </button>
+    </>
+  );
+}
 
 /** Shows waiting messages in queue order at the end of the timeline. */
 export function WaitingMessages({ messages, unsent, undos, ...actions }: WaitingMessagesProps) {
@@ -43,6 +74,7 @@ function WaitingBubble({
   unsent,
   undo,
   onUndo,
+  onSendNow,
   loadText,
 }: { message: WaitingMessage; unsent: boolean; undo: UndoState | undefined } & Omit<
   WaitingMessagesProps,
@@ -53,6 +85,7 @@ function WaitingBubble({
   // A new object reruns the selection effect even if some text is still selected.
   const [selected, setSelected] = useState<object | null>(null);
   const failure = undo?.failure ?? null;
+  const undoing = undo !== undefined && undo.failure === null;
   const text = message.cut ? `${message.text}…` : message.text;
   const canCopy =
     "clipboard" in navigator && (!message.cut || typeof ClipboardItem !== "undefined");
@@ -91,6 +124,10 @@ function WaitingBubble({
             <p className="text-ui-sm text-muted-foreground flex items-center gap-1.5 pr-1">
               <UiIcon icon="ui.chats.waiting" size={14} />
               {unsent ? "Waiting to send: no connection" : "Waiting"}
+              <LineLink disabled={undoing} onClick={() => onUndo(message)}>
+                Undo
+              </LineLink>
+              {unsent ? null : <LineLink onClick={() => onSendNow(message)}>Send now</LineLink>}
             </p>
           )}
           {failure !== null ? (
@@ -109,10 +146,7 @@ function WaitingBubble({
           setSelected({});
         }}
       >
-        <ContextMenuItem
-          disabled={undo !== undefined && undo.failure === null}
-          onSelect={() => onUndo(message)}
-        >
+        <ContextMenuItem disabled={undoing} onSelect={() => onUndo(message)}>
           Undo send
         </ContextMenuItem>
         {canCopy ? (

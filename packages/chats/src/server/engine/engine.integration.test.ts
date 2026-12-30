@@ -1237,6 +1237,161 @@ describe("messages that wait", () => {
     expect([text, ran]).toEqual(text === null ? [null, true] : ["Ping", false]);
   });
 
+  test("Send now stops the reply once and keeps the other messages in order", async () => {
+    const { chat, events } = await openChat("slow");
+    const started = nextEvent(chat, (event) => event.type === "text");
+    const running = await send(chat, "Take your time");
+    await within(started);
+    const first = await send(chat, "First");
+    await send(chat, "Second");
+    const third = await send(chat, "Third");
+
+    const replies = replyTo(chat, third.turnId);
+    // Two devices tap Send now. Only one stops the reply.
+    const answers = await Promise.all([
+      chat.sendNow(third.key, running.turnId),
+      chat.sendNow(third.key, running.turnId),
+    ]);
+    expect(answers).toContainEqual({ turnId: running.turnId });
+    expect(answers).toContainEqual({ turnId: null });
+    expect(await within(running.ended)).toMatchObject({ status: "stopped" });
+    await within(replies);
+    expect(headWaiting(events)).toEqual(["First", "Second"]);
+
+    // A late tap with the old reply ID must leave the new reply running.
+    expect(await chat.sendNow(third.key, running.turnId)).toEqual({ turnId: null });
+    expect(await chat.sendNow(first.key, running.turnId)).toEqual({ turnId: null });
+    expect(await chat.sendNow("message-key-unknown", third.turnId)).toBeNull();
+    expect(headWaiting(events)).toEqual(["First", "Second"]);
+    expect(events.findLast((event) => event.type === "turn")?.turn).toMatchObject({
+      id: third.turnId,
+      status: "running",
+    });
+
+    const { turns } = await readNestTranscript();
+    expect(turns[0]?.rows).toEqual([
+      { kind: "message", text: "Take your time" },
+      { kind: "reply-text", text: "Working on it" },
+    ]);
+    const firstReplies = replyTo(chat, first.turnId);
+    chat.stop();
+    await within(firstReplies);
+    await chat.takeBack((await readThreadState(places()))!.queue[0]!.key);
+    chat.stop();
+    await within(first.ended);
+  });
+
+  test("Send now stops a turn before the agent receives its prompt", async () => {
+    const agent = fakeAgent(["reply"]);
+    const starting = Promise.withResolvers<void>();
+    const mayStart = Promise.withResolvers<void>();
+    await writeNewThreadState();
+    const { chat } = await startEngine(
+      {
+        ...agent,
+        start: async (cwd) => {
+          starting.resolve();
+          await mayStart.promise;
+          return agent.start(cwd);
+        },
+      },
+      { head, turns: [] },
+    );
+    const running = await send(chat, "Never mind");
+    const queued = await send(chat, "Ping");
+    await within(starting.promise);
+    // Without this pause, a fast agent could receive the first prompt before we call Send now.
+    const answer = await chat.sendNow(queued.key, running.turnId);
+    mayStart.resolve();
+    expect(answer).toEqual({ turnId: running.turnId });
+    expect(await within(running.ended)).toMatchObject({ status: "stopped" });
+    expect(await within(queued.ended)).toMatchObject({ status: "finished" });
+    const { turns } = await readNestTranscript();
+    expect(turns[0]?.rows).toEqual([{ kind: "message", text: "Never mind" }]);
+  });
+
+  test("only the first Send now for a reply chooses the next message", async () => {
+    const { chat, events } = await openChat("slow");
+    const started = nextEvent(chat, (event) => event.type === "text");
+    const running = await send(chat, "Take your time");
+    await within(started);
+    const first = await send(chat, "First");
+    const second = await send(chat, "Second");
+    const replies = replyTo(chat, second.turnId);
+    // If the list moves between clicks, the second click can hit another message.
+    const answers = await Promise.all([
+      chat.sendNow(second.key, running.turnId),
+      chat.sendNow(first.key, running.turnId),
+    ]);
+    expect(answers).toEqual([{ turnId: running.turnId }, { turnId: null }]);
+    expect(await chat.sendNow(first.key, running.turnId)).toEqual({ turnId: null });
+    await within(replies);
+    expect(headWaiting(events)).toEqual(["First"]);
+    await chat.takeBack(first.key);
+    chat.stop();
+    await within(second.ended);
+  });
+
+  test("Send now without a reply ID stops a reply that no page shows yet", async () => {
+    const { chat } = await openChat("reply");
+    const running = await send(chat, "Never mind");
+    const queued = await send(chat, "Ping");
+    expect(await chat.sendNow(queued.key, null)).toEqual({ turnId: running.turnId });
+    expect(await within(running.ended)).toMatchObject({ status: "stopped" });
+    expect(await within(queued.ended)).toMatchObject({ status: "finished" });
+  });
+
+  test("Send now keeps the first message in front while the chat reconnects", async () => {
+    const { chat: before } = await openChat("reply");
+    await within((await send(before, "Hello")).ended);
+    await engine.close();
+    closeIndex();
+    const { chat: again } = await startEngine(fakeAgent(["reply"]), await readNestTranscript());
+    again.wake();
+    const first = await send(again, "First");
+    const second = await send(again, "Second");
+    expect(first.queued).toBe(false);
+    expect(await again.sendNow(second.key, null)).toEqual({ turnId: first.turnId });
+    expect(await within(first.ended)).toMatchObject({ status: "stopped" });
+    expect(await within(second.ended)).toMatchObject({ status: "finished" });
+    const { turns } = await readNestTranscript();
+    expect(turns.map(({ record }) => record.id).slice(1)).toEqual([first.turnId, second.turnId]);
+  });
+
+  test("Send now cancels the pending permission request", async () => {
+    const { chat, events } = await openChat("permission");
+    const asked = nextEvent(chat, (event) => event.type === "request");
+    const running = await send(chat, "Ping");
+    await within(asked);
+    const queued = await send(chat, "Another");
+    const askedAgain = nextEvent(
+      chat,
+      (event) => event.type === "request" && event.request.turnId === queued.turnId,
+    );
+    await chat.sendNow(queued.key, running.turnId);
+    expect(await within(running.ended)).toMatchObject({ status: "stopped" });
+    await within(askedAgain);
+    const closed = events.filter((event) => event.type === "request-closed");
+    expect(closed).toEqual([expect.objectContaining({ answer: "cancelled" })]);
+    chat.stop();
+    await within(queued.ended);
+  });
+
+  test("Send now saves the new order before it stops the reply", async () => {
+    const { chat } = await openChat("slow");
+    const started = nextEvent(chat, (event) => event.type === "text");
+    await send(chat, "Take your time");
+    await within(started);
+    await send(chat, "First");
+    const second = await send(chat, "Second");
+    // Pass null to check the saved order as a restart would see it before the stop.
+    expect(await chat.sendNow(second.key, null)).toEqual({ turnId: null });
+    const saved = await readThreadState(places());
+    expect(saved?.queue.map(({ text }) => text)).toEqual(["Second", "First"]);
+    for (const { key } of saved?.queue ?? []) await chat.takeBack(key);
+    chat.stop();
+  });
+
   test("keep their order when the chat opens again", async () => {
     const queue = ["One", "Two", "Three"].map((text, n) => ({
       key: `message-key-${n}`,

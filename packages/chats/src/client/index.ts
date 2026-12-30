@@ -7,6 +7,7 @@ export {
   sendMessage,
   startChat,
   stopChat,
+  sendMessageNow,
   takeBackMessage,
   waitingText,
 } from "./chat-actions";

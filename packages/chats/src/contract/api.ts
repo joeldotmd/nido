@@ -227,3 +227,13 @@ export const WaitingMessageAnswerSchema = z.strictObject({
   text: z.string().min(1).max(ChatsLimits.textChars),
 });
 export type WaitingMessageAnswer = z.infer<typeof WaitingMessageAnswerSchema>;
+
+/**
+ * POST `/queue/:key/send-now` moves the message to the front of the queue. It stops the
+ * current reply only if `turnId` identifies the reply on screen when the user tapped.
+ * If the page has no reply ID, it sends null. This stops only a reply that's still starting
+ * and that no page shows yet. Only the first Send now for a reply chooses the next message.
+ * `StopAnswer` gives the stopped turn's ID or null.
+ */
+export const SendNowBodySchema = z.strictObject({ turnId: TurnIdSchema.nullable() });
+export type SendNowBody = z.infer<typeof SendNowBodySchema>;

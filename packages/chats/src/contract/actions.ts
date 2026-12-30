@@ -21,6 +21,7 @@ export const CHAT_ACTIONS = [
   { name: "chat start", ...AGENTS, reach: "computer", changes: true },
   { name: "chat send", ...AGENTS, changes: true },
   { name: "chat undo send", ...AGENTS, changes: true },
+  { name: "chat send now", ...AGENTS, changes: true },
   { name: "chat retry", ...AGENTS, changes: true },
   { name: "chat stop", ...AGENTS, changes: true },
   // Chats keeps pending uploads in its state folder.

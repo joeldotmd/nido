@@ -5,6 +5,7 @@ import {
   attachmentKind,
   AttachmentUploadQuerySchema,
   NewThreadBodySchema,
+  SendNowBodySchema,
   type Attachment,
   type ChatsEvent,
   type NewThreadBody,
@@ -27,6 +28,7 @@ import {
   followDemoChat,
   retryDemoTurn,
   sendDemoMessage,
+  sendDemoMessageNow,
   startDemoChat,
   startedDemoChat,
   startedDemoChats,
@@ -420,6 +422,22 @@ export const demoHandlers = [
   }),
   http.get("/v1/nests/:nestId/chats/threads/:id/queue/:key", demoWaiting(demoWaitingText)),
   http.delete("/v1/nests/:nestId/chats/threads/:id/queue/:key", demoWaiting(takeBackDemoMessage)),
+  http.post(
+    "/v1/nests/:nestId/chats/threads/:id/queue/:key/send-now",
+    async ({ params, request }) => {
+      if (params.nestId !== demoAnswers.nest.id) return notFound("nest-not-found");
+      const { id, key } = params;
+      const body = SendNowBodySchema.safeParse(await bodyOf(request));
+      if (!body.success) return invalidRequest();
+      const answer =
+        typeof id === "string" && typeof key === "string"
+          ? sendDemoMessageNow(id, key, body.data.turnId)
+          : null;
+      if (answer) return HttpResponse.json(answer);
+      const error = { code: "message-not-waiting", message: "Message not found." };
+      return HttpResponse.json({ error }, { status: 409 });
+    },
+  ),
   http.post(
     "/v1/nests/:nestId/chats/threads/:id/turns/:turnId/retry",
     async ({ request, params }) => {

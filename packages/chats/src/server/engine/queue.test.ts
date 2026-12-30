@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { ChatsLimits, WaitingMessageSchema } from "../../contract";
-import { waitingMessages } from "./queue";
+import { movedFirst, waitingMessages } from "./queue";
 
 const message = (n: number, text: string) => ({
   key: `message-key-${n}`,
@@ -40,4 +40,22 @@ describe("waitingMessages", () => {
     ]);
     for (const each of waiting) expect(WaitingMessageSchema.safeParse(each).success).toBe(true);
   });
+});
+
+test("movedFirst keeps a starting message in front and the others in order", () => {
+  const queue = [1, 2, 3, 4].map((n) => message(n, `Message ${n}`));
+  const [first, second, third, fourth] = queue;
+  const sent = queue.map(({ key, turnId }) => ({ key, turnId, queued: true }));
+  const moved = [first!, fourth!, second!, third!];
+  const taken = new Set([first!.turnId]);
+  expect(movedFirst({ queue, sent }, fourth!.turnId, taken)).toEqual(moved);
+  expect(movedFirst({ queue, sent }, message(9, "Gone").turnId, taken)).toEqual(queue);
+  // The first message had nothing ahead of it, but its turn hasn't started yet.
+  sent[0]!.queued = false;
+  expect(movedFirst({ queue, sent }, fourth!.turnId, new Set())).toEqual(moved);
+  // A retry stays in front even without an entry in `sent`.
+  const retry = { ...first!, retryOf: message(8, "Earlier").turnId };
+  expect(
+    movedFirst({ queue: [retry, second!, third!], sent: [] }, third!.turnId, new Set()),
+  ).toEqual([retry, third!, second!]);
 });

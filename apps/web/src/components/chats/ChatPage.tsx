@@ -65,6 +65,7 @@ import { useWaiting } from "./use-waiting";
  * While the agent is missing or being installed, Chats disables Send and hides Retry.
  * Waiting messages appear below the current reply in send order. Undo send appends the full
  * message to the draft when the service returns it, even if the app retries after a disconnect.
+ * Send now stops the current reply and sends that message next.
  */
 export function ChatPage({ chatId }: { chatId: string }) {
   const { nest, showTab } = useWorkspace();

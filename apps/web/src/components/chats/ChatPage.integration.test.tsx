@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { resetInstallProgress } from "@/api/agent-installs";
 import { demoChatStreams } from "@/demo/chats-answers";
 import chatsAnswers from "@/demo/chats-answers.json";
+import { resetDemoChatReplies } from "@/demo/demo-chat-replies";
 import { demoAnswers } from "@/demo/demo-answers";
 import { FakeEventSource } from "@/test/fake-event-source";
 import { server } from "@/test/msw-server";
@@ -303,7 +304,8 @@ describe("a chat in its tab", () => {
     await undo(bubbles[2]!);
     await undo(bubbles[0]!);
     await waitFor(() => expect(box).toHaveValue("First, in full"));
-    await undo(bubbles[1]!);
+    // Undo should append the full message just like Undo send in the menu.
+    fireEvent.click(within(bubbles[1]!).getByRole("button", { name: "Undo" }));
     await waitFor(() => expect(box).toHaveValue("First, in full\n\nSecond, in full"));
     expect(box).toHaveFocus();
   });
@@ -333,6 +335,99 @@ describe("a chat in its tab", () => {
     const box = screen.getByRole("textbox", { name: /^Message / });
     await waitFor(() => expect(box).toHaveValue("First"), { timeout: 5000 });
     expect(asked).toBe(2);
+  });
+
+  it("retries Send now with the same reply ID after a lost response and shows the error", async () => {
+    const asked: unknown[] = [];
+    const [ended] = recorded.timeline.turns;
+    const running = {
+      ...ended!,
+      id: "01900000-0000-7000-8000-000000000009",
+      parent: ended!.id,
+      status: "running",
+      endedAt: null,
+    };
+    const waiting = [
+      {
+        key: "waiting-key-1",
+        turnId: "00000000-0000-7000-8000-0000000000e1",
+        text: "First",
+        cut: false,
+      },
+    ];
+    const thread = { ...recorded.head.thread, state: "running", waiting };
+    const timeline = { ...recorded.timeline, turns: [...recorded.timeline.turns, running] };
+    server.use(
+      http.get("/v1/nests/:nestId/chats/threads/:id", () => HttpResponse.json({ thread })),
+      http.get("/v1/nests/:nestId/chats/threads/:id/timeline", () => HttpResponse.json(timeline)),
+      http.post(
+        "/v1/nests/:nestId/chats/threads/:id/queue/:key/send-now",
+        async ({ params, request }) => {
+          asked.push([params.key, await request.json()]);
+          if (asked.length === 1) return HttpResponse.error();
+          const error = { code: "message-not-waiting", message: "Message not found." };
+          return HttpResponse.json({ error }, { status: 409 });
+        },
+      ),
+    );
+    renderNido(`${nest}/chats/${chatId}`);
+    const link = await screen.findByRole("button", { name: "Send now" }, firstPage);
+    link.focus();
+    fireEvent.click(link);
+    expect(screen.getByRole("textbox", { name: /^Message / })).toHaveFocus();
+    const alert = await screen.findByRole("alert", {}, { timeout: 5000 });
+    expect(alert.textContent).toBe("Message not found.");
+    expect(asked).toEqual([
+      ["waiting-key-1", { turnId: running.id }],
+      ["waiting-key-1", { turnId: running.id }],
+    ]);
+  });
+
+  it("sends a null turnId for Send now while the reply is starting", async () => {
+    const asked: unknown[] = [];
+    const waiting = [
+      {
+        key: "waiting-key-1",
+        turnId: "00000000-0000-7000-8000-0000000000e1",
+        text: "First",
+        cut: false,
+      },
+    ];
+    const thread = { ...recorded.head.thread, state: "running", waiting };
+    server.use(
+      http.get("/v1/nests/:nestId/chats/threads/:id", () => HttpResponse.json({ thread })),
+      http.get("/v1/nests/:nestId/chats/threads/:id/timeline", () =>
+        HttpResponse.json(recorded.timeline),
+      ),
+      http.post("/v1/nests/:nestId/chats/threads/:id/queue/:key/send-now", async ({ request }) => {
+        asked.push(await request.json());
+        return HttpResponse.json({ turnId: null });
+      }),
+    );
+    renderNido(`${nest}/chats/${chatId}`);
+    fireEvent.click(await screen.findByRole("button", { name: "Send now" }, firstPage));
+    await waitFor(() => expect(asked).toEqual([{ turnId: null }]));
+  });
+
+  it("stops the demo reply and sends the selected message next with Send now", async () => {
+    resetDemoChatReplies();
+    renderNido(`${nest}/chats/${chatId}`);
+    await screen.findByRole("textbox", { name: /^Message / }, firstPage);
+    const path = `/v1/nests/${demoAnswers.nest.id}/chats/threads/${chatId}`;
+    const post = async (route: string, body: object) =>
+      (await fetch(`${path}${route}`, { method: "POST", body: JSON.stringify(body) })).json();
+    const { turnId } = await post("/messages", { key: "demo-key-6", text: "Ping" });
+    await post("/messages", { key: "demo-key-7", text: "First" });
+    await post("/messages", { key: "demo-key-8", text: "Second" });
+    expect(await post("/queue/demo-key-8/send-now", { turnId })).toEqual({ turnId });
+    expect(await post("/queue/demo-key-8/send-now", { turnId })).toEqual({ turnId: null });
+    expect(await post("/queue/demo-key-9/send-now", { turnId })).toMatchObject({
+      error: { message: "Message not found." },
+    });
+    const { text } = await (await fetch(`${path}/queue/demo-key-7`)).json();
+    expect(text).toBe("First");
+    const gone = await (await fetch(`${path}/queue/demo-key-8`)).json();
+    expect(gone).toMatchObject({ error: { message: "Message already sent." } });
   });
 
   it("disables Undo send while pending and shows why it failed", async () => {
@@ -1123,7 +1218,7 @@ describe("writing in a chat", () => {
       fireEvent.keyDown(box, { key: "Enter" });
       await waitFor(() => expect(box).toHaveValue(""));
     }
-    const waiting = ["First", "Second"].map((text) => `${text}Waiting to send: no connection`);
+    const waiting = ["First", "Second"].map((text) => `${text}Waiting to send: no connection·Undo`);
     await waitFor(() => expect(unsent()).toEqual(waiting));
     expect(screen.queryByRole("alert")).toBeNull();
     expect(tried.every((body) => keyOf(body) === keyOf(tried[0]))).toBe(true);
