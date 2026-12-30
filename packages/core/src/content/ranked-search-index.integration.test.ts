@@ -1,5 +1,5 @@
 import { Database } from "bun:sqlite";
-import { afterEach, beforeEach, expect, test } from "bun:test";
+import { afterEach, beforeEach, expect, spyOn, test } from "bun:test";
 import { existsSync } from "node:fs";
 import {
   chmod,
@@ -16,14 +16,15 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { runAction, searchAction } from "../action-runs/index.js";
 import { nodeGitRepositoryService } from "./git-repository.js";
+import { nodeFileSystem } from "../filesystem/filesystem.js";
 import { FOLDER_HIDDEN_RULES } from "./item-search.js";
 import { searchRanked } from "./ranked-search.js";
-import { knownTexts } from "./word-index/known-texts.js";
-import { openWordIndexForSearch } from "./word-index/open.js";
 import { wordIndexPath } from "./word-index/place.js";
 import { updateWordIndex } from "./word-index/update.js";
 
 const NEST_ID = "0199f3a2-0000-7000-8000-000000000001";
+
+const describeFile = nodeFileSystem.describe;
 
 let home: string;
 let nest: string;
@@ -120,7 +121,6 @@ async function search(query: string, path?: string) {
 
 const update = () => updateWordIndex(home, { id: NEST_ID, rootPath: nest });
 
-/** The sample avoids repeated matches within a single word, which FTS5 counts only once. */
 async function expectSameResults(queries = SOME_QUERIES): Promise<void> {
   const answers = (path?: string) =>
     Promise.all(queries.map(async (query) => ({ query, ...(await search(query, path)) })));
@@ -225,17 +225,17 @@ test("ignores uncommitted changes during an index update", async () => {
   db.close();
 });
 
-test.if(process.platform !== "win32")("keeps reading an index deleted while in use", async () => {
-  await writeSample();
-  await update();
-  const db = await openWordIndexForSearch(indexPath);
-  for (const ending of ["", "-wal", "-shm"]) await rm(`${indexPath}${ending}`);
-  expect(db?.query("SELECT count(*) AS files FROM files").get()).toEqual({
-    files: Object.keys(SAMPLE).length,
-  });
-  db?.close();
-  await expectSameResults(["beans"]);
-});
+test.if(process.platform !== "win32")(
+  "returns the same results if the index disappears mid-search",
+  async () => {
+    await writeSample();
+    await update();
+    const direct = await search("beans");
+    const searches = Array.from({ length: 10 }, () => search("beans", indexPath));
+    for (const ending of ["", "-wal", "-shm"]) await rm(`${indexPath}${ending}`);
+    for (const found of await Promise.all(searches)) expect(found).toEqual(direct);
+  },
+);
 
 test("ignores index rows for paths outside the Nest", async () => {
   await writeSample();
@@ -281,24 +281,46 @@ test("returns no matches when canceled before the index lookup", async () => {
   await writeSample();
   await update();
   const cancel = new AbortController();
-  const { signal } = cancel;
-  const query = { words: ["beans"], phrase: ["beans"] };
-  expect(
-    (await knownTexts(indexPath, nest, query, { paths: ["src/button.tsx"], signal })).size,
-  ).toBe(1);
   const git = {
-    ...nodeGitRepositoryService,
+    ...NO_REPOSITORY,
     findRepositoryRoot: async () => {
       cancel.abort();
       return null;
     },
   };
   const options = { inNest: true, hidden: FOLDER_HIDDEN_RULES, maxResults: 100, indexPath };
+  const { signal } = cancel;
   expect(await searchRanked(nest, "beans", { ...options, git, signal })).toMatchObject({
     count: 0,
     cutBy: "signal",
   });
-  expect(
-    (await knownTexts(indexPath, nest, query, { paths: ["src/button.tsx"], signal })).size,
-  ).toBe(0);
+});
+
+test("keeps matches from the first batch when canceled during the next", async () => {
+  for (let index = 0; index < 250; index += 1) await write(`${index}.txt`, "beans");
+  await update();
+  const cancel = new AbortController();
+  // Cancel on file 201, after the search has recorded the first 200 matches.
+  const describe = spyOn(nodeFileSystem, "describe").mockImplementation(async (path) => {
+    if (describe.mock.calls.length > 200) cancel.abort();
+    return describeFile(path);
+  });
+  const options = { inNest: true, hidden: FOLDER_HIDDEN_RULES, maxResults: 100, indexPath };
+  try {
+    const { signal } = cancel;
+    const found = await searchRanked(nest, "beans", { ...options, git: NO_REPOSITORY, signal });
+    expect(found).toMatchObject({ count: 200, cutBy: "signal" });
+  } finally {
+    describe.mockRestore();
+  }
+});
+
+test("matches direct search rankings with binary files and repeated word parts", async () => {
+  for (let index = 0; index < 40; index += 1) await write(`${index}.dat`, "\0binary");
+  await write("long.md", `row row ${"and other words ".repeat(20)}`);
+  await write("short.md", "row, words");
+  await write("parts.ts", "rowToRow rowToRow rowToRow");
+  await write("whole.ts", "row row row row and words");
+  await update();
+  await expectSameResults(["row", "words", "row words"]);
 });

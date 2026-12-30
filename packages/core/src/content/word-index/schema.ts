@@ -12,7 +12,7 @@ CREATE TABLE files (
   path TEXT NOT NULL UNIQUE,
   stamp TEXT NOT NULL,
   title TEXT,
-  length INTEGER NOT NULL
+  length INTEGER
 );
 CREATE VIRTUAL TABLE text USING fts5(
   properties, body, content = '', contentless_delete = 1, tokenize = 'unicode61 remove_diacritics 2'

@@ -3,43 +3,45 @@ import { fileErrorCode } from "../../filesystem/file-errors.js";
 import { nodeFileSystem } from "../../filesystem/filesystem.js";
 import { readInOrder } from "../entry-reads.js";
 import { detailsRevision } from "../page-head-cache.js";
-import { lookUpWords, type IndexedFile } from "./lookup.js";
+import { lookUpWords, type IndexedFile, type WordLookup } from "./lookup.js";
 import { openWordIndexForSearch } from "./open.js";
 
-export type KnownText = Pick<IndexedFile, "title" | "length" | "counts">;
-
 /**
- * The caller reads any file missing from this map. A changed stamp or an uncertain match
- * means we need the file itself.
+ * Returns null to fall back to direct search. On macOS, deleting an open index
+ * can cause a SQLite error.
  */
-export async function knownTexts(
+export async function lookUpInIndex(
   indexPath: string,
-  rootPath: string,
   query: { words: readonly string[]; phrase: readonly string[] },
-  { paths, signal }: { paths: readonly string[]; signal: AbortSignal },
-): Promise<Map<string, KnownText>> {
-  const known = new Map<string, KnownText>();
+  signal: AbortSignal,
+): Promise<WordLookup | null> {
   const db = await openWordIndexForSearch(indexPath);
-  if (!db) return known;
+  if (!db) return null;
   try {
-    const found = await lookUpWords(db, query, signal);
-    if (!found) return known;
-    // Use paths from the Nest listing so a forged row can't direct reads outside the Nest.
-    const listed = paths.filter((path) => found.files.has(path) && !found.unsure.has(path));
-    const stamps = await readInOrder(rootPath, listed, async (path) => {
-      if (signal.aborted) return null;
-      const details = await nodeFileSystem.describe(join(rootPath, path)).catch(() => null);
-      return details && detailsRevision(details);
-    });
-    for (const [index, path] of listed.entries()) {
-      const file = found.files.get(path);
-      if (file && file.stamp === stamps[index]) known.set(path, file);
-    }
-    return known;
+    return await lookUpWords(db, query, signal);
   } catch (error) {
     if (!/^SQLITE_/u.test(fileErrorCode(error) ?? "")) throw error;
-    return new Map();
+    return null;
   } finally {
     db.close();
   }
+}
+
+/**
+ * A null entry means the caller must read the file, for example if its stamp changed
+ * or the match is uncertain. Use paths from the Nest listing so a forged index entry
+ * can't point outside the Nest.
+ */
+export async function unchangedTexts(
+  { files, unsure }: WordLookup,
+  rootPath: string,
+  paths: readonly string[],
+  signal: AbortSignal,
+): Promise<(IndexedFile | null)[]> {
+  return readInOrder(rootPath, paths, async (path) => {
+    const file = files.get(path);
+    if (!file || unsure.has(path) || signal.aborted) return null;
+    const details = await nodeFileSystem.describe(join(rootPath, path)).catch(() => null);
+    return details && detailsRevision(details) === file.stamp ? file : null;
+  });
 }

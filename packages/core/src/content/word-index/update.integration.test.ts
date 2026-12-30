@@ -15,6 +15,7 @@ import {
 } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
+import { canLockFolders } from "../../testing/index.js";
 import { nestAccess } from "./access.js";
 import { openWordIndexForSearch } from "./open.js";
 import { ensureWordIndexFolder, removeOldWordIndexes, wordIndexPath } from "./place.js";
@@ -273,6 +274,22 @@ describe("removeOldWordIndexes", () => {
     for (const name of kept) expect(existsSync(join(folder, name))).toBe(true);
     for (const name of removed) expect(existsSync(join(folder, name))).toBe(false);
   });
+
+  test.skipIf(!canLockFolders)(
+    "leaves another computer's index in place if access is denied",
+    async () => {
+      const locked = join(dirname(dirname(path)), "0123456789ab");
+      await mkdir(locked, { recursive: true });
+      const file = join(locked, `${NEST_ID}.v1.sqlite`);
+      await writeFile(file, "");
+      for (const mode of [0o500, 0]) {
+        await chmod(locked, mode);
+        await removeOldWordIndexes(home, new Set([NEST_ID]), Date.now() + 8 * 24 * HOUR_MS);
+        await chmod(locked, 0o700);
+        expect(existsSync(file)).toBe(true);
+      }
+    },
+  );
 
   test("removes another computer's folder after a week without updates", async () => {
     await ensureWordIndexFolder(home);

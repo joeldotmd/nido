@@ -6,7 +6,8 @@ import { wordsAreListed } from "./schema.js";
 export type IndexedFile = {
   stamp: string;
   title: string | null;
-  length: number;
+  /** Binary files have no text length. Empty text files have length zero. */
+  length: number | null;
   /** Counts follow query order. Short words count once per file. */
   counts: { properties: number; body: number }[];
 };
@@ -18,7 +19,13 @@ export type WordLookup = {
   unsure: Set<string>;
 };
 
-type FileRow = { id: number; path: string; stamp: string; title: string | null; length: number };
+type FileRow = {
+  id: number;
+  path: string;
+  stamp: string;
+  title: string | null;
+  length: number | null;
+};
 type PlaceRow = { doc: number; col: "properties" | "body"; count: number };
 
 /** The index drops signs, so each one marks a boundary between parts. */
@@ -28,6 +35,11 @@ type Part = { text: string; startsWord: boolean; endsWord: boolean };
 const isKnown = (word: string) => /^[a-z\d]+$/u.test(word);
 
 const TERMS_AT_ONCE = 500;
+
+const WORDS_AT_ONCE = 20_000;
+
+/** Indexed words contain only letters and digits, so this sorts after the last word. */
+const AFTER_ALL_WORDS = "\u{10FFFF}";
 
 const PAUSE_AFTER_MS = 50;
 
@@ -95,7 +107,8 @@ class Lookup {
     }
     const unsure = new Set<number>();
     if (await this.#isStopped()) return null;
-    const inner = this.#termsWithInner(split.flatMap(({ parts }) => parts));
+    const inner = await this.#termsWithInner(split.flatMap(({ parts }) => parts));
+    if (this.#signal.aborted) return null;
     for (const { word, onlyAtStart, parts, isPlain } of split) {
       for (const { file } of byId.values()) file.counts.push({ properties: 0, body: 0 });
       const setCount = ({ doc, col, count }: PlaceRow) => {
@@ -108,7 +121,9 @@ class Lookup {
         if (terms.length === 0 && !isKnown(word)) return null;
         this.#preparePlaces();
         for (const term of terms) {
-          for (const row of this.#placesOf(term)) setCount(row);
+          // The index counts "rowToRow" once, but "row" matches twice.
+          const repeats = term.split(word).length - 1;
+          for (const row of this.#placesOf(term)) setCount({ ...row, count: row.count * repeats });
           if (await this.#isStopped()) return null;
         }
         continue;
@@ -136,7 +151,7 @@ class Lookup {
   /**
    * FTS5 matches whole words and prefixes. Scan the word list once for all other matches.
    */
-  #termsWithInner(parts: readonly Part[]): Map<Part, string[]> {
+  async #termsWithInner(parts: readonly Part[]): Promise<Map<Part, string[]>> {
     const terms = new Map<Part, string[]>();
     for (const part of parts) if (!part.startsWord) terms.set(part, []);
     if (terms.size === 0) return terms;
@@ -145,15 +160,24 @@ class Lookup {
     const anyPart = wanted.map(({ endsWord }) =>
       endsWord ? `${column} LIKE '%' || ?` : `instr(${column}, ?) > 0`,
     );
-    const found = this.#db
-      .query<{ term: string }, string[]>(
-        `SELECT ${column} AS term FROM ${table} WHERE ${anyPart.join(" OR ")}`,
-      )
-      .all(...wanted.map(({ text }) => text));
-    for (const { term } of found) {
-      for (const [{ text, endsWord }, fitting] of terms) {
-        if (endsWord ? term.endsWith(text) : term.includes(text)) fitting.push(term);
+    const nextStart = this.#db.query<{ term: string }, [string]>(
+      `SELECT ${column} AS term FROM ${table} WHERE ${column} >= ? ORDER BY ${column} LIMIT 1 OFFSET ${WORDS_AT_ONCE}`,
+    );
+    const matching = this.#db.query<{ term: string }, string[]>(
+      `SELECT ${column} AS term FROM ${table}
+       WHERE ${column} >= ? AND ${column} < ? AND (${anyPart.join(" OR ")})`,
+    );
+    // Scan in batches so we can check for a timeout or cancellation between queries.
+    for (let start: string | undefined = ""; start !== undefined;) {
+      const end: string | undefined = nextStart.get(start)?.term;
+      const texts = wanted.map(({ text }) => text);
+      for (const { term } of matching.all(start, end ?? AFTER_ALL_WORDS, ...texts)) {
+        for (const [{ text, endsWord }, fitting] of terms) {
+          if (endsWord ? term.endsWith(text) : term.includes(text)) fitting.push(term);
+        }
       }
+      if (await this.#isStopped()) break;
+      start = end;
     }
     return terms;
   }

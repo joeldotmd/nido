@@ -20,7 +20,8 @@ import { titleFromName } from "./page-title.js";
 import { stopAfter } from "./search-stop.js";
 import { readSearchedFile, type SearchedFile } from "./text-search-read.js";
 import { textParts, type TextParts } from "./text-parts.js";
-import { knownTexts, type KnownText } from "./word-index/known-texts.js";
+import { lookUpInIndex, unchangedTexts } from "./word-index/known-texts.js";
+import type { IndexedFile } from "./word-index/lookup.js";
 
 export type RankedSearchOptions = Pick<
   WalkFilesOptions,
@@ -187,11 +188,11 @@ function partsOf({ kind }: Candidate, text: string): TextParts {
 }
 
 /** Possible multiword matches go to direct search to check the separators. */
-function indexedFactsOf(query: Query, { counts, length }: KnownText): TextFacts {
+function indexedFactsOf(query: Query, { counts, length }: IndexedFile): TextFacts {
   const has = counts.map(({ properties, body }) => properties + body > 0);
   return {
     has,
-    length,
+    length: length ?? 0,
     hasPhrase: () => query.folded.phrase.length === 1 && has[0] === true,
     counts: () => counts.map(weighed),
   };
@@ -346,27 +347,33 @@ export async function searchRanked(
     };
 
     // Outside a Nest, search treats Markdown frontmatter as body text.
-    const known =
+    const lookup =
       inNest && indexPath !== undefined
-        ? await stop.orStop(
-            knownTexts(indexPath, rootPath, query.folded, {
-              paths: candidates.map(({ filePath }) => filePath),
-              signal: stop.signal,
-            }),
-          )
+        ? await stop.orStop(lookUpInIndex(indexPath, query.folded, stop.signal))
         : null;
-    const unknown: Candidate[] = [];
-    for (const [index, candidate] of ordered.entries()) {
-      if (index % PATHS_AT_ONCE === 0) await nextTurn();
-      // Keep unprocessed files in order so we can still match their paths after a timeout.
-      const text = stop.signal.aborted ? undefined : known?.get(candidate.filePath);
-      if (!text) {
-        unknown.push(candidate);
-        continue;
+    // Save each batch of matches before the next batch can time out.
+    let unknown: Candidate[] = lookup ? [] : ordered;
+    for (let from = 0; lookup && from < ordered.length; from += PATHS_AT_ONCE) {
+      const batch = ordered.slice(from, from + PATHS_AT_ONCE);
+      const paths = batch.map(({ filePath }) => filePath);
+      const known = await stop.orStop(unchangedTexts(lookup, rootPath, paths, stop.signal));
+      if (!known || stop.signal.aborted) {
+        // We can still match paths after a timeout. Keep them in search order.
+        unknown = [...unknown, ...ordered.slice(from)];
+        break;
       }
-      const facts = indexedFactsOf(query, text);
-      texts.add(facts);
-      await add(candidate, facts, { title: text.title, body: null });
+      for (const [index, candidate] of batch.entries()) {
+        const file = known[index];
+        if (!file) {
+          unknown.push(candidate);
+          continue;
+        }
+        const facts = indexedFactsOf(query, file);
+        // Including binary files would change the average text length and the scores.
+        if (file.length !== null) texts.add(facts);
+        await add(candidate, facts, { title: file.title, body: null });
+      }
+      await nextTurn();
     }
 
     let unreadableFiles = 0;

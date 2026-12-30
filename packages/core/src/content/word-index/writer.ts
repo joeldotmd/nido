@@ -59,7 +59,7 @@ export class WordIndexWriter {
 
   put(files: readonly ReadFile[]): void {
     if (files.length === 0) return;
-    const addFile = this.#db.query<{ id: number }, [string, string, string | null, number]>(
+    const addFile = this.#db.query<{ id: number }, [string, string, string | null, number | null]>(
       "INSERT INTO files (path, stamp, title, length) VALUES (?, ?, ?, ?) RETURNING id",
     );
     const addText = this.#db.query("INSERT INTO text (rowid, properties, body) VALUES (?, ?, ?)");
@@ -71,7 +71,8 @@ export class WordIndexWriter {
           text !== null && isMarkdown(path)
             ? textParts(text)
             : { ...NO_PROPERTIES, body: text ?? "" };
-        const row = addFile.get(path, stamp, title, properties.length + body.length);
+        const length = text === null ? null : properties.length + body.length;
+        const row = addFile.get(path, stamp, title, length);
         if (row && text !== null) addText.run(row.id, indexed(properties), indexed(body));
       }
     });

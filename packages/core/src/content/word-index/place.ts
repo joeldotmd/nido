@@ -2,7 +2,7 @@ import { createHash } from "node:crypto";
 import { readdir, rm, rmdir, stat } from "node:fs/promises";
 import { hostname } from "node:os";
 import { join, posix } from "node:path";
-import { isMissingPathError } from "../../filesystem/file-errors.js";
+import { fileErrorCode, isMissingPathError } from "../../filesystem/file-errors.js";
 import { nodeFileSystem } from "../../filesystem/filesystem.js";
 import { ensureManagedDirectory, ensureUntrackedDirectory } from "../catalog-state.js";
 import { WORD_INDEX_VERSION } from "./schema.js";
@@ -57,15 +57,14 @@ export async function removeOldWordIndexes(
   for (const computer of await namesIn(search)) {
     if (!COMPUTER_FOLDER.test(computer)) continue;
     const folder = join(search, computer);
-    const names = (await namesIn(folder)).filter((name) => NEST_INDEX_FILE.test(name));
     if (computer !== computerFolder()) {
-      const times = await Promise.all(names.map((name) => stat(join(folder, name))));
-      if (times.some(({ mtimeMs }) => now - mtimeMs < UNUSED_AFTER_MS)) continue;
-      for (const name of names) await rm(join(folder, name), { force: true });
-      // Leave the folder in place if it contains anything else.
-      await rmdir(folder).catch(() => undefined);
+      await removeUnusedFolder(folder, now).catch((error: unknown) => {
+        // Another account may own this folder. Keep updating local indexes if cleanup fails.
+        if (fileErrorCode(error) === undefined) throw error;
+      });
       continue;
     }
+    const names = await indexFilesIn(folder);
     for (const name of names) {
       const [, nestId = "", version] = NEST_INDEX_FILE.exec(name) ?? [];
       if (nestIds.has(nestId) && Number(version) >= WORD_INDEX_VERSION) continue;
@@ -73,6 +72,18 @@ export async function removeOldWordIndexes(
     }
   }
 }
+
+async function removeUnusedFolder(folder: string, now: number): Promise<void> {
+  const names = await indexFilesIn(folder);
+  const times = await Promise.all(names.map((name) => stat(join(folder, name))));
+  if (times.some(({ mtimeMs }) => now - mtimeMs < UNUSED_AFTER_MS)) return;
+  for (const name of names) await rm(join(folder, name), { force: true });
+  // rmdir leaves the folder intact if it still contains other files.
+  await rmdir(folder);
+}
+
+const indexFilesIn = async (folder: string) =>
+  (await namesIn(folder)).filter((name) => NEST_INDEX_FILE.test(name));
 
 async function namesIn(folder: string): Promise<string[]> {
   try {
