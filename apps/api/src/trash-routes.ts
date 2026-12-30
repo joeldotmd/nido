@@ -1,21 +1,20 @@
 import {
   deleteItem,
   deleteTrashEntry,
-  describeDelete,
-  describeTrashedDelete,
+  deletePreviewAction,
   emptyTrash,
   ifNameTaken,
-  listTrash,
-  readTrashedItem,
   runAction,
   TRASH_SHOWS,
   trashAddAction,
   TrashError,
+  trashListAction,
   trashRestoreAction,
+  trashShowAction,
   type ActionTurn,
-  type ContentReadWithTrash,
   type DeleteItemResult,
   type DeletePreview,
+  type ReadAnswer,
   type RecordedTrashRestore,
   type RegisteredNest,
   type TrashEntry,
@@ -235,11 +234,12 @@ export async function registerTrashRoutes(
           nest,
         ): Promise<{ nestId: string; retention: TrashRetention; entries: TrashListItem[] }> => {
           const retention = await readTrashRetention(homePath);
-          return {
-            nestId: nest.id,
-            retention,
-            entries: await listTrash(nest.rootPath, { retention, show: request.query.show }),
-          };
+          const { entries } = await runAction(
+            trashListAction,
+            { show: request.query.show },
+            { ...nestFolder(nest), trashRetention: retention },
+          );
+          return { nestId: nest.id, retention, entries };
         },
       ),
   );
@@ -252,10 +252,12 @@ export async function registerTrashRoutes(
         homePath,
         request.params.nestId,
         reply,
-        async (nest): Promise<ContentReadWithTrash> =>
-          readTrashedItem(nest.rootPath, request.params.entryId, {
-            retention: await readTrashRetention(homePath),
-          }),
+        async (nest): Promise<ReadAnswer> =>
+          runAction(
+            trashShowAction,
+            { entryId: request.params.entryId },
+            { ...nestFolder(nest), trashRetention: await readTrashRetention(homePath) },
+          ),
       ),
   );
 
@@ -327,7 +329,7 @@ export async function registerTrashRoutes(
           request.query,
           async (path): Promise<{ nestId: string } & DeletePreview> => ({
             nestId: nest.id,
-            ...(await describeDelete(nest.rootPath, path)),
+            ...(await runAction(deletePreviewAction, { path }, nestFolder(nest))),
           }),
         ),
       ),
@@ -343,7 +345,11 @@ export async function registerTrashRoutes(
         reply,
         async (nest): Promise<{ nestId: string } & DeletePreview> => ({
           nestId: nest.id,
-          ...(await describeTrashedDelete(nest.rootPath, request.params.entryId)),
+          ...(await runAction(
+            deletePreviewAction,
+            { entryId: request.params.entryId },
+            nestFolder(nest),
+          )),
         }),
       ),
   );

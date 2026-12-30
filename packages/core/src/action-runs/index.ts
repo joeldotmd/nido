@@ -13,6 +13,7 @@ export {
   createProjectAction,
   pageFromFileAction,
 } from "./create-actions.js";
+export { deletePreviewAction } from "./delete-actions.js";
 export {
   ActionInputError,
   runAction,
@@ -28,5 +29,10 @@ export { renameAction } from "./rename-action.js";
 export { rootsAction } from "./roots-action.js";
 export { searchAction } from "./search-action.js";
 export { searchTextAction, TextQueryError, type TextSearchAnswer } from "./search-text-action.js";
-export { trashAddAction, trashRestoreAction } from "./trash-actions.js";
+export {
+  trashAddAction,
+  trashListAction,
+  trashRestoreAction,
+  trashShowAction,
+} from "./trash-actions.js";
 export { treeAction } from "./tree-action.js";

@@ -3,14 +3,15 @@ import * as prompt from "@clack/prompts";
 import {
   deleteItem,
   deleteTrashEntry,
-  describeDelete,
-  describeTrashedDeleteAt,
+  deletePreviewAction,
   findNidoNestRoot,
+  runAction,
   TrashError,
   type DeletePreview,
 } from "@nido/core";
 import { deleteQuestionText } from "@nido/core/trash-text";
 import { danger } from "../ui/style.js";
+import { pathInNest } from "./content-view.js";
 
 export type DeleteCommandDeps = {
   /** The folder the command runs from: the item's path starts here, and it picks the Nest. */
@@ -67,22 +68,20 @@ export async function runDelete(
       );
       return false;
     }
-    const absolute = resolve(deps.cwd, path);
+    const inNest = pathInNest(nestRoot, resolve(deps.cwd, path));
     const yes = { authority: "local-interactive", confirmed: true, typedPath: path } as const;
     const command = options.trashed ? `nido delete --trashed ${path}` : `nido delete ${path}`;
     const refusal = `Unable to delete \`${path}\`: confirmation requires a terminal. Run \`${command}\` in a terminal.`;
 
-    if (options.trashed) {
-      const preview = await describeTrashedDeleteAt(nestRoot, absolute, { typedPath: path });
-      const answer = await confirmInTerminal(deleteQuestion(path, preview), refusal, deps);
-      if (answer !== "yes") return answer === "no";
-      await deleteTrashEntry(nestRoot, preview.entryId, yes);
-    } else {
-      const preview = await describeDelete(nestRoot, absolute, { typedPath: path });
-      const answer = await confirmInTerminal(deleteQuestion(path, preview), refusal, deps);
-      if (answer !== "yes") return answer === "no";
-      await deleteItem(nestRoot, absolute, yes);
-    }
+    const preview = await runAction(
+      deletePreviewAction,
+      options.trashed ? { trashedPath: inNest } : { path: inNest },
+      { folder: nestRoot, nestRoot, typedPath: path },
+    );
+    const answer = await confirmInTerminal(deleteQuestion(path, preview), refusal, deps);
+    if (answer !== "yes") return answer === "no";
+    if (preview.entryId === undefined) await deleteItem(nestRoot, inNest, yes);
+    else await deleteTrashEntry(nestRoot, preview.entryId, yes);
     deps.print(`Deleted \`${path}\``);
     return true;
   } catch (error) {

@@ -5,12 +5,12 @@ import {
   emptyTrash,
   emptyTrashText,
   findNidoNestRoot,
-  listTrash,
   restoreNameTakenText,
   runAction,
   trashAddAction,
   TrashError,
   trashEmptyText,
+  trashListAction,
   trashRestoreAction,
   trashTimeLeft,
   type TrashListItem,
@@ -220,7 +220,11 @@ export async function runTrashList(
     );
     if (!nestRoot) return false;
     const retention = (await cliSettings(deps.env ?? process.env))["trash.retention"];
-    const rows = await listTrash(nestRoot, { retention, show });
+    const { entries: rows } = await runAction(
+      trashListAction,
+      { show },
+      { folder: nestRoot, nestRoot, trashRetention: retention },
+    );
     if (rows.length === 0) {
       deps.print(trashEmptyText(show).title);
       return true;

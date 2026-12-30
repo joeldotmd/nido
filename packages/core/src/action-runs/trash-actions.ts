@@ -1,17 +1,64 @@
 import { z } from "zod";
 import type { ChangeSender } from "../content/change-sender.js";
 import { ifNameTaken, type DuplicateNames } from "../content/duplicate-names.js";
+import type { TrashListItem } from "../content/content-contract.js";
+import { NidoPageRoleSchema } from "../content/page-metadata.js";
 import type { TransferAuthority } from "../content/transfer-types.js";
+import { readTrashedItem } from "../content/trash-read.js";
 import { restoreFromTrashAt, restoreTrashEntry } from "../content/trash-restore.js";
 import {
   TrashEntrySchema,
   type RecordedTrashRestore,
   type TrashEntry,
 } from "../content/trash-types.js";
-import { moveToTrash } from "../content/trash.js";
+import { TRASH_SHOWS } from "../content/trash-shows.js";
+import { listTrash, moveToTrash } from "../content/trash.js";
 import { currentPath, type NestActionContext, type WritingContext } from "./context.js";
-import { actionFacts } from "./define-action.js";
+import { actionFacts, defineAction } from "./define-action.js";
 import { defineWritingAction } from "./define-writing-action.js";
+import { ItemSummarySchema } from "./item-schemas.js";
+import { ReadAnswerSchema, type ReadAnswer } from "./read-action.js";
+
+const TrashListItemSchema = z.strictObject({
+  id: z.string(),
+  name: z.string(),
+  path: z.string().nullable(),
+  kind: ItemSummarySchema.shape.kind,
+  role: NidoPageRoleSchema.nullable(),
+  chat: z.strictObject({ id: z.string(), title: z.string() }).nullable(),
+  trashedAt: z.string().nullable(),
+  expiresAt: z.string().nullable(),
+  size: z.number().nullable(),
+  items: z.number().nullable(),
+  pages: z.number(),
+  projects: z.number(),
+  damaged: z.boolean(),
+}) satisfies z.ZodType<TrashListItem>;
+
+/** Lists trash entries, newest first. */
+export const trashListAction = defineAction(
+  actionFacts("trash list"),
+  {
+    input: z.strictObject({
+      /** The pages and projects filters include folders that contain matching items. */
+      show: z.enum(TRASH_SHOWS).optional(),
+    }),
+    output: z.strictObject({ entries: z.array(TrashListItemSchema) }),
+  },
+  async ({ show }, { nestRoot, trashRetention: retention }: NestActionContext) => ({
+    entries: await listTrash(nestRoot, { retention, show }),
+  }),
+);
+
+/** Returns a trashed item in the same format as `read`. */
+export const trashShowAction = defineAction(
+  actionFacts("trash show"),
+  { input: z.strictObject({ entryId: z.string() }), output: ReadAnswerSchema },
+  async (
+    { entryId },
+    { nestRoot, trashRetention: retention }: NestActionContext,
+  ): Promise<ReadAnswer> => readTrashedItem(nestRoot, entryId, { retention }),
+);
 
 /** Trash actions resolve paths from the Nest root even when `folder` is a subfolder. */
 export type TrashContext = NestActionContext & {
