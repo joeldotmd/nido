@@ -48,8 +48,25 @@ export async function createTestHome(root: string): Promise<string> {
   return home;
 }
 
+/** A Nest with only its `nest.json`, at `<home>/nests/<name>`. */
+export async function createTestNest(
+  home: string,
+  name: string,
+  versionHistory?: unknown,
+): Promise<{ root: string; id: string }> {
+  const root = join(home, "nests", name);
+  const id = createId();
+  const record = { version: 1, id, displayName: name, purpose: "personal", versionHistory };
+  await writeTestFile(root, ".nido/nest.json", `${JSON.stringify(record, null, 2)}\n`);
+  return { root, id };
+}
+
 /** Writes a file under `root`, making its folders. `path` uses "/". */
-export async function writeTestFile(root: string, path: string, content: string): Promise<void> {
+export async function writeTestFile(
+  root: string,
+  path: string,
+  content: string | Uint8Array,
+): Promise<void> {
   const file = join(root, ...path.split("/"));
   await mkdir(join(file, ".."), { recursive: true });
   await writeFile(file, content);
