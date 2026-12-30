@@ -35,6 +35,9 @@ async function bareRepository(bare: string): Promise<string> {
   return bare;
 }
 
+/** Git writes paths in its worktree records with `/`, on Windows too. */
+const forGit = (path: string) => path.replaceAll("\\", "/");
+
 /** Writes the records for `git worktree add` without a commit or a Git process. */
 async function addWorktree(
   gitFolder: string,
@@ -45,8 +48,8 @@ async function addWorktree(
   await mkdir(folder, { recursive: true });
   await writeFile(join(record, "HEAD"), "ref: refs/heads/other\n");
   await writeFile(join(record, "commondir"), "../..\n");
-  await writeFile(join(record, "gitdir"), `${join(folder, ".git")}\n`);
-  await writeFile(join(folder, ".git"), `gitdir: ${record}\n`);
+  await writeFile(join(record, "gitdir"), `${forGit(join(folder, ".git"))}\n`);
+  await writeFile(join(folder, ".git"), `gitdir: ${forGit(record)}\n`);
   return folder;
 }
 
