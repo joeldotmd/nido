@@ -3,7 +3,7 @@ import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { mkdir, mkdtemp, readFile, readdir, rm, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { basename, dirname, join } from "node:path";
+import { basename, dirname, join, normalize } from "node:path";
 import { nodeFileSystem } from "../../filesystem/filesystem.js";
 import { createId } from "../../utils/id.js";
 import { refreshNestCatalog } from "../catalog.js";
@@ -779,9 +779,12 @@ describe("undoChange", () => {
         };
         await undoChange(nest, changeId, { authority: "local-cli", id });
       `;
-      const child = Bun.spawn([process.execPath, "-e", script, nest, changeId, id, copy], {
-        stderr: "inherit",
-      });
+      const child = Bun.spawn(
+        [process.execPath, "-e", script, nest, changeId, id, normalize(copy)],
+        {
+          stderr: "inherit",
+        },
+      );
       expect(await child.exited).not.toBe(0);
       expect(await text(copy)).toBe("# Plan\n");
       await rm(join(nest, copy));
