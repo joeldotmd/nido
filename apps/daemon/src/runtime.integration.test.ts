@@ -34,6 +34,8 @@ import {
   temporaryLocatorEnv,
   writeGitRepository,
 } from "@nido/core/testing";
+import { nestHistoryPaths, readHistoryStatus, readHistoryWriter } from "@nido/core/versioning";
+import { saveNestHistory } from "@nido/core/versioning-write";
 import { getDaemonStatus, stopDaemon } from "./api.js";
 import { CHATS_SERVICE_ENV } from "./chats-service.js";
 import {
@@ -947,6 +949,7 @@ describe("a change that waits when the monitor stops", () => {
     return {
       home,
       nest,
+      nestId,
       stateDir,
       status,
       isUpToDate: () => upToDate(home, env, nestId),
@@ -1030,6 +1033,59 @@ describe("a change that waits when the monitor stops", () => {
       }
     }, 60_000);
   }
+
+  test("is saved as a version, while a save that takes long holds up no refresh", async () => {
+    const running = await oneNest();
+    const { home, nest, nestId } = running;
+    const first = Promise.withResolvers<void>();
+    const reasons: string[] = [];
+    const saveSlowly: typeof saveNestHistory = async (context, input) => {
+      reasons.push(input.reason);
+      if (reasons.length === 1) await first.promise;
+      return saveNestHistory(context, input);
+    };
+    try {
+      await writeFile(
+        join(nest, ".nido", "nest.json"),
+        JSON.stringify({
+          version: 1,
+          id: nestId,
+          displayName: "notes",
+          purpose: "personal",
+          versionHistory: { mode: "nido" },
+        }),
+      );
+      await running.start({ debounceMs: 20, saveNestHistory: saveSlowly });
+      await waitFor(async () => reasons.length === 1, 15_000);
+      await writeFile(join(nest, "live.txt"), "live");
+      await waitFor(() => running.recorded("live.txt"), 15_000);
+      expect((await readHistoryStatus(home, nestId))?.state).toBe("saving");
+      first.resolve();
+      await waitFor(
+        async () => (await readHistoryStatus(home, nestId))?.lastSavedAt != null,
+        15_000,
+      );
+
+      await writeFile(join(nest, "last.txt"), "last");
+      await waitFor(() => running.recorded("last.txt"), 15_000);
+      await running.requestStop();
+      expect(await running.ended()).toBe("stop-requested");
+      expect(reasons).toEqual(["startup", "shutdown"]);
+      expect(await readHistoryWriter(home)).toEqual({ status: "none" });
+      const { gitDir } = nestHistoryPaths(home, nestId).main;
+      const { stdout } = await execFileAsync("git", [
+        "-C",
+        gitDir,
+        "ls-tree",
+        "--name-only",
+        "main",
+      ]);
+      expect(stdout.split("\n")).toEqual(expect.arrayContaining(["last.txt", "live.txt"]));
+    } finally {
+      first.resolve();
+      await running.cleanup();
+    }
+  }, 60_000);
 
   test("is left for the next start when the time runs out", async () => {
     const running = await oneNest();
