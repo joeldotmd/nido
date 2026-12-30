@@ -166,6 +166,21 @@ describe("find", () => {
 });
 
 describe("read", () => {
+  test("applies byte limits and accepts empty files without a line range", async () => {
+    await writeFile(join(context.nestRoot, "limits.txt"), "one\ntwo\nthree\n");
+    await writeFile(join(context.nestRoot, "empty.txt"), "");
+    const limits = { maxBytes: 8, maxLineBytes: 2 };
+    expect(await answer(readAction, { path: "limits.txt", ...limits })).toMatchObject({
+      text: "on\ntw\n",
+      nextStartLine: 3,
+      cutLines: [1, 2],
+    });
+    expect(await answer(readAction, { path: "empty.txt", ...limits })).toMatchObject({
+      text: "",
+      totalLines: 0,
+    });
+  });
+
   test("reads lines from pages and trashed files and rejects reversed ranges", async () => {
     expect(await answer(readAction, { path: "resources/samples/sample.png", endLine: 2 })).toEqual(
       expect.objectContaining({ kind: "binary" }),

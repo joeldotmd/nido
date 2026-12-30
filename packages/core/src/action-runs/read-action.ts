@@ -90,7 +90,7 @@ const ReadAnswerSchema = z.discriminatedUnion("kind", [
 
 export type ReadAnswer = z.output<typeof ReadAnswerSchema>;
 
-const LineNumberSchema = z.int().min(1);
+const PositiveIntSchema = z.int().min(1);
 
 export const readAction = defineAction(
   actionFacts("read"),
@@ -99,9 +99,12 @@ export const readAction = defineAction(
       .strictObject({
         path: z.string(),
         /** Either bound selects lines from the file, including page properties. */
-        startLine: LineNumberSchema.optional(),
+        startLine: PositiveIntSchema.optional(),
         /** Inclusive. */
-        endLine: LineNumberSchema.optional(),
+        endLine: PositiveIntSchema.optional(),
+        /** Either byte limit selects lines starting at line 1 by default. */
+        maxBytes: PositiveIntSchema.optional(),
+        maxLineBytes: PositiveIntSchema.optional(),
       })
       .refine(({ startLine = 1, endLine = startLine }) => endLine >= startLine, {
         path: ["endLine"],
@@ -110,15 +113,22 @@ export const readAction = defineAction(
     output: ReadAnswerSchema,
   },
   async (
-    { path, startLine, endLine },
+    { path, startLine, endLine, maxBytes, maxLineBytes },
     { folder, nestRoot, trashRetention }: ActionContext,
   ): Promise<ReadAnswer> => {
     // Only check the trash when the client supplies the Nest's top folder.
     const trash = nestRoot === undefined ? null : { nestRoot, retention: trashRetention };
-    if (startLine === undefined && endLine === undefined) {
+    const hasRange = startLine !== undefined || endLine !== undefined;
+    if (!hasRange && maxBytes === undefined && maxLineBytes === undefined) {
       return trash ? readContentOrTrashed(folder, path, trash) : readContent(folder, path);
     }
-    const lines = { startLine: startLine ?? 1, endLine };
+    // Without a range, an empty file is valid.
+    const lines = {
+      startLine: hasRange ? (startLine ?? 1) : undefined,
+      endLine,
+      maxBytes,
+      maxLineBytes,
+    };
     return trash ? readLinesOrTrashed(folder, path, lines, trash) : readLines(folder, path, lines);
   },
 );
