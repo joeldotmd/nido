@@ -144,11 +144,14 @@ describe("nido find", () => {
     ]);
   });
 
-  test("refuses a folder outside a Nest", async () => {
-    expect(await find("notes", {}, root)).toEqual({
-      ok: false,
-      out: [],
-      err: ["[!] Find failed: Current path is not inside a registered Nido Nest"],
+  test("searches the current folder outside a Nest", async () => {
+    const outside = join(root, "outside");
+    await mkdir(join(outside, "drafts"), { recursive: true });
+    await writeFile(join(outside, "drafts", "Notes.txt"), "");
+    expect(await find("notes", {}, outside)).toEqual({
+      ok: true,
+      out: ["[F]  Notes.txt  drafts/Notes.txt  (File)"],
+      err: [],
     });
   });
 });

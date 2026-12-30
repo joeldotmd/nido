@@ -115,3 +115,20 @@ describe("Name search formatting", () => {
     ]);
   });
 });
+
+test("reports unreadable folders and search limits even when nothing matches", () => {
+  configureCliColor("never");
+  const nothing = { items: [], truncated: false };
+  const stopped =
+    "Search stopped after checking 100,000 files and folders. Some matches may be missing.";
+  expect(formatNameSearch({ ...nothing, unreadable: 0, stopped: false })).toEqual(["No matches."]);
+  expect(formatNameSearch({ ...nothing, unreadable: 3, stopped: true })).toEqual([
+    "No matches.",
+    "",
+    "3 folders couldn't be read.",
+    stopped,
+  ]);
+  expect(
+    formatNameSearch({ items: [item("a.md")], truncated: true, unreadable: 1 }, "none").slice(1),
+  ).toEqual(["", "Showing the first 1 matches", "1 folder couldn't be read."]);
+});

@@ -31,7 +31,7 @@ const TOP_LEVEL_COMMANDS = [
   ["tree [path]", "Show content hierarchy"],
   ["projects", "List the current Nest's Projects"],
   ["pages", "List the current Nest's pages by folder"],
-  ["find <name>", "Find items by name across the current Nest"],
+  ["find <name>", "Find by name or pattern"],
   ["inspect [path]", "Inspect content details"],
   ["read <path>", "Read content"],
   ["read --id <id>", "Read the item with this ID"],
@@ -145,9 +145,14 @@ const COMMAND_HELP: Record<
     usage: "nido pages [...flags]",
   },
   find: {
-    description: "Find items whose names contain the text, across the current Nest.",
+    description: "Find items by name or pattern across the current Nest or folder.",
     usage: "nido find <name> [...flags]",
-    arguments: [["<name>", "Text to look for, ignoring case and accents"]],
+    arguments: [
+      [
+        "<name>",
+        "Text to look for in names, ignoring case and accents, or a pattern such as `*.md`",
+      ],
+    ],
   },
   create: {
     description: "Create a Nido object or filesystem entry.",
