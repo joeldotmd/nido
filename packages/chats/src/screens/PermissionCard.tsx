@@ -6,7 +6,7 @@ import type { PendingRequest, RequestAnswer } from "../contract";
 export const reasonOf = (error: unknown) =>
   error instanceof Error && error.message !== "" ? error.message : "Something went wrong.";
 
-const pill = "rounded-full max-sm:h-11 max-sm:flex-1";
+const phoneSize = "max-sm:h-(--touch-target-size) max-sm:flex-1";
 
 /**
  * The agent's request, in a card above the message box: a shield and "Permission request", the
@@ -63,7 +63,7 @@ export function PermissionCard({
       <div className="flex items-center gap-2">
         <Button
           size="sm"
-          className={pill}
+          className={phoneSize}
           disabled={sending}
           aria-describedby={failure !== null ? failureId : undefined}
           onClick={() => answer("allow-once")}
@@ -73,7 +73,7 @@ export function PermissionCard({
         <Button
           size="sm"
           variant="outline"
-          className={`${pill} text-status-error-foreground border-status-error-foreground/55 hover:text-status-error-foreground dark:border-status-error-foreground/55 bg-transparent dark:bg-transparent`}
+          className={`${phoneSize} text-status-error-foreground border-status-error-foreground/55 hover:text-status-error-foreground dark:border-status-error-foreground/55 bg-transparent dark:bg-transparent`}
           disabled={sending}
           aria-describedby={failure !== null ? failureId : undefined}
           onClick={() => answer("deny")}

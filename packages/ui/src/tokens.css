@@ -521,6 +521,9 @@
   --activity-bar-gap: calc(var(--size-unit) * 1);
   --activity-bar-edge-width: 1px;
   --activity-button-size: var(--control-height);
+  /* Keep chat steps, status lines, and summaries slightly shorter than a small button
+     as the style and size change. */
+  --chat-row-height: calc(var(--control-height-sm) - var(--size-unit) * 0.5);
   /* Opened tabs, and a tab's Close button, which a touch target surrounds on a touch screen. */
   --tab-height: var(--control-height-sm);
   --tab-min-width: calc(var(--fixed-unit) * 36);

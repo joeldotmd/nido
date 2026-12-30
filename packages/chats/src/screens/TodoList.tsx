@@ -62,7 +62,7 @@ export const TodoList = memo(function TodoList({
           aria-expanded={open}
           aria-controls={open ? listId : undefined}
           onClick={() => setOpen((was) => !was)}
-          className={`${quietButton} hover:bg-accent flex min-h-11 min-w-0 items-center gap-3 px-3.5 py-2 text-start`}
+          className={`${quietButton} hover:bg-accent flex min-h-[calc(var(--control-height)+var(--size-unit)*2)] min-w-0 items-center gap-3 px-3.5 py-2 text-start max-sm:min-h-(--touch-target-size)`}
         >
           {entry ? <StateIcon entry={entry} working={working} indicator={indicator} /> : null}
           <span dir="auto" className="text-foreground min-w-0 flex-1 truncate font-medium">
@@ -95,7 +95,7 @@ export const TodoList = memo(function TodoList({
           aria-expanded={!folded}
           aria-controls={folded ? undefined : listId}
           onClick={() => setFolded((was) => !was)}
-          className={`${quietButton} text-ui-sm text-muted-foreground hover:text-foreground -mx-1 flex min-h-7 items-center justify-between gap-2 px-1 text-start`}
+          className={`${quietButton} text-ui-sm text-muted-foreground hover:text-foreground -mx-1 flex min-h-[calc(var(--control-height-sm)-var(--size-unit))] items-center justify-between gap-2 px-1 text-start`}
         >
           <span>{heading}</span>
           {/* Down folds the list away toward the box, up brings it back. */}
@@ -228,7 +228,7 @@ function Steps({
           // Updates replace the whole list without providing stable step IDs.
           key={start + place}
           aria-current={shownState(entry, working) === "in-progress" ? "step" : undefined}
-          className="flex min-h-7 min-w-0 items-start gap-3 py-0.5"
+          className="flex min-h-[calc(var(--control-height-sm)-var(--size-unit))] min-w-0 items-start gap-3 py-0.5"
         >
           {/* As tall as a line of text, so the icon is centered on the step's first line. */}
           <span className="inline-flex h-lh items-center">
@@ -247,7 +247,11 @@ function Steps({
   );
 }
 
-/** A tick in a green circle when done; the working mark while the agent is on it; else a circle. */
+/**
+ * While the agent works on a step, show the activity indicator from the status line.
+ * Completed steps have a check on green. The green background and the default outline
+ * for an open step are square in Sharp and round in the other styles.
+ */
 function StateIcon({
   entry,
   working,
@@ -261,7 +265,7 @@ function StateIcon({
     return (
       <span
         aria-hidden="true"
-        className="bg-status-success text-status-success-foreground inline-flex size-4 shrink-0 items-center justify-center rounded-full"
+        className="bg-status-success text-status-success-foreground rounded-round inline-flex size-4 shrink-0 items-center justify-center"
       >
         <UiIcon icon="ui.chats.todo.done" size={11} />
       </span>
@@ -269,7 +273,10 @@ function StateIcon({
   }
   if (shownState(entry, working) === "in-progress") return <ActivityMark indicator={indicator} />;
   return (
-    <span aria-hidden="true" className="text-muted-foreground inline-flex size-4 shrink-0">
+    <span
+      aria-hidden="true"
+      className="nido-todo-open text-muted-foreground inline-flex size-4 shrink-0"
+    >
       <UiIcon icon="ui.chats.todo.pending" size={16} />
     </span>
   );

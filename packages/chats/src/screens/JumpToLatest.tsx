@@ -20,7 +20,7 @@ export function JumpToLatest({
       type="button"
       // Keyboard clicks have a click count of zero.
       onClick={(event) => onJump({ byKeyboard: event.detail === 0 })}
-      className="nido-motion-fast group text-ui-sm bg-canvas focus-visible:border-ring focus-visible:ring-ring border-border shadow-nido-card flex h-9 max-w-[80%] min-w-0 items-center gap-2 rounded-full border-(length:--control-border-width) bg-[linear-gradient(var(--field-fill),var(--field-fill))] bg-origin-border pr-2.5 pl-3.5 outline-none focus-visible:ring-(length:--focus-ring-width)"
+      className="nido-motion-fast group text-ui-sm bg-canvas focus-visible:border-ring focus-visible:ring-ring border-border shadow-nido-card rounded-control flex h-(--control-height) max-w-[80%] min-w-0 items-center gap-2 border-(length:--control-border-width) bg-[linear-gradient(var(--field-fill),var(--field-fill))] bg-origin-border pr-2.5 pl-3.5 outline-none focus-visible:ring-(length:--focus-ring-width)"
     >
       {status !== null ? (
         <>
