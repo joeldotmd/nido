@@ -130,7 +130,6 @@ export function ChatPage({ chatId }: { chatId: string }) {
   const draft = useDraft(chatId);
   const outbox = useOutbox(nest.id, host, chatId);
   const waiting = useWaiting(host, chatId, timeline, draft, boxRef, outbox);
-  const dictation = useDictation(draft);
   const stopShortcut = useShortcutHint("chats.stop");
   const request = timeline?.requests[0] ?? null;
   const progress = useInstallProgress();
@@ -196,6 +195,7 @@ export function ChatPage({ chatId }: { chatId: string }) {
   const { open: finding, openBar } = find;
   /** On phones, Find uses both the title row and the space below the chat. */
   const findingOnPhone = phone && finding;
+  const dictation = useDictation(draft, { hidden: findingOnPhone });
   useEffect(() => {
     const scroller = scrollRef.current;
     if (!scroller) return;
