@@ -12,6 +12,7 @@ import {
   choiceIn,
   permissionAnswer,
   promptLink,
+  promptParts,
   promptText,
   questionForm,
   Sessions,
@@ -205,6 +206,7 @@ export function fakeAgentV2(
   store: string | null = null,
   /** Refuses every new session, as `newSessionRefusal` says. */
   refuseNewSession: NewSessionRefusal | null = null,
+  images = false,
 ): acp.AgentApp {
   const sessions = new Sessions(store);
   return (
@@ -214,7 +216,10 @@ export function fakeAgentV2(
         protocolVersion: acp.PROTOCOL_VERSION,
         info: agentInfo,
         capabilities: {
-          session: { prompt: { embeddedContext: {} }, ...(store ? { options: {} } : {}) },
+          session: {
+            prompt: { embeddedContext: {}, ...(images ? { image: {} } : {}) },
+            ...(store ? { options: {} } : {}),
+          },
         },
         authMethods: [],
       }))
@@ -276,6 +281,7 @@ export function fakeAgentV2(
               steps: stepsFor(steps, promptText(params.prompt)),
               cwd: turn.cwd,
               link: promptLink(params.prompt),
+              parts: promptParts(params.prompt),
               wire: wire(client, sessionId, sessions.settings(sessionId), turn.signal),
               signal: turn.signal,
             });

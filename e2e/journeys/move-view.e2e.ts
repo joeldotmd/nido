@@ -83,6 +83,7 @@ test("moves Explorer right with the mouse, keeps it there on reload, and moves i
   await page.keyboard.press("Shift+F10");
   await expect(page.getByRole("menu")).toBeVisible();
   await page.keyboard.press("End");
+  await page.keyboard.press("ArrowUp");
   await page.keyboard.press("ArrowRight");
   await expect(page.getByRole("menuitemcheckbox", { name: "Left panel" })).toBeFocused();
   await page.keyboard.press("Enter");
@@ -177,6 +178,114 @@ test("shows the held tab on reload when Details is the only left panel view", as
   ).toBeVisible();
 });
 
+test("keeps views, a held tab, and widths switched after reload", async ({ page, nido }) => {
+  test.setTimeout(120_000);
+  await page.goto(nido.nestPath);
+  const mainTabs = page.getByRole("tablist", { name: "Open tabs", exact: true }).getByRole("tab");
+  await mainTabs.first().click({ button: "right" });
+  await page.getByRole("menuitem", { name: "Move to…" }).click();
+  await page.getByRole("menuitemcheckbox", { name: "Right panel" }).click();
+  const held = (side: Side) =>
+    sidePanel(page, side)
+      .getByRole("tablist", { name: `Open tabs in the ${side} panel` })
+      .getByRole("tab");
+  const width = async (side: Side) =>
+    Math.round((await sidePanel(page, side).boundingBox())?.width ?? 0);
+  await expect(held("right")).toHaveText(["Personal"]);
+  await sidePanel(page, "right")
+    .getByRole("tabpanel")
+    .getByRole("link", { name: "inbox", exact: true })
+    .press("Enter");
+  await expect(held("right")).toHaveText(["inbox"]);
+  await expect(view(page, "left", "Explorer")).toBeVisible();
+  const before = { left: await width("left"), right: await width("right") };
+  expect(before.left).not.toBe(before.right);
+
+  await icon(page, "left", "Explorer").click({ button: "right" });
+  await expect(page.getByRole("menuitem")).toHaveText([
+    "Move up",
+    "Move down",
+    "Move to…",
+    "Switch panels",
+  ]);
+  await page.getByRole("menuitem", { name: "Switch panels" }).click();
+  const switched = async () => {
+    await expect(view(page, "right", "Explorer")).toBeVisible();
+    await expect(held("left")).toHaveText(["inbox"]);
+    await expect(sidePanel(page, "left").getByRole("button", { name: "Back" })).toBeEnabled();
+    await expect(icon(page, "left", "Details")).toBeVisible();
+    await expect.poll(() => width("left")).toBe(before.right);
+    await expect.poll(() => width("right")).toBe(before.left);
+  };
+  await switched();
+  await expect(page.getByRole("status").filter({ hasText: "Panels switched" })).toBeAttached();
+  await expect(icon(page, "right", "Explorer")).toBeFocused();
+  await expect(sidePanel(page, "left").getByRole("button", { name: "Settings" })).toBeVisible();
+  await page.reload();
+  await switched();
+
+  // Switch back by keyboard after the reload.
+  await icon(page, "right", "Explorer").focus();
+  await page.keyboard.press("Shift+F10");
+  await expect(page.getByRole("menu")).toBeVisible();
+  await page.keyboard.press("End");
+  await page.keyboard.press("Enter");
+  await expect(view(page, "left", "Explorer")).toBeVisible();
+  await expect(held("right")).toHaveText(["inbox"]);
+  await expect(icon(page, "left", "Explorer")).toBeFocused();
+  await expect.poll(() => width("left")).toBe(before.left);
+  await expect.poll(() => width("right")).toBe(before.right);
+
+  await sidePanel(page, "right").getByRole("button", { name: "Back" }).click();
+  await expect(held("right")).toHaveText(["Personal"]);
+
+  // With one panel closed, the open panel changes sides.
+  await sidePanel(page, "right").getByRole("button", { name: "Close right panel" }).click();
+  await icon(page, "left", "Explorer").click({ button: "right" });
+  await page.getByRole("menuitem", { name: "Switch panels" }).click();
+  await expect(view(page, "right", "Explorer")).toBeVisible();
+  await expect(page.getByRole("button", { name: "Open left panel" })).toBeVisible();
+});
+
+test("keeps Details closed when switching panels in the Trash", async ({ page, nido }) => {
+  test.setTimeout(120_000);
+  const switchFrom = async (side: Side, name: string) => {
+    await icon(page, side, name).click({ button: "right" });
+    await page.getByRole("menuitem", { name: "Switch panels" }).click();
+  };
+  await page.goto(nido.nestPath);
+  await page.getByRole("button", { name: "Open right panel" }).click();
+  await expect(view(page, "right", "Details")).toBeVisible();
+
+  // The right panel is still saved as open, but Details has nothing to show in the Trash.
+  await page.goto(`${nido.nestPath}/trash`);
+  await expect(view(page, "left", "Explorer")).toBeVisible();
+  await expect(sidePanel(page, "right")).toHaveCount(0);
+  await switchFrom("left", "Explorer");
+  await expect(view(page, "right", "Explorer")).toBeVisible();
+  await expect(page.getByRole("button", { name: "Open left panel" })).toBeVisible();
+  await expect(sidePanel(page, "left")).toHaveCount(0);
+
+  await page.goto(nido.nestPath);
+  await page.getByRole("button", { name: "Open left panel" }).click();
+  await sidePanel(page, "right").getByRole("button", { name: "Maximize" }).click();
+  await expect(sidePanel(page, "left")).toHaveCount(0);
+  await switchFrom("right", "Explorer");
+  await expect(view(page, "left", "Explorer")).toBeVisible();
+  await expect(view(page, "right", "Details")).toBeVisible();
+  await expect(page.getByRole("button", { name: "Restore" })).toHaveCount(0);
+
+  // Moving the last view out leaves the right panel open and empty.
+  await moveView(page, "right", "Details", "left");
+  await expect(view(page, "left", "Details")).toBeVisible();
+  await switchFrom("left", "Details");
+  await expect(view(page, "right", "Details")).toBeVisible();
+  await expect(icon(page, "right", "Details")).toBeFocused();
+  expect(await icons(page, "right")).toEqual(["Explorer", "Pages", "Projects", "Chats", "Details"]);
+  const empty = sidePanel(page, "left").getByRole("heading", { name: "This panel is empty" });
+  await expect(empty).toBeVisible();
+});
+
 test(
   "closes the first overlay when a view moves to the other panel",
   layout,
@@ -196,6 +305,28 @@ test(
     await expect(sidePanel(page, "right")).toHaveCount(0);
   },
 );
+
+test("switches an open overlay and keeps closed panels closed", layout, async ({ page, nido }) => {
+  const width = page.viewportSize()?.width ?? 0;
+  test.skip(width < 640 || width >= 1024, "Only on a tablet do they open over it with Move to…");
+  await page.goto(nido.nestPath);
+  await openSidebar(page);
+  await icon(page, "left", "Explorer").click({ button: "right" });
+  await page.getByRole("menuitem", { name: "Switch panels" }).click();
+  await expect(view(page, "right", "Explorer")).toBeVisible();
+  await expect(sidePanel(page, "left")).toHaveCount(0);
+  await expect(icon(page, "right", "Explorer")).toBeFocused();
+
+  await page.keyboard.press("Escape");
+  await expect(sidePanel(page, "right")).toHaveCount(0);
+  const explorer = page.locator('[data-context="explorer"]');
+  await explorer.click({ button: "right" });
+  await page.getByRole("menuitem", { name: "Switch panels" }).click();
+  await expect(explorer).toBeFocused();
+  await expect(sidePanel(page, "left")).toHaveCount(0);
+  await expect(sidePanel(page, "right")).toHaveCount(0);
+  await expect(page.locator('[data-panel-bar="left"] [data-context="explorer"]')).toBeVisible();
+});
 
 test(
   "restores the default views from an empty panel on a phone",

@@ -16,6 +16,7 @@ export function PanelViewsBar({
   layout,
   onLayoutChange,
   onMoveTo,
+  onSwitchPanels,
   current,
   onChoose,
   hideDetails = false,
@@ -27,8 +28,10 @@ export function PanelViewsBar({
   position: SidePanelPosition;
   layout: PanelLayout;
   onLayoutChange(layout: PanelLayout): void;
-  /** Omit on phones to hide “Move to…”. */
+  /** Omit on phones to hide “Move to…” and the Details menu. */
   onMoveTo?(view: PanelViewId, panel: SidePanelPosition): void;
+  /** Omit on phones. The view that opened the menu gets focus on the other side. */
+  onSwitchPanels?(from: PanelViewId): void;
   /** The selected view, or `null` when the panel is closed or has no views. */
   current: PanelViewId | null;
   onChoose(view: PanelViewId): void;
@@ -58,6 +61,7 @@ export function PanelViewsBar({
           index === ids.length - 1 ? undefined : () => reorder(moved(ids, view.id, index + 1))
         }
         onMoveTo={onMoveTo && ((panel) => onMoveTo(view.id, panel))}
+        onSwitchPanels={onSwitchPanels && (() => onSwitchPanels(view.id))}
       >
         {button}
       </ViewContextMenu>
@@ -73,6 +77,7 @@ export function PanelViewsBar({
             position={position}
             held={false}
             onMoveTo={(panel) => onMoveTo("details", panel)}
+            onSwitchPanels={onSwitchPanels && (() => onSwitchPanels("details"))}
           >
             {button}
           </ViewContextMenu>

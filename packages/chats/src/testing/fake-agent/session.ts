@@ -151,6 +151,17 @@ export function promptLink(
   return uri?.startsWith("file:") ? fileURLToPath(uri) : null;
 }
 
+/** Lists prompt part types and decoded image sizes in bytes, as in "text, resource_link, image/png 70". */
+export function promptParts(
+  prompt: readonly { type: string; mimeType?: string | null; data?: string }[],
+): string {
+  return prompt
+    .map(({ type, mimeType, data = "" }) =>
+      type === "image" ? `${mimeType} ${Buffer.from(data, "base64").length}` : type,
+    )
+    .join(", ");
+}
+
 /** A question as a form with one choice, as Claude Code's `AskUserQuestion` sends it. */
 export function questionForm(question: Extract<ScriptStep, { type: "question" }>) {
   return {

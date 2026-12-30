@@ -65,9 +65,9 @@ test("after a failed start and a reload, Retry gets a reply without duplicating 
   nido,
 }) => {
   const folder = nido.at("resources", "failed-start");
-  const missing = join(folder, "fake-agent-missing");
+  const missing = join(folder, "fake-agent-start-failure");
   await mkdir(folder, { recursive: true });
-  await writeFile(missing, "");
+  await writeFile(missing, "not-installed");
   await page.goto(nido.nestPath);
   await startChat(page, folder, "Ping");
   const reason = page.getByText("fake isn't installed.", {
@@ -87,3 +87,38 @@ test("after a failed start and a reload, Retry gets a reply without duplicating 
   await expect(retry).toHaveCount(0);
   await expect(page.getByRole("paragraph").filter({ hasText: /^Ping$/ })).toHaveCount(1);
 });
+
+for (const { cause, reason } of [
+  { cause: "wrong-path", reason: "Unable to open Fake agent." },
+  { cause: "sign-in", reason: "Sign-in required. You must sign in to Fake agent to continue." },
+  { cause: "quit", reason: "Fake agent quit during startup." },
+]) {
+  test(`Retry gets a reply after the agent fails to start (${cause}) and Chats restarts`, async ({
+    page,
+    nido,
+  }) => {
+    const folder = nido.at("resources", `failed-start-${cause}`);
+    const failure = join(folder, "fake-agent-start-failure");
+    await mkdir(folder, { recursive: true });
+    await writeFile(failure, cause);
+    await page.goto(nido.nestPath);
+    await startChat(page, folder, "Ping");
+    const line = page.getByText(reason, { exact: true });
+    const retry = page.getByRole("button", { name: "Retry" });
+    await expect(line).toHaveCount(1);
+    await expect(retry).toBeVisible();
+
+    await nido.restartChats();
+    await rm(failure);
+    await retry.click();
+    const answered = async () => {
+      await expect(page.getByText("pong", { exact: true })).toBeVisible();
+      await expect(line).toHaveCount(1);
+      await expect(retry).toHaveCount(0);
+      await expect(page.getByRole("paragraph").filter({ hasText: /^Ping$/ })).toHaveCount(1);
+    };
+    await answered();
+    await page.reload();
+    await answered();
+  });
+}
