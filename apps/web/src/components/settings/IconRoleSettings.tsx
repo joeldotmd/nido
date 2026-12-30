@@ -39,9 +39,7 @@ export function IconRoleSettings({ labelledBy }: { labelledBy: string }) {
       await saveIconOverride({ theme, role, icon: null });
     } catch (saveError) {
       setError(
-        saveError instanceof SettingsSaveError
-          ? saveError.message
-          : "Unable to reset the icon. Nothing was saved.",
+        saveError instanceof SettingsSaveError ? saveError.message : "Icon reset unconfirmed.",
       );
     }
   }

@@ -198,9 +198,7 @@ describe("installing an agent", () => {
       "install",
       installEvent({ type: "install-ended", end: { kind: "failed", reason: "unreachable" } }),
     );
-    expect(await card.findByRole("status")).toHaveTextContent(
-      "Unable to connect to the download server.",
-    );
+    expect(await card.findByRole("status")).toHaveTextContent("Download server unreachable.");
     // The status under the name, not the logo's description.
     expect(
       card.getByText("Not installed", { ignore: "script, style, [hidden]" }),

@@ -43,7 +43,7 @@ export function VideoViewer({ item, src, onDrawn }: ViewerProps) {
   if (failed === version) {
     return (
       <CenteredCard>
-        <FileCard item={item} message="Unable to play this video." />
+        <FileCard item={item} message="Video playback failed." />
       </CenteredCard>
     );
   }

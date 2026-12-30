@@ -70,7 +70,7 @@ export function failureText(
   switch (reason) {
     case "unreachable":
     case "timeout":
-      return "Unable to connect to the download server.";
+      return "Download server unreachable.";
     case "disk-full":
       return "Not enough disk space.";
     case "start-check":
@@ -78,7 +78,7 @@ export function failureText(
       return `${agentName} failed to start.`;
     case "registry-refused":
     case "entry-refused":
-      return "Unable to read the agent list.";
+      return "Agent list unreadable.";
     case "not-listed":
       return `${agentName} not found.`;
     case "version-missing":

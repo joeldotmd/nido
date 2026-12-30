@@ -111,7 +111,7 @@ function AppContent({ isDemo, startDemo }: { isDemo: boolean; startDemo: () => P
                 </DataSourceProvider>
               ) : demoStart === "failed" ? (
                 <p role="alert" className="text-ui-base text-muted-foreground p-10">
-                  Unable to start the demo in this browser.
+                  Demo failed to start.
                 </p>
               ) : null}
               <ConnectionNotice />

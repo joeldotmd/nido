@@ -1,10 +1,10 @@
 import {
   numberSettingProblem,
-  SETTING_UNITS,
-  sourceLimitMessage,
+  SETTING_NUMBER_LIMITS,
   sourceLimitProblem,
   type NumberSettingKey,
   type SourceLimitKey,
+  type SourceLimitProblem,
 } from "@nido/core/setting-choices";
 
 /** What the user typed in each limit field and hasn't saved; a field without one shows its value. */
@@ -24,8 +24,22 @@ export type SourceLimitCommit = {
 export const otherLimit = (key: SourceLimitKey): SourceLimitKey =>
   key === "source.warnAboveMB" ? "source.downloadOnlyAboveMB" : "source.warnAboveMB";
 
+/** Why a number field can't be saved and what to enter, a line each, whether it's empty or has a number the setting can't take. */
+function numberToEnter(key: NumberSettingKey): string {
+  const { min, minAllowed, integer } = SETTING_NUMBER_LIMITS[key];
+  if (minAllowed)
+    return `Invalid number.\nEnter ${min} or a positive ${integer ? "whole " : ""}number.`;
+  return `Invalid number.\nEnter a ${integer ? "whole " : ""}number greater than ${min}.`;
+}
+
+/** Why a limit field's value crosses the other limit and what to enter, a line each. */
+const limitToEnter = ({ key, otherValue }: SourceLimitProblem) =>
+  key === "source.downloadOnlyAboveMB"
+    ? `Download-only limit too low.\nWarning limit: ${otherValue} MB\nEnter ${otherValue} MB or more.`
+    : `Warning limit too high.\nDownload-only limit: ${otherValue} MB\nEnter more than 0 MB and no more than ${otherValue} MB.`;
+
 /**
- * A number field's text as a number, or why it can't be one. Only the checks one number setting
+ * A number field's text as a number, or what to enter instead. Only the checks one number setting
  * makes on its own.
  */
 export function parseNumberDraft(
@@ -33,13 +47,9 @@ export function parseNumberDraft(
   draft: string,
 ): number | { problem: string } {
   const text = draft.trim();
-  // A number field's value is empty for text that isn't a number, too.
-  if (text === "") return { problem: "Unable to save: enter a number." };
   const value = Number(text);
-  const reason = numberSettingProblem(key, value);
-  return reason
-    ? { problem: `Unable to save ${text} ${SETTING_UNITS[key]}: it ${reason}.` }
-    : value;
+  // A number field's value is empty for text that isn't a number, too.
+  return text === "" || numberSettingProblem(key, value) ? { problem: numberToEnter(key) } : value;
 }
 
 /**
@@ -66,7 +76,7 @@ export function commitSourceLimit(
     // The other field's pending value still has to fit the saved one; say so if it doesn't.
     if (typeof otherParsed === "number" && otherDraft !== undefined) {
       const otherCrossed = sourceLimitProblem(other, otherParsed, saved);
-      if (otherCrossed) problems[other] = sourceLimitMessage(otherCrossed, "this limit");
+      if (otherCrossed) problems[other] = limitToEnter(otherCrossed);
     }
     return { save: null, problems };
   }
@@ -77,7 +87,7 @@ export function commitSourceLimit(
       : { "source.warnAboveMB": otherValue, "source.downloadOnlyAboveMB": editedValue };
   const crossed = sourceLimitProblem(edited, editedValue, values);
   if (crossed) {
-    problems[edited] = sourceLimitMessage(crossed, "this limit");
+    problems[edited] = limitToEnter(crossed);
     return { save: null, problems };
   }
   const save: Partial<Record<SourceLimitKey, number>> = {};

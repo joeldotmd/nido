@@ -352,10 +352,10 @@ describe("PreviewMode", () => {
   });
 
   it.each([
-    ["resources/samples/sample.png", "img", "Unable to preview this image."],
-    ["resources/samples/sample.svg", "img", "Unable to preview this image."],
-    ["resources/samples/sample.webm", "video", "Unable to play this video."],
-    ["resources/samples/sample.ogg", "audio", "Unable to play this audio file."],
+    ["resources/samples/sample.png", "img", "Image preview failed."],
+    ["resources/samples/sample.svg", "img", "Image preview failed."],
+    ["resources/samples/sample.webm", "video", "Video playback failed."],
+    ["resources/samples/sample.ogg", "audio", "Audio playback failed."],
   ])(
     "shows %s as a file card with Download in place of the <%s> the browser can't show",
     (path, tag, message) => {
@@ -671,9 +671,9 @@ describe("PreviewMode reading a PDF", () => {
   ])("says a PDF that's %s can't be shown, and why when that's known", async (_, error, reason) => {
     pdf.state.failure = error;
     const container = show(PDF, {});
-    await screen.findByText("Unable to show this PDF.");
+    await screen.findByText("PDF preview failed.");
     if (reason) expect(screen.getByText(reason)).toBeVisible();
-    else expect(screen.getByText("Unable to show this PDF.").nextElementSibling).toBeNull();
+    else expect(screen.getByText("PDF preview failed.").nextElementSibling).toBeNull();
     expect(screen.getByRole("link", { name: "Download" })).toBeVisible();
     expect(container.querySelector('[data-slot="skeleton"]')).toBeNull();
     expect(screen.queryByRole("toolbar", { name: "Preview controls" })).toBeNull();

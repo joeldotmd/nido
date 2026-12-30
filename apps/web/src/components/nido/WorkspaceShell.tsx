@@ -56,6 +56,7 @@ import { useSideSwipe } from "./use-side-swipe";
 import { useTabSwitch } from "./use-tab-switch";
 import { showsTarget, tabAfterClose, useWorkspaceTabs } from "./use-workspace-tabs";
 import {
+  tabNameInSentence,
   tabPanel,
   type PanelPosition,
   type TabTarget,
@@ -315,7 +316,7 @@ export function WorkspaceShell({
       const noted = state.tab?.nest === nest.id ? state.tab.id : null;
       const shown = showStoredTab({ ...tab, href }, noted);
       const statuses = [
-        ...(shown.reopened ? [`Reopened “${shown.reopened.label}”`] : []),
+        ...(shown.reopened ? [`Reopened ${tabNameInSentence(shown.reopened)}`] : []),
         ...(shown.closed.length > 0 ? [closedStatus(shown.closed)] : []),
       ];
       if (statuses.length > 0) setTabStatus(statuses.join(". "));
@@ -353,7 +354,7 @@ export function WorkspaceShell({
     const [only] = reopened.tabs;
     const status =
       reopened.tabs.length === 1 && only
-        ? `Reopened “${only.label}”`
+        ? `Reopened ${tabNameInSentence(only)}`
         : `Reopened ${reopened.tabs.length} tabs`;
     setTabStatus(
       reopened.closed.length > 0 ? `${status}. ${closedStatus(reopened.closed)}` : status,
@@ -897,7 +898,7 @@ export function WorkspaceShell({
         const shown = switchTab(step, event.altKey ? "altKey" : "ctrlKey");
         return shown && { shown };
       },
-      (shown) => setTabStatus(`Switched to “${shown.label}”`),
+      (shown) => setTabStatus(`Switched to ${tabNameInSentence(shown)}`),
     );
   useCommandShortcuts({
     "tabs.close": () => {
@@ -1233,7 +1234,9 @@ const MOVED_FOCUS_WAIT_MS = 1000;
 /** What screen readers hear when `tabs` close. */
 function closedStatus(tabs: WorkspaceTab[]): string {
   const [only] = tabs;
-  return tabs.length === 1 && only ? `Closed “${only.label}”` : `Closed ${tabs.length} tabs`;
+  return tabs.length === 1 && only
+    ? `Closed ${tabNameInSentence(only)}`
+    : `Closed ${tabs.length} tabs`;
 }
 
 /**

@@ -712,14 +712,14 @@ describe("a reply that can't start says why in the chat once, keeps the message,
     await expectNotStarted(agent, "Claude Code quit during startup.");
   });
 
-  test("saying the program couldn't be opened, without its path, when it can't be spawned", async () => {
+  test("saying the agent failed to start, without its path, when it can't be spawned", async () => {
     await writeNewThreadState();
     const missing = path.join(root, "no-such-program");
     const agent: EngineAgent = {
       ...fakeAgent(["reply"]),
       start: (cwd) => startAgentProcess({ command: missing, args: [], cwd, log: () => {} }),
     };
-    await expectNotStarted(agent, "Unable to open Claude Code.");
+    await expectNotStarted(agent, "Claude Code failed to start.");
   });
 });
 

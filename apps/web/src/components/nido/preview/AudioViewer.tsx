@@ -47,7 +47,7 @@ export function AudioViewer({ item, src, onDrawn }: ViewerProps) {
   if (failed === version) {
     return (
       <CenteredCard>
-        <FileCard item={item} message="Unable to play this audio file." />
+        <FileCard item={item} message="Audio playback failed." />
       </CenteredCard>
     );
   }
