@@ -22,7 +22,7 @@ import type {
   TimelineWindow,
   WaitingMessageAnswer,
 } from "./api";
-import type { Attachment, AttachmentKind } from "./attachments";
+import type { Attachment, AttachmentKind, MessageFile } from "./attachments";
 import type { AgentChoice, FileChange } from "./basics";
 import type { ChatsEvent } from "./events";
 import type { AgentInstallEvent, InstallEnd, InstallFailureReason, InstallStep } from "./installs";
@@ -117,7 +117,8 @@ function isWaitingMessage(value: unknown): value is WaitingMessage {
     isString(value.key) &&
     isString(value.turnId) &&
     isString(value.text) &&
-    isBoolean(value.cut)
+    isBoolean(value.cut) &&
+    (value.files === undefined || isArrayOf(value.files, isNamedFile))
   );
 }
 
@@ -174,7 +175,12 @@ export function isTurnRecord(value: unknown): value is TurnRecord {
 function hasItemFields(item: Record<string, unknown>): boolean {
   switch (item.kind) {
     case "message":
-      return isString(item.turnId) && isString(item.text) && isString(item.sentAt);
+      return (
+        isString(item.turnId) &&
+        isString(item.text) &&
+        isString(item.sentAt) &&
+        (item.files === undefined || isArrayOf(item.files, isMessageFile))
+      );
     case "reply-text":
       return isString(item.text);
     case "step":
@@ -348,28 +354,33 @@ export function isChatSearchAnswer(value: unknown): value is ChatSearchAnswer {
   return isRecord(value) && isCount(value.total) && isArrayOf(value.matches, isChatMatch);
 }
 
-const attachmentKinds: Record<AttachmentKind, true> = {
+const isAttachmentKind = isOneOf<AttachmentKind>({
   png: true,
   jpeg: true,
   gif: true,
   webp: true,
   pdf: true,
   file: true,
-};
+});
 
 export function isAttachment(value: unknown): value is Attachment {
-  return (
-    isRecord(value) &&
-    isString(value.id) &&
-    isString(value.name) &&
-    isCount(value.size) &&
-    isString(value.kind) &&
-    Object.hasOwn(attachmentKinds, value.kind)
-  );
+  return isRecord(value) && isString(value.id) && isCount(value.size) && isNamedFile(value);
+}
+
+function isNamedFile(value: unknown): value is Pick<Attachment, "name" | "kind"> {
+  return isRecord(value) && isString(value.name) && isAttachmentKind(value.kind);
+}
+
+function isMessageFile(value: unknown): value is MessageFile {
+  return isRecord(value) && isCount(value.size) && isStringOrNull(value.path) && isNamedFile(value);
 }
 
 export function isWaitingMessageAnswer(value: unknown): value is WaitingMessageAnswer {
-  return isRecord(value) && isString(value.text);
+  return (
+    isRecord(value) &&
+    isString(value.text) &&
+    (value.files === undefined || isArrayOf(value.files, isAttachment))
+  );
 }
 
 export function isStopAnswer(value: unknown): value is StopAnswer {
@@ -509,7 +520,7 @@ export function isDictationStarted(value: unknown): value is DictationStarted {
 }
 
 export function isDictatedText(value: unknown): value is DictatedText {
-  return isRecord(value) && isString(value.text);
+  return isRecord(value) && isString(value.text) && isString(value.tail);
 }
 
 const isSpeechModelState = isOneOf<SpeechModel["state"]>({

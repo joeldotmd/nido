@@ -365,6 +365,7 @@ export async function connectV2(
     protocolVersion: acp.PROTOCOL_VERSION,
     agent: { name: info.name, title: info.title ?? null, version: info.version },
     initializeAnswer: initialized,
+    takesImages: Boolean(initialized.capabilities?.session?.prompt?.image),
     // Every version 2 agent resumes a session; none loads one.
     sessions: {
       resume: true,

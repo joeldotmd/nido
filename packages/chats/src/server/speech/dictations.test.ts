@@ -9,7 +9,7 @@ function setUp(silenceMs?: number) {
   let fail: SpeechError | null = null;
   const answer = async (text: string) => {
     if (fail) throw fail;
-    return { text, decodes: [{ soundMs: 1_000, ms: 50 }], modelId: "sample" };
+    return { text, tail: "more", decodes: [{ soundMs: 1_000, ms: 50 }], modelId: "sample" };
   };
   const dictations = new Dictations({
     process: {
@@ -36,8 +36,8 @@ const sound = new Uint8Array(2);
 test("returns the text and records decode times for the active model", async () => {
   const { dictations, kept } = setUp();
   const id = await dictations.start();
-  expect(await dictations.listen(id, sound)).toBe("Hello.");
-  expect(await dictations.finish(id)).toBe("Bye.");
+  expect(await dictations.listen(id, sound)).toEqual({ text: "Hello.", tail: "more" });
+  expect(await dictations.finish(id)).toEqual({ text: "Bye.", tail: "more" });
   expect(kept).toEqual(Array(2).fill(["sample", [{ soundMs: 1_000, ms: 50 }]]));
   expect(await codeOf(dictations.listen(id, sound))).toBe("dictation-stopped");
 });

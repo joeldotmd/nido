@@ -69,6 +69,7 @@ test("forwards speech requests and returns 503 when Chats is offline", async () 
   }
   expect((await app.inject({ method: "DELETE", url: dictation })).json<unknown>()).toEqual({
     text: "",
+    tail: "",
   });
   expect((await sound(dictation, ChatsLimits.speechSoundBytes + 2)).statusCode).toBe(413);
   expect((await sound(`${dictations}/not-an-id`, 8_000)).statusCode).toBe(400);

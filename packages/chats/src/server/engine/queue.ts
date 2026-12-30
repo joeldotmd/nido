@@ -11,9 +11,15 @@ export function waitingMessages({
 }: Pick<ThreadStateFile, "queue" | "sent">): WaitingMessage[] {
   return queue
     .filter((message) => !startsAtOnce(message, sent))
-    .map(({ key, turnId, text }) => {
+    .map(({ key, turnId, text, files }) => {
       const start = firstCharacters(text, ChatsLimits.waitingTextChars);
-      return { key, turnId, text: start, cut: start.length < text.length };
+      return {
+        key,
+        turnId,
+        text: start,
+        cut: start.length < text.length,
+        ...(files && { files: files.map(({ name, kind }) => ({ name, kind })) }),
+      };
     });
 }
 

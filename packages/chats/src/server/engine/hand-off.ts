@@ -48,7 +48,7 @@ export function handOffPrompt(message: string, transcript: string): PromptPart[]
       name: path.basename(transcript),
       mimeType: "text/markdown",
     },
-    { type: "text", text: `${handOffSentence}\n\n${message}` },
+    { type: "text", text: message ? `${handOffSentence}\n\n${message}` : handOffSentence },
   ];
 }
 

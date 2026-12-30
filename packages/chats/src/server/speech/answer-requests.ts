@@ -1,13 +1,21 @@
 import { linesOf, SpeechRequestSchema, type Decode, type SpeechMessage } from "./process-messages";
+import { fastEnough, LiveWords, type Heard } from "./live-words";
 import { sampleRate, Segments, type VoiceDetector } from "./segments";
+import { transcribe, type Transcript } from "./transcript";
 
 export type Speech = {
   detector(): VoiceDetector;
-  decode(samples: Float32Array): Promise<string>;
+  decode(samples: Float32Array): Promise<Transcript>;
 };
 
-/** The speech process and its test stand-in share this request loop. */
-export async function answerRequests(load: () => Promise<Speech>): Promise<void> {
+/**
+ * The speech process and its test stand-in share this request loop.
+ * `earlier` supplies saved timings for this model before the first decode.
+ */
+export async function answerRequests(
+  earlier: readonly Decode[],
+  load: () => Promise<Speech>,
+): Promise<void> {
   const queue: string[] = [];
   let wake = () => {};
   // Read stdin independently so we can exit when the service closes the pipe or dies.
@@ -20,7 +28,21 @@ export async function answerRequests(load: () => Promise<Speech>): Promise<void>
   })();
 
   const { detector, decode } = await load();
-  const sessions = new Map<string, Segments>();
+  const sessions = new Map<string, LiveWords>();
+  const measured = [...earlier];
+  let decodes: Decode[] = [];
+  const timed = async (piece: Float32Array) => {
+    const started = performance.now();
+    const transcript = await transcribe(piece, decode);
+    decodes.push({
+      soundMs: tenths((piece.length / sampleRate) * 1_000),
+      ms: tenths(performance.now() - started),
+    });
+    return transcript;
+  };
+  // Decodes run one at a time. Give waiting requests priority over previews.
+  const wantsTail = (soundMs: number) =>
+    queue.length === 0 && fastEnough([...measured, ...decodes], soundMs);
   send({ type: "ready" });
 
   for (;;) {
@@ -31,35 +53,32 @@ export async function answerRequests(load: () => Promise<Speech>): Promise<void>
     }
     const request = SpeechRequestSchema.parse(JSON.parse(line));
     const { id, session } = request;
+    decodes = [];
     try {
-      let pieces: Float32Array[] = [];
+      let heard: Heard = { text: "", tail: "" };
       if (request.type === "sound") {
-        const segments = sessions.get(session) ?? new Segments(detector());
-        sessions.set(session, segments);
-        pieces = segments.add(samplesOf(request.sound));
+        const words = sessions.get(session) ?? new LiveWords(new Segments(detector()), timed);
+        sessions.set(session, words);
+        heard = await words.hear(samplesOf(request.sound), wantsTail);
       } else {
-        const last = request.type === "finish" ? sessions.get(session)?.finish() : null;
+        const words = sessions.get(session);
         sessions.delete(session);
-        if (last) pieces = [last];
+        if (request.type === "finish" && words) heard.text = await words.finish();
       }
-      const texts: string[] = [];
-      const decodes: Decode[] = [];
-      for (const piece of pieces) {
-        const started = performance.now();
-        const text = await decode(piece);
-        if (text) texts.push(text);
-        decodes.push({
-          soundMs: tenths((piece.length / sampleRate) * 1_000),
-          ms: tenths(performance.now() - started),
-        });
-      }
-      send({ type: "text", id, text: texts.join(" "), decodes });
+      measured.push(...decodes);
+      measured.splice(0, measured.length - decodesKept);
+      // Save timings with final words. Stop can reuse a preview without a new decode.
+      const timings = decodes.length > 0 ? decodes : measured.slice(-1);
+      send({ type: "text", id, ...heard, decodes: heard.text ? timings : [] });
     } catch {
       sessions.delete(session);
       send({ type: "failed", id });
     }
   }
 }
+
+/** Keep enough history to find short pieces after a run of longer ones. */
+const decodesKept = 50;
 
 const tenths = (ms: number) => Math.round(ms * 10) / 10;
 

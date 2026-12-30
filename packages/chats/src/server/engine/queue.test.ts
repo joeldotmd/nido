@@ -24,6 +24,16 @@ describe("waitingMessages", () => {
     ]);
   });
 
+  test("names the files of a message that is only a file", () => {
+    const file = { id: crypto.randomUUID(), name: "loop.png", kind: "png" as const, size: 3 };
+    const queue = [{ ...message(1, ""), files: [file] }];
+    const waiting = waitingMessages({ queue, sent: [] });
+    expect(waiting).toEqual([
+      { ...message(1, ""), cut: false, files: [{ name: "loop.png", kind: "png" }] },
+    ]);
+    expect(WaitingMessageSchema.safeParse(waiting[0]).success).toBe(true);
+  });
+
   test("cuts a long text, never through a character", () => {
     const limit = ChatsLimits.waitingTextChars;
     const fits = "x".repeat(limit);

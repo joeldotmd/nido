@@ -58,6 +58,7 @@ export const InitializeAnswerSchema = z.object({
   agentCapabilities: z
     .object({
       loadSession: z.boolean().nullish(),
+      promptCapabilities: z.object({ image: z.boolean().nullish() }).nullish(),
       sessionCapabilities: z
         .object({ resume: Offered, options: Offered, close: Offered })
         .nullish(),

@@ -103,7 +103,13 @@ function turnItems(
     const base = { id: rowId(record.id, place), turnId: record.id };
     switch (row.kind) {
       case "message":
-        return { ...base, kind: "message", text: row.text, sentAt: record.startedAt };
+        return {
+          ...base,
+          kind: "message",
+          text: row.text,
+          ...(row.files && { files: row.files }),
+          sentAt: record.startedAt,
+        };
       case "reply-text":
         return { ...base, kind: "reply-text", text: row.text };
       case "record":

@@ -10,6 +10,7 @@ import {
   ChatsEngine,
   ChatThreads,
   Dictations,
+  queuedUploads,
   Uploads,
   SpeechInstalls,
   SpeechProcess,
@@ -71,13 +72,17 @@ export async function startChatsService(options: ChatsServiceOptions): Promise<C
   const host = coreChatsHost(options.homePath, options.stateFolder);
   const clientInfo = { name: "nido-chats", title: "Nido Chats", version: pkg.version };
   const log = options.log ?? logLine;
+  const uploads = new Uploads(chatsStatePlaces(options.stateFolder).uploads, log, (ids) =>
+    queuedUploads(options.stateFolder, ids),
+  );
   const engine = new ChatsEngine({
     host,
+    uploads,
     agent,
     clientInfo,
     log,
   });
-  const threads = new ChatThreads({ engine, host, agent, log });
+  const threads = new ChatThreads({ engine, host, uploads, agent, log });
   const installs = new AgentInstalls({
     ...options.installs,
     stateFolder: options.stateFolder,
@@ -101,7 +106,6 @@ export async function startChatsService(options: ChatsServiceOptions): Promise<C
   // The lock is held, so no install runs: an install's temporary folder here is from one that
   // stopped part way.
   await Promise.all([installs.removeLeftovers(), speech.removeLeftovers()]).catch(() => {});
-  const uploads = new Uploads(chatsStatePlaces(options.stateFolder).uploads, log);
   await uploads.start();
   const health: ChatsServiceHealth = {
     schema: "nido.chats-service-health.v1",

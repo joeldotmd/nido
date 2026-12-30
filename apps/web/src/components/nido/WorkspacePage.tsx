@@ -18,7 +18,8 @@ import { useTabScroll } from "./use-tab-scroll";
  * a few words of the page's name beside the actions, it wraps: the breadcrumbs on a line of their
  * own, the actions on a second line, except on a phone. `notice`, a trashed or deleted item's red bar, sits
  * under the bar across the page, and doesn't scroll with the content. `footer`, such as a chat's
- * message box, sits under the content and doesn't scroll with it either. A bar with no `actions`
+ * message box, stays fixed below the content. Use `insteadOfBar` to replace the bar temporarily,
+ * as chat search does on phones. A bar with no `actions`
  * ends with its panel's Maximize; `actions` that have More actions put Maximize just before it.
  */
 export function WorkspacePage({
@@ -30,6 +31,7 @@ export function WorkspacePage({
   busy = false,
   startAtEnd = false,
   notice = null,
+  insteadOfBar = null,
   footer = null,
   children,
 }: {
@@ -42,6 +44,7 @@ export function WorkspacePage({
   /** With no saved scroll position, follow the bottom for up to `FOLLOW_MS` as content loads. */
   startAtEnd?: boolean;
   notice?: ReactNode;
+  insteadOfBar?: ReactNode;
   footer?: ReactNode;
   children: ReactNode;
 }) {
@@ -56,11 +59,13 @@ export function WorkspacePage({
   const wrapped = useBarWraps(rowRef, actionsRef, crumbsNeed);
   return (
     <div className="flex h-full flex-col">
+      {insteadOfBar}
       {/* The `bar` container has no padding, so its widths (512px, 768px) are the bar's own. */}
       <div
         data-maximize-row={barHidden || undefined}
         className={cn(
           "@container/bar shrink-0",
+          insteadOfBar !== null && "hidden",
           barHidden && ["bg-canvas", hiddenRowClasses("item", layout.revealed)],
         )}
       >

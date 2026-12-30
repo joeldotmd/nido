@@ -16,8 +16,8 @@ import { MOVE_TO_PANELS, useClosingMenu, useMoveFocus } from "./TabMenus";
 
 /**
  * Right-click, press the Menu key, or touch and hold a view icon to open its menu.
- * Close the menu when dragging starts. Missing callbacks disable Move up or Move down,
- * or hide “Move to…” on phones.
+ * Close the menu when dragging starts. Missing callbacks disable “Move up” or “Move down”.
+ * On phones, omit the callbacks for “Move to…” and “Switch panels” to hide both items.
  */
 export function ViewContextMenu({
   label,
@@ -26,6 +26,7 @@ export function ViewContextMenu({
   onMoveUp,
   onMoveDown,
   onMoveTo,
+  onSwitchPanels,
   children,
 }: {
   label: string;
@@ -35,6 +36,7 @@ export function ViewContextMenu({
   onMoveUp?(): void;
   onMoveDown?(): void;
   onMoveTo?(panel: SidePanelPosition): void;
+  onSwitchPanels?(): void;
   children: ReactElement;
 }) {
   const { open, onOpenChange, itemProps } = useClosingMenu();
@@ -91,6 +93,20 @@ export function ViewContextMenu({
                 )}
               </ContextMenuSubContent>
             </ContextMenuSub>
+          </>
+        ) : null}
+        {onSwitchPanels ? (
+          <>
+            <ContextMenuSeparator />
+            <ContextMenuItem
+              {...itemProps}
+              onSelect={() => {
+                leaving.current = true;
+                onSwitchPanels();
+              }}
+            >
+              Switch panels
+            </ContextMenuItem>
           </>
         ) : null}
       </ContextMenuContent>

@@ -6,13 +6,25 @@ import { inOrder, jsonLines, readJsonLines, writeTextFile, type WriteOptions } f
 
 export const eventsVersion = 1;
 
+const ThreadEventSchema = z.looseObject({ type: z.literal("thread"), head: z.looseObject({}) });
+
+/**
+ * Older thread events may lack a transcript path or a record of consent to risky modes.
+ * As in `state.json`, missing consent means Chats must ask again.
+ */
+function withNewerFields(event: unknown): unknown {
+  const { data } = ThreadEventSchema.safeParse(event);
+  if (!data) return event;
+  return { ...data, head: { path: null, riskyModesAllowed: false, ...data.head } };
+}
+
 /**
  * One line of `events.jsonl`: a live event of the running turn. A browser that reconnects, or the
  * engine after a crash, reads them back. The Nest's monitor never sees this file.
  */
 const EventLineSchema = z.strictObject({
   version: z.literal(eventsVersion),
-  event: ChatsEventSchema,
+  event: z.preprocess(withNewerFields, ChatsEventSchema),
 });
 
 /** The running turn's events, in the order they were added. */

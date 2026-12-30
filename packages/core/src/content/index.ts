@@ -107,6 +107,20 @@ export {
   type LinesRead,
   type ReadLinesOptions,
 } from "./line-read.js";
+export type { ExpressionProblem } from "./expression-match.js";
+export type { FoundLine, MatchRange } from "./matching-lines.js";
+export {
+  searchText,
+  type FoundFile,
+  type TextQuery,
+  type TextQueryProblem,
+  type TextSearch,
+  type TextSearchCut,
+  type TextSearchFiles,
+  type TextSearchOptions,
+  type TextSearchSummary,
+} from "./text-search.js";
+export { MAX_SEARCHED_BYTES } from "./text-search-read.js";
 export {
   ITEM_TYPES,
   itemTypeNamed,

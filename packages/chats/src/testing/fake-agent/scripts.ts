@@ -42,6 +42,8 @@ export type ScriptStep =
    * folder, then replies with the file's first line. A prompt that links no file skips it.
    */
   | { type: "read-link" }
+  /** Lists each prompt part by type, with the MIME type and byte count for each image. */
+  | { type: "say-parts" }
   /** A question with two or more choices. The reply names the choice. */
   | { type: "question"; message: string; header: string; choices: readonly string[] }
   /** A plan's entries, then Claude Code's "Approve Plan" request. Rejected, the turn ends. */
@@ -196,6 +198,8 @@ export const fakeAgentScripts = {
   ],
   /** Reads the linked transcript first, when the prompt links one. */
   "hand-off": [{ type: "read-link" }],
+  /** Lists the parts of the prompt. */
+  parts: [{ type: "say-parts" }],
   /** A question with two choices. */
   question: [
     {

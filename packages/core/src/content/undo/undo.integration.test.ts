@@ -7,6 +7,7 @@ import { basename, dirname, join } from "node:path";
 import { nodeFileSystem } from "../../filesystem/filesystem.js";
 import { createId } from "../../utils/id.js";
 import { refreshNestCatalog } from "../catalog.js";
+import { isChangeRunning } from "../change-runner.js";
 import { saveItemIdentityRecord } from "../item-identity-records.js";
 import { renamePage } from "../page-rename.js";
 import { transactionRelativePath } from "../transfer-state.js";
@@ -18,8 +19,13 @@ import type { ContentTransferIfTaken, ContentTransferOperation } from "../transf
 import { parseUploadPlan, receiveRecordedUpload, type UploadFile } from "../upload.js";
 import { UNDO_RECORDS_RELATIVE_DIR } from "./change-lookup.js";
 import { listUnfinishedUndos, readPathsUndoChanges, recoverUndo, undoChange } from "./undo.js";
-import { UNDO_TRANSACTIONS_RELATIVE_DIR } from "./undo-types.js";
-import { UndoError, UndoRecordSchema, type UndoJournal } from "./undo-types.js";
+import {
+  UNDO_TRANSACTIONS_RELATIVE_DIR,
+  UndoError,
+  UndoJournalSchema,
+  UndoRecordSchema,
+  type UndoJournal,
+} from "./undo-types.js";
 
 let nest = "";
 
@@ -314,6 +320,47 @@ describe("undoChange", () => {
     expect(await text("inbox/2027/goals.md")).toBe("# Goals\n");
   });
 
+  test("sends what a plain upload added to the trash, leaving what was there before", async () => {
+    const uploaded = await receiveRecordedUpload(
+      nest,
+      parseUploadPlan({ folder: "inbox", choices: { "plan.md": "keep-both" } }),
+      uploadFiles({ "plan.md": "# New plan\n", "photos/map.png": "map" }),
+      { authority: "local-api" },
+    );
+
+    const undo = await undoChange(nest, changeIdOf(uploaded), byCli);
+
+    expect((await readdir(join(nest, "inbox"))).sort()).toEqual(["notes.md", "plan.md"]);
+    expect(await text("inbox/plan.md")).toBe("# Plan\n");
+    // Redo restores the original files from the trash.
+    expect((await listTrash(nest)).map((row) => row.path).sort()).toEqual([
+      "inbox/photos",
+      "inbox/plan (2).md",
+    ]);
+    await undoChange(nest, undo.id, byCli);
+    expect(await text("inbox/plan (2).md")).toBe("# New plan\n");
+    expect(await text("inbox/photos/map.png")).toBe("map");
+  });
+
+  test("refuses to undo a plain upload when a file was added to its folder since", async () => {
+    const uploaded = await receiveRecordedUpload(
+      nest,
+      parseUploadPlan({ folder: "inbox" }),
+      uploadFiles({ "photos/map.png": "map", "agenda.md": "# Agenda\n" }),
+      { authority: "local-api" },
+    );
+    await writeFile(join(nest, "inbox/photos/mine.png"), "mine");
+
+    const error = await refusal(undoChange(nest, changeIdOf(uploaded), byCli));
+
+    expect(error.message).toBe(
+      "Unable to undo: `inbox/photos` has changed since the original command ran.",
+    );
+    expect(await text("inbox/photos/mine.png")).toBe("mine");
+    expect(await text("inbox/agenda.md")).toBe("# Agenda\n");
+    expect(await listTrash(nest)).toEqual([]);
+  });
+
   test("sends everything a mixed upload added to the trash, its Merge's and the rest", async () => {
     const uploaded = await receiveRecordedUpload(
       nest,
@@ -493,6 +540,7 @@ describe("undoChange", () => {
       ],
       done: [{ action: "move", id: back.id, from: "archive/notes.md", to: "inbox/notes.md" }],
       pendingTransferId: null,
+      runner: null,
     };
     await mkdir(join(nest, UNDO_TRANSACTIONS_RELATIVE_DIR), { recursive: true });
     await writeFile(
@@ -561,6 +609,7 @@ describe("undoChange", () => {
       actions: [{ action: "move", from: "archive/plan.md", to: "inbox/plan.md" }],
       done: [],
       pendingTransferId: plan.id,
+      runner: null,
     };
     await mkdir(join(nest, UNDO_TRANSACTIONS_RELATIVE_DIR), { recursive: true });
     await writeFile(
@@ -683,6 +732,11 @@ describe("undoChange", () => {
     });
     expect(await child.exited).not.toBe(0);
     expect((await listUnfinishedUndos(nest)).map((undo) => undo.id)).toEqual([id]);
+    const journal = UndoJournalSchema.parse(
+      JSON.parse(await text(`${UNDO_TRANSACTIONS_RELATIVE_DIR}/${id}.json`)),
+    );
+    expect(journal.runner?.pid).toBe(child.pid);
+    expect(await isChangeRunning(journal)).toBe(false);
 
     const recovered = await recoverUndo(nest, id, byCli);
 

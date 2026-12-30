@@ -92,6 +92,21 @@ describe("uploads", () => {
     expect(await readFile(path.join(folder, kept.id, "file"), "utf8")).toBe("kept");
   });
 
+  test("keeps old uploads until it can read waiting messages", async () => {
+    const old = await add("old.txt", Buffer.from("old"));
+    await makeOld(old.id, 25);
+    let readable = false;
+    const next = new Uploads(folder, undefined, async () => {
+      if (!readable) throw new Error("Unable to read the queue.");
+      return new Set();
+    });
+    await next.removeOld();
+    expect(await readdir(folder)).toEqual([old.id]);
+    readable = true;
+    await next.removeOld();
+    expect(await readdir(folder)).toEqual([]);
+  });
+
   test.skipIf(process.platform === "win32" || process.getuid?.() === 0)(
     "removes the rest when one can't be removed, and says so",
     async () => {

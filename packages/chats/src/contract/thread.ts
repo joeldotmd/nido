@@ -9,6 +9,7 @@ import {
   TimeSchema,
   TurnIdSchema,
 } from "./basics";
+import { AttachmentSchema } from "./attachments";
 import { ChatsLimits } from "./limits";
 
 /** The mark a chat shows in the list. `waiting` means the agent waits for the user. */
@@ -22,8 +23,13 @@ export type ThreadState = z.infer<typeof ThreadStateSchema>;
 export const WaitingMessageSchema = z.strictObject({
   key: KeySchema,
   turnId: TurnIdSchema,
-  text: z.string().min(1).max(ChatsLimits.waitingTextChars),
+  text: z.string().max(ChatsLimits.waitingTextChars),
   cut: z.boolean(),
+  /** Omitted when the message has none. */
+  files: z
+    .array(AttachmentSchema.pick({ name: true, kind: true }))
+    .max(ChatsLimits.messageFiles)
+    .optional(),
 });
 export type WaitingMessage = z.infer<typeof WaitingMessageSchema>;
 

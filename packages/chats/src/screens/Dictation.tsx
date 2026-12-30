@@ -67,7 +67,7 @@ export function DictatingBox({
   onStop(): void;
   onSend(): void;
 }) {
-  const { phase, text: said, late } = dictation.state;
+  const { phase, text: said, tail, late } = dictation.state;
   const textId = useId();
   const [shown, setShown] = useState(true);
   const textRef = useRef<HTMLDivElement>(null);
@@ -82,7 +82,7 @@ export function DictatingBox({
   useEffect(() => {
     // Keep the newest words in view, including when the text reappears.
     if (textRef.current) textRef.current.scrollTop = textRef.current.scrollHeight;
-  }, [text, late, shown]);
+  }, [text, tail, late, shown]);
 
   return (
     <>
@@ -93,8 +93,16 @@ export function DictatingBox({
         style={textStyle}
         className={`${textClassName} w-full overflow-y-auto break-words whitespace-pre-wrap`}
       >
-        {text === "" && !late ? <span className="text-muted-foreground">{placeholder}</span> : text}
-        {late ? (
+        {text === "" && tail === "" && !late ? (
+          <span className="text-muted-foreground">{placeholder}</span>
+        ) : (
+          text
+        )}
+        {tail === "" ? null : (
+          <span className="text-muted-foreground">{joinWords(text, tail).slice(text.length)}</span>
+        )}
+        {/* Dimmed words already show that more words are coming. */}
+        {late && tail === "" ? (
           <>
             {text === "" ? null : " "}
             <ComingWords />

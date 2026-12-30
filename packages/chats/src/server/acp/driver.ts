@@ -165,12 +165,13 @@ export type TurnEnd = (
 ) & { messageId: string | null };
 
 /**
- * One part of a prompt: text, or a link to a file the agent reads itself (ACP's `resource_link`,
- * which every agent takes).
+ * Every agent accepts text and file links (ACP's `resource_link`) and can open linked files itself.
+ * When `takesImages` is true, a prompt can also include base64-encoded images.
  */
 export type PromptPart =
   | { type: "text"; text: string }
-  | { type: "resource_link"; uri: string; name: string; mimeType: string };
+  | { type: "resource_link"; uri: string; name: string; mimeType: string }
+  | { type: "image"; data: string; mimeType: string };
 
 /** What the engine handles for a connection. */
 export type DriverHandlers = {
@@ -188,6 +189,8 @@ export interface AgentDriver {
   readonly agent: AgentInfo | null;
   /** The agent's whole answer to `initialize`, kept to show what the agent says it can do. */
   readonly initializeAnswer: unknown;
+  /** Whether the agent says it accepts images in prompts. */
+  readonly takesImages: boolean;
   /** What the agent offers to pick up a saved session. */
   readonly sessions: SessionSupport;
   newSession(cwd: string): Promise<AgentSession>;
