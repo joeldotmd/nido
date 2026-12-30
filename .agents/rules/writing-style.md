@@ -152,6 +152,23 @@ Use the error code and details to write the message. Put the affected item, dest
 
 **In the CLI and logs**, keep the existing wording, including “Unable to …”. For new CLI messages, follow `cli-output.md`. For an ordinary refusal use “Unable to …” once, followed by a specific reason when known. “Unable to read `settings.json`: permission denied.” Keep command-specific formats for previews, warnings, partial results, and recovery instructions. In logs preserve diagnostic detail. A reason passed to another formatter needs no opener of its own.
 
+### Say what happened, then what to do
+
+Use this shape in every client, for errors and for messages about something that's paused, slow, or in use elsewhere.
+
+1. **What happened:** one short sentence. Name the item or device if the reader can't tell which one it is.
+2. **What to do:** the one step that fixes it, as an instruction. Leave this out if there's nothing to do.
+3. **A less common case:** put its step on a separate line and start with when it applies, such as “If it's stuck, …”.
+
+In the app, the first part is the title and the rest goes below it. In the CLI, both can share a line. Leave out how the feature works inside. Name an internal file only if the reader has to edit or delete it. When an existing format above already covers a message, keep that format.
+
+| Avoid                                                                                                                         | Prefer                                                                                               |
+| ----------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------- |
+| “notes” couldn't be moved back to `inbox` because an earlier undo was interrupted.                                            | **Couldn't move “notes” back**<br>An earlier undo didn't finish. Run `nido recover`, then try again. |
+| Version history paused: less than 500 MB of disk space is left. Saving continues once there's more.                           | Version history paused: not enough disk space. Free up at least 500 MB to continue.                  |
+| Versions are being saved by `studio`. If you no longer use that device, you can save from this one by deleting its lock file. | Versions are already being saved on `studio`. To save them here instead, stop Nido on `studio`.      |
+| A move has been running for 30 minutes, so its files aren't being saved.                                                      | This move is taking longer than usual. Its files won't be saved until it finishes.                   |
+
 ---
 
 ## Interface Text
