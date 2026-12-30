@@ -14,7 +14,12 @@ import { transactionRelativePath } from "../transfer-state.js";
 import { listTrash, moveToTrash } from "../trash.js";
 import { deleteItem, deleteTrashEntry } from "../trash-delete.js";
 import { restoreFromTrash, restoreTrashEntry } from "../trash-restore.js";
-import { executeContentTransfer, planContentTransfer } from "../transfer.js";
+import {
+  executeContentTransfer,
+  listUnfinishedTransfers,
+  planContentTransfer,
+  recoverContentTransfer,
+} from "../transfer.js";
 import type {
   ContentTransferIfTaken,
   ContentTransferOperation,
@@ -1114,15 +1119,20 @@ describe("undoChange", () => {
     expect((await listUnfinishedUndos(nest)).undos).toEqual([]);
   });
 
-  test("keeps the new title when recovery ends an undo of a rename without moving the folder", async () => {
-    const page = "---\nid: 019b0f3a-7c1e-7d42-9a6b-3f1c2d4e5f75\nkind: page\ntitle: Trip\n---\n";
-    await mkdir(join(nest, "trip"));
-    await writeFile(join(nest, "trip/page.md"), page);
-    await writeFile(join(nest, "trip/a.txt"), "a\n");
-    await refreshNestCatalog(nest);
-    const renamed = await renamePage(nest, "trip", "Journey", { ...byCli });
-    const id = createId();
-    const script = `
+  test.each([
+    ["", false],
+    [", even if the move was recovered first", true],
+  ])(
+    "keeps the new title when recovery ends an undo of a rename without moving the folder%s",
+    async (_, isMoveFirst) => {
+      const page = "---\nid: 019b0f3a-7c1e-7d42-9a6b-3f1c2d4e5f75\nkind: page\ntitle: Trip\n---\n";
+      await mkdir(join(nest, "trip"));
+      await writeFile(join(nest, "trip/page.md"), page);
+      await writeFile(join(nest, "trip/a.txt"), "a\n");
+      await refreshNestCatalog(nest);
+      const renamed = await renamePage(nest, "trip", "Journey", { ...byCli });
+      const id = createId();
+      const script = `
       const { undoChange } = await import(${JSON.stringify(import.meta.resolve("./undo.js"))});
       const { nodeFileSystem } = await import(${JSON.stringify(import.meta.resolve("../../filesystem/filesystem.js"))});
       const [nest, changeId, id] = process.argv.slice(1);
@@ -1136,19 +1146,36 @@ describe("undoChange", () => {
       };
       await undoChange(nest, changeId, { authority: "local-cli", id });
     `;
-    const child = Bun.spawn([process.execPath, "-e", script, nest, renamed.changeId, id], {
-      stderr: "inherit",
-    });
-    expect(await child.exited).not.toBe(0);
-    expect(await text("journey/page.md")).toContain("title: Trip");
-    await writeFile(join(nest, "journey/a.txt"), "edited\n");
+      const child = Bun.spawn([process.execPath, "-e", script, nest, renamed.changeId, id], {
+        stderr: "inherit",
+      });
+      expect(await child.exited).not.toBe(0);
+      expect(await text("journey/page.md")).toContain("title: Trip");
+      await writeFile(join(nest, "journey/a.txt"), "edited\n");
+      if (isMoveFirst) {
+        const [stopped] = (await listUnfinishedTransfers(nest)).transfers;
+        expect(await recoverContentTransfer(nest, stopped!.id)).toMatchObject({
+          recovery: "rolled-back",
+          keptPaths: ["trip/a.txt"],
+        });
+        // Neither folder has the whole item now.
+        expect(await readUndoPlaces(nest, id, renamed.changeId)).toEqual({ item: null });
+      }
 
-    const error = await refusal(recoverUndo(nest, id, byCli));
+      const error = await refusal(recoverUndo(nest, id, byCli));
 
-    expect(error).toMatchObject({ code: "refused", keptPaths: ["trip/a.txt"] });
-    expect(await text("journey/page.md")).toContain("title: Journey");
-    expect(await listUnfinishedUndos(nest)).toEqual({ undos: [], unreadable: [] });
-  }, 60_000);
+      expect(error).toMatchObject({ code: "refused", keptPaths: ["trip/a.txt"] });
+      expect(await text("journey/page.md")).toContain("title: Journey");
+      expect(await listUnfinishedUndos(nest)).toEqual({ undos: [], unreadable: [] });
+
+      await rm(join(nest, "trip"), { recursive: true });
+      await writeFile(join(nest, "journey/a.txt"), "a\n");
+      await undoChange(nest, renamed.changeId, byCli);
+      expect(await text("trip/page.md")).toContain("title: Trip");
+      expect(await text("trip/a.txt")).toBe("a\n");
+    },
+    60_000,
+  );
 
   test("leaves the page untouched when the original folder name is taken", async () => {
     const page = "---\nid: 019b0f3a-7c1e-7d42-9a6b-3f1c2d4e5f74\nkind: page\ntitle: Trip\n---\n";

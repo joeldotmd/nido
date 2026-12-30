@@ -490,7 +490,10 @@ async function finishMove(
   if (change?.kind === "transfer" && change.record.outcome === "complete") {
     return { moved: true, keptPaths: [] };
   }
-  if (change?.kind === "transfer" && change.record.outcome === "rolled-back") return notMoved;
+  // Someone may have recovered the move first. Its record lists what that rollback kept.
+  if (change?.kind === "transfer" && change.record.outcome === "rolled-back") {
+    return { moved: false, keptPaths: change.record.keptPaths };
+  }
   if (!(await hasTransferStarted(nestRoot, transferId))) return notMoved;
   const result = await recoverContentTransfer(nestRoot, transferId).catch((error: unknown) => {
     const message = error instanceof Error ? error.message : String(error);
