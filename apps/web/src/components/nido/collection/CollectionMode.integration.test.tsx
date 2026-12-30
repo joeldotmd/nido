@@ -9,6 +9,8 @@ import { demoAnswers } from "@/demo/demo-answers";
 import type { SettingsStreamState } from "@/settings/settings-stream";
 import { stubElementSize } from "@/test/element-size";
 import { server } from "@/test/msw-server";
+import { canSearch } from "../source-search";
+import { isMacPlatform } from "../use-show-hidden";
 import { firstPage, firstPageTest, renderNido } from "@/test/render-nido";
 import { DEFAULT_SETTING_SOURCES, DEFAULT_SETTING_VALUES } from "@/test/settings-defaults";
 
@@ -112,6 +114,12 @@ describe("A Collection full screen", () => {
     expect(less).toHaveFocus();
     // Shown, not typed in: that's Page mode's.
     expect(article?.querySelector('[contenteditable="true"]')).toBeNull();
+    // Leave Ctrl/Cmd+F and F3 to the browser so Find includes the Collection items.
+    const primary = isMacPlatform() ? { metaKey: true } : { ctrlKey: true };
+    expect(fireEvent.keyDown(document.body, { code: "KeyF", key: "f", ...primary })).toBe(true);
+    expect(fireEvent.keyDown(document.body, { code: "F3", key: "F3" })).toBe(true);
+    expect(screen.queryByRole("search")).toBeNull();
+    expect(canSearch(null)).toBe(false);
     fireEvent.click(less);
     expect(article?.querySelector(".nido-markdown")).toBeNull();
   });

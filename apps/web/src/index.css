@@ -195,6 +195,21 @@
   }
 }
 
+/* Chats and pages share the same highlight colors. */
+:is(.nido-find-mark, .nido-page-match) {
+  --find-mark: var(--search-match);
+  border-radius: 3px;
+
+  &[data-find-match="current"] {
+    --find-mark: var(--search-match-current);
+  }
+}
+
+/* Cover the tint of callouts and code blocks so highlighted links stay readable. */
+.nido-page-match {
+  background: linear-gradient(var(--find-mark), var(--find-mark)) var(--canvas);
+}
+
 /*
  * The chat highlights from `match-marks.ts` sit above the text. Blending colors only the
  * background, so the text stays as readable as it would over a background highlight.
@@ -203,15 +218,10 @@
 .nido-find-mark {
   position: absolute;
   z-index: 1;
-  border-radius: 3px;
-  background-color: var(--search-match);
+  background-color: var(--find-mark);
   mix-blend-mode: darken;
 
   .dark & {
     mix-blend-mode: lighten;
-  }
-
-  &[data-find-match="current"] {
-    background-color: var(--search-match-current);
   }
 }
