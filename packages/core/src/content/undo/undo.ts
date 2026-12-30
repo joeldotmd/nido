@@ -27,6 +27,7 @@ import {
   nestRootIn,
   type UndoNests,
 } from "./undo-nests.js";
+import { firstChangeOf, readUndoHistory, unfinishedUndoOf } from "./undone-changes.js";
 import { undoText } from "./undo-text.js";
 import {
   UNDO_TRANSACTIONS_RELATIVE_DIR,
@@ -65,24 +66,46 @@ async function readJournal(nestRoot: string, id: string): Promise<UndoJournal | 
   return journal.id === id ? journal : null;
 }
 
+/** The Nests an undo involves, the one where it runs first. */
+const nestRootsOf = (nestRoot: string, nests: UndoNests | null) =>
+  nests ? [nestRoot, nests.other.rootPath] : [nestRoot];
+
 /**
  * Both Nests lock the same change in the Nest whose real path sorts first. A second attempt
- * waits for the first to finish before checking whether the change can still be undone.
+ * waits for the first to finish before checking whether the change can still be undone. The lock
+ * is on the change that was undone first, so an undo and a redo of it wait for each other too.
  */
 async function lockChange(
   nestRoot: string,
   nests: UndoNests | null,
   changeId: string,
 ): Promise<() => Promise<void>> {
-  const roots = nests ? [nestRoot, nests.other.rootPath] : [nestRoot];
+  const roots = nestRootsOf(nestRoot, nests);
+  const first = firstChangeOf(await readUndoHistory(roots), changeId);
   const [root] = (await Promise.all(roots.map((path) => realpath(path)))).sort();
   const folder = await ensureManagedDirectory(
     nodeFileSystem,
     root!,
     UNDO_TRANSACTIONS_RELATIVE_DIR,
   );
-  const release = await takeProcessLock(join(folder, `${changeId}.lock`), { fs: nodeFileSystem });
+  const release = await takeProcessLock(join(folder, `${first}.lock`), { fs: nodeFileSystem });
   return release!;
+}
+
+/**
+ * Refuse while an earlier undo or redo of the same change is unfinished in either Nest. Its
+ * recovery could otherwise remove what this undo moved back. Call this under `lockChange`.
+ */
+async function assertNoneUnfinished(nestRoot: string, nests: UndoNests | null, id: string) {
+  const history = await readUndoHistory(nestRootsOf(nestRoot, nests));
+  const unfinished = unfinishedUndoOf(history, id);
+  if (!unfinished) return;
+  throw new UndoError(
+    "unfinished",
+    nests && unfinished.nestRoot !== nestRoot
+      ? undoText.undoUnfinishedIn(nests.other.name)
+      : undoText.undoUnfinished(unfinished.id),
+  );
 }
 
 /** Clear the runner after an interruption. A completed undo has already removed its journal. */
@@ -220,6 +243,7 @@ export async function undoChange(
   };
   const unlock = await lockChange(nestRoot, nests, id);
   try {
+    await assertNoneUnfinished(nestRoot, nests, id);
     const toUndo = await changeToUndo(nestRoot, change, nests);
     const heldIn = { ...context, nestRoot: toUndo.nestRoot };
     await checkChange(toUndo.change, heldIn);

@@ -407,6 +407,69 @@ describe("recovering an undo between Nests", () => {
     60_000,
   );
 
+  const unfinishedIn = (name: string) =>
+    `Unable to undo: an earlier undo didn't finish in \`${name}\`. Recover it there first.`;
+  const unfinishedHere = (id: string) =>
+    `Unable to undo \`${id}\`: that undo didn't finish. Recover it first.`;
+
+  test.each([
+    ["Personal", "Work"],
+    ["Work", "Personal"],
+  ])(
+    "refuses another undo while one started in %s is unfinished, and then recovers it",
+    async (first, second) => {
+      const changeId = await moveToWork();
+      const id = await killedUndo(nestOf(first), changeId, "copyFileExclusive");
+      await rm(join(personal, "plans/Roadmap"), { recursive: true });
+
+      const there = await refusal(undo(nestOf(second), changeId));
+      expect([there.code, there.message]).toEqual(["unfinished", unfinishedIn(first)]);
+      const here = await refusal(undo(nestOf(first), changeId));
+      expect([here.code, here.message]).toEqual(["unfinished", unfinishedHere(id)]);
+      await expectInWork();
+
+      const recovered = await recover(nestOf(first), id);
+
+      await expectInPersonal();
+      await expectSameRecord(recovered!);
+    },
+    60_000,
+  );
+
+  test.each([
+    ["Personal", "Work"],
+    ["Work", "Personal"],
+  ])(
+    "refuses to undo the move again while a redo started in %s is unfinished",
+    async (first, second) => {
+      const changeId = await moveToWork();
+      const undone = await undo(personal, changeId);
+      const id = await killedUndo(nestOf(first), undone.id, "copyFileExclusive");
+      await rm(join(work, "Q1 roadmap"), { recursive: true });
+
+      // The move, its undo, and the move that undo ran are all the same item's history.
+      for (const relatedId of [changeId, undone.id, undone.steps[0]!.id]) {
+        expect((await refusal(undo(nestOf(second), relatedId))).message).toBe(unfinishedIn(first));
+        expect((await refusal(undo(nestOf(first), relatedId))).message).toBe(unfinishedHere(id));
+      }
+      await expectInPersonal();
+
+      await recover(nestOf(first), id);
+      await expectInWork();
+    },
+    60_000,
+  );
+
+  test("refuses while an undo journal in either Nest can't be read", async () => {
+    const changeId = await moveToWork();
+    const id = createId();
+    const path = `${UNDO_TRANSACTIONS_RELATIVE_DIR}/${id}.json`;
+    await write(personal, path, "{");
+    expect((await refusal(undo(work, changeId))).message).toBe(unfinishedIn("Personal"));
+    expect((await refusal(undo(personal, changeId))).message).toBe(unfinishedHere(id));
+    await expectInWork();
+  });
+
   test("writes both records when the other Nest's couldn't be written", async () => {
     const changeId = await moveToWork();
     await write(work, UNDO_RECORDS_RELATIVE_DIR, "");

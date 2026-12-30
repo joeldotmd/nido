@@ -68,7 +68,9 @@ For a move between Nests, write `.nido/audit/transfers/<id>.json` in the source 
 
 Allow undo from either Nest. Look up the other Nest by ID in the Home's Nest list. Never use a saved path. If the folder is missing or its `nest.json` doesn't confirm the ID, stop before changing anything. Use the target Nest's record to check the digests and plan the undo. Include the relevant Nest IDs in each action and step.
 
-Keep the undo journal in the Nest where the undo started and recover it there. Write the same undo record in both Nests. Both Nests must use the same lock so a second undo waits for the first. Put `.nido/transactions/undos/<change ID>.lock` in the Nest whose real path sorts first.
+Keep the undo journal in the Nest where the undo started and recover it there. Write the same undo record in both Nests. Both Nests must use the same lock so a second undo waits for the first. Put `.nido/transactions/undos/<change ID>.lock` in the Nest whose real path sorts first, named for the change that was undone first, so an undo and its redo share it.
+
+Under that lock, before planning, read the undo journals in every Nest the undo involves. Refuse while an undo or redo of the same change is unfinished, or while a journal can't be read. Otherwise recovery could take a file the second undo moved back for its own copy and remove it.
 
 Recovery uses current real state plus durable operation metadata, not stale assumptions.
 

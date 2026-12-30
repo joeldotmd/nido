@@ -758,6 +758,61 @@ describe("undoChange", () => {
     expect(await text("archive/notes.md")).toBe("old notes\n");
   });
 
+  test("refuses other undos of a change while one is unfinished, then recovers it", async () => {
+    const moved = await transfer("move", "inbox/plan.md", "archive/plan.md");
+    await writeFile(join(nest, "inbox/other.txt"), "other\n");
+    const other = await transfer("move", "inbox/other.txt", "archive/other.txt");
+    /** An undo that a crash stopped right after it copied the item. */
+    const stoppedUndo = async (changeId: string, copy: string) => {
+      const id = createId();
+      const script = `
+        const { undoChange } = await import(${JSON.stringify(import.meta.resolve("./undo.js"))});
+        const { nodeFileSystem } = await import(${JSON.stringify(import.meta.resolve("../../filesystem/filesystem.js"))});
+        const [nest, changeId, id, copy] = process.argv.slice(1);
+        const run = nodeFileSystem.copyFileExclusive;
+        nodeFileSystem.copyFileExclusive = async (from, to) => {
+          await run.call(nodeFileSystem, from, to);
+          if (to.endsWith(copy)) {
+            process.kill(process.pid, "SIGKILL");
+            await new Promise(() => {});
+          }
+        };
+        await undoChange(nest, changeId, { authority: "local-cli", id });
+      `;
+      const child = Bun.spawn([process.execPath, "-e", script, nest, changeId, id, copy], {
+        stderr: "inherit",
+      });
+      expect(await child.exited).not.toBe(0);
+      expect(await text(copy)).toBe("# Plan\n");
+      await rm(join(nest, copy));
+      return id;
+    };
+    const expectRefused = async (changeId: string, id: string) => {
+      const error = await refusal(undoChange(nest, changeId, byCli));
+      expect([error.code, error.message]).toEqual([
+        "unfinished",
+        `Unable to undo \`${id}\`: that undo didn't finish. Recover it first.`,
+      ]);
+    };
+
+    const undoId = await stoppedUndo(moved.id, "inbox/plan.md");
+    await expectRefused(moved.id, undoId);
+    expect(await text("archive/plan.md")).toBe("# Plan\n");
+    // An unrelated change can still be undone.
+    await undoChange(nest, other.id, byCli);
+    await recoverUndo(nest, undoId, byCli);
+    expect(await text("inbox/plan.md")).toBe("# Plan\n");
+    expect(exists("archive/plan.md")).toBe(false);
+
+    const redoId = await stoppedUndo(undoId, "archive/plan.md");
+    await expectRefused(undoId, redoId);
+    await expectRefused(moved.id, redoId);
+    expect(await text("inbox/plan.md")).toBe("# Plan\n");
+    await recoverUndo(nest, redoId, byCli);
+    expect(await text("archive/plan.md")).toBe("# Plan\n");
+    expect(exists("inbox/plan.md")).toBe(false);
+  }, 60_000);
+
   test("keeps the journal and reports an incomplete undo if the move fails with a transaction on disk", async () => {
     const moved = await transfer("move", "inbox/plan.md", "archive/plan.md");
     const id = createId();
