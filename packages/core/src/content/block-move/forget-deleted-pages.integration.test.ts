@@ -211,7 +211,7 @@ describe("permanently deleting a page an unfinished undo needs", () => {
     await write("lisbon/page.md", lisbon);
     await write("links.md", links);
     expect(await read("work/trip/page.md")).toContain("# Secret plan");
-    const [unfinished] = await listUnfinishedUndos(nest);
+    const [unfinished] = (await listUnfinishedUndos(nest)).undos;
     return unfinished!.id;
   }
 
@@ -235,7 +235,7 @@ describe("permanently deleting a page an unfinished undo needs", () => {
     const id = await moveHeading();
     const undone = await stopUndo(id);
     await deleteItem(nest, path, yes);
-    expect(await listUnfinishedUndos(nest)).toEqual([]);
+    expect((await listUnfinishedUndos(nest)).undos).toEqual([]);
     if (path !== "lisbon") expect(await read("lisbon/page.md")).not.toContain("# Secret plan");
     expect(await read("work/trip/page.md")).toContain("# Secret plan");
     await expectForgotten(undone, path);
@@ -262,7 +262,7 @@ describe("permanently deleting a page an unfinished undo needs", () => {
         await expect(recoverUndo(nest, undone, { authority: "local-api" })).rejects.toMatchObject({
           code: "deleted",
         });
-        expect(await listUnfinishedUndos(nest)).toEqual([]);
+        expect((await listUnfinishedUndos(nest)).undos).toEqual([]);
         expect(await read("lisbon/page.md")).toBe(lisbon);
         expect(await read("links.md")).toBe(links);
       },
@@ -281,7 +281,7 @@ describe("permanently deleting a page an unfinished undo needs", () => {
       await stopUndoAtStart(id);
       expect(await keptText()).toContain("Private note");
       await deleteItem(nest, path, yes);
-      expect(await listUnfinishedUndos(nest)).toEqual([]);
+      expect((await listUnfinishedUndos(nest)).undos).toEqual([]);
       expect(await read("work/trip/page.md")).toContain("# Secret plan");
       expect(await keptText()).not.toContain("Private note");
     },

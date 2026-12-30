@@ -1,7 +1,7 @@
-import { dirname, relative, resolve, sep } from "node:path";
+import { dirname, posix, relative, resolve, sep } from "node:path";
 import { fileErrorCode } from "../filesystem/file-errors.js";
 import { nodeFileSystem } from "../filesystem/filesystem.js";
-import { resolvePathWithinRoot } from "../filesystem/path-safety.js";
+import { inspectPathChain, resolvePathWithinRoot } from "../filesystem/path-safety.js";
 import { refreshNestCatalog } from "./catalog.js";
 import { writeCopiedPages } from "./copied-pages.js";
 import type { CatalogStateFileSystem } from "./catalog-state.js";
@@ -26,7 +26,6 @@ import {
 import {
   absoluteFromSnapshot,
   scanExistingSourceRemainder,
-  snapshotEntry,
   verifySnapshotAt,
 } from "./transfer-snapshot.js";
 import { transferLinkResult, updateTransferLinks } from "./transfer-links.js";
@@ -50,11 +49,13 @@ import {
   writeTransferSourceRecord,
 } from "./transfer-state.js";
 import type {
+  ContentIdentityMigration,
   ContentTransferApproval,
   ContentTransferExecutionResult,
   ContentTransferOptions,
   ContentTransferPlan,
   TransferProgress,
+  TransferSnapshotEntry,
   TransferTransaction,
 } from "./transfer-types.js";
 
@@ -104,21 +105,33 @@ async function refreshTransferRootCatalogs(
     await refreshNestCatalog(tx.sourceNestRootPath, { fs, source });
   }
   if (!tx.sourceNestRootPath || resolve(tx.sourceNestRootPath) !== resolve(tx.nestRootPath)) {
-    await refreshNestCatalog(tx.nestRootPath, { fs, source });
+    // The catalog may still list a returning item as missing. Keep the refresh from marking its ID
+    // record missing again.
+    const migrations = otherSourceNest(tx) === null ? [] : transferMigrations(tx);
+    await refreshNestCatalog(tx.nestRootPath, {
+      fs,
+      source,
+      intents: migrations.map(({ id, targetPath }) => ({ type: "restore", id, path: targetPath })),
+    });
   }
 }
 
-async function migrateTransferIdentity(
-  fs: ExecutableTransferFileSystem,
-  tx: TransferTransaction,
-): Promise<void> {
-  const migrations = [
+/** Combine both migration fields, keeping one record per ID. */
+function transferMigrations(tx: TransferTransaction): ContentIdentityMigration[] {
+  return [
     ...(tx.identityMigrations ?? []),
     ...(tx.identityMigration ? [tx.identityMigration] : []),
   ].filter(
     (migration, index, all) =>
       all.findIndex((candidate) => candidate.id === migration.id) === index,
   );
+}
+
+async function migrateTransferIdentity(
+  fs: ExecutableTransferFileSystem,
+  tx: TransferTransaction,
+): Promise<void> {
+  const migrations = transferMigrations(tx);
   if (migrations.length === 0) return;
   const stateFs: CatalogStateFileSystem = fs;
   for (const migration of migrations) {
@@ -286,54 +299,105 @@ async function copySnapshot(
   if (created !== null) await recordTransferProgress(fs, tx, step(null), now);
 }
 
+/**
+ * Remove what the transfer created at the target. With `keepOnlyCopies`, leave a file or an empty
+ * folder in place if its source is missing or has changed. A matching hash at the destination can't prove the transfer
+ * put the file there. `kept` lists what stayed by snapshot path. Folders that hold nothing else
+ * stay too.
+ */
 export async function rollbackCreatedTarget(
   fs: ExecutableTransferFileSystem,
   tx: TransferTransaction,
-): Promise<{ complete: boolean; message?: string }> {
+  { keepOnlyCopies = false } = {},
+): Promise<{ complete: boolean; message?: string; kept: string[] }> {
   const targetRoot = resolvePathWithinRoot(tx.targetRootPath, tx.targetPath).absolutePath;
-  const candidates = [...tx.createdTargetPaths];
-  if (tx.pendingTargetPath && !candidates.includes(tx.pendingTargetPath)) {
-    candidates.push(tx.pendingTargetPath);
-  }
+  const created = new Set(tx.createdTargetPaths);
+  if (tx.pendingTargetPath) created.add(tx.pendingTargetPath);
+  // Someone may have moved the whole item back, including files the transfer hadn't copied yet.
+  const entries = new Map(tx.snapshot.entries.map((entry) => [entry.path, entry]));
+  const candidates = keepOnlyCopies ? [...entries.keys()] : [...created];
+  const kept: string[] = [];
+  /** What `kept` lists and the folders that hold it. */
+  const staying = new Set<string>();
+  const keep = (path: string) => {
+    kept.push(path);
+    staying.add(path);
+  };
+  const stop = (message: string) => ({ complete: false, message, kept });
 
-  for (const relativePath of candidates.slice().reverse()) {
-    const expected = snapshotEntry(tx.snapshot, relativePath);
+  for (const relativePath of candidates.reverse()) {
+    const expected = entries.get(relativePath);
     if (!expected) continue;
     const absolute = absoluteFromSnapshot(targetRoot, relativePath);
     const stat = await fs.stat(absolute);
     if (!stat) continue;
+
+    if (!created.has(relativePath)) {
+      // Never remove these. Anything that isn't part of the item stops the rollback at its folder.
+      if (stat.kind !== expected.kind) continue;
+      if (expected.kind === "file") {
+        const isSame = (await hashFile(fs, absolute)).sha256 === expected.sha256;
+        if (isSame && !(await sourceHasEntry(fs, tx, expected))) keep(relativePath);
+        continue;
+      }
+      const names = await fs.readdir(absolute);
+      if (names.length === 0) {
+        if (!(await sourceHasEntry(fs, tx, expected))) keep(relativePath);
+      } else if (names.every((name) => staying.has(posix.join(relativePath, name)))) {
+        staying.add(relativePath);
+      }
+      continue;
+    }
     await assertWritable(fs, dirname(absolute), "Transfer rollback parent");
 
     if (expected.kind === "file") {
       if (stat.kind !== "file") {
-        return {
-          complete: false,
-          message: `Rollback blocked by changed target: "${relativePath}"`,
-        };
+        return stop(`Rollback blocked by changed target: "${relativePath}"`);
       }
       const hashed = await hashFile(fs, absolute);
       if (hashed.sha256 !== expected.sha256) {
-        return {
-          complete: false,
-          message: `Rollback refused to remove changed target: "${relativePath}"`,
-        };
+        return stop(`Rollback refused to remove changed target: "${relativePath}"`);
+      }
+      if (keepOnlyCopies && !(await sourceHasEntry(fs, tx, expected))) {
+        keep(relativePath);
+        continue;
       }
       await fs.removeFile(absolute);
       continue;
     }
 
     if (stat.kind !== "directory") {
-      return { complete: false, message: `Rollback blocked by changed target: "${relativePath}"` };
+      return stop(`Rollback blocked by changed target: "${relativePath}"`);
     }
-    if ((await fs.readdir(absolute)).length > 0) {
-      return {
-        complete: false,
-        message: `Rollback refused to remove non-empty target: "${relativePath}"`,
-      };
+    const names = await fs.readdir(absolute);
+    if (names.length > 0) {
+      if (names.every((name) => staying.has(posix.join(relativePath, name)))) {
+        staying.add(relativePath);
+        continue;
+      }
+      return stop(`Rollback refused to remove non-empty target: "${relativePath}"`);
+    }
+    if (keepOnlyCopies && !(await sourceHasEntry(fs, tx, expected))) {
+      keep(relativePath);
+      continue;
     }
     await fs.removeDirectory(absolute);
   }
-  return { complete: true };
+  return { complete: true, kept: kept.reverse() };
+}
+
+/** Checks that the source entry still matches the snapshot without following symlinks. */
+async function sourceHasEntry(
+  fs: ExecutableTransferFileSystem,
+  tx: TransferTransaction,
+  expected: TransferSnapshotEntry,
+): Promise<boolean> {
+  const sourceRoot = resolvePathWithinRoot(tx.sourceRootPath, tx.sourcePath).absolutePath;
+  const source = absoluteFromSnapshot(sourceRoot, expected.path);
+  const { relativePath: fromRoot } = resolvePathWithinRoot(tx.sourceRootPath, source);
+  if (await inspectPathChain(fs, tx.sourceRootPath, fromRoot)) return false;
+  if ((await fs.stat(source))?.kind !== expected.kind) return false;
+  return expected.kind === "directory" || (await hashFile(fs, source)).sha256 === expected.sha256;
 }
 
 export async function removeSourceSafely(
@@ -399,6 +463,10 @@ export async function completeTransferTransaction(
   );
   await removeTransferTransaction(fs, tx.nestRootPath, tx.id);
   const source = auditSource(tx);
+  const otherNest = otherSourceNest(tx);
+  // Undo needs both Nest IDs so it can start from either Nest.
+  const canBeUndone =
+    transferCanBeUndone(tx.operation, source) && (otherNest === null || tx.targetNestId !== null);
   return {
     status: "complete",
     id: tx.id,
@@ -410,10 +478,11 @@ export async function completeTransferTransaction(
     links: transferLinkResult(tx),
     // A transfer finished by recovery can't be undone: its record can't say what a Replace trashed.
     undo:
-      !recovered && transferCanBeUndone(tx.operation, source)
+      !recovered && canBeUndone
         ? {
             nestRootPath: tx.nestRootPath,
             fromOtherNest: !(source.scope === "nest" && source.relation === "same"),
+            ...(otherNest !== null && { movedFromNest: otherNest }),
           }
         : null,
   };

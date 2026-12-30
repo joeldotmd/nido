@@ -12,7 +12,11 @@ import { RESTORE_RECORDS_RELATIVE_DIR, RestoreRecordSchema } from "../trash-rest
 import { TRASH_AUDIT_RELATIVE_DIR } from "../trash-state.js";
 import { DeleteRecordSchema, TrashAuditRecordSchema } from "../trash-types.js";
 import { auditRelativePath } from "../transfer-state.js";
-import { TransferAuditRecordSchema } from "../transfer-types.js";
+import {
+  TransferAuditRecordSchema,
+  TransferSourceRecordSchema,
+  type TransferSourceRecord,
+} from "../transfer-types.js";
 import { RETITLE_RECORDS_RELATIVE_DIR, RetitleRecordSchema } from "../page-retitle.js";
 import { UPLOAD_RECORDS_RELATIVE_DIR, UploadRecordSchema } from "../upload-record.js";
 import { UndoRecordSchema } from "./undo-types.js";
@@ -35,6 +39,12 @@ export type Change =
   | { kind: "block-move"; record: z.infer<typeof BlockMoveRecordSchema> };
 
 export type ChangeKind = Change["kind"];
+
+/**
+ * The source record points to the target Nest. Only the target's `transfer` record has the digests
+ * needed to verify the item before undo.
+ */
+export type MovedOut = { kind: "moved-out"; record: TransferSourceRecord };
 
 /** Where each kind's record is, by the change's ID. */
 const RECORD_PATHS: { [K in ChangeKind]: (id: string) => string } = {
@@ -59,7 +69,7 @@ const KINDS: ChangeKind[] = [
   "block-move",
 ];
 
-function parsed<K extends ChangeKind, T>(
+function parsed<K extends ChangeKind | "moved-out", T>(
   kind: K,
   schema: z.ZodType<T>,
   json: unknown,
@@ -69,10 +79,13 @@ function parsed<K extends ChangeKind, T>(
 }
 
 /** The record read as its kind's, or null when it isn't one. */
-function parseChange(kind: ChangeKind, json: unknown): Change | null {
+function parseChange(kind: ChangeKind, json: unknown): Change | MovedOut | null {
   switch (kind) {
     case "transfer":
-      return parsed(kind, TransferAuditRecordSchema, json);
+      return (
+        parsed(kind, TransferAuditRecordSchema, json) ??
+        parsed("moved-out", TransferSourceRecordSchema, json)
+      );
     case "trash":
       return parsed(kind, TrashAuditRecordSchema, json);
     case "restore":
@@ -95,7 +108,7 @@ function parseChange(kind: ChangeKind, json: unknown): Change | null {
  * so a record's name never leaves its folder. A record that's a symlink, or that can't be parsed,
  * counts as none.
  */
-export async function findChange(nestRoot: string, id: string): Promise<Change | null> {
+export async function findChange(nestRoot: string, id: string): Promise<Change | MovedOut | null> {
   if (!isValidUuidv7(id)) return null;
   for (const kind of KINDS) {
     let text: string;

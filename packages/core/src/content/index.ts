@@ -162,6 +162,8 @@ export {
 } from "./undo/undo.js";
 export { undoText } from "./undo/undo-text.js";
 export {
+  EarlierUndoInterrupted,
+  journalRelativePath,
   UndoError,
   type UndoAction,
   type UndoChangeOptions,
@@ -169,6 +171,7 @@ export {
   type UndoResult,
   type UndoStep,
   type UnfinishedUndo,
+  type UnreadableUndo,
 } from "./undo/undo-types.js";
 export {
   createItem,
@@ -556,6 +559,7 @@ export {
 } from "./adoption.js";
 export {
   executeContentTransfer,
+  keptPathText,
   listUnfinishedTransfers,
   planContentTransfer,
   readTransferProgress,

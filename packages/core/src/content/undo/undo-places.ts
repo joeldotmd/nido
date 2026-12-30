@@ -4,7 +4,7 @@ import type { UndoItemPlace, UndoPlaces, UndoStep } from "../content-contract.js
 import { peekTransferTransaction } from "../transfer-state.js";
 import { readTrashEntry, TRASH_RELATIVE_DIR } from "../trash-state.js";
 import { findChange } from "./change-lookup.js";
-import { locateItem } from "./item-locate.js";
+import { hasLeftNest, locateItem } from "./item-locate.js";
 import type { UndoAction, UndoJournal } from "./undo-types.js";
 
 type Progress = Pick<UndoJournal, "actions" | "done" | "pendingTransferId">;
@@ -51,6 +51,8 @@ async function movePlace(
     return { item: inNest(to), ...(left && { leftover: from }) };
   }
   const change = !ran && transferId ? await findChange(nestRoot, transferId) : null;
+  // Recovery kept some of the only copies at the destination, so neither path has the whole item.
+  if (change?.kind === "transfer" && change.record.keptPaths.length > 0) return { item: null };
   const moved = ran || (change?.kind === "transfer" && change.record.outcome === "complete");
   const [first, second] = moved ? [to, from] : [from, to];
   if (moved ? atTo : atFrom) return { item: inNest(first) };
@@ -58,6 +60,8 @@ async function movePlace(
   // path.
   const found = await byId(nestRoot, [first, second]);
   if (found) return { item: found };
+  // The item at the other path isn’t this one if this one went to another Nest.
+  if (await hasLeftNest(nestRoot, first)) return { item: null };
   return { item: (moved ? atFrom : atTo) ? inNest(second) : null };
 }
 
@@ -96,6 +100,8 @@ export async function findUndoPlaces(
   const mainAt = moveAt === -1 ? 0 : moveAt;
   const main = actions[mainAt];
   if (!main || actions.length > 2) return null;
+  // A place can only name a path in this Nest, and the item can be in the other one.
+  if (main.action === "move" && main.fromNestId !== main.toNestId) return { item: null };
   const places: UndoPlaces =
     main.action === "move"
       ? await movePlace(nestRoot, main, mainAt < done.length, pendingTransferId)

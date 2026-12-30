@@ -111,6 +111,10 @@ export async function listUnfinishedTransfers(
   return { transfers, unreadable };
 }
 
+/** The line clients show for each file in a result's `keptPaths`. */
+export const keptPathText = (path: string) =>
+  `Kept \`${path}\` because its original was changed or moved.`;
+
 export async function recoverContentTransfer(
   nestRootPath: string,
   id: string,
@@ -266,8 +270,8 @@ async function recoverTransfer(
     if (await inspectPathChain(fs, tx.targetRootPath, tx.targetPath)) {
       throw new Error("Unable to verify the transfer destination during recovery");
     }
-    // Rolling back a partial copy leaves the source untouched. A move no longer needs the source
-    // once it starts updating links.
+    // Rollback checks each source path as it reads the file. A move no longer needs the
+    // source once it starts updating links.
     const usesSource =
       tx.stage !== "copying" &&
       (tx.operation === "copy" || (tx.stage !== "updating-links" && tx.stage !== "finalizing"));
@@ -279,7 +283,8 @@ async function recoverTransfer(
       );
     }
     if (tx.stage === "copying") {
-      const rollback = await rollbackCreatedTarget(fs, tx);
+      // Someone may have moved the only copy back to the destination after the transfer stopped.
+      const rollback = await rollbackCreatedTarget(fs, tx, { keepOnlyCopies: true });
       if (!rollback.complete) {
         await tryWriteTransferAudit(fs, tx, "interrupted", true, now);
         return {
@@ -290,7 +295,9 @@ async function recoverTransfer(
           transactionPath,
         };
       }
-      const audited = await tryWriteTransferAudit(fs, tx, "rolled-back", true, now);
+      const targetPath = unfinishedTransfer(tx, tx.id).targetPath;
+      const keptPaths = rollback.kept.map((path) => posix.join(targetPath, path));
+      const audited = await tryWriteTransferAudit(fs, tx, "rolled-back", true, now, keptPaths);
       if (!audited) {
         return {
           status: "interrupted",
@@ -306,6 +313,7 @@ async function recoverTransfer(
         id: tx.id,
         message: "Interrupted transfer rolled back safely",
         recovery: "rolled-back",
+        ...(keptPaths.length > 0 && { keptPaths }),
         transactionPath: null,
       };
     }

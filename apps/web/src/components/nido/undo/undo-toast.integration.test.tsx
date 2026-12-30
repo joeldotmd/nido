@@ -162,6 +162,16 @@ describe("Undo and Redo in a toast", () => {
     expect(refused).not.toHaveTextContent(forward);
   });
 
+  it("shows the command that finishes an earlier undo as code", async () => {
+    const error = { code: "unfinished", cause: "earlier-undo" };
+    serveUndos(() => HttpResponse.json({ id: "undo-1", state: "failed", error }));
+    await pressUndo();
+    const said = await findMessage(
+      "Couldn’t move “a.txt” backAn earlier undo didn’t finish. Run nido recover, then try again.",
+    );
+    expect(within(said).getByText("nido recover").tagName).toBe("CODE");
+  });
+
   it("shows progress in the same toast after 1s", async () => {
     serveUndos(...Array<Read>(6).fill(running("undo-1")));
     await pressUndo();
