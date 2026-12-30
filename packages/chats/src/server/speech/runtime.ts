@@ -44,13 +44,20 @@ export async function loadModel(
   const recognizer = await runtime.OfflineRecognizer.createAsync({
     featConfig: { sampleRate, featureDim: 80 },
     modelConfig: {
-      [load.kind]: {
-        encoder: at(load.encoder),
-        decoder: at(load.decoder),
-        joiner: at(load.joiner),
-      },
+      ...(load.kind === "transducer"
+        ? {
+            transducer: {
+              encoder: at(load.encoder),
+              decoder: at(load.decoder),
+              joiner: at(load.joiner),
+            },
+            modelType: load.modelType,
+          }
+        : // Omit the language so Whisper detects it for each clip.
+          // sherpa-onnx recommends 300 tail padding frames for multilingual models.
+          // The default takes longer.
+          { whisper: { encoder: at(load.encoder), decoder: at(load.decoder), tailPaddings: 300 } }),
       tokens: at(load.tokens),
-      modelType: load.modelType,
       numThreads: 2,
       provider: "cpu",
       debug: 0,

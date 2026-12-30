@@ -701,8 +701,11 @@
   --status-warning: oklch(0.95661 0.05669 90.713);
   --status-warning-foreground: oklch(0.47319 0.1247 46.201);
   /* The words Find marks in a code file and in a chat, and the match you are at. */
-  --search-match: rgb(92 121 226 / 0.2);
-  --search-match-current: rgb(226 170 40 / 0.33);
+  --search-match: var(--search-match-on-white);
+  --search-match-current: var(--search-match-current-on-white);
+  /* White PDF pages use the light theme's search colors even in dark themes. */
+  --search-match-on-white: rgb(92 121 226 / 0.2);
+  --search-match-current-on-white: rgb(226 170 40 / 0.33);
   --status-error: oklch(0.90944 0.04291 9.013);
   --status-error-foreground: oklch(0.44369 0.16132 26.899);
   --status-info: oklch(0.91839 0.03913 272.953);

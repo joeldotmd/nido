@@ -507,11 +507,15 @@ const dictationIn = (state: Partial<DictationState>): BoxDictation => ({
 const speechModel: SpeechModel = {
   id: "parakeet",
   name: "Parakeet TDT 0.6B v3",
+  shortName: "Parakeet",
   maker: "NVIDIA",
   license: "CC BY 4.0",
   credit: "Parakeet TDT 0.6B v3 by NVIDIA, CC BY 4.0",
   downloadBytes: 716_514_953,
   installedBytes: null,
+  memoryBytes: 830_000_000,
+  wordErrorRate: 6.3,
+  speed: null,
   languages: ["English"],
   state: "not-installed",
 };

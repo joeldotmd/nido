@@ -1,3 +1,4 @@
+import { joinWords } from "../contract/join-words";
 import { ChatsLimits } from "../contract/limits";
 import type { DictatedText } from "../contract/speech";
 import {
@@ -247,16 +248,6 @@ export class Dictation {
     this.#state = { ...this.#state, ...change };
     this.options.onChange(this.#state);
   }
-}
-
-/**
- * Use the same spacing in the preview and the draft. Add a space between nonempty parts unless
- * the first already ends in whitespace.
- */
-export function joinWords(before: string, words: string): string {
-  return before === "" || words === "" || /\s$/.test(before)
-    ? before + words
-    : `${before} ${words}`;
 }
 
 /** Combine queued pieces into one request, leaving any excess for the next one. */

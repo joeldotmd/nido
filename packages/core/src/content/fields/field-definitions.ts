@@ -71,6 +71,8 @@ export interface FieldIssue {
   /** The field or view it's about, when it has a name. */
   name: string | null;
   message: string;
+  /** Set when the view can open by skipping a setting. The app hides this warning. */
+  viewOpens?: true;
 }
 
 export const fieldIssue = (name: string | null, message: string): FieldIssue => ({

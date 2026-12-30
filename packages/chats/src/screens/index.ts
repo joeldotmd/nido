@@ -15,6 +15,7 @@ export {
   useSpeechInstallView,
   type DictationInstall,
 } from "./DictationInstall";
+export { accuracyOf, errorRateOf } from "./speech-model-facts";
 export { AgentMenu, agentUnready } from "./AgentMenu";
 export {
   AgentIcon,
@@ -26,6 +27,7 @@ export {
   type InstallableAgent,
   LineCount,
 } from "./AgentInstall";
+export { MenuSheet } from "./MenuSheet";
 export { ModeMenu } from "./ModeMenu";
 export { FolderChip, folderName } from "./FolderChip";
 export { PermissionCard, reasonOf } from "./PermissionCard";

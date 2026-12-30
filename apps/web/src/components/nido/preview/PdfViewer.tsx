@@ -11,6 +11,7 @@ import {
   type KeyboardEvent as ReactKeyboardEvent,
   type RefObject,
 } from "react";
+import { flushSync } from "react-dom";
 import { rawUrl } from "@/api/raw-url";
 import { useAppearanceMode } from "@/appearance/appearance-mode";
 import {
@@ -24,12 +25,22 @@ import {
 import { cn } from "@/lib/utils";
 import { useSettings } from "@/settings/settings-context";
 import { InfoTooltip } from "../InfoTooltip";
-import { viewerCommand } from "../keyboard-shortcuts";
-import { SearchRow } from "../SearchRow";
+import { useInPanel } from "../in-panel";
+import { useCommandShortcuts, viewerCommand } from "../keyboard-shortcuts";
+import {
+  QuickSearch,
+  useFindAgainKeys,
+  announcedCount,
+  useMatchAboveKeyboard,
+  usePhoneSearchSlot,
+  useRoomForBar,
+  type QuickSearchState,
+} from "../QuickSearch";
+import { openSearch as openShownSearch, shownViews } from "../source-search";
 import { tabPart, useTabPart } from "../tab-places";
 import { useWorkspace } from "../workspace-context";
 import { loadPdfJs, PDF_ASSET_URLS } from "./pdf-reader";
-import { atTop, PreviewControls, type ControlsPosition } from "./PreviewControls";
+import { atTop, PreviewControls } from "./PreviewControls";
 import { usePreviewFrame } from "./PreviewFrame";
 import { useIdleControls } from "./use-idle-controls";
 import type { ZoomPreset } from "./ZoomField";
@@ -93,23 +104,6 @@ const DARK_PAGE_COLORS = {
 
 type PageColors = typeof DARK_PAGE_COLORS;
 
-/** Where the search row floats: at the edge across from the controls, lined up with them. */
-const SEARCH_POSITION_CLASSES: Record<ControlsPosition, string> = {
-  "bottom-right": "top-4 right-4",
-  "bottom-center": "top-4 left-1/2 -translate-x-1/2",
-  "bottom-left": "top-4 left-4",
-  "top-right": "bottom-4 right-4",
-  "top-center": "bottom-4 left-1/2 -translate-x-1/2",
-  "top-left": "bottom-4 left-4",
-};
-
-const justifyClass = (position: ControlsPosition) =>
-  position.endsWith("right")
-    ? "justify-end"
-    : position.endsWith("center")
-      ? "justify-center"
-      : "justify-start";
-
 const clampScale = (scale: number) => Math.min(MAX_SCALE, Math.max(MIN_SCALE, scale));
 /** pdf.js keeps zooms to two decimals. */
 const roundScale = (scale: number) => Math.round(scale * 100) / 100;
@@ -152,7 +146,7 @@ type PdfControlId = (typeof PDF_CONTROL_IDS)[number];
 /**
  * A PDF drawn by pdf.js. It opens at Opening zoom, or at the page and zoom it was left at while its
  * tab stays open, and follows its fit mode when the area changes size. Ctrl or ⌘ with the wheel,
- * and a pinch, zoom at the pointer. Its keys work while the frame or the pages have focus. Links to
+ * and a pinch, zoom at the pointer. Navigation keys work when the frame or pages have focus. Links to
  * websites open in a new tab. With Dark pages on in a dark theme, pictures turn gray with light and
  * dark swapped.
  *
@@ -232,6 +226,7 @@ function PdfReader({
   const [matches, setMatches] = useState<Matches>(NO_MATCHES);
   const [announcement, setAnnouncement] = useState("");
   const searchField = useRef<HTMLInputElement>(null);
+  const searchBar = useRef<HTMLDivElement>(null);
   const searchButton = useRef<HTMLButtonElement>(null);
   const linkClickedAt = useRef(Number.NEGATIVE_INFINITY);
   const leftoverZoom = useRef(1);
@@ -489,7 +484,8 @@ function PdfReader({
   // Follows the fit mode as the area changes size, and keeps the frame's width for compact controls.
   const onResize = useEffectEvent(() => {
     if (root) setWidth(root.clientWidth);
-    if (session && fit) fitTo(session, fit);
+    // Refitting to the shorter area would change the zoom when the search field opens the keyboard.
+    if (session && fit && container?.style.marginBottom === "") fitTo(session, fit);
   });
   useLayoutEffect(() => {
     if (!root || !container) return;
@@ -520,19 +516,21 @@ function PdfReader({
 
   // The search's count, shown and, once it settles, read out.
   const searching = searchOpen && query.trim() !== "";
-  const count = !searching
-    ? ""
-    : matches.total > 0
-      ? `${matches.current} of ${matches.total}`
-      : matches.notFound
-        ? "No matches"
-        : "";
+  const found = {
+    state: !searching
+      ? "typing"
+      : matches.total > 0
+        ? "matches"
+        : matches.notFound
+          ? "none"
+          : "typing",
+    current: matches.current,
+    total: matches.total,
+  } as const;
+  const count = announcedCount(found);
   useEffect(() => {
     if (count === "") return;
-    const timer = window.setTimeout(
-      () => setAnnouncement(count === "No matches" ? count : `Match ${count}`),
-      ANNOUNCE_DELAY,
-    );
+    const timer = window.setTimeout(() => setAnnouncement(count), ANNOUNCE_DELAY);
     return () => window.clearTimeout(timer);
   }, [count]);
 
@@ -553,6 +551,38 @@ function PdfReader({
     setSearchOpen(true);
     searchField.current?.focus();
   }
+
+  // Focus the field during the menu tap so the phone opens its keyboard.
+  const inPanel = useInPanel();
+  const ready = session !== null;
+  useEffect(() => {
+    if (!root || !ready) return;
+    const open = () => {
+      flushSync(() => setSearchOpen(true));
+      searchField.current?.focus();
+      searchField.current?.select();
+    };
+    shownViews.set(root, { inPanel, open });
+    return () => void shownViews.delete(root);
+  }, [root, ready, inPanel]);
+  useCommandShortcuts({ "source.search": () => openShownSearch(document.activeElement) });
+
+  const phoneSlot = usePhoneSearchSlot();
+  useFindAgainKeys(
+    // On phones, the search bar sits outside the viewer.
+    () => [frame, phoneSlot],
+    inPanel,
+    (previous) => {
+      if (searching) find(query, true, previous);
+      else openSearch();
+    },
+  );
+
+  useRoomForBar(searchOpen, searchBar, () => container);
+  useMatchAboveKeyboard(searchOpen ? container : null, searchField, () => {
+    const match = container?.querySelector(".highlight.selected");
+    match?.scrollIntoView({ block: "nearest", inline: "nearest" });
+  });
 
   // The search field takes focus as the search row opens.
   useEffect(() => {
@@ -778,37 +808,22 @@ function PdfReader({
     />
   );
 
-  const searchRow = searchOpen && (
-    <SearchRow
-      fieldRef={searchField}
-      query={query}
-      count={count}
-      canFind={searching && matches.total > 0}
-      tooltipSide={top === docked ? "bottom" : "top"}
-      className={
-        docked
-          ? undefined
-          : cn("absolute z-10 max-w-[calc(100%-2rem)]", SEARCH_POSITION_CLASSES[position])
-      }
-      onQuery={(text) => {
-        setQuery(text);
-        find(text, false);
-      }}
-      onFind={(previous) => find(query, true, previous)}
-      onClose={closeSearch}
-    />
-  );
-  const dockedBar = (children: React.ReactNode, edge: "top" | "bottom") => (
-    <div
-      className={cn(
-        "bg-background flex shrink-0 px-(--viewer-dock-padding-x) py-(--viewer-dock-padding-y)",
-        edge === "top" ? "border-b" : "border-t",
-        justifyClass(position),
-      )}
-    >
-      {children}
-    </div>
-  );
+  const quickSearch: QuickSearchState = {
+    open: searchOpen,
+    ...found,
+    query,
+    fieldRef: searchField,
+    barRef: searchBar,
+    announcesItself: true,
+    onQuery: (text) => {
+      setQuery(text);
+      find(text, false);
+    },
+    step: (previous) => find(query, true, previous),
+    close: closeSearch,
+  };
+  // Only floating controls at the top need to move below the search bar.
+  const searchOverPages = phoneSlot === null && searchOpen;
 
   return (
     <div
@@ -820,7 +835,6 @@ function PdfReader({
       onPointerDown={() => idle.poke()}
     >
       {docked && top && controls}
-      {docked && top && searchRow && dockedBar(searchRow, "top")}
       <div className="relative flex min-h-0 flex-1">
         {thumbnailsOpen && session && (
           <Thumbnails
@@ -836,14 +850,28 @@ function PdfReader({
         )}
         <div className="relative min-w-0 flex-1">
           {/* `isolate` keeps pdf.js's layers, some raised, under the controls. */}
-          <div ref={setContainer} className="nido-pdf absolute inset-0 isolate overflow-auto">
+          <div
+            ref={setContainer}
+            data-dark-pages={pageColors !== null || undefined}
+            className="nido-pdf absolute inset-0 isolate overflow-auto"
+          >
             <div ref={setPagesElement} className="pdfViewer" />
           </div>
-          {!docked && controls}
-          {!docked && searchRow}
+          {!docked && (
+            <div
+              className={cn(
+                "absolute inset-x-0",
+                top ? (searchOverPages ? "top-14" : "top-0") : "bottom-0",
+              )}
+            >
+              {controls}
+            </div>
+          )}
+          <div className="absolute inset-x-0 top-0">
+            <QuickSearch search={quickSearch} />
+          </div>
         </div>
       </div>
-      {docked && !top && searchRow && dockedBar(searchRow, "bottom")}
       {docked && !top && controls}
       <div aria-live="polite" className="sr-only">
         {announcement}

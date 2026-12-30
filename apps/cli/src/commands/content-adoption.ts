@@ -7,6 +7,7 @@ import {
   type CliPlatform,
 } from "./content-format.js";
 import { getCliIcons, iconValue, type CliIconMode } from "../ui/icons.js";
+import { resultsOutput } from "../ui/results-output.js";
 import { command, danger, dangerStrong, secondary, successStrong } from "../ui/style.js";
 
 type AdoptionCommandDeps = {
@@ -140,7 +141,7 @@ export async function contentAssess(
 ): Promise<void> {
   const success = await runAssessContentCommand(inputPath, {
     rootPath: process.cwd(),
-    print: (line) => console.log(line),
+    print: resultsOutput(iconMode).print,
     printError: (line) => console.error(line),
     iconMode,
   });

@@ -3,3 +3,16 @@
  * they must, but lose to its unlayered theme rules, so `:root`'s `color-scheme` stays Nido's.
  */
 @import "pdfjs-dist/web/pdf_viewer.css" layer(pdfjs);
+
+/* In forced colors mode, let pdf.js handle search highlights. */
+@media (forced-colors: none) {
+  .nido-pdf .textLayer .highlight {
+    --highlight-bg-color: var(--search-match-on-white);
+    --highlight-selected-bg-color: var(--search-match-current-on-white);
+  }
+
+  .nido-pdf[data-dark-pages] .textLayer .highlight {
+    --highlight-bg-color: var(--search-match);
+    --highlight-selected-bg-color: var(--search-match-current);
+  }
+}

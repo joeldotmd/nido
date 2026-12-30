@@ -1219,12 +1219,13 @@ test(
       await wrapLines.click();
       await expect.poll(scrollsSideways).toBe(false);
 
-      // Use Find on phones so the test needs no keyboard shortcut.
+      // Only phones offer Search in More actions.
       const field = page.getByRole("textbox", { name: "Search text" });
-      const find = page.getByRole("menuitem", { name: "Find", exact: true });
+      const find = page.getByRole("menuitem", { name: "Search", exact: true });
       await page.getByRole("button", { name: "More actions" }).last().click();
       await expect(wrapLines).toBeVisible();
-      if (page.viewportSize()!.width < 640) {
+      const phone = page.viewportSize()!.width < 640;
+      if (phone) {
         await find.click();
       } else {
         await expect(find).toHaveCount(0);
@@ -1235,9 +1236,9 @@ test(
       await expect(field).toBeFocused();
       await field.fill("name-7");
       const search = page.getByRole("search");
-      await expect(search).toContainText("1 of 11");
+      await expect(search).toContainText("1/11");
       await page.keyboard.press("Enter");
-      await expect(search).toContainText("2 of 11");
+      await expect(search).toContainText("2/11");
       await page.keyboard.press("Escape");
       await expect(search).toBeHidden();
     } finally {

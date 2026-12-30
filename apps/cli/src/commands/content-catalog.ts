@@ -26,6 +26,7 @@ import { getCliIcons, type CliIconMode } from "../ui/icons.js";
 import { daemonErrorLine, daemonStatusLines, type DaemonCliAction } from "./daemon-status.js";
 import { requireNamedNest } from "./nest-target.js";
 import { displayPagedOutput } from "../ui/pager.js";
+import { resultsOutput } from "../ui/results-output.js";
 import {
   accent,
   border,
@@ -332,6 +333,7 @@ export async function contentHistory(
   limit = 100,
   iconMode: CliIconMode = "auto",
 ): Promise<void> {
+  const { print } = resultsOutput(iconMode);
   try {
     const nestRoot = await requireNestRoot();
     // History is explicitly freshness-sensitive. Refresh the catalog now even when the
@@ -342,7 +344,7 @@ export async function contentHistory(
       ? await readResolvedContentHistory(nestRoot, path, limit)
       : await readContentHistory(nestRoot, { limit });
     if (events.length === 0) {
-      console.log(secondary("No content history yet."));
+      print(secondary("No content history yet."));
       return;
     }
     const view = renderHistoryView(events, path, { iconMode });

@@ -127,6 +127,64 @@ test("shares the runtime until the last model is removed", async () => {
   expect(await names(places().folder)).not.toContain("runtime");
 });
 
+test("switches the model in use and stops the process that holds the other one", async () => {
+  const installs = speechInstalls();
+  await install(installs);
+  const refused = await installs.use(otherModel).catch((error: unknown) => error);
+  expect(refused).toMatchObject({ code: "speech-model-not-installed" });
+  expect((await installs.answer()).inUse).toBe(testModel);
+
+  await install(installs, otherModel);
+  const events: SpeechInstallEvent[] = [];
+  installs.follow((event) => events.push(SpeechInstallEventSchema.parse(event)));
+  await installs.use(otherModel);
+  await installs.use(otherModel);
+  expect((await installs.answer()).inUse).toBe(otherModel);
+  expect(released).toEqual([testModel]);
+  expect(events).toEqual([{ type: "in-use", modelId: otherModel }]);
+});
+
+test("removes a model during another download and keeps the runtime that download needs", async () => {
+  const installs = speechInstalls();
+  await install(installs);
+  const gate = Promise.withResolvers<void>();
+  fake.gate = gate.promise;
+  const installing = install(installs, otherModel);
+  while ((await states(installs))[1] !== "installing") await Bun.sleep(5);
+  await installs.use(testModel);
+  await installs.remove(testModel);
+  expect(await names(places().folder)).toContain("runtime");
+  gate.resolve();
+  expect(endOf(await installing)).toEqual({ kind: "installed" });
+  expect(await installs.answer()).toMatchObject({
+    inUse: otherModel,
+    models: [{ state: "not-installed" }, { state: "installed" }],
+  });
+});
+
+test("removes the runtime if the only download left is canceled", async () => {
+  const installs = speechInstalls();
+  await install(installs);
+  fake.gate = new Promise(() => {});
+  const installing = install(installs, otherModel);
+  while ((await states(installs))[1] !== "installing") await Bun.sleep(5);
+  await installs.remove(testModel);
+  await installs.cancel(otherModel);
+  expect(endOf(await installing)).toEqual({ kind: "canceled" });
+  expect(await names(places().folder)).not.toContain("runtime");
+});
+
+test("reports speed only after a model has run and leaves out models that need more memory", async () => {
+  const large = { ...fake.models[otherModel]!, memoryBytes: 2_000 };
+  const models = { [testModel]: fake.models[testModel]!, [otherModel]: large };
+  const installs = speechInstalls({ models, totalMemory: () => 1_999 });
+  expect((await installs.answer()).models.map(({ id }) => id)).toEqual([testModel]);
+  await install(installs);
+  expect((await installs.answer()).models[0]?.speed).toBeNull();
+  await installs.keepDecodes(testModel, [{ soundMs: 3_000, ms: 600 }]);
+  expect((await installs.answer()).models[0]?.speed).toEqual({ kind: "live", sentenceMs: 600 });
+});
+
 test("uses an installed model when the saved model is no longer in the catalog", async () => {
   const installs = speechInstalls();
   const save = async () => {
@@ -228,6 +286,23 @@ test("cleans up after cancellation so the same model can install again", async (
   expect(await names(places().folder)).toEqual([]);
   gate.resolve();
   expect(endOf(await install(installs))).toEqual({ kind: "installed" });
+});
+
+test("cancels a waiting install at once and lets it start again", async () => {
+  const installs = speechInstalls();
+  const gate = Promise.withResolvers<void>();
+  fake.gate = gate.promise;
+  const first = install(installs);
+  while ((await states(installs))[0] !== "installing") await Bun.sleep(5);
+  const second = install(installs, otherModel);
+  while ((await states(installs))[1] !== "installing") await Bun.sleep(5);
+  await installs.cancel(otherModel);
+  expect(endOf(await second)).toEqual({ kind: "canceled" });
+  expect(await states(installs)).toEqual(["installing", "not-installed"]);
+  const again = install(installs, otherModel);
+  gate.resolve();
+  expect(endOf(await first)).toEqual({ kind: "installed" });
+  expect(endOf(await again)).toEqual({ kind: "installed" });
 });
 
 test("removes temporary folders left by interrupted installs and removals", async () => {
