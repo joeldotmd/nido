@@ -2,14 +2,15 @@ import type { FieldType, PageField } from "@nido/core/fields-contract";
 import type { IconRoleId } from "@nido/core/icon-roles";
 import { Table, TableBody, TableHead, TableHeader, UiIcon } from "@nido/ui";
 import type { RefObject } from "react";
-import type { CollectionRun } from "@/api/collection-queries";
-import { seenWith } from "@/api/readings";
+import type { CollectionRun, ViewItem } from "@/api/collection-queries";
+import { seenPath, seenWith } from "@/api/readings";
 import { cn } from "@/lib/utils";
 import { useCssPixels } from "../use-css-pixels";
 import { useMediaQuery } from "../use-media-query";
 import { usePageVirtualizer } from "../use-page-virtualizer";
 import { NewItemRow } from "./NewItemRow";
 import { TitleCell } from "./TitleCell";
+import type { PropertyOwner } from "./use-choice-changes";
 import { ValueCell } from "./ValueCell";
 
 /** Where a title opens its page rather than being edited: a phone, or a screen with no hover. */
@@ -62,10 +63,13 @@ function ColumnHead({
  * and New to add one. Titles and values change in their cells. Only the rows on screen are drawn.
  */
 export function CollectionTable({
+  id,
   path,
   run: { collection, view, run },
   scrollRef,
 }: {
+  /** The Collection's page ID, null when it has none. */
+  id: string | null;
   /** The Collection's folder. */
   path: string;
   run: CollectionRun;
@@ -87,6 +91,12 @@ export function CollectionTable({
       ?.type ??
     "text";
 
+  /** The Collection, unless only the item's own page defines the property. */
+  const ownerOf = (name: string, item: ViewItem): PropertyOwner =>
+    collection?.fields.some((field) => field.name === name)
+      ? { kind: "collection", ...seenWith(run, path), id }
+      : { kind: "page", ...seenPath(item), id: item.id };
+
   return (
     <Table className="text-ui-base min-w-full border-separate border-spacing-0">
       <TableHeader>
@@ -97,7 +107,7 @@ export function CollectionTable({
           ))}
         </tr>
       </TableHeader>
-      <TableBody ref={listRef}>
+      <TableBody ref={listRef} data-skipped-rows-height={paddingTop || undefined}>
         {paddingTop > 0 ? (
           <tr aria-hidden="true" style={{ height: paddingTop }}>
             <td colSpan={columns} />
@@ -120,7 +130,7 @@ export function CollectionTable({
                 };
                 return (
                   <td key={name} className={CELL}>
-                    <ValueCell item={item} field={field} />
+                    <ValueCell item={item} field={field} owner={ownerOf(name, item)} />
                   </td>
                 );
               })}

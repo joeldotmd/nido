@@ -196,6 +196,48 @@ describe("a numbered list that doesn't start at 1 first in a quoted callout's bo
   });
 });
 
+describe("the first block in a quoted callout", () => {
+  const kinds = [
+    ["a link definition", "[r]: https://example.com"],
+    ["indented code", "    const a = 1;"],
+    ["a line of equals signs", "==="],
+    ["a single equals sign", "="],
+    ["a heading underlined with equals signs", "Head\n> ==="],
+    ["a heading underlined with dashes", "Head\n> ---"],
+    ["an underlined heading with two lines of text", "Head\n> more\n> ---"],
+    ["an underlined heading that starts with inline code", "```npm install``` first\n> ---"],
+    ["a heading with a tab before its underline", "Head\n> \t---"],
+    ["a line containing only two dashes", "--"],
+    ["a link definition with a two-line label", "[r\n> s]: https://example.com"],
+    ["a table delimiter row", "|-|"],
+    ["a custom HTML tag", "<my-tag>\n> text\n> </my-tag>"],
+    ["an inline HTML tag", '<span title="a > b">\n> text\n> </span>'],
+  ];
+  const types = (source: string) =>
+    readDocument(source, mdastParser).blocks[0]!.children.map(({ data }) =>
+      data.type === "opaque" ? data.kind.type : data.type,
+    );
+
+  test.each(kinds)("adds a blank line before %s with or without a callout title", (_, first) => {
+    for (const mark of ["> [!TIP]", "> [!TIP] Title"]) {
+      const source = `${mark}\n> One.\n>\n> ${first}\n`;
+      const moved = written(source, edit("b0", 0, 2, keep("b0.1"), keep("b0.0")));
+      expect(moved).toBe(`${mark}\n>\n> ${first}\n>\n> One.\n`);
+      expect(types(moved)).toEqual(types(source).reverse());
+      const left = written(source, edit("b0", 0, 1));
+      expect(left).toBe(`${mark}\n>\n> ${first}\n`);
+      expect(types(left)).toEqual(types(source).slice(1));
+    }
+  });
+
+  test("keeps a footnote definition directly below the callout opening", () => {
+    const source = "> [!TIP] Title\n> One[^1].\n>\n> [^1]: Note\n";
+    const moved = written(source, edit("b0", 0, 2, keep("b0.1"), keep("b0.0")));
+    expect(moved).toBe("> [!TIP] Title\n> [^1]: Note\n>\n> One[^1].\n");
+    expect(types(moved)).toEqual(types(source).reverse());
+  });
+});
+
 describe("a divider first in a quoted callout's body", () => {
   const divider = block({ type: "thematic-break" });
   /** The first top-level block of `text` as read: its type, title and the types in its body. */

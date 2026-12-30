@@ -102,6 +102,8 @@ export const TimelineWindowSchema = z.strictObject({
   hasMore: z.boolean(),
   /** The chat's last event number in this answer; the live stream continues after it. */
   seq: z.int().min(0),
+  /** The service generates a new ID on each start. Send it back with `seq` when requesting updates. */
+  start: z.uuid(),
 });
 export type TimelineWindow = z.infer<typeof TimelineWindowSchema>;
 
@@ -227,3 +229,13 @@ export const WaitingMessageAnswerSchema = z.strictObject({
   text: z.string().min(1).max(ChatsLimits.textChars),
 });
 export type WaitingMessageAnswer = z.infer<typeof WaitingMessageAnswerSchema>;
+
+/**
+ * POST `/queue/:key/send-now` moves the message to the front of the queue. It stops the
+ * current reply only if `turnId` identifies the reply on screen when the user tapped.
+ * If the page has no reply ID, it sends null. This stops only a reply that's still starting
+ * and that no page shows yet. Only the first Send now for a reply chooses the next message.
+ * `StopAnswer` gives the stopped turn's ID or null.
+ */
+export const SendNowBodySchema = z.strictObject({ turnId: TurnIdSchema.nullable() });
+export type SendNowBody = z.infer<typeof SendNowBodySchema>;

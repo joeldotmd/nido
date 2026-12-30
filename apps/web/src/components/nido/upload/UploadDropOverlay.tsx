@@ -30,7 +30,7 @@ export function UploadDropOverlay({
         <div className="nido-drop-target rounded-nested absolute" style={{ inset: INSET }} />
       ) : null}
       <div className="absolute inset-x-0 bottom-6 flex justify-center">
-        <span className="bg-primary text-primary-foreground text-ui-sm shadow-nido-floating inline-flex items-center gap-(--drop-label-gap) rounded-full px-(--drop-label-padding-x) py-(--drop-label-padding-y) font-medium">
+        <span className="bg-primary text-primary-foreground text-control shadow-nido-floating rounded-control inline-flex items-center gap-(--drop-label-gap) px-(--drop-label-padding-x) py-(--drop-label-padding-y) font-medium">
           <UiIcon icon="ui.action.upload-files" size="text" className="text-current" />
           Upload to “{folderName}”
         </span>

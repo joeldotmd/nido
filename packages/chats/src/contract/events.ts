@@ -55,9 +55,10 @@ const LastSeenSchema = z
 const isDistinct = (ids: string[]) => new Set(ids).size === ids.length;
 
 /**
- * `GET events?threads=&after=`, as the query string has it:
+ * Example query for `GET events` with the optional `start` omitted:
  * `threads=CONV-…,CONV-…&after=CONV-…:12,CONV-…:4`. A chat missing from `after` starts at the
- * beginning of its running turn.
+ * beginning of its running turn. Event numbers restart at 1 when Chats restarts. If `start` differs
+ * from the current service ID, Chats sends `resync` for each chat listed in `after`.
  */
 export const ChatsEventsQuerySchema = z
   .strictObject({
@@ -76,6 +77,7 @@ export const ChatsEventsQuerySchema = z
         "A chat is named more than once.",
       )
       .transform((pairs) => Object.fromEntries(pairs)),
+    start: z.uuid().optional(),
   })
   .refine(({ threads, after }) => Object.keys(after).every((id) => threads.includes(id)), {
     message: "Every chat in `after` must be in `threads`.",

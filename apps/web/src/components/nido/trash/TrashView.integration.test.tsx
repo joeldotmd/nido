@@ -489,8 +489,9 @@ describe("the Trash's switch", () => {
 
 describe("Pages' and Projects' Trash rows", () => {
   it("open the Trash on their own list", firstPageTest, async () => {
-    const router = renderNido(`${nest}/pages`);
-    await screen.findByRole("navigation", { name: "Pages" }, firstPage);
+    const router = renderNido(nest);
+    fireEvent.click(await screen.findByRole("tab", { name: "Pages" }, firstPage));
+    await screen.findByRole("navigation", { name: "Pages" });
     fireEvent.click(screen.getByRole("button", { name: "Trash" }));
     await waitFor(() => expect(router.state.location.pathname).toBe(trashAddress));
     expect(router.state.location.search).toEqual({ show: "pages" });
@@ -505,8 +506,9 @@ describe("Pages' and Projects' Trash rows", () => {
   });
 
   it("go to the open Trash tab and set its switch", firstPageTest, async () => {
-    const router = renderNido(`${nest}/pages`);
-    await screen.findByRole("navigation", { name: "Pages" }, firstPage);
+    const router = renderNido(nest);
+    fireEvent.click(await screen.findByRole("tab", { name: "Pages" }, firstPage));
+    await screen.findByRole("navigation", { name: "Pages" });
     fireEvent.click(screen.getByRole("button", { name: "Trash" }));
     await waitFor(() => expect(pressed("Pages")).toHaveAttribute("aria-pressed", "true"));
     fireEvent.click(pressed("All"));

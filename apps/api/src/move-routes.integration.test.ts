@@ -12,7 +12,8 @@ import {
 } from "@nido/core";
 import type { MovePreview, MovePreviewEdits } from "@nido/core/move-review";
 import { buildSampleHome, nodeFileSystem, type SampleNest } from "@nido/core/testing";
-import Fastify, { type FastifyInstance } from "fastify";
+import type { FastifyInstance } from "fastify";
+import { createBareRoutesApp } from "./testing/bare-routes-app.js";
 import { createSignedInApp } from "./testing/signed-in-app.js";
 import { createMovePreviews } from "./move-previews.js";
 import { ANOTHER_MOVE_RUNNING, registerMoveRoutes } from "./move-routes.js";
@@ -108,7 +109,7 @@ function gate() {
  */
 async function appWithRun(waitAt?: Promise<void>, reached?: () => void): Promise<void> {
   await app.close();
-  app = Fastify();
+  app = createBareRoutesApp();
   let waited = false;
   const fs = {
     ...nodeFileSystem,
@@ -313,7 +314,7 @@ describe("POST /v1/nests/:nestId/moves", () => {
     ];
     for (const [thrown, error] of failures) {
       await app.close();
-      app = Fastify();
+      app = createBareRoutesApp();
       await registerMoveRoutes(app, {
         homePath,
         previews: createMovePreviews(),
@@ -554,7 +555,7 @@ describe("POST /v1/nests/:nestId/moves/:id/run", () => {
 
     test("names the replaced item still in the trash when the run is blocked", async () => {
       await app.close();
-      app = Fastify();
+      app = createBareRoutesApp();
       const target = join(nest.path, "archive/trip");
       await registerMoveRoutes(app, {
         homePath,

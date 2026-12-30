@@ -65,9 +65,242 @@
          instead. -->
     <link rel="manifest" href="/manifest.webmanifest" crossorigin="use-credentials" />
     <title>Nido</title>
+    <style>
+      /* Use the light and dark backgrounds from `tokens.css` before the stylesheet loads. Put these
+         defaults in the first cascade layer so the stylesheet can override them. */
+      @layer first-paint {
+        html {
+          color-scheme: light;
+        }
+        html.dark {
+          color-scheme: dark;
+        }
+        body {
+          margin: 0;
+          background-color: oklch(0.97315 0 0);
+        }
+        .dark body {
+          background-color: oklch(0.21779 0 0);
+        }
+      }
+      #loading-outline {
+        --outline-sidebar: oklch(0.94912 0 0);
+        --outline-page: oklch(1 0 0);
+        --outline-line: oklch(0.88837 0 0);
+        --outline-shape: oklch(0.50676 0 0 / 15%);
+        position: fixed;
+        inset: 0;
+        z-index: 40;
+        overflow: hidden;
+        pointer-events: none;
+        background-color: oklch(0.97315 0 0);
+      }
+      .dark #loading-outline {
+        --outline-sidebar: oklch(0.24776 0 0);
+        --outline-page: oklch(0.28908 0 0);
+        --outline-line: oklch(0.37909 0 0);
+        --outline-shape: oklch(0.79837 0 0 / 15%);
+        background-color: oklch(0.21779 0 0);
+      }
+      #loading-outline div,
+      #loading-outline svg {
+        position: absolute;
+        box-sizing: border-box;
+      }
+    </style>
   </head>
   <body>
     <div id="root"></div>
+    <!-- loading outline icons -->
+    <script>
+      // Draw the saved layout with gray placeholders if the address, viewport size, color mode,
+      // style template, and text size all match. Otherwise, draw just the panels, dividers, and any
+      // activity bars.
+      // Keep the saved format in sync with `src/loading-outline/loading-outline.ts`.
+      (function () {
+        var FILLS = ["--outline-sidebar", "--outline-page", "--outline-line"];
+        // Read the CSS properties in the order `outline-shapes.ts` saves them.
+        var LOOK_STYLES = [
+          "backgroundColor",
+          "borderRadius",
+          "borderWidth",
+          "borderStyle",
+          "borderColor",
+          "boxShadow",
+          "color",
+          "opacity",
+        ];
+        var width = window.innerWidth;
+        var height = window.innerHeight;
+        function read(area, key) {
+          try {
+            return JSON.parse(window[area].getItem(key));
+          } catch {
+            // Treat blocked storage and invalid JSON as missing data.
+            return null;
+          }
+        }
+        function isList(list, most, isEntry) {
+          return Array.isArray(list) && list.length <= most && list.every(isEntry);
+        }
+        function isNumbers(length) {
+          return function (entry) {
+            return Array.isArray(entry) && entry.length === length && entry.every(Number.isFinite);
+          };
+        }
+        // Restrict saved CSS values to simple styles. Reject URLs, images, and CSS variable
+        // references.
+        function isStyle(value) {
+          return (
+            typeof value === "string" &&
+            value.length <= 500 &&
+            !/[^\w\s.,()%/+-]|url|image|var/i.test(value)
+          );
+        }
+        function isLook(look) {
+          return Array.isArray(look) && look.length === LOOK_STYLES.length && look.every(isStyle);
+        }
+        function isGroup(group) {
+          return (
+            Array.isArray(group) &&
+            group.length === 2 &&
+            isNumbers(5)(group[0]) &&
+            isList(group[1], 1000, isNumbers(7))
+          );
+        }
+        // Match the panel widths and minimum size in `use-side-panels.ts`.
+        function panelWidth(side, first) {
+          var stored = read("localStorage", "nido." + side + "Panel.width");
+          return Math.round(Math.max(240, Number.isFinite(stored) ? stored : first));
+        }
+        function firstPanels() {
+          var beside = window.matchMedia("(min-width: 1024px)").matches;
+          // At widths of 640 px and up, a closed panel still shows its 48 px activity bar.
+          var bar = window.matchMedia("(max-width: 639px)").matches ? 0 : 48;
+          var left =
+            beside && read("localStorage", "nido.leftPanel.open") !== false
+              ? panelWidth("left", 296)
+              : bar;
+          var right =
+            beside && read("localStorage", "nido.rightPanel.open") === true
+              ? Math.max(240, Math.min(panelWidth("right", 384), width - left - 240))
+              : bar;
+          var panels = [
+            [1, left, 40, width - left - right, height - 40],
+            [2, left, 39, width - left - right, 1],
+          ];
+          if (left)
+            panels.push(
+              [0, 0, 0, left, height],
+              [2, bar - 1, 0, 1, height],
+              [2, left - 1, 0, 1, height],
+            );
+          if (right)
+            panels.push(
+              [1, width - right, 0, right, height],
+              [2, width - right, 0, 1, height],
+              [2, width - bar, 0, 1, height],
+            );
+          return panels;
+        }
+        function fits(saved) {
+          return (
+            saved !== null &&
+            typeof saved === "object" &&
+            saved.version === 3 &&
+            saved.width === width &&
+            saved.height === height &&
+            isList(saved.addresses, 2, Number.isFinite) &&
+            isList(saved.panels, 1000, isNumbers(5)) &&
+            isList(saved.looks, 1000, isLook) &&
+            isList(saved.groups, 1000, isGroup)
+          );
+        }
+        // Keep this hash in sync with `codeOf` in `loading-outline.ts`.
+        function codeOf(address) {
+          var code = 2166136261;
+          for (var index = 0; index < address.length; index++) {
+            code = Math.imul(code ^ address.charCodeAt(index), 16777619);
+          }
+          return code >>> 0;
+        }
+        var here = window.location;
+        // At `/`, `/n`, and `/n/`, look up the outline by the ID of the last Nest the person
+        // opened.
+        var address = /^\/(n\/?)?$/.test(here.pathname)
+          ? String(read("localStorage", "nido.lastNest"))
+          : here.pathname + here.search + here.hash;
+        var code = codeOf(address);
+        var page = document.documentElement;
+        var theme = [
+          page.classList.contains("dark") ? "dark" : "light",
+          page.getAttribute("data-style-template") || "",
+          page.getAttribute("data-size") || "",
+        ].join(" ");
+        function isThisPage(saved) {
+          return saved.theme === theme && saved.addresses.indexOf(code) >= 0;
+        }
+        // Try this tab’s outline first, then the most recent outlines from all tabs and windows.
+        var own = read("sessionStorage", "nido.loadingOutline");
+        var recent = read("localStorage", "nido.loadingOutlines");
+        var known = [own].concat(Array.isArray(recent) ? recent.slice(0, 10) : []).filter(fits);
+        var saved = known.filter(isThisPage)[0];
+
+        var outline = document.createElement("div");
+        outline.id = "loading-outline";
+        outline.setAttribute("aria-hidden", "true");
+        function place(element, parent, x, y, w, h) {
+          element.style.left = x + "px";
+          element.style.top = y + "px";
+          element.style.width = w + "px";
+          element.style.height = h + "px";
+          parent.appendChild(element);
+          return element;
+        }
+        function box(parent, x, y, w, h) {
+          return place(document.createElement("div"), parent, x, y, w, h);
+        }
+        function dress(element, look) {
+          LOOK_STYLES.forEach(function (name, index) {
+            if (look && look[index]) element.style[name] = look[index];
+          });
+        }
+        var icons = document.getElementById("loading-outline-icons");
+        if (saved) {
+          saved.groups.forEach(function (group) {
+            var clip = group[0];
+            var holder = box(outline, clip[0], clip[1], clip[2], clip[3]);
+            holder.style.overflow = "hidden";
+            holder.style.borderRadius = clip[4] + "px";
+            group[1].forEach(function (part) {
+              var x = part[1] - clip[0];
+              var y = part[2] - clip[1];
+              if (part[0] === 0) {
+                dress(box(holder, x, y, part[3], part[4]), saved.looks[part[5]]);
+              } else if (part[0] === 1) {
+                var bar = box(holder, x, y, part[3], part[4]);
+                bar.style.borderRadius = part[5] + "px";
+                bar.style.backgroundColor = "var(--outline-shape)";
+              } else {
+                var drawing = icons && icons.content.children[part[5]];
+                if (!drawing) return;
+                var icon = document.importNode(drawing, true);
+                dress(place(icon, holder, x, y, part[3], part[4]), saved.looks[part[6]]);
+              }
+            });
+          });
+        } else {
+          (known[0] ? known[0].panels : firstPanels()).forEach(function (panel) {
+            if (!FILLS[panel[0]]) return;
+            var area = box(outline, panel[1], panel[2], panel[3], panel[4]);
+            area.style.backgroundColor = "var(" + FILLS[panel[0]] + ")";
+          });
+        }
+        if (icons) icons.remove();
+        document.body.appendChild(outline);
+      })();
+    </script>
+    <!-- loading outline ends -->
     <script type="module" src="/src/frontend.tsx"></script>
   </body>
 </html>

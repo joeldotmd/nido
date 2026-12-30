@@ -31,6 +31,8 @@ Signing out a browser cancels its unused links and codes and closes its live upd
 
 On Unix, if other accounts could write to the sign-in folder, Nido signs all browsers out and replaces the local program key, even if the API restarts first.
 
+When a browser makes a change that Nido records in `.nido/audit/`, its name and sign-in ID sync with the Nest. Anyone who can read those records can see both. The records contain no cookies, API keys, sign-in links, or codes.
+
 If you have no signed-in browser available and need to sign out every browser, delete `access.json` from your Home's sign-in folder. This also cancels all unused links and codes. Look for the folder under the account that runs the Web app.
 
 - Linux: `~/.local/state/nido/access/<home key>/`

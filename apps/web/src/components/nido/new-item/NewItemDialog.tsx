@@ -110,7 +110,7 @@ export function NewItemDialog({
             aria-describedby={fieldError === null ? undefined : errorId}
           />
           {fieldError === null ? null : (
-            <p id={errorId} role="alert" className="text-destructive-text text-ui-sm">
+            <p id={errorId} role="alert" className="text-destructive-text text-dialog">
               <InlineCodeText message={fieldError} />
             </p>
           )}

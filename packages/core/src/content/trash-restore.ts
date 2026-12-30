@@ -1,3 +1,4 @@
+import { type ChangeSender } from "./change-sender.js";
 import { dirname, join, posix, relative, resolve, sep } from "node:path";
 import { fileErrorCode } from "../filesystem/file-errors.js";
 import { nodeFileSystem } from "../filesystem/filesystem.js";
@@ -41,8 +42,9 @@ import { ContentInspectError } from "./types.js";
 import { createId } from "../utils/id.js";
 
 export type RestoreFromTrashOptions = {
-  /** How the restore was asked: `local-api` from the API, `local-cli` from the command. */
+  /** Use `local-api` for API requests and `local-cli` for the CLI command. */
   authority: TransferAuthority;
+  sender?: ChangeSender;
   /**
    * What to do when the item's name is taken: come back beside the other as "name (restored)",
    * or move the other to trash first. Without it, a taken name is refused with `name-taken`.
@@ -276,6 +278,7 @@ export async function restoreTrashEntry(
         // Its errors pass through: nothing is restored.
         replaced = await moveToTrash(nestRoot, place.absolutePath, {
           authority: options.authority,
+          sender: options.sender,
           fs,
           now,
         });
@@ -305,6 +308,7 @@ export async function restoreTrashEntry(
     endedAt: now().toISOString(),
     restoredTo: place.relativePath,
     endedAuthority: options.authority,
+    endedSender: options.sender ?? null,
   }).catch(() => undefined);
   const intents = restoreIntents(record, place.relativePath);
   await activateRestoredRecords(fs, nestRoot, intents).catch(() => undefined);
@@ -326,6 +330,7 @@ export async function restoreTrashEntry(
       id,
       principal: "local-owner",
       authority: options.authority,
+      sender: options.sender ?? null,
       entryId,
       path: place.relativePath,
       restoredAt: now().toISOString(),

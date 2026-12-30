@@ -138,7 +138,7 @@ function TableEntry({ entry, nestName, now, restoring, onRestore, onDelete }: Ro
       onRestore={restore}
       onDelete={remove}
     >
-      <TableRow className="relative h-12" data-entry={entry.id}>
+      <TableRow className="relative h-(--contents-row-height)" data-entry={entry.id}>
         <TableCell className="pl-3">
           <Name entry={entry} link={link} />
         </TableCell>
@@ -194,7 +194,7 @@ function PhoneEntry({ entry, nestName, now, restoring, onRestore, onDelete }: Ro
         <div className="min-w-0 flex-1">
           <Name entry={entry} link={link} />
           {/* Only the location shrinks, so a long one never cuts off the time left. */}
-          <p className="text-ui-sm text-muted-foreground flex min-w-0 pl-[calc(1.4em+0.75rem)]">
+          <p className="text-ui-sm text-muted-foreground flex min-w-0 pl-[calc(var(--file-icon-size)+0.75rem)]">
             <span className="min-w-0 truncate">{trashEntryLocation(entry, nestName)}</span>
             {now && (
               <span className="shrink-0 whitespace-pre" data-time-left>
@@ -235,7 +235,7 @@ function PlaceholderRow({
     ? [LOCATION_LENGTH, DATE_LENGTH, TIME_LEFT_LENGTH, SIZE_LENGTH]
     : [LOCATION_LENGTH, DATE_LENGTH, SIZE_LENGTH];
   return (
-    <TableRow className="h-12 hover:bg-transparent">
+    <TableRow className="h-(--contents-row-height) hover:bg-transparent">
       <TableCell className="pl-3">
         <div className="flex min-w-0 items-center gap-3">
           <ItemIconSkeleton kind={placeholder.kind} name={placeholder.name} />

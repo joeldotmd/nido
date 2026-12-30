@@ -548,6 +548,43 @@
   --size-unit: calc(var(--fixed-unit) * 1.1);
 }
 
+/*
+ * Appearance → Icons sets `data-interface-icon-size` and `data-file-icon-size` on <html>. File icons
+ * scale with the text beside them. Folder arrows and interface icons keep their chosen sizes across
+ * styles and changes to Appearance → Size. Neither icon setting changes button sizes or row heights.
+ */
+:root,
+[data-interface-icon-size="large"] {
+  --activity-bar-icon-size: 1.5rem;
+  --top-row-icon-size: 1.375rem;
+}
+
+[data-interface-icon-size="medium"] {
+  --activity-bar-icon-size: 1.3125rem;
+  --top-row-icon-size: 1.25rem;
+}
+
+[data-interface-icon-size="small"] {
+  --activity-bar-icon-size: 1.125rem;
+  --top-row-icon-size: 1.125rem;
+}
+
+:root,
+[data-file-icon-size="medium"] {
+  --file-icon-size: 1.55em;
+  --tree-arrow-size: 0.875rem;
+}
+
+[data-file-icon-size="small"] {
+  --file-icon-size: 1.4em;
+  --tree-arrow-size: 0.75rem;
+}
+
+[data-file-icon-size="large"] {
+  --file-icon-size: 1.7em;
+  --tree-arrow-size: 1rem;
+}
+
 :root {
   /*
    * Floating surfaces (`.nido-floating-surface`): glass that follows the theme. The opacity keeps

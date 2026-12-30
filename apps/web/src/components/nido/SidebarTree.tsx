@@ -211,6 +211,7 @@ export function SidebarTree({
         role="list"
         aria-label={pagesOnly ? "Pages" : "Folders"}
         className="relative"
+        data-skipped-rows-height={virtualizer.getVirtualItems()[0]?.start || undefined}
         style={{ height: virtualizer.getTotalSize() }}
       >
         {dropStart >= 0 ? (

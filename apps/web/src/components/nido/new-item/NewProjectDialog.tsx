@@ -137,7 +137,7 @@ export function NewProjectDialog({
               aria-describedby={fieldError === null ? undefined : errorId}
             />
             {fieldError === null ? null : (
-              <p id={errorId} role="alert" className="text-destructive-text text-ui-sm">
+              <p id={errorId} role="alert" className="text-destructive-text text-dialog">
                 <InlineCodeText message={fieldError} />
               </p>
             )}
@@ -168,7 +168,7 @@ export function NewProjectDialog({
           <div className="flex flex-col gap-2">
             <Label id={locationId}>Location</Label>
             <div className="flex min-w-0 items-center justify-between gap-3">
-              <span id={locationValueId} className="text-ui-base min-w-0 truncate">
+              <span id={locationValueId} className="text-dialog min-w-0 truncate">
                 <FolderPath path={location.path} nestName={nest.displayName} />
               </span>
               <Button

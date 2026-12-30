@@ -152,17 +152,20 @@ export function moveBlocks(
 const OWN = ["key", "blockId", "range", "anchor"];
 
 /** Match the block ID line and any indentation or quote markers before the next line's content. */
-const ID_LINE = /^<!-- nido:block-id=\S+ -->\r?\n[ \t>]*/u;
+export const ID_LINE = /^<!-- nido:block-id=\S+ -->\r?\n[ \t>]*/u;
 
-/** Copy the block and its descendants without reusing their IDs. */
-function copyOf(node: ProseMirrorNode): ProseMirrorNode {
-  if (node.isText) return node;
+/** Create a block like `node` that holds `content`, without reusing its ID. */
+export function asNew(node: ProseMirrorNode, content: readonly ProseMirrorNode[]) {
   const attrs: Record<string, unknown> = { ...node.attrs };
   for (const name of OWN) if (name in attrs) attrs[name] = null;
   // Strip the ID line from the original Markdown too, since a table can be saved from that text.
   if (isSentAsRead(node)) attrs.exact = stringAttribute(node, "exact")?.replace(ID_LINE, "");
-  return node.type.create(attrs, node.children.map(copyOf), node.marks);
+  return node.type.create(attrs, Fragment.from([...content]), node.marks);
 }
+
+/** Copy the block and its descendants without reusing their IDs. */
+const copyOf = (node: ProseMirrorNode): ProseMirrorNode =>
+  node.isText ? node : asNew(node, node.children.map(copyOf));
 
 /** Adds a copy of `blocks` right below them, without their IDs, and puts the cursor in it. */
 export function duplicateBlocks(state: EditorState, { from, to }: Blocks): Transaction | null {

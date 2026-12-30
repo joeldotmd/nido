@@ -20,7 +20,7 @@ export function TrashBar({ line, children }: { line: string; children: ReactNode
       className="bg-status-error text-status-error-foreground shrink-0 px-5 py-2"
     >
       <div className="flex flex-wrap items-center justify-center gap-x-4 gap-y-2 text-center">
-        <p className="text-ui-sm">{line}</p>
+        <p className="text-navigation">{line}</p>
         <div className="flex items-center gap-2">{children}</div>
       </div>
     </div>
@@ -29,7 +29,7 @@ export function TrashBar({ line, children }: { line: string; children: ReactNode
 
 /** A button on the red bar: outlined in the bar's text color, tinted deeper when hovered or pressed. */
 const BAR_BUTTON =
-  "border-status-error-foreground text-status-error-foreground dark:border-status-error-foreground hover:text-status-error-foreground rounded-full bg-transparent hover:bg-[color-mix(in_srgb,var(--status-error-foreground)_var(--bar-tint-hover),var(--status-error))] active:bg-[color-mix(in_srgb,var(--status-error-foreground)_var(--bar-tint-pressed),var(--status-error))] dark:bg-transparent dark:hover:bg-[color-mix(in_srgb,var(--status-error-foreground)_var(--bar-tint-hover),var(--status-error))]";
+  "border-status-error-foreground text-status-error-foreground dark:border-status-error-foreground hover:text-status-error-foreground bg-transparent hover:bg-[color-mix(in_srgb,var(--status-error-foreground)_var(--bar-tint-hover),var(--status-error))] active:bg-[color-mix(in_srgb,var(--status-error-foreground)_var(--bar-tint-pressed),var(--status-error))] dark:bg-transparent dark:hover:bg-[color-mix(in_srgb,var(--status-error-foreground)_var(--bar-tint-hover),var(--status-error))]";
 
 /** "Restore" on the red bar, with the turn-back arrow. */
 export function TrashBarRestore({

@@ -229,6 +229,7 @@ describe.each([
   test.each([
     ["reply", yes, "end_turn", ["po", "n", "g"]],
     ["steps", yes, "end_turn", ["The tests pass."]],
+    ["many-steps", yes, "end_turn", ["All 20 steps are done."]],
     ["permission", yes, "end_turn", ["done"]],
     ["permission", no, "end_turn", ["The edit was refused, so .env is unchanged.\n\n", "done"]],
     ["folder-edit", yes, "end_turn", ["done"]],
@@ -327,6 +328,7 @@ describe.each([
         "hand-off",
         "left-running",
         "long",
+        "many-steps",
         "stream",
         "markdown",
         "code",

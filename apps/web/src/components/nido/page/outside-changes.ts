@@ -4,7 +4,7 @@ import { Transform } from "@tiptap/pm/transform";
 import { Decoration, DecorationSet } from "@tiptap/pm/view";
 import type { TableRowReport } from "@nido/core/content-contract";
 import { LIST_TYPES } from "./page-schema";
-import { keyOf } from "./tiptap-to-page-blocks";
+import { isListItem, keyOf } from "./tiptap-to-page-blocks";
 
 /**
  * A change made elsewhere, put in place. Only the blocks that changed are replaced, a table row by
@@ -30,10 +30,7 @@ const placeAttributes = (node: ProseMirrorNode) =>
  * Blocks whose children are compared one by one, so one item, paragraph or table row inside is
  * replaced alone.
  */
-const OPENED = new Set([...LIST_TYPES, "blockquote", "listItem", "taskItem", "table"]);
-
-/** List items: one whose own line changed is highlighted whole, its marker inside the tint. */
-const ITEMS = new Set(["listItem", "taskItem"]);
+const OPENED = new Set([...LIST_TYPES, "blockquote", "listItem", "table"]);
 
 /** Whether two values of an attribute are the same, as plain data. */
 const sameValue = (a: unknown, b: unknown) => a === b || JSON.stringify(a) === JSON.stringify(b);
@@ -192,8 +189,8 @@ function compare(
         // An item whose own line came in is highlighted whole, with its marker. A bullet's or a
         // number's line over items of its own is highlighted alone (`globals.css` reaches it to the
         // marker).
-        const ownLine = index === 0 && ITEMS.has(next.type.name);
-        if (ownLine && (next.childCount === 1 || next.type.name === "taskItem")) {
+        const ownLine = index === 0 && isListItem(next);
+        if (ownLine && (next.childCount === 1 || next.attrs.checked !== null)) {
           came.push({ at: nextStart - 1, node: next });
         } else {
           came.push({ at: nextAt[index]!, node: nextChildren[index]! });

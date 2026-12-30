@@ -40,6 +40,7 @@ import {
   type PathQuery,
 } from "./registered-nest.js";
 import { readDuplicateNames, readTrashRetention, type TrashRetention } from "./web-settings.js";
+import { askedBy } from "./change-sender.js";
 
 type TrashRoutesOptions = {
   homePath: string;
@@ -174,7 +175,7 @@ export async function registerTrashRoutes(
               const path = counts.follow(nest.id, request.body.path, request.body.seen);
               return counts.during(
                 nest.id,
-                () => moveToTrash(nest.rootPath, path, { authority: "local-api" }),
+                () => moveToTrash(nest.rootPath, path, { ...askedBy(request) }),
                 {
                   // The item and what it held have left the Nest: drop what's kept about them.
                   after: () => idMaps.forget(nest.id),
@@ -252,7 +253,7 @@ export async function registerTrashRoutes(
                 nest.id,
                 () =>
                   restoreTrashEntry(nest.rootPath, request.params.entryId, {
-                    authority: "local-api",
+                    ...askedBy(request),
                     ifTaken,
                   }),
                 {
@@ -339,7 +340,7 @@ export async function registerTrashRoutes(
                 nest.id,
                 () =>
                   deleteItem(nest.rootPath, path, {
-                    authority: "local-api",
+                    ...askedBy(request),
                     confirmed: request.body.confirmed,
                   }),
                 {
@@ -376,7 +377,7 @@ export async function registerTrashRoutes(
           nest,
         ): Promise<{ status: "deleted"; nestId: string; entryId: string; path: string }> => {
           const { entryId, path } = await deleteTrashEntry(nest.rootPath, request.params.entryId, {
-            authority: "local-api",
+            ...askedBy(request),
             confirmed: request.body.confirmed,
           });
           return { status: "deleted", nestId: nest.id, entryId, path };
@@ -399,7 +400,7 @@ export async function registerTrashRoutes(
     async (request, reply) =>
       withRegisteredNest(homePath, request.params.nestId, reply, async (nest) => {
         const { deleted, stopped } = await emptyTrash(nest.rootPath, {
-          authority: "local-api",
+          ...askedBy(request),
           confirmed: request.body.confirmed,
           entryIds: request.body.entryIds ?? [],
           show: request.query.show,

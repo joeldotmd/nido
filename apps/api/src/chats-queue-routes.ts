@@ -1,4 +1,10 @@
-import { ConversationIdSchema, KeySchema, WaitingMessageAnswerSchema } from "@nido/chats/contract";
+import {
+  ConversationIdSchema,
+  KeySchema,
+  SendNowBodySchema,
+  StopAnswerSchema,
+  WaitingMessageAnswerSchema,
+} from "@nido/chats/contract";
 import type { FastifyInstance } from "fastify";
 import { z } from "zod";
 import { checked, type PassToChats } from "./chats-routes.js";
@@ -9,6 +15,9 @@ const ParamsSchema = z.strictObject({
   id: ConversationIdSchema,
   key: KeySchema,
 });
+
+const messagePath = ({ nestId, id, key }: z.infer<typeof ParamsSchema>) =>
+  `/v1/nests/${encodeURIComponent(nestId)}/chats/threads/${encodeURIComponent(id)}/queue/${encodeURIComponent(key)}`;
 
 export function registerChatsQueueRoutes(
   app: FastifyInstance,
@@ -22,10 +31,22 @@ export function registerChatsQueueRoutes(
       handler: async (request, reply) => {
         const params = checked(ParamsSchema, request.params, reply);
         if (!params) return reply;
-        const { nestId, id, key } = params;
-        const path = `/v1/nests/${encodeURIComponent(nestId)}/chats/threads/${encodeURIComponent(id)}/queue/${encodeURIComponent(key)}`;
-        return pass(reply, nestId, () => chats.send(method, path), WaitingMessageAnswerSchema);
+        const path = messagePath(params);
+        return pass(
+          reply,
+          params.nestId,
+          () => chats.send(method, path),
+          WaitingMessageAnswerSchema,
+        );
       },
     });
   }
+
+  app.post("/v1/nests/:nestId/chats/threads/:id/queue/:key/send-now", async (request, reply) => {
+    const params = checked(ParamsSchema, request.params, reply);
+    const body = params && checked(SendNowBodySchema, request.body, reply);
+    if (!params || !body) return reply;
+    const path = `${messagePath(params)}/send-now`;
+    return pass(reply, params.nestId, () => chats.send("POST", path, body), StopAnswerSchema);
+  });
 }

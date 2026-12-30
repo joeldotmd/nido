@@ -215,7 +215,7 @@ export function PageTitleField({ item }: { item: ItemSummary & { title: string }
         <div
           id={errorId}
           role="alert"
-          className="bg-popover text-destructive-text border-destructive text-ui-sm rounded-surface absolute inset-x-0 top-full z-20 mt-1 flex flex-col gap-1 border px-2 py-1.5 font-sans font-normal tracking-normal shadow-(--field-problem-shadow)"
+          className="bg-popover text-destructive-text border-destructive text-navigation rounded-notice absolute inset-x-0 top-full z-20 mt-1 flex flex-col gap-1 border px-2 py-1.5 font-sans font-normal tracking-normal shadow-(--field-problem-shadow)"
         >
           <p>
             <InlineCodeText message={error} />

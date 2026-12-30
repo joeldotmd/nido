@@ -259,10 +259,7 @@ export function PhoneBar({ editor, hidden }: { editor: Editor; hidden: boolean }
           aria-label="Table"
           aria-haspopup="menu"
           aria-expanded={tableOpen}
-          className={cn(
-            "h-8 w-auto shrink-0 gap-0.5 rounded-full px-1.5",
-            tableOpen && "bg-accent",
-          )}
+          className={cn("h-8 w-auto shrink-0 gap-0.5 px-1.5", tableOpen && "bg-accent")}
           style={{ margin: `0 ${layout.scrolls ? 4 : 0}px` }}
           onClick={() => togglePhoneTableMenu(editor, "table")}
         >
@@ -277,7 +274,7 @@ export function PhoneBar({ editor, hidden }: { editor: Editor; hidden: boolean }
           aria-expanded={listOpen}
           disabled={type === null}
           className={cn(
-            "h-8 w-auto shrink-0 gap-0.5 rounded-full px-1.5 disabled:bg-transparent",
+            "h-8 w-auto shrink-0 gap-0.5 px-1.5 disabled:bg-transparent",
             listOpen && "bg-accent",
           )}
           style={{ margin: `0 ${layout.scrolls ? 4 : 0}px` }}

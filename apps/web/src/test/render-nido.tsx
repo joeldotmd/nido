@@ -17,10 +17,14 @@ export const firstPageTest = { timeout: 45_000 };
 /**
  * Renders the app's pages and toasts at `address`, in memory. With `settings`, the pages see that
  * settings state and its theme, and `setSettings` swaps it as a settings stream would.
- * `queryClient` is the page's own.
+ * `queryClient` is the page's own. Set `basepath` to test an app served
+ * under a path such as `/demo`.
  */
-export function renderNido(address: string, settings?: SettingsStreamState) {
-  const router = createNidoRouter({ history: createMemoryHistory({ initialEntries: [address] }) });
+export function renderNido(address: string, settings?: SettingsStreamState, basepath?: string) {
+  const router = createNidoRouter({
+    basepath,
+    history: createMemoryHistory({ initialEntries: [address] }),
+  });
   const queryClient = createNidoQueryClient();
   // A failed read is retried at once, not after 1s and then 2s, so its test doesn't spend its time
   // limit waiting.
