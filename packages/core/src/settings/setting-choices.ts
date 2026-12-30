@@ -105,6 +105,9 @@ export const SURFACE_STYLE_VALUES = ["glass", "solid", "dark-glass"] as const;
 // How much room controls take, in display order; the default is normal. `@nido/ui`'s `tokens.css`
 // scales its size unit by 0.9 for small and 1.1 for large.
 export const SIZE_VALUES = ["small", "normal", "large"] as const;
+// Both icon settings list sizes in this order. Interface icons default to Large and file icons to
+// Medium. The dimensions are in `@nido/ui/tokens.css`.
+export const ICON_SIZE_VALUES = ["small", "medium", "large"] as const;
 // Nido's style templates, in display order; the default is luma. `@nido/ui`'s `tokens.css` has a
 // block of shared values for each.
 export const STYLE_TEMPLATE_VALUES = [
@@ -358,6 +361,16 @@ export const SETTING_CHOICES = {
     normal: "Normal",
     large: "Large",
   }),
+  "appearance.interfaceIconSize": choices(ICON_SIZE_VALUES, {
+    small: "Small",
+    medium: "Medium",
+    large: "Large",
+  }),
+  "appearance.fileIconSize": choices(ICON_SIZE_VALUES, {
+    small: "Small",
+    medium: "Medium",
+    large: "Large",
+  }),
   "appearance.surfaceStyle": choices(SURFACE_STYLE_VALUES, {
     glass: "Glass",
     solid: "Solid",
@@ -483,7 +496,7 @@ export const TRASH_RETENTION_CHOICES = [
     "30-days": "30 days",
     "90-days": "90 days",
     "1-year": "1 year",
-    never: "Never",
+    never: "Never delete automatically",
   }),
   { value: "custom", label: "Custom" },
 ] as const satisfies readonly SettingChoice[];
@@ -497,7 +510,10 @@ export const TRASH_RETENTION_UNIT_CHOICES = choices(TRASH_RETENTION_UNITS, {
 });
 
 /** The accessible names of a custom time's amount field and unit list. */
-export const CUSTOM_RETENTION_TEXT = { amount: "Custom time", unit: "Unit" } as const;
+export const CUSTOM_RETENTION_TEXT = {
+  amount: "Time in trash",
+  unit: "Unit of time in trash",
+} as const;
 
 /** Each named time as a custom one, so picking Custom starts at the time already chosen. */
 export const TRASH_RETENTION_AS_CUSTOM = {
@@ -675,6 +691,15 @@ export const SETTING_TEXT = {
     title: "Size",
     description: "How much room buttons, fields, and rows take.",
   },
+  "appearance.interfaceIconSize": {
+    title: "Interface icon size",
+    description: "Resizes icons in the activity bar and at the top of each panel.",
+  },
+  "appearance.fileIconSize": {
+    title: "File icon size",
+    description:
+      "Resizes the icons beside file, folder, page, and project names. Folder arrows change size too.",
+  },
   "appearance.surfaceStyle": {
     title: "Surface style",
     description: "Style of preview controls and their menus.",
@@ -703,7 +728,7 @@ export const SETTING_TEXT = {
   "trash.retention": {
     title: "Time in trash",
     description:
-      "Choose how long items stay in the trash before they're deleted permanently. Applies to items already in the trash.",
+      "Choose how long items stay in the trash before they're permanently deleted. This also applies to items already in the trash.",
   },
   "editor.openInNewTab": {
     title: "Open items in new tabs",

@@ -1,4 +1,4 @@
-import { listProjects } from "@nido/core";
+import { projectsAction, runAction } from "@nido/core";
 import { requireNestRoot } from "./content-catalog.js";
 import { formatProjectList } from "./content-format.js";
 import { contentView, warnOnStderr, type ContentView, type HiddenFlags } from "./content-view.js";
@@ -22,9 +22,14 @@ export async function runProjectsCommand(deps: ProjectsCommandDeps): Promise<boo
     const nestRoot = await requireNestRoot(deps.rootPath);
     const view = await deps.view?.(nestRoot);
     // The peek would list hidden Projects in place; here they get their own group instead.
-    const projects = await listProjects(
-      nestRoot,
-      view && { hidden: { ...view.hidden, showHidden: false } },
+    const projects = await runAction(
+      projectsAction,
+      {},
+      {
+        folder: deps.rootPath,
+        nestRoot,
+        hidden: view && { ...view.hidden, showHidden: false },
+      },
     );
     for (const line of formatProjectList(projects, deps.iconMode, deps.showHidden)) {
       deps.print(line);

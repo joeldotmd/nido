@@ -49,7 +49,7 @@ export function useItemSaves(item: CollectionItem) {
   const saveTitle = (title: string): Promise<SaveResult> =>
     inTurn(({ path, seen }) => sendTitle({ path, seen, title })).then(
       () => ({ saved: true }),
-      (error: unknown) => ({ saved: false, problem: titleError(error) }),
+      (error: unknown) => ({ saved: false, problem: titleError(error, "cell") }),
     );
 
   /**

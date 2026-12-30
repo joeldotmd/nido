@@ -394,8 +394,12 @@ export const PanelsAtTheirWidest: Story = {
         mainPanel(canvasElement).parentElement!.getBoundingClientRect().width,
       ).toBeGreaterThanOrEqual(PANEL_MIN_WIDTH - 1),
     );
-    await expect(left.getBoundingClientRect().width).toBeLessThan(WIDER_THAN_WINDOW);
-    await expect(right.getBoundingClientRect().width).toBeLessThan(WIDER_THAN_WINDOW);
+    // With reduced motion, flex-shrink takes 1 ms to go from 0 to 1 as the right panel opens.
+    // The panel can already be visible at its full saved width before it starts to shrink.
+    await waitFor(() => {
+      expect(left.getBoundingClientRect().width).toBeLessThan(WIDER_THAN_WINDOW);
+      expect(right.getBoundingClientRect().width).toBeLessThan(WIDER_THAN_WINDOW);
+    });
     await expect(right.getBoundingClientRect().width).toBeGreaterThanOrEqual(PANEL_MIN_WIDTH);
     await expect(
       within(right).getByRole("separator", { name: "Right panel width" }),
@@ -1831,7 +1835,7 @@ const holdTrashClock = () => {
   };
 };
 
-/** Yesterday at 10:00: "Yesterday, 10:00 AM" is the widest text Date trashed shows. */
+/** Yesterday at 10:00: "Yesterday, 10:00 AM" is the widest text “Moved to trash” shows. */
 const yesterdayAtTen = () => new Date(2026, 11, 13, 10, 0);
 
 /** A trashed file with a long Original location, trashed at the widest date text. */

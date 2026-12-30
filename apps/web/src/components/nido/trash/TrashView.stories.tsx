@@ -154,7 +154,7 @@ const meta = {
     docs: {
       description: {
         component:
-          "The Nest's trash in its Trash tab: how long items stay, then each entry's name, where it was, when it was trashed, its time left and its size, with Restore and the row's menu (Open in new tab, Restore, Delete), and Empty trash beside the title, which deletes only what's shown. The switch at its top shows everything (All) or what the pages or Projects list's Trash holds, and stays when that list has nothing in the trash. A damaged entry shows Unknown and —. On phones each entry is its name with its location and time left under it. With Never, the first line says items stay and Time left isn't shown.",
+          "Filter the trash by All, Pages, or Projects. Empty trash deletes the entries shown, including the contents of listed folders. The table shows each item’s original location, deletion date, size, and time left. Never hides the countdown. Phones show a shorter list.",
       },
       story: { inline: false, height: "36rem" },
     },
@@ -206,7 +206,7 @@ export const Filled: Story = {
       within(table)
         .getAllByRole("columnheader")
         .map((cell) => cell.textContent),
-    ).toEqual(["Name", "Original location", "Date trashed", "Time left", "Size", ""]);
+    ).toEqual(["Name", "Original location", "Moved to trash", "Time left", "Size", ""]);
     // Days, hours, minutes and a time that's up, each short on screen.
     for (const text of ["13d", "5h", "40m", "Overdue"]) {
       await expect(within(table).getByText(text)).toBeVisible();
@@ -221,7 +221,9 @@ export const Never: Story = {
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
     const table = await canvas.findByRole("table", { name: "Trash" }, loaded);
-    await expect(canvas.getByText("Items stay in the trash until you delete them.")).toBeVisible();
+    await expect(
+      canvas.getByText("Items stay in the trash until you restore or permanently delete them."),
+    ).toBeVisible();
     await expect(within(table).queryByRole("columnheader", { name: "Time left" })).toBeNull();
   },
 };
@@ -398,12 +400,12 @@ export const Failing: Story = {
   parameters: { demoState: "error", demoHandlers: [] },
   play: async ({ canvasElement }) => {
     await expect(await within(canvasElement).findByRole("alert", {}, loaded)).toHaveTextContent(
-      "Unknown error.",
+      "The trash couldn't be loaded.",
     );
   },
 };
 
-/** The trash folder is damaged: the API's sentence says what to do. */
+/** Shows how to repair a damaged trash folder. */
 export const Damaged: Story = {
   parameters: {
     demoHandlers: [
@@ -414,6 +416,7 @@ export const Damaged: Story = {
               code: "trash-damaged",
               message:
                 "Unable to list trash: this Nest's trash folder is damaged. To fix it, remove the file or link at `.nido/trash` in this Nest.",
+              refusal: { action: "list", path: null },
             },
           },
           { status: 409 },
@@ -423,7 +426,7 @@ export const Damaged: Story = {
   },
   play: async ({ canvasElement }) => {
     await expect(await within(canvasElement).findByRole("alert", {}, loaded)).toHaveTextContent(
-      "this Nest's trash folder is damaged",
+      "The trash can't be used because .nido/trash isn't a folder. Check the file or link there before removing it.",
     );
   },
 };

@@ -562,6 +562,11 @@ describe("moveToTrash", () => {
     expect(error.message).toBe(
       "Unable to move `inbox/budget.xlsx` to trash: you don't have the necessary permissions.",
     );
+    expect(error.refusal).toEqual({
+      action: "trash",
+      path: "inbox/budget.xlsx",
+      systemCode: "EACCES",
+    });
   });
 
   test("answers `not-permitted`, saying another app is using it, when the item is busy", async () => {
@@ -578,6 +583,7 @@ describe("moveToTrash", () => {
     expect(error.message).toBe(
       "Unable to move `inbox/budget.xlsx` to trash: it is being used by another app.",
     );
+    expect(error.refusal?.systemCode).toBe("EBUSY");
     expect(await exists(join(nest, "inbox/budget.xlsx"))).toBe(true);
   });
 
@@ -623,6 +629,7 @@ describe("moveToTrash", () => {
     expect(prepared.message).toBe(
       "Unable to move `inbox/budget.xlsx` to trash: Nido couldn't prepare the trash folder.",
     );
+    expect(prepared.refusal?.reason).toBe("trash-folder");
     expect(await exists(join(nest, "inbox/budget.xlsx"))).toBe(true);
   });
 

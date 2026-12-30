@@ -132,6 +132,27 @@
   }
 
   /*
+   * A border can follow the selected style, so use one in place of an SVG circle.
+   * This matches any icon drawn with a single circle, including a custom one.
+   * Icons with other shapes keep their own outlines.
+   */
+  .nido-todo-open:has(circle:only-child) {
+    position: relative;
+  }
+
+  .nido-todo-open:has(circle:only-child)::before {
+    content: "";
+    position: absolute;
+    inset: calc(100% * 1.25 / 24);
+    border: 1px solid currentColor;
+    border-radius: var(--shape-round);
+  }
+
+  .nido-todo-open > svg:has(circle:only-child) {
+    visibility: hidden;
+  }
+
+  /*
    * The dot a chat's status line shows with Activity indicator at Dot: a ring grows from it and
    * fades, once a pulse. With reduced motion the ring runs once and is gone, so the dot holds still.
    */

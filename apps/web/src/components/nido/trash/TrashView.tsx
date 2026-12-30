@@ -1,24 +1,20 @@
-import {
-  isShownInTrash,
-  isTrashShow,
-  trashEmptyText,
-  type TrashShow,
-} from "@nido/core/trash-shows";
+import { isShownInTrash, isTrashShow, type TrashShow } from "@nido/core/trash-shows";
 import { useNavigate, useSearch } from "@tanstack/react-router";
-import { trashRetentionLine } from "@nido/core/trash-text";
 import { useEffect, useRef } from "react";
 import { ApiError } from "@/api/api-client";
 import { useTrash } from "@/api/content-queries";
 import { Button } from "@nido/ui";
 import { contentsPlaceholders } from "../contents-placeholders";
 import { useContentsTableRowHeight } from "../ContentsTable";
-import { InlineCodeText } from "../InlineCodeText";
+import { MessageLines } from "../MessageLines";
 import { LoadError } from "../LoadError";
 import { rowsThatFit } from "../placeholder-shapes";
 import { viewportClass } from "../viewport";
 import { FIXED_TAB_KEYS, useWorkspace } from "../workspace-context";
 import { WorkspacePage } from "../WorkspacePage";
 import { useDeleteActions } from "./DeleteProvider";
+import { trashError } from "./trash-sentences";
+import { trashEmptyText, trashRetentionLine } from "./trash-view-text";
 import { TrashSwitch } from "./TrashSwitch";
 import { TrashTable } from "./TrashTable";
 import { useRestore } from "./use-restore";
@@ -59,7 +55,7 @@ export function TrashView() {
     : [];
   const empty = trash.isSuccess && entries.length === 0;
   const emptyText = trashEmptyText(show);
-  // A damaged trash folder: the API's sentence says what to do.
+  // Show repair instructions when the trash folder is damaged.
   const damaged =
     trash.error instanceof ApiError && trash.error.code === "trash-damaged" ? trash.error : null;
   const trashSwitch = <TrashSwitch value={show} onChange={choose} />;
@@ -116,7 +112,13 @@ export function TrashView() {
               <LoadError
                 subject="Trash"
                 error={trash.error}
-                message={damaged ? <InlineCodeText message={damaged.message} /> : undefined}
+                message={
+                  damaged ? (
+                    <MessageLines
+                      message={trashError(damaged, null, { nestName: nest.displayName })}
+                    />
+                  ) : undefined
+                }
                 onRetry={() => void trash.refetch()}
               />
             ) : (

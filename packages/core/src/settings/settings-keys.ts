@@ -29,6 +29,7 @@ import {
   DEFAULT_HIDDEN_PATTERNS,
   hidePatternProblem,
   HTML_SCRIPTS_VALUES,
+  ICON_SIZE_VALUES,
   IMAGE_CONTROL_IDS,
   MAXIMIZE_HIDE_VALUES,
   MOUSE_DOUBLE_CLICK_VALUES,
@@ -241,6 +242,18 @@ const settingsShape = {
     .default("normal")
     .describe(
       "How much room buttons, fields, menus and rows take, on any style template: small, normal or large (0.9, 1 or 1.1 times normal). Text, icons and page layout keep their size.",
+    ),
+  "appearance.interfaceIconSize": z
+    .enum(ICON_SIZE_VALUES)
+    .default("large")
+    .describe(
+      "Sets the icon size in the activity bar and at the top of each panel. Small uses 18 px in both places. Medium uses 21 px in the activity bar and 20 px at the top of each panel. Large uses 24 px and 22 px, respectively. The buttons stay the same size.",
+    ),
+  "appearance.fileIconSize": z
+    .enum(ICON_SIZE_VALUES)
+    .default("medium")
+    .describe(
+      "Sets the size of icons beside file, folder, page, and project names. Small, medium, and large use 1.4, 1.55, and 1.7 times the text size. Folder arrows use 12, 14, and 16 px in the same order. Row height stays the same.",
     ),
   "appearance.surfaceStyle": z
     .enum(SURFACE_STYLE_VALUES)
@@ -578,6 +591,8 @@ export type ColorThemeChoice = NidoSettings["appearance.theme"];
 export type StyleTemplateId = NidoSettings["appearance.styleTemplate"];
 /** Size's value: how much room controls take. */
 export type SizeId = NidoSettings["appearance.size"];
+/** Both icon size settings accept the same values. */
+export type IconSizeId = NidoSettings["appearance.interfaceIconSize"];
 export type FileIconThemeId = NidoSettings["appearance.fileIconTheme"];
 export type InterfaceIconThemeId = NidoSettings["appearance.interfaceIconTheme"];
 /** An icon override's artwork: the registry's `IconRoleSource`, under the settings name. */

@@ -33,8 +33,10 @@ describe("createSettingsJsonSchema", () => {
       "[cli]",
       "[web]",
       "activityBar.order",
+      "appearance.fileIconSize",
       "appearance.fileIconTheme",
       "appearance.iconOverrides",
+      "appearance.interfaceIconSize",
       "appearance.interfaceIconTheme",
       "appearance.size",
       "appearance.styleTemplate",
@@ -310,6 +312,11 @@ test("draws the interface in Luma by default", () => {
 
 test("draws controls at Normal size by default", () => {
   expect(defaultSettings()["appearance.size"]).toBe("normal");
+});
+
+test("defaults to Large for interface icons and Medium for file icons", () => {
+  expect(defaultSettings()["appearance.interfaceIconSize"]).toBe("large");
+  expect(defaultSettings()["appearance.fileIconSize"]).toBe("medium");
 });
 
 test("styles floating surfaces as glass by default", () => {

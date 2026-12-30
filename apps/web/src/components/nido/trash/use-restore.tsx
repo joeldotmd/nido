@@ -1,4 +1,3 @@
-import { restoreNameTakenText } from "@nido/core/trash-text";
 import type { TrashListItem } from "@nido/core/content-contract";
 import { useQueryClient } from "@tanstack/react-query";
 import { useCallback, useState, type ReactNode } from "react";
@@ -8,12 +7,16 @@ import { isTrashRestored } from "@/api/api-guards";
 import { contentKeys, nestPath } from "@/api/content-queries";
 import { parentPath } from "@/lib/nest-path";
 import { InlineCodeText } from "../InlineCodeText";
+import { MessageLines } from "../MessageLines";
+import { nameTakenQuestion } from "../name-taken-text";
 import {
   KEEP_BOTH_OR_REPLACE,
+  NAME_TAKEN_TITLE,
   NameTakenContent,
   NameTakenDialog,
-  nameTakenTitle,
 } from "../NameTakenDialog";
+import { useWorkspace } from "../workspace-context";
+import { trashError } from "./trash-sentences";
 import { showTrashed } from "./trash-toasts";
 
 type IfTaken = "keep-both" | "replace";
@@ -51,6 +54,7 @@ export function useRestore(nestId: string): {
   dialog: ReactNode;
 } {
   const queryClient = useQueryClient();
+  const nestName = useWorkspace().nest.displayName;
   const [pending, setPending] = useState<ReadonlySet<string>>(new Set());
   // Two restores can each find their name taken before the first is answered: they wait in turn.
   const [questions, setQuestions] = useState<readonly Question[]>([]);
@@ -89,6 +93,7 @@ export function useRestore(nestId: string): {
         queryClient.invalidateQueries({ queryKey: contentKeys.trash(nestId), exact: true });
 
       mark(true);
+      let replacing = false;
       try {
         let restored;
         try {
@@ -97,6 +102,7 @@ export function useRestore(nestId: string): {
           if (!(error instanceof ApiError && error.code === "name-taken")) throw error;
           const choice = await ask(entry);
           if (choice === null) return null;
+          replacing = choice === "replace";
           restored = await send({ ifTaken: choice });
         }
         toast.add({
@@ -121,9 +127,7 @@ export function useRestore(nestId: string): {
       } catch (error) {
         toast.add({
           id: toastId(entry),
-          title: (
-            <InlineCodeText message={error instanceof Error ? error.message : String(error)} />
-          ),
+          title: <MessageLines message={trashError(error, entry.path, { nestName, replacing })} />,
           description: undefined,
           timeout: 0,
         });
@@ -133,7 +137,7 @@ export function useRestore(nestId: string): {
         mark(false);
       }
     },
-    [nestId, queryClient, ask],
+    [nestId, nestName, queryClient, ask],
   );
 
   const dialog = (
@@ -141,10 +145,10 @@ export function useRestore(nestId: string): {
       {question ? (
         <NameTakenContent
           key={question.entry.id}
-          title={nameTakenTitle(question.entry)}
+          title={NAME_TAKEN_TITLE}
           line={
             <InlineCodeText
-              message={restoreNameTakenText(question.entry.path ?? question.entry.name)}
+              message={nameTakenQuestion(question.entry.path ?? question.entry.name, nestName)}
             />
           }
           choices={KEEP_BOTH_OR_REPLACE}

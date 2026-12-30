@@ -40,7 +40,7 @@ const meta = {
       story: { inline: false, iframeHeight: 200 },
       description: {
         component:
-          'A save that failed: today\'s toast with an error icon, the title "Unable to save “{name}”" and one line under it. A failed save tried again counts down to its next try (2, 5, 15, then every 30 seconds), and says "Trying again…" while the try is on its way. A save the server\'s permissions block gives that reason and is tried again on the same timer. A read-only file offers "Save anyway" under the text on the right, as an outline button; it isn\'t tried again until the page changes. A block Core refuses keeps its words, tagged "Conflict" when it changed elsewhere or "Not saved" when the safety check refused it, and the rest saves. The toast stays until it\'s closed or a save goes through.',
+          'A save that failed: today\'s toast with an error icon, the title "“{name}” couldn’t be saved" and one line under it. A failed save tried again counts down to its next try (2, 5, 15, then every 30 seconds), and says "Trying again…" while the try is on its way. A save the server\'s permissions block gives that reason and is tried again on the same timer. A read-only file offers "Save anyway" under the text on the right, as an outline button; it isn\'t tried again until the page changes. A block Core refuses keeps its words, tagged "Conflict" when it changed elsewhere or "Not saved" when the safety check refused it, and the rest saves. The toast stays until it\'s closed or a save goes through.',
       },
     },
   },
@@ -57,7 +57,7 @@ type Story = StoryObj<typeof meta>;
 const dark = { globals: { theme: "dark" } };
 const phone = { globals: { viewport: { value: "phone" } } };
 const shown = () =>
-  within(document.body).findByRole("dialog", { name: "Unable to save “Trip plan”" });
+  within(document.body).findByRole("dialog", { name: "“Trip plan” couldn’t be saved" });
 
 /** Tried again on a timer: the line counts down to the next try. */
 export const TryingAgain: Story = {

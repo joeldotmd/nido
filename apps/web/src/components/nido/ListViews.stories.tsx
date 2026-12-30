@@ -1,5 +1,5 @@
 import type { Decorator, Meta, StoryObj } from "@storybook/react-vite";
-import { http, HttpResponse } from "msw";
+import { delay, http, HttpResponse } from "msw";
 import { useState } from "react";
 import { expect, fn, userEvent, waitFor, within } from "storybook/test";
 import { withWorkspace } from "../../../.storybook/story-router";
@@ -7,7 +7,9 @@ import { MoveActionsContext } from "./move/move-actions";
 import { NewItemProvider } from "./new-item/new-item-rows";
 import { UploadsContext } from "./upload/UploadProvider";
 import { SIDE_PANEL_WIDTH, SidePanel } from "@nido/ui";
+import { demoAnswers } from "@/demo/demo-answers";
 import { ItemIcon } from "./ItemIcon";
+import { rememberedRows } from "./list-shapes";
 import { ListViews, ListViewsHeader, useListFilters } from "./ListViews";
 import type { PanelViewId } from "./panel-views";
 import { PanelViewsBar } from "./PanelViewsBar";
@@ -761,5 +763,66 @@ export const RowMoreMenu: Story = {
       await expect(top).toBeGreaterThanOrEqual(Math.min(bottom, window.innerHeight - height) - 1);
     });
     await expect(more.getBoundingClientRect().width).toBeGreaterThan(0);
+  },
+};
+
+const demoNestId = demoAnswers.nest.id;
+const rowsKey = `nido.listRows.${demoNestId}.explorer`;
+const forgetRows = () => sessionStorage.removeItem(rowsKey);
+/** Simulate a tab that last showed 40 collapsed folders in Explorer. */
+const rememberManyRows = () => {
+  const row = { depth: 0, arrow: "closed", icon: true, length: 12 };
+  sessionStorage.setItem(
+    rowsKey,
+    JSON.stringify({ rows: Array.from({ length: 40 }, () => row), active: null }),
+  );
+  return forgetRows;
+};
+
+/** The placeholders stop above Trash. You can still open Trash while the list loads. */
+export const LoadingALongList: Story = {
+  name: "Loading a long list",
+  beforeEach: rememberManyRows,
+  parameters: {
+    demoHandlers: [
+      http.get("/v1/nests/:nestId/items", async () => {
+        await delay("infinite");
+      }),
+    ],
+  },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    const list = await canvas.findByRole("status", { name: "Loading folders" });
+    const trash = canvas.getByRole("button", { name: "Trash" });
+    const { left, top, width, height } = trash.getBoundingClientRect();
+    await expect(list.scrollHeight).toBeGreaterThan(list.clientHeight);
+    await expect(list.getBoundingClientRect().bottom).toBeLessThanOrEqual(top);
+    await expect(
+      trash.contains(document.elementFromPoint(left + width / 2, top + height / 2)),
+    ).toBe(true);
+  },
+};
+
+/** The retry button appears, and the tab keeps all 40 saved rows for the next reload. */
+export const FailedLoadKeepsTheLastRows: Story = {
+  name: "When a folder fails to load",
+  beforeEach: rememberManyRows,
+  parameters: {
+    demoHandlers: [
+      http.get("/v1/nests/:nestId/items", () =>
+        HttpResponse.json(
+          { error: { code: "invalid-request", message: "Broken." } },
+          { status: 400 },
+        ),
+      ),
+    ],
+  },
+  play: async ({ canvasElement }) => {
+    await within(canvasElement).findByRole(
+      "button",
+      { name: /Try again|Retry/ },
+      { timeout: 9000 },
+    );
+    await expect(rememberedRows(demoNestId, "explorer", null)?.rows).toHaveLength(40);
   },
 };

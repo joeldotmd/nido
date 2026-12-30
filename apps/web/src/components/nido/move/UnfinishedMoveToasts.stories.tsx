@@ -47,7 +47,7 @@ const meta = {
       story: { inline: false, iframeHeight: 280 },
       description: {
         component:
-          "The open Nest's moves and copies that didn't finish, a toast each. One that stopped names the move, with the button recovery needs. Pressing it turns the toast into the progress, then the result. A running one shows its progress. A record that can't be read has the CLI's line. Each stays until it's acted on or closed; closed, it comes back on the next page load while its move is still unfinished. A move the page already shows, as the Rename dialog does, gets none.",
+          "Each unfinished move or copy has a notice unless you’re already following it elsewhere. Finish completes the transfer. “Remove incomplete copy” leaves the original in place. Closing the notice hides it until the next reload. If a record can’t be read, the notice shows its path.",
       },
     },
   },
@@ -67,7 +67,7 @@ export const Stopped: Story = {
   play: async ({ args }) => {
     const shown = await shownToast();
     await expect(shown).toHaveTextContent(
-      "A move from resources/samples/notes.txt to archive/notes.txt didn't finish.",
+      "The move from resources/samples/notes.txt to archive/notes.txt didn't finish.",
     );
     await userEvent.click(within(shown).getByRole("button", { name: "Finish move" }));
     await expect(args.onAct).toHaveBeenCalledOnce();
@@ -78,8 +78,12 @@ export const StoppedWhileCopying: Story = {
   args: { toasts: [{ state: "stopped", transfer: stoppedCopying, error: null }] },
   play: async () => {
     const shown = await shownToast();
-    await expect(shown).toHaveTextContent("stopped while copying. Nothing was removed.");
-    await expect(within(shown).getByRole("button", { name: "Clean up" })).toBeVisible();
+    await expect(shown).toHaveTextContent(
+      "stopped before copying finished. The original is still in place.",
+    );
+    await expect(
+      within(shown).getByRole("button", { name: "Remove incomplete copy" }),
+    ).toBeVisible();
   },
 };
 
@@ -87,7 +91,7 @@ export const StoppedCopy: Story = {
   args: { toasts: [{ state: "stopped", transfer: stoppedCopy, error: null }] },
   play: async () => {
     const shown = await shownToast();
-    await expect(shown).toHaveTextContent("A copy from");
+    await expect(shown).toHaveTextContent("The copy from");
     await expect(within(shown).getByRole("button", { name: "Finish copy" })).toBeVisible();
   },
 };
@@ -99,14 +103,15 @@ export const FinishFailed: Story = {
       {
         state: "stopped",
         transfer: stoppedMove,
-        error: recoveryError(stoppedMove, "Unable to write `archive/notes.txt`: the disk is full."),
+        error: recoveryError(
+          { message: "ENOSPC: no space left", systemCode: "ENOSPC" },
+          stoppedMove,
+        ),
       },
     ],
   },
   play: async () => {
-    await expect(await shownToast()).toHaveTextContent(
-      "Unable to finish the move: Unable to write archive/notes.txt: the disk is full.",
-    );
+    await expect(await shownToast()).toHaveTextContent("The disk is full.");
   },
 };
 
@@ -116,13 +121,13 @@ export const CleanUpFailed: Story = {
       {
         state: "stopped",
         transfer: stoppedCopying,
-        error: recoveryError(stoppedCopying, "Permission denied."),
+        error: recoveryError({ systemCode: "EACCES" }, stoppedCopying),
       },
     ],
   },
   play: async () => {
     await expect(await shownToast()).toHaveTextContent(
-      "Unable to clean up the move: Permission denied.",
+      "You don't have permission to remove the incomplete copy.",
     );
   },
 };
@@ -208,7 +213,7 @@ export const Canceled: Story = {
   args: { toasts: [{ state: "canceled", transfer: stoppedCopying }] },
   play: async () => {
     await expect(await shownToast()).toHaveTextContent(
-      "Move canceled. resources/samples/notes.txt was left at its original location.",
+      "Move canceled. The original is still at resources/samples/notes.txt.",
     );
   },
 };
@@ -218,7 +223,7 @@ export const Unreadable: Story = {
   play: async () => {
     const shown = await shownToast();
     await expect(shown).toHaveTextContent(
-      "Unable to read transfer 0f6b1d7e-7a43-4a55-9c1e-1c2b3d4e5f61",
+      "The transfer record at .nido/transactions/transfers/0f6b1d7e-7a43-4a55-9c1e-1c2b3d4e5f61",
     );
     await expect(shown.querySelector('[data-slot="toast-action"]')).toBeNull();
   },

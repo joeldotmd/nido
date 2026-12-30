@@ -344,6 +344,7 @@ export type {
   VideoCaptions,
   CreateItemErrorCode,
   CreateItemExisting,
+  TrashRefusal,
   NewItem,
   NewItemKind,
   NewProjectTemplate,

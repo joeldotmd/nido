@@ -165,11 +165,16 @@ function ToastAction() {
   );
 }
 
+/**
+ * Give Close its own space at the top right so text never wraps under it. The margins
+ * center the × on the first line (1lh) and align it with the right edge of the content
+ * without letting the larger hit area make the toast taller.
+ */
 function ToastClose() {
   return (
     <ToastPrimitive.Close
       data-slot="toast-close"
-      className="nido-motion-fast rounded-icon-button hover:bg-accent focus-visible:ring-ring inline-flex size-(--control-height-sm) shrink-0 items-center justify-center outline-none focus-visible:ring-(length:--focus-ring-width)"
+      className="nido-motion-fast rounded-icon-button hover:bg-accent focus-visible:ring-ring my-[calc((1lh-var(--control-height-sm))/2)] -mr-[calc((var(--control-height-sm)-1.125rem)/2)] inline-flex size-(--control-height-sm) shrink-0 items-center justify-center self-start outline-none focus-visible:ring-(length:--focus-ring-width)"
     >
       <UiIcon icon="ui.action.close" />
       <span className="sr-only">Close</span>
@@ -245,15 +250,18 @@ function ToastList({ edge, side }: { edge: Edge; side: Side }) {
               ))}
             </div>
           </ToastContent>
-        ) : shown.type === "error" ? (
-          // An error: its icon first, and its button, if it has one, under the text on the right.
+        ) : shown.type === "error" || (shown.timeout === 0 && shown.actionProps) ? (
+          // Put the action below the text on the right for errors and for toasts that stay open.
+          // Only errors get the error icon.
           <ToastContent className="flex-col items-stretch gap-2.5">
             <div className="flex items-center gap-(--toast-gap)">
-              <UiIcon
-                icon="ui.status.error"
-                size={20}
-                className="text-status-error-foreground mt-px self-start"
-              />
+              {shown.type === "error" ? (
+                <UiIcon
+                  icon="ui.status.error"
+                  size={20}
+                  className="text-status-error-foreground mt-px self-start"
+                />
+              ) : null}
               <ToastText />
               {shown.timeout === 0 ? <ToastClose /> : null}
             </div>

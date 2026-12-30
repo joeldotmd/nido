@@ -40,6 +40,8 @@ export class PageRenameError extends Error {
   constructor(
     readonly code: PageRenameErrorCode,
     message: string,
+    /** The folder name derived from the title for `reserved-name` errors. */
+    readonly folderName?: string,
   ) {
     super(message);
     this.name = "PageRenameError";
@@ -167,6 +169,7 @@ async function renameKeeping(
     throw new PageRenameError(
       "reserved-name",
       `Unable to rename \`${path}\`: \`${name}\` is a reserved name on Windows`,
+      name,
     );
   }
   const parent = posix.dirname(folder.relativePath);

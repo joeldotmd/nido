@@ -208,7 +208,12 @@ export function ItemPage({
             )
           }
         >
-          <p role="status" className="sr-only">
+          <p
+            role="status"
+            className="sr-only"
+            // Keep the outline visible during the 200ms wait for the page placeholders.
+            data-placeholders-wait={(loading && !shown) || undefined}
+          >
             {shown && loading ? loadingStatus(shownTitle, address.kind) : null}
           </p>
           <KeptPageContext value={deleted !== null}>

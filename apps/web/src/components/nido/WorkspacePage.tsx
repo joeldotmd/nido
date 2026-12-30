@@ -81,6 +81,7 @@ export function WorkspacePage({
       <div
         ref={scroller}
         aria-busy={busy || undefined}
+        data-starts-at-end={startAtEnd || undefined}
         // The scrollbar's space is kept, so the page doesn't narrow when its content arrives or
         // grows past the window. Overlay scrollbars take no space either way. Content that fills
         // the whole area (`data-fills-area`), such as an HTML file's frame, never scrolls here and

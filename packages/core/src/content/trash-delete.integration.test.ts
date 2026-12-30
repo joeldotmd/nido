@@ -417,6 +417,11 @@ describe("deleteItem", () => {
     expect(error.message).toBe(
       "Unable to delete `inbox/budget.xlsx`: it is being used by another app.",
     );
+    expect(error.refusal).toEqual({
+      action: "delete",
+      path: "inbox/budget.xlsx",
+      systemCode: "EBUSY",
+    });
     expect(await exists(join(nest, "inbox/budget.xlsx"))).toBe(true);
   });
 
@@ -963,6 +968,12 @@ describe("emptyTrash", () => {
     expect(result.stopped?.message).toBe(
       "Unable to finish emptying trash: you don't have the necessary permissions. Deleted `2` items before stopping.",
     );
+    expect(result.stopped?.refusal).toEqual({
+      action: "empty",
+      path: "c.txt",
+      systemCode: "EACCES",
+      deleted: 2,
+    });
     expect((await entryIds()).sort()).toEqual([entries[2]!.id, entries[3]!.id].sort());
 
     expect(await emptyCounted(yes)).toEqual({ deleted: 2, stopped: null });

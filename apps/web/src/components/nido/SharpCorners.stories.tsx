@@ -1,13 +1,18 @@
 import { timelineFromWindow } from "@nido/chats/client";
 import { isTimelineWindow } from "@nido/chats/contract/guards";
-import { ChatView } from "@nido/chats/screens";
+import { ChatView, JumpToLatest, StatusLine, SummaryRow } from "@nido/chats/screens";
 import { Slider } from "@nido/ui";
+import { styleTemplates } from "@nido/ui/style-templates";
 import { composeStories, type Meta, type StoryObj } from "@storybook/react-vite";
-import { expect, fn, screen, waitFor, within } from "storybook/test";
+import { expect, fn, screen, userEvent, waitFor, within } from "storybook/test";
 import answers from "@/demo/chats-answers.json";
 import { demoItem } from "../../../.storybook/demo-items";
 import { drawnInStyle } from "../../../.storybook/drawn-in-style";
 import { withWorkspace } from "../../../.storybook/story-router";
+import * as modes from "../chats/ModeMenu.stories";
+import * as permissions from "../chats/PermissionCard.stories";
+import * as steps from "../chats/StepDetail.stories";
+import * as todos from "../chats/TodoList.stories";
 import { MoveProgress } from "./move/MoveProgress";
 import * as projectDialogs from "./new-item/NewProjectDialog.stories";
 import * as pickers from "./page/SourcePicker.stories";
@@ -241,5 +246,102 @@ export const AudioControls: Story = {
     );
     await within(canvasElement).findAllByRole("slider", undefined, loaded);
     await expect(roundCorners(canvasElement)).toEqual([]);
+  },
+};
+
+const { AllowOnce } = composeStories(permissions);
+const { InTheReply, OneLine } = composeStories(todos);
+const { OpenARead, OnPhone: StepOnPhone } = composeStories(steps);
+const { OnPhone: ModeOnPhone } = composeStories(modes);
+
+const working = { words: "Running tests", since: null };
+
+export const ChatControls: Story = {
+  name: "Chat buttons, to-dos, and steps",
+  render: () => (
+    <div className="space-y-8 p-8">
+      <AllowOnce />
+      <InTheReply />
+      <OneLine />
+      <OpenARead />
+      <JumpToLatest status={null} indicator="dot" onJump={fn()} />
+    </div>
+  ),
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await userEvent.click(
+      await canvas.findByRole("button", { name: /src\/auth\/login\.ts/ }, loaded),
+    );
+    await canvas.findByRole("region", { name: "Read src/auth/login.ts" }, loaded);
+    const done = canvasElement.querySelector("ol .bg-status-success");
+    const open = canvasElement.querySelector("ol .nido-todo-open");
+    if (!done || !open) throw new Error("The list needs a completed and an open to-do.");
+    const marks = () => [
+      parseFloat(getComputedStyle(done).borderTopLeftRadius),
+      parseFloat(getComputedStyle(open, "::before").borderTopLeftRadius),
+    ];
+    await expect(Math.min(...drawnInStyle("luma", marks))).toBeGreaterThan(8);
+    await expect(drawnInStyle("lyra", marks)).toEqual([0, 0]);
+    await expect(open.querySelector("svg")).not.toBeVisible();
+    await expect(roundCorners(canvasElement)).toEqual([]);
+  },
+};
+
+export const StepSheet: Story = {
+  name: "Chat step details on a phone",
+  globals: { viewport: { value: "phone" } },
+  render: () => <StepOnPhone />,
+  play: async ({ canvasElement }) => {
+    await userEvent.click(
+      await within(canvasElement).findByRole("button", { name: /login\.test\.ts/ }, loaded),
+    );
+    await expect(roundCorners(await screen.findByRole("dialog"))).toEqual([]);
+  },
+};
+
+export const ModeSheet: Story = {
+  name: "Mode menu on a phone",
+  globals: { viewport: { value: "phone" } },
+  render: () => <ModeOnPhone />,
+  play: async ({ canvasElement }) => {
+    await userEvent.click(await within(canvasElement).findByRole("textbox", undefined, loaded));
+    const button = await within(canvasElement).findByRole("button", { name: /^Mode/ }, loaded);
+    await expect(roundCorners(button)).toEqual([]);
+    await userEvent.click(button);
+    await expect(roundCorners(await screen.findByRole("dialog", { name: "Mode" }))).toEqual([]);
+  },
+};
+
+export const ChatRowHeights: Story = {
+  name: "Chat row heights by style and size",
+  render: () => (
+    <div className="grid gap-2 p-4">
+      {styleTemplates.flatMap((style) =>
+        (["normal", "small"] as const).map((size) => (
+          <div
+            key={`${style} ${size}`}
+            data-row={`${style} ${size}`}
+            data-style-template={style}
+            data-size={size}
+          >
+            <StatusLine status={working} replied={null} indicator="dot" />
+            <SummaryRow lead="Worked for 48s" rest="5 steps" spoken="" onOpen={fn()} />
+          </div>
+        )),
+      )}
+    </div>
+  ),
+  play: async ({ canvasElement }) => {
+    const height = (row: string, part: string) =>
+      canvasElement.querySelector(`[data-row="${row}"] ${part}`)?.getBoundingClientRect().height ??
+      0;
+    for (const part of ["p", "button"]) {
+      // Status and summary rows keep their original 30 px height in Soft at Normal.
+      // Check that both get shorter in Sharp, in Dense, and when Size is set to Small.
+      expect(height("luma normal", part)).toBeCloseTo(30, 1);
+      expect(height("luma small", part)).toBeCloseTo(27, 1);
+      expect(height("lyra normal", part)).toBeCloseTo(26, 1);
+      expect(height("mira normal", part)).toBeCloseTo(22, 1);
+    }
   },
 };
