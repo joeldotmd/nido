@@ -138,6 +138,25 @@ describe("a trashed item", () => {
     },
   );
 
+  it(
+    "shows a Collection as the page it is: its items aren't read there",
+    firstPageTest,
+    async () => {
+      const reads = serveTrash([entry({ name: "health" })]).reads;
+      const page = demoAnswers.byPath["areas/health"];
+      server.use(
+        http.get("/v1/nests/:nestId/items/by-path", () =>
+          HttpResponse.json({ ...page, modes: ["collection", ...(page?.modes ?? [])] }),
+        ),
+      );
+      renderNido(`${nest}/trash/${entryId}`);
+      await screen.findByRole("heading", { level: 1, name: "health" }, firstPage);
+      await waitFor(() => expect(document.querySelector(".nido-page-content")).not.toBeNull());
+      expect(screen.queryByRole("tablist", { name: "Views" })).toBeNull();
+      expect(reads.some((url) => url.pathname.endsWith("/items/collection"))).toBe(false);
+    },
+  );
+
   it("never saves: the Page takes no typing", firstPageTest, async () => {
     serveTrash([entry({ name: "health" })]);
     renderNido(`${nest}/trash/${entryId}`);

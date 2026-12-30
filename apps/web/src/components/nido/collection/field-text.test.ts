@@ -1,6 +1,6 @@
 import type { FieldType, FieldValue } from "@nido/core/fields-contract";
 import { describe, expect, it } from "vitest";
-import { canBeTyped, fieldText, readFieldText, typedText } from "./field-text";
+import { canBeEdited, fieldText, readFieldText, typedText } from "./field-text";
 
 describe("fieldText", () => {
   it.each<[FieldValue, string]>([
@@ -77,12 +77,13 @@ describe("readFieldText", () => {
   });
 });
 
-describe("canBeTyped", () => {
+describe("canBeEdited", () => {
   it("is false for a value without a type that can't be saved back as it is", () => {
-    const of = (written: unknown) => canBeTyped(null, { kind: "written", written });
+    const of = (written: unknown) => canBeEdited(null, { kind: "written", written });
     expect(["soon", 5, false, ["a"]].map(of)).toEqual([true, true, true, true]);
     expect([[1, 2], { city: "Rome" }].map(of)).toEqual([false, false]);
     // One with a type is changed to fit it.
-    expect(canBeTyped("text", { kind: "written", written: { city: "Rome" } })).toBe(true);
+    expect(canBeEdited("text", { kind: "written", written: { city: "Rome" } })).toBe(true);
+    expect(canBeEdited("multi-choice", { kind: "written", written: "  " })).toBe(true);
   });
 });

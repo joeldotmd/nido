@@ -74,7 +74,7 @@ function ClashContent({
           checked={forOthers}
           onCheckedChange={(state) => setForOthers(state === true)}
         />
-        <Label htmlFor={boxId} className="text-ui-sm font-normal">
+        <Label htmlFor={boxId} className="font-normal">
           {forOthersLabel(question.others)}
         </Label>
       </div>

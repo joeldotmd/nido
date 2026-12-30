@@ -6,6 +6,7 @@ import { inOneLine } from "./page-typing";
 import { selectionToolbarAt, type ToolbarMark } from "./selection-toolbar";
 import { HEADING_ROWS, SLASH_ROWS, type SlashBlockRow } from "./slash-menu-items";
 import { phoneTableAt } from "./table-phone";
+import { rowAround } from "./tiptap-to-page-blocks";
 
 /** The bar's height, from the top of its border to the keyboard. */
 export const PHONE_BAR_HEIGHT = 44;
@@ -30,14 +31,6 @@ const BLOCK_ROWS = new Map(
   ),
 );
 
-/** The row of each list and quote, for a block inside one. */
-const AROUND: Record<string, string> = {
-  bulletList: "bulletedList",
-  orderedList: "numberedList",
-  taskList: "toDo",
-  blockquote: "quote",
-};
-
 /** The block type the cursor is in: its own type, or the nearest list or quote around it. */
 function typeAt(state: EditorState): SlashBlockRow | null {
   const { $from } = state.selection;
@@ -45,10 +38,8 @@ function typeAt(state: EditorState): SlashBlockRow | null {
   if (!block.isTextblock) return null;
   if (block.type.name === "heading") return HEADING_ROWS[Number(block.attrs.level) - 1] ?? null;
   if (block.type.spec.code === true) return BLOCK_ROWS.get("codeBlock") ?? null;
-  for (let depth = $from.depth - 1; depth > 0; depth -= 1) {
-    const around = AROUND[$from.node(depth).type.name];
-    if (around !== undefined) return BLOCK_ROWS.get(around) ?? null;
-  }
+  const around = rowAround($from);
+  if (around !== null) return BLOCK_ROWS.get(around) ?? null;
   return block.type.name === "paragraph" ? (BLOCK_ROWS.get("text") ?? null) : null;
 }
 

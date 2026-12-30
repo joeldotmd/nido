@@ -456,6 +456,7 @@ describe("demo chat replies", () => {
         requests: [],
         hasMore: false,
         seq: 0,
+        start: "00000000-0000-4000-9000-000000000001",
       }),
     );
     expect(played.stale).toBe(false);

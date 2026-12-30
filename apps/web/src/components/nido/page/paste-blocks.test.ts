@@ -546,11 +546,11 @@ describe("pasting from another Page", () => {
           content: [{ type: "listItem", attrs: key("b1.0"), content: [paragraph("Pack")] }],
         },
         {
-          type: "taskList",
+          type: "bulletList",
           attrs: key("b2"),
           content: [
             {
-              type: "taskItem",
+              type: "listItem",
               attrs: { checked: true, ...key("b2.0") },
               content: [paragraph("Book")],
             },
@@ -568,8 +568,8 @@ describe("pasting from another Page", () => {
       { type: "heading", attrs: { level: 2 }, content: [{ type: "text", text: "Plan" }] },
       { type: "bulletList", content: [{ type: "listItem", content: [paragraph("Pack")] }] },
       {
-        type: "taskList",
-        content: [{ type: "taskItem", attrs: { checked: true }, content: [paragraph("Book")] }],
+        type: "bulletList",
+        content: [{ type: "listItem", attrs: { checked: true }, content: [paragraph("Book")] }],
       },
       { type: "blockquote", content: [paragraph("Said.")] },
       { type: "nidoCode", attrs: { language: "sh" }, content: [{ type: "text", text: "ls -a" }] },

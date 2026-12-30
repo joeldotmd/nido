@@ -28,9 +28,7 @@ const KEPT_BLOCKS = new Set([
   "heading",
   "bulletList",
   "orderedList",
-  "taskList",
   "listItem",
-  "taskItem",
   "blockquote",
   "nidoCode",
   "horizontalRule",
@@ -229,6 +227,15 @@ const textOf = (value: unknown) => (typeof value === "string" ? value : "");
 const inApp = (value: unknown) =>
   typeof value === "string" && /^[/#]/u.test(value) && !value.startsWith("//") ? value : null;
 
+/** Turn the full address Copy gives a page's link back into its path, or its `#…` on the page. */
+function shownAddress({ attrs }: Mark): string | null {
+  const address = textOf(attrs.href);
+  const path = address.startsWith(`${location.origin}/`)
+    ? address.slice(location.origin.length)
+    : address;
+  return inApp(attrs.kind === "fragment" ? path.slice(path.indexOf("#")) : path);
+}
+
 /**
  * A pasted link as the Page keeps it, or null for one it can't keep: one with no address, one that
  * would run code or open a file, or a path that isn't from a Page. A link from another Page keeps
@@ -245,7 +252,7 @@ function keptLink(mark: Mark): Mark | null {
     if (raw === "") return null;
     return schema.mark("nidoLink", {
       kind: mark.attrs.kind === "external" ? "broken" : mark.attrs.kind,
-      href: inApp(mark.attrs.href),
+      href: shownAddress(mark),
       route: inApp(mark.attrs.route),
       path: mark.attrs.path,
       itemId: mark.attrs.itemId,
@@ -355,7 +362,7 @@ function cellLine(cell: ProseMirrorNode): ProseMirrorNode[] {
     const line = keptInline(node.content, false);
     if (line.length === 0) return false;
     if (nodes.length > 0) nodes.push(schema.nodes.hardBreak!.create());
-    const item = parent?.type.name === "listItem" || parent?.type.name === "taskItem";
+    const item = parent?.type.name === "listItem";
     if (item && parent?.firstChild === node) nodes.push(schema.text("\u2022 "));
     for (const inline of line) {
       // Lines of code are one text with line breaks in it: each line break is one in the cell.

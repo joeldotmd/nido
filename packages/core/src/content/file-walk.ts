@@ -9,6 +9,7 @@ import {
   nodeGitRepositoryService,
   type GitRepositoryService,
 } from "./git-repository.js";
+import { gitignoreFiles } from "./gitignore-files.js";
 import { classifyHidden, type HiddenReason, type HiddenRules } from "./hidden-rules.js";
 import { assertSafeParentChain, resolveContentPath } from "./inspect.js";
 import { ContentInspectError } from "./types.js";
@@ -55,6 +56,9 @@ type Repository = { root: string | null; ignored: ReadonlySet<string> };
 export const DEFAULT_MAX_ENTRIES = 100_000;
 
 const NO_REPOSITORY: Repository = { root: null, ignored: new Set() };
+
+/** Outside every repository, with no `.gitignore` found so far. */
+const OUTSIDE: Repository = { root: null, ignored: new Set() };
 
 type Folder = {
   /** Relative to the starting folder, which has path "". */
@@ -119,15 +123,17 @@ export async function walkFiles(
   // Hidden patterns stay relative to the root even when we start in a subfolder.
   const base = posix.join(options.hidden.base ?? ".", start.relativePath);
   const canonicalStart = ignoredPaths ? "" : await git.canonicalPath(start.absolutePath);
+  const gitignores = gitignoreFiles(start.rootPath, git, fs);
   const entries: WalkedEntry[] = [];
   let unreadable = 0;
   let stopped: WalkStop | null = null;
+  let foundGitignore = false;
 
   const inOwnRepository = async (folder: Folder): Promise<Folder> => {
     const absolutePath = join(canonicalStart, folder.path);
     const root = await repositoryRootOf(git, absolutePath);
     // An empty `.git` can still resolve to the enclosing repository.
-    if (root === folder.repository.root) return folder;
+    if (root !== null && root === folder.repository.root) return folder;
     if (root === null) return { ...folder, repository: NO_REPOSITORY, ignored: false };
     // A damaged index can prevent Git from reporting ignored paths.
     const ignored = await git.ignoredPathSnapshot(root).catch(() => new Set<string>());
@@ -159,6 +165,13 @@ export async function walkFiles(
       found.path !== "" &&
       names.some(({ name, kind }) => isGitName(name) && (kind === "directory" || kind === "file"));
     const folder = nested ? await inOwnRepository(found) : found;
+    if (
+      folder.repository === OUTSIDE &&
+      names.some(({ name, kind }) => name === ".gitignore" && kind === "file")
+    ) {
+      foundGitignore = true;
+      return;
+    }
     const { ignored } = folder.repository;
     const rules = { ...options.hidden, base: posix.join(base, folder.path) };
 
@@ -188,25 +201,49 @@ export async function walkFiles(
         ignored: gitIgnored,
         revealedBy: reason,
       });
-      if (stopped) return;
+      if (stopped || foundGitignore) return;
     }
   };
 
   const top: Folder = {
     path: "",
     repository: ignoredPaths ? { root: null, ignored: ignoredPaths } : NO_REPOSITORY,
-    repositoryPath: "",
+    repositoryPath: ignoredPaths || start.relativePath === "." ? "" : start.relativePath,
     ignored: false,
     revealedBy: null,
   };
   if (ignoredPaths) {
     await visit(top);
   } else {
+    const visitTop = async (folder: Folder) => {
+      const { repository, repositoryPath } = folder;
+      // Starting inside an ignored folder explicitly reveals its contents.
+      const startIgnored = isGitIgnored(repository.ignored, repositoryPath);
+      await visit(
+        startIgnored ? { ...folder, repository: { ...repository, ignored: new Set() } } : folder,
+      );
+    };
     const inside = await inOwnRepository(top);
-    const { root, ignored } = inside.repository;
-    // Starting inside an ignored folder explicitly reveals its contents.
-    const startIgnored = root !== null && isGitIgnored(ignored, inside.repositoryPath);
-    await visit(startIgnored ? { ...inside, repository: { root, ignored: new Set() } } : inside);
+    if (inside.repository.root !== null || !(await gitignores.applyIn(start.relativePath))) {
+      await visitTop(inside);
+    } else {
+      foundGitignore = await gitignores.foundFor(start.relativePath, []);
+      if (!foundGitignore) await visitTop({ ...inside, repository: OUTSIDE });
+      if (foundGitignore) {
+        // A nested `.gitignore` can make Git report a parent folder as ignored. Restart with
+        // Git's results so searches that never find a `.gitignore` need no preliminary scan.
+        const ignored = await gitignores.ignored();
+        if (signal?.aborted) {
+          // Keep the entries we have instead of starting over.
+          stopped = "signal";
+        } else {
+          foundGitignore = false;
+          entries.length = 0;
+          unreadable = 0;
+          await visitTop({ ...inside, repository: { root: null, ignored } });
+        }
+      }
+    }
   }
   return { entries, unreadable, stopped };
 }

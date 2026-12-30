@@ -27,33 +27,42 @@ const IDLE: OlderItems = { loading: false, error: null };
 type Loaded = { timeline: ChatTimeline | null; error: unknown; loads: number };
 
 /**
- * Load from `backTo` and follow events after the newest window, drawing at most once
- * per frame. A hidden browser tab closes the stream to free one of six HTTP/1.1 connections
- * to the API. When visible again, it resumes after the last event it received.
- * If the server has lost that history, pause updates and reload back to the oldest row we
- * hold. `error` reports a failed load or reload. `retry` tries again.
- * `streamDown` becomes true when the stream stays disconnected for 1s in a visible tab.
- *
- * Call `loadOlder(limit?)` again while it resolves to true. It returns false at the start
- * of the chat, on failure (see `older.error`), or when the chat closes.
- * Concurrent calls share one request. We discard its rows if the oldest row changed.
- * `drawOlder` wraps every update to `older` so the app can keep the reader's place when
- * placeholders, an error row, or older messages replace one another.
+ * Load from `backTo` unless `kept` holds a current timeline. Show any kept rows immediately and
+ * follow events after the last one received, drawing at most once per frame. A hidden browser tab
+ * closes the stream to free one of six HTTP/1.1 connections to the API. When the tab becomes
+ * visible, the stream resumes after the last event. If the server can no longer replay missed
+ * events, pause updates and reload back to the oldest row we have. `error` reports a failed load
+ * or reload. Call `retry` to try again. `streamDown` becomes true after 1s disconnected in a
+ * visible tab. Keep calling `loadOlder(limit?)` while it resolves to true. It returns false at the
+ * start of the chat, on failure (see `older.error`), or when the chat closes. Concurrent calls
+ * share one request. We discard its rows if the oldest row changed. `drawOlder` wraps each update
+ * to `older` so the app can preserve the reader's place as older rows load or show an error.
  */
 export function useChatStream(
   host: ChatsHost,
   threadId: string,
   {
+    kept = null,
     backTo = null,
     drawOlder = (draw) => draw(),
-  }: { backTo?: string | null; drawOlder?: (draw: () => void) => void } = {},
+  }: {
+    kept?: ChatTimeline | null;
+    backTo?: string | null;
+    drawOlder?: (draw: () => void) => void;
+  } = {},
 ) {
-  const [loaded, setLoaded] = useState<Loaded>({ timeline: null, error: null, loads: 0 });
+  // Show stale rows while the chat reloads.
+  const [resumed] = useState(kept !== null && !kept.stale);
+  const [loaded, setLoaded] = useState<Loaded>({
+    timeline: kept,
+    error: null,
+    loads: resumed ? 1 : 0,
+  });
   const [older, setOlder] = useState<OlderItems>(IDLE);
   const [attempt, setAttempt] = useState(0);
   const [streamDown, setStreamDown] = useState(false);
   // The stream reads where to continue from here, and events apply to it before React renders.
-  const current = useRef<ChatTimeline | null>(null);
+  const current = useRef<ChatTimeline | null>(loaded.timeline);
   const visible = useSyncExternalStore(
     subscribeToVisibility,
     () => document.visibilityState !== "hidden",
@@ -66,6 +75,7 @@ export function useChatStream(
   });
 
   useEffect(() => {
+    if (resumed && attempt === 0) return;
     const controller = new AbortController();
     const held = current.current && oldestRowId(current.current);
     loadChat(host, threadId, controller.signal, held ?? latest.current.backTo).then(
@@ -78,7 +88,7 @@ export function useChatStream(
       },
     );
     return () => controller.abort();
-  }, [host, threadId, attempt]);
+  }, [host, threadId, attempt, resumed]);
 
   // Each load starts a stream of its own, after the number it answered with.
   const { loads } = loaded;
@@ -95,7 +105,7 @@ export function useChatStream(
     const stream = followChat(
       host,
       threadId,
-      () => current.current?.seq ?? 0,
+      () => current.current,
       (event) => {
         const before = current.current;
         // Once stale, the window loading again brings what these events would have.

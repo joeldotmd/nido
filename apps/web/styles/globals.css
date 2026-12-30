@@ -190,7 +190,7 @@
     position: absolute;
     inset: 0;
     border-radius: inherit;
-    box-shadow: inset 0 0 0 3px var(--ring);
+    box-shadow: inset 0 0 0 var(--focus-ring-width) var(--ring);
     pointer-events: none;
   }
 
@@ -362,7 +362,9 @@
   }
 
   .nido-markdown :where(ul, ol) {
-    padding-inline-start: 1.5em;
+    /* The room for the bullets or numbers. */
+    --content-list-marker: 1.5em;
+    padding-inline-start: var(--content-list-marker);
   }
   .nido-markdown :where(ul) {
     list-style: disc;
@@ -377,13 +379,19 @@
   .nido-markdown :where(li[data-type="taskItem"] > div > :is(ul, ol)) {
     margin-block-start: var(--content-list-gap);
   }
-  .nido-markdown :where(ul[data-type="taskList"]) {
-    list-style: none;
-    padding-inline-start: 0;
-  }
+  /* A to-do keeps its bullet or number, and its box is between it and the text. */
   .nido-markdown :where(li[data-type="taskItem"]) {
-    display: flex;
-    gap: 0.5em;
+    position: relative;
+    padding-inline-start: calc(13px + 0.5em);
+  }
+  .nido-markdown :where(li[data-type="taskItem"] > label) {
+    position: absolute;
+    inset-inline-start: 0;
+  }
+  /* A list with only to-dos has no bullets. Without this rule, it has them too. */
+  .nido-markdown :where(ul:not(:has(> li:not([data-type="taskItem"])))) {
+    --content-list-marker: 0em;
+    list-style: none;
   }
   .nido-markdown :where(li[data-type="taskItem"] > label) {
     display: flex;
@@ -425,7 +433,7 @@
   /* The link whose popup is open, and the "/" and letters typed while the "/" menu is open: a
      light tint shows what the popup or the menu belongs to. */
   .nido-markdown :where(.nido-link-current, .nido-slash-typed, .nido-page-search-typed) {
-    border-radius: 5px;
+    border-radius: var(--radius-checkbox);
     background: color-mix(in oklab, var(--color-link) 16%, transparent);
     box-shadow: 0 0 0 2px color-mix(in oklab, var(--color-link) 16%, transparent);
   }
@@ -483,15 +491,12 @@
     position: absolute;
     z-index: -1;
     inset: -2px -6px -2px -3px;
-    border-radius: 7px;
+    border-radius: var(--radius-small);
     background: color-mix(in oklab, var(--primary) 10%, transparent);
     pointer-events: none;
   }
   .nido-markdown li.nido-picked-block::after {
-    inset-inline-start: calc(-1.5em - 2px);
-  }
-  .nido-markdown li[data-type="taskItem"].nido-picked-block::after {
-    inset-inline-start: -3px;
+    inset-inline-start: calc(-2px - var(--content-list-marker));
   }
   .nido-markdown
     .nido-picked-block:is(
@@ -520,7 +525,7 @@
     width: fit-content;
   }
   .nido-markdown hr.nido-picked-block {
-    border-radius: 4px;
+    border-radius: var(--radius-small);
     outline-offset: 6px;
   }
   /* Cells selected by a drag: tinted. The text cursor and highlight are hidden meanwhile. */
@@ -600,7 +605,7 @@
     position: absolute;
     z-index: -1;
     inset: -2px -10px;
-    border-radius: 13px;
+    border-radius: var(--radius-small);
     background: var(--accent);
     pointer-events: none;
   }
@@ -612,12 +617,8 @@
   }
   .nido-markdown li.nido-outside-change::after,
   .nido-markdown li > p:first-child.nido-outside-change::after {
-    /* A bullet's or a number's list is indented by 1.5em for it; a to-do's isn't. */
-    inset: -1px -10px -1px calc(-1.5em - 10px);
-    border-radius: 9px;
-  }
-  .nido-markdown li[data-type="taskItem"].nido-outside-change::after {
-    inset-inline-start: -10px;
+    inset: -1px -10px -1px calc(-10px - var(--content-list-marker));
+    border-radius: var(--radius-small);
   }
   .nido-markdown .nido-callout.nido-outside-change::after,
   .nido-markdown table.nido-outside-change::after {
@@ -663,7 +664,7 @@
   }
   /* A divider draws no layer of its own, so its tint is a shadow around its line. */
   .nido-markdown hr.nido-outside-change {
-    border-radius: 13px;
+    border-radius: var(--radius-small);
     box-shadow: 0 0 0 10px var(--accent);
   }
   @media (prefers-reduced-motion: no-preference) {
@@ -725,7 +726,7 @@
     position: absolute;
     z-index: -1;
     inset: -5px -14px;
-    border-radius: 13px;
+    border-radius: var(--radius-small);
     background: color-mix(in oklab, var(--mark-bg) 55%, transparent);
     pointer-events: none;
   }
@@ -738,13 +739,8 @@
   }
   .nido-markdown li.nido-not-saved::before,
   .nido-markdown li.nido-kept::before {
-    /* A bullet's or a number's list is indented by 1.5em for it; a to-do's isn't. */
-    inset: -8px -14px -1px calc(-1.5em - 14px);
-    border-radius: 9px;
-  }
-  .nido-markdown li[data-type="taskItem"].nido-not-saved::before,
-  .nido-markdown li[data-type="taskItem"].nido-kept::before {
-    inset-inline-start: -14px;
+    inset: -8px -14px -1px calc(-14px - var(--content-list-marker));
+    border-radius: var(--radius-small);
   }
   /*
    * A kept table row: its cells tinted in its side's color, with no band around it; its tag sits
@@ -785,7 +781,7 @@
     position: absolute;
     padding: 1px 7px;
     border: 1px solid color-mix(in oklab, var(--mark) 34%, var(--mark-bg));
-    border-radius: 9999px;
+    border-radius: var(--radius-control-sm);
     background: var(--mark-bg);
     color: var(--mark);
     font-family: var(--font-ui-family);
@@ -797,7 +793,7 @@
     outline: none;
   }
   .nido-not-saved-tag:focus-visible {
-    box-shadow: 0 0 0 3px var(--ring);
+    box-shadow: 0 0 0 var(--focus-ring-width) var(--ring);
   }
   /* A kept pair's tag, a label only. */
   .nido-not-saved-tag.nido-kept-tag-mine {
@@ -907,7 +903,7 @@
     align-items: center;
     gap: 2px;
     height: 20px;
-    border-radius: 9999px;
+    border-radius: var(--radius-control-sm);
     cursor: pointer;
     outline: none;
   }
@@ -924,7 +920,7 @@
   .nido-markdown
     .ProseMirror[contenteditable="true"]
     :where(.nido-source-kind[data-pick], .nido-callout-kind > [data-pick]):focus-visible {
-    box-shadow: 0 0 0 3px var(--ring);
+    box-shadow: 0 0 0 var(--focus-ring-width) var(--ring);
   }
   .nido-markdown
     .ProseMirror[contenteditable="true"]
@@ -1003,7 +999,7 @@
    * corners, instead of one on each part.
    */
   .nido-focus-row:has(:focus-visible) {
-    box-shadow: 0 0 0 3px var(--ring);
+    box-shadow: 0 0 0 var(--focus-ring-width) var(--ring);
   }
 
   .nido-focus-row :focus-visible {
@@ -1146,7 +1142,7 @@
   overflow: hidden;
   padding: 0;
   border: 1px solid var(--color-divider);
-  border-radius: 21px;
+  border-radius: var(--radius-nested);
   background: var(--color-subtle);
 }
 .nido-reply [data-streamdown="code-block-header"] {
@@ -1209,7 +1205,7 @@
 }
 .nido-reply [data-streamdown="table-wrapper"] > div:has(> table) {
   border: 1px solid var(--color-divider);
-  border-radius: 15px;
+  border-radius: var(--radius-nested);
   background: none;
 }
 :is(.nido-reply, [data-streamdown="table-fullscreen"]) [data-streamdown="table"] {

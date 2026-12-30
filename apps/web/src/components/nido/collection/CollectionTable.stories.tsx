@@ -1,136 +1,21 @@
-import type {
-  CollectionItem,
-  CollectionViewRun,
-  FieldDefinition,
-  FieldValue,
-} from "@nido/core/fields-contract";
+import type { FieldDefinition } from "@nido/core/fields-contract";
 import type { Meta, StoryObj } from "@storybook/react-vite";
 import { http, HttpResponse } from "msw";
 import { expect, userEvent, waitFor, within } from "storybook/test";
-import type { ViewItem } from "@/api/collection-queries";
 import { readNow } from "@/test/move-labels";
+import {
+  choice,
+  date,
+  item,
+  one,
+  runOf,
+  several,
+  TASKS,
+  text,
+} from "../../../../.storybook/demo-collection";
 import { withWorkspace } from "../../../../.storybook/story-router";
 import { StoryScroll } from "../../../../.storybook/story-scroll";
 import { CollectionTable } from "./CollectionTable";
-
-const choice = (
-  name: string,
-  color: string | null,
-  group: "to-do" | "in-progress" | "done" | null = null,
-) => ({
-  name,
-  color,
-  group,
-});
-const FIELDS: FieldDefinition[] = [
-  {
-    name: "Status",
-    type: "status",
-    choices: [
-      choice("To do", null, "to-do"),
-      choice("In progress", "blue", "in-progress"),
-      choice("Done", "green", "done"),
-    ],
-    show: null,
-  },
-  {
-    name: "Area",
-    type: "single-choice",
-    choices: [
-      choice("Home", "orange"),
-      choice("Admin", "purple"),
-      choice("Health", "pink"),
-      choice("Personal", "yellow"),
-    ],
-    show: null,
-  },
-  {
-    name: "Tags",
-    type: "multi-choice",
-    choices: [
-      choice("errands", "brown"),
-      choice("forms", "blue"),
-      choice("urgent", "red"),
-      choice("calls", "green"),
-    ],
-    show: null,
-  },
-  { name: "Due", type: "date", choices: [], show: null },
-  { name: "Notes", type: "text", choices: [], show: null },
-];
-
-const one = (name: string): FieldValue => ({ kind: "choice", choice: name });
-const several = (...choices: string[]): FieldValue => ({ kind: "choices", choices });
-const date = (day: string): FieldValue => ({ kind: "date", date: day });
-const text = (words: string): FieldValue => ({ kind: "text", text: words });
-
-function item(
-  title: string,
-  values: Record<string, FieldValue>,
-  fields: FieldDefinition[] = FIELDS,
-): CollectionItem {
-  const name = title.toLowerCase().replaceAll(" ", "-");
-  return {
-    path: `tasks/${name}`,
-    title,
-    name,
-    id: null,
-    representation: "page-container",
-    fields: fields.map((definition) => ({
-      name: definition.name,
-      definition,
-      value: values[definition.name] ?? { kind: "empty" },
-    })),
-    issues: [],
-  };
-}
-
-function runOf(items: ViewItem[], fields: FieldDefinition[] = FIELDS): CollectionViewRun {
-  const view: CollectionViewRun["view"] = {
-    name: "All tasks",
-    layout: "table",
-    filter: null,
-    sort: [],
-    group: null,
-    show: fields.map(({ name }) => name),
-  };
-  return {
-    collection: { fields, views: [view], issues: [] },
-    views: [view],
-    view,
-    run: { items, group: null, needsGroupField: false, dates: null, needsDateField: false },
-    issues: [],
-  };
-}
-
-const TASKS = [
-  item("Book the movers", {
-    Status: one("In progress"),
-    Area: one("Home"),
-    Tags: several("errands"),
-    Due: date("2027-01-09"),
-    Notes: text("Ask for a Saturday"),
-  }),
-  item("Renew passport", {
-    Status: one("To do"),
-    Area: one("Admin"),
-    Tags: several("forms", "urgent"),
-    Due: date("2027-01-06"),
-    Notes: text("Photo booth first"),
-  }),
-  item("Plan the garden", { Status: one("Done"), Area: one("Home"), Due: date("2026-12-20") }),
-  item("Call the dentist", {
-    Status: one("To do"),
-    Area: one("Health"),
-    Tags: several("calls"),
-    Due: date("2027-01-08"),
-  }),
-  item("Pick the next book", {
-    Status: one("In progress"),
-    Area: one("Personal"),
-    Notes: text("Three on the shortlist"),
-  }),
-];
 
 const meta = {
   title: "Nido/CollectionTable",
@@ -147,7 +32,7 @@ const meta = {
     },
   },
   decorators: [withWorkspace],
-  args: { path: "tasks", run: runOf(TASKS), scrollRef: { current: null } },
+  args: { id: null, path: "tasks", run: runOf(TASKS), scrollRef: { current: null } },
   render: (args) => (
     <StoryScroll>
       {(scrollRef) => (

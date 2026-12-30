@@ -65,18 +65,18 @@ export function MoveProgress({
         aria-valuemax={100}
         aria-valuenow={percent ?? undefined}
         aria-valuetext={line ?? undefined}
-        className="bg-muted h-(--progress-height) overflow-hidden rounded-full"
+        className="bg-muted rounded-round h-(--progress-height) overflow-hidden"
       >
         <div
           className={cn(
-            "bg-primary nido-motion-standard h-full rounded-full transition-[width]",
+            "bg-primary nido-motion-standard rounded-round h-full transition-[width]",
             // No amount yet: the whole track pulses, as a placeholder does.
             percent === null && "w-full animate-pulse opacity-40",
           )}
           style={percent === null ? undefined : { width: `${percent}%` }}
         />
       </div>
-      {line === null ? null : <p className="text-ui-sm tabular-nums">{line}</p>}
+      {line === null ? null : <p className="text-navigation tabular-nums">{line}</p>}
     </div>
   );
 }

@@ -93,7 +93,11 @@ export function ContentsGrid({
   });
 
   return (
-    <div ref={listRef} style={{ paddingTop, paddingBottom }}>
+    <div
+      ref={listRef}
+      data-skipped-rows-height={paddingTop || undefined}
+      style={{ paddingTop, paddingBottom }}
+    >
       {rows.map((row) => (
         <div key={row.index} className="grid grid-cols-2 gap-4 pb-4 md:grid-cols-3 lg:grid-cols-4">
           {placeholders

@@ -6,8 +6,9 @@ import { join } from "node:path";
 import { createItem, createPageHeadCache, renamePage, updateSettings } from "@nido/core";
 import type { MovePreview } from "@nido/core/move-review";
 import { buildSampleHome, type SampleNest } from "@nido/core/testing";
-import Fastify, { type FastifyInstance } from "fastify";
+import type { FastifyInstance } from "fastify";
 import { createSignedInApp } from "./testing/signed-in-app.js";
+import { createBareRoutesApp } from "./testing/bare-routes-app.js";
 import { errorReply } from "./error-reply.js";
 import { registerItemLookupRoutes } from "./item-lookup-routes.js";
 import { registerItemRoutes } from "./item-routes.js";
@@ -114,7 +115,7 @@ async function lookupApp(
   const catalogs = createKeptCatalogs(hub, headCache, counts);
   const kept = createKeptIdMaps(hub, catalogs, counts);
   const idMaps = options.wrap?.(kept) ?? kept;
-  app = Fastify();
+  app = createBareRoutesApp();
   app.setErrorHandler((error, _request, reply) => {
     const { status, body } = errorReply(error);
     return reply.code(status).send(body);

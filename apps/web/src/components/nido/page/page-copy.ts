@@ -3,15 +3,18 @@ import { pageBody, textWithEdits } from "@nido/core/page-text";
 import { getSchema, getTextSerializersFromSchema } from "@tiptap/react";
 import { DOMSerializer, type Node as ProseMirrorNode, type Schema } from "@tiptap/pm/model";
 import type { SaveTarget } from "../save-queue";
+import { asNew, ID_LINE, type Blocks } from "./block-actions";
 import { pageDocumentToTiptap, type PageLinks } from "./page-document-to-tiptap";
+import { PageEditsError, pageEditsSince, type WrittenAs } from "./page-edits";
 import { unsavedEdits } from "./page-save";
 import { pageExtensions } from "./page-schema";
+import { isList, isListItem } from "./tiptap-to-page-blocks";
 import { pageSaveQueues } from "./use-page-saving";
 
 /**
- * A Page's copies: as HTML, as Markdown without its properties, and as its words only. This module
- * loads when a Page is first copied (`use-page-copy.ts`), as it brings Core's Page writer and the
- * editor's schema.
+ * Prepare HTML, Markdown, and plain text for a page or a range of blocks. Omit page properties from
+ * the Markdown. Load the Core writer and editor schema only when someone first copies content
+ * (`use-page-copy.ts`).
  */
 export type PageCopies = { html: string; markdown: string; plainText: string };
 
@@ -51,12 +54,13 @@ function fullAddress(address: string): string {
   }
 }
 
-/** The editor's own attributes, which mean nothing where a copy is pasted. */
-const EDITOR_ATTRIBUTE = /^(?:data-|class$|contenteditable$)/u;
+/** Drop editor styling and a block's place in its file. Pasting into a page needs the rest. */
+const EDITOR_ATTRIBUTE =
+  /^(?:class|contenteditable|data-(?:key|block-id|range|front|marker|placeholder|pick))$/u;
 
 /**
- * A Page as HTML, its formatting kept, for apps that take it. Links and images get the full
- * address, so they work where they're pasted.
+ * Write formatted HTML with the attributes a page reads when it's pasted there. Give links and
+ * images full addresses so they also work in other apps.
  */
 export function htmlOf(doc: ProseMirrorNode): string {
   const box = document.createElement("div");
@@ -64,6 +68,13 @@ export function htmlOf(doc: ProseMirrorNode): string {
   for (const element of box.querySelectorAll("*")) {
     for (const name of element.getAttributeNames()) {
       if (EDITOR_ATTRIBUTE.test(name)) element.removeAttribute(name);
+    }
+    // Pasting a block shown as source needs its original fence lines.
+    const exact = element.getAttribute("data-exact");
+    if (exact !== null) {
+      if (element.hasAttribute("data-opaque"))
+        element.setAttribute("data-exact", exact.replace(ID_LINE, ""));
+      else element.removeAttribute("data-exact");
     }
     for (const name of ["href", "src"]) {
       const address = element.getAttribute(name);
@@ -103,4 +114,48 @@ export async function pageCopies(
   }
   const plainText = plainTextOf(doc);
   return { html: htmlOf(doc), markdown: markdown ?? plainText, plainText };
+}
+
+/** Remove block IDs. Reuse unchanged nodes so we can look up their original Markdown. */
+function withoutIds(node: ProseMirrorNode): ProseMirrorNode {
+  if (node.isTextblock || node.isLeaf)
+    return node.attrs.blockId ? asNew(node, node.children) : node;
+  const content = node.children.map(withoutIds);
+  const same = !node.attrs.blockId && content.every((child, index) => child === node.child(index));
+  return same ? node : asNew(node, content);
+}
+
+/**
+ * Copy the current blocks, including unsaved edits, without their IDs. Reuse the original Markdown
+ * where possible. Wrap copied list items in a separate list.
+ */
+export function blockCopies(
+  doc: ProseMirrorNode,
+  { from, to }: Blocks,
+  writtenAs: WrittenAs,
+): PageCopies {
+  const { parent } = doc.resolve(from);
+  const nodes = doc.slice(from, to).content.content.map(withoutIds);
+  const list = nodes[0] !== undefined && isListItem(nodes[0]) ? asNew(parent, nodes) : null;
+  // Restart numbered lists at 1.
+  const start = list && "start" in list.attrs ? { ...list.attrs, start: 1 } : list?.attrs;
+  const copied = doc.type.create(null, list ? list.type.create(start, list.content) : nodes);
+  const plainText = plainTextOf(copied);
+  return { html: htmlOf(copied), markdown: markdownOf(copied, writtenAs) ?? plainText, plainText };
+}
+
+/**
+ * Write the copied blocks as Markdown on an empty page. Return null if the writer can't represent
+ * them.
+ */
+function markdownOf(doc: ProseMirrorNode, writtenAs: WrittenAs): string | null {
+  try {
+    // Rewrite lists to avoid inserting a blank line between a parent item and its nested list.
+    const written: WrittenAs = (node) => (isList(node) ? undefined : writtenAs(node));
+    const empty = doc.type.create(null, doc.type.schema.nodes.paragraph?.create());
+    return textWithEdits("", pageEditsSince(empty, doc, written))?.trimEnd() ?? null;
+  } catch (error) {
+    if (error instanceof PageEditsError) return null;
+    throw error;
+  }
 }

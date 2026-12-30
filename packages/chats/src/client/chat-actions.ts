@@ -81,6 +81,19 @@ export function takeBackMessage(
   return host.delete(waitingPath(threadId, key), isWaitingMessageAnswer);
 }
 
+/**
+ * Sends this message next and stops the reply on screen if it's still running.
+ * If the response is lost, retry with the same `turnId` to avoid stopping a later reply.
+ */
+export function sendMessageNow(
+  host: ChatsHost,
+  threadId: string,
+  key: string,
+  turnId: string | null,
+): Promise<StopAnswer> {
+  return host.post(`${waitingPath(threadId, key)}/send-now`, { turnId }, isStopAnswer);
+}
+
 /** Answers a request the chat's turn waits on: allow once, or deny. */
 export function answerRequest(
   host: ChatsHost,

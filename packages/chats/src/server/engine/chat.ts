@@ -10,6 +10,7 @@ import {
   type RequestAnswer,
   type SendMessageAnswer,
   type SendMessageBody,
+  type StopAnswer,
   type ThreadState,
   type TurnRecord,
   type WaitingMessage,
@@ -46,7 +47,7 @@ import type { TranscriptFile } from "../transcript/transcript-file";
 import { AgentConnection } from "./connection";
 import type { ChatEvents } from "./events";
 import { handOffEvent, handOffPrompt, handsOff, isHandOffRow, readsOnlyInside } from "./hand-off";
-import { waitingMessages } from "./queue";
+import { movedFirst, startsAtOnce, waitingMessages } from "./queue";
 import { messageOf, nothingToHandOff, retryMessage } from "./retry";
 import { KeepWarm } from "./idle";
 import {
@@ -83,13 +84,15 @@ export type ChatParts = {
 export type SentMessage = SendMessageAnswer & { ended: Promise<TurnRecord> };
 
 /**
- * The turn that runs now. `stopped` is set by Stop. `prompted` is set while the agent has the
+ * Stop sets `stopped`. For messages that start at once, `unseen` stays true until the engine
+ * announces the turn to pages. `prompted` is set while the agent has the
  * prompt: Stop cancels the turn on the agent then, and `stopTimer` closes its session, or stops its
  * process, if the agent doesn't end the turn in time.
  */
 type RunningTurn = {
   id: string;
   stopped: boolean;
+  unseen: boolean;
   prompted: { timeline: TurnTimeline; agent: EngineAgent; connection: AgentConnection } | null;
   stopTimer?: ReturnType<typeof setTimeout>;
 };
@@ -168,6 +171,10 @@ export class Chat {
   readonly #takenBack = new Map<string, Promise<string>>();
   /** Each sender waits for its own turn, whichever step runs it. */
   readonly #ends = new Map<string, PromiseWithResolvers<TurnRecord>>();
+  /** The last reply targeted by Send now and the message chosen to go next. */
+  #sentNow: { reply: string; key: string } | null = null;
+  /** The turn to stop as soon as it starts, before the agent gets its prompt. */
+  #stopAtStart: string | null = null;
   /** Queue changes keep the last published state. Until then, use the last turn's status. */
   #headState: ThreadState | null = null;
   /** Stops the agent once the chat is idle. */
@@ -454,6 +461,58 @@ export class Chat {
     return text;
   }
 
+  /**
+   * Moves the message to the front. If the reply named by `running` has ended, a newer reply
+   * keeps running. A page with no reply ID passes null, which stops only a reply that's still
+   * starting and that no page shows yet.
+   * Only the first request for a reply chooses the next message, even on a double-click.
+   * Returns `{ turnId: null }` if the message already started or null if it's gone.
+   */
+  async sendNow(key: string, running: string | null): Promise<StopAnswer | null> {
+    this.#keepWarm.touch();
+    await this.#stateWrites;
+    const message = this.#waitingMessage(key);
+    if (!message) return this.wasSent(key) ? { turnId: null } : null;
+    const reply = running ?? this.#unseenReply();
+    const before = this.#sentNow;
+    if (reply !== null) {
+      // Undo send removes the message from `sent`, so another message can go next.
+      const claimed = before?.reply === reply && before.key !== key && this.wasSent(before.key);
+      if (claimed) return { turnId: null };
+      this.#sentNow = { reply, key };
+    }
+    try {
+      // Save the order first, so a restart after the stop still runs this message next.
+      await this.#updateState((state) => ({
+        ...state,
+        queue: movedFirst(state, message.turnId, this.#taken),
+      }));
+    } catch (error) {
+      this.#sentNow = before;
+      throw error;
+    }
+    this.#publishHead();
+    // Undo send may have removed the message during the write.
+    if (reply === null || !this.#waitingMessage(key)) return { turnId: null };
+    if (this.#turn?.id === reply) {
+      if (this.#turn.stopped) return { turnId: null };
+      this.stop();
+      return { turnId: reply };
+    }
+    if (running !== null || this.#unseenReply() !== reply) return { turnId: null };
+    this.#stopAtStart = reply;
+    return { turnId: reply };
+  }
+
+  /** The reply ID for a message that starts at once, until the engine announces the turn. */
+  #unseenReply(): string | null {
+    const turn = this.#turn;
+    if (turn) return turn.unseen ? turn.id : null;
+    const { queue, sent } = this.#state;
+    const next = queue.find(({ turnId }) => !this.#taken.has(turnId));
+    return next && startsAtOnce(next, sent) ? next.turnId : null;
+  }
+
   /** Return the text only after saving the updated queue. */
   async #removeWaiting({ key, turnId, text }: StoredMessage): Promise<string> {
     this.#taken.add(turnId);
@@ -666,7 +725,12 @@ export class Chat {
     agent: EngineAgent,
     key: string,
   ): Promise<TurnRecord> {
-    const running: RunningTurn = { id: turn.record.id, stopped: false, prompted: null };
+    const running: RunningTurn = {
+      id: turn.record.id,
+      stopped: false,
+      unseen: false,
+      prompted: null,
+    };
     this.#turn = running;
     try {
       let connection: AgentConnection;
@@ -742,12 +806,16 @@ export class Chat {
     await this.#backgroundWrites;
   }
 
-  async #run({ turnId, text: message, key, retryOf }: StoredMessage): Promise<TurnRecord> {
+  async #run(stored: StoredMessage): Promise<TurnRecord> {
+    const { turnId, text: message, key, retryOf } = stored;
     // Only a chat that closed while an orphaned agent held its last turn gets here with it open.
     if (isOpenTurn(this.parts.file.transcript.turns.at(-1))) {
       throw new Error("The chat's last turn hasn't ended.");
     }
-    const running: RunningTurn = { id: turnId, stopped: false, prompted: null };
+    const stopped = this.#stopAtStart === turnId;
+    const unseen = startsAtOnce(stored, this.#state.sent);
+    const running: RunningTurn = { id: turnId, stopped, unseen, prompted: null };
+    this.#stopAtStart = null;
     this.#turn = running;
     const agentId = this.#state.next.agent;
     const agent = this.options.agent(agentId);
@@ -822,6 +890,7 @@ export class Chat {
       queue: state.queue.filter((queued) => queued.turnId !== turnId),
     })).catch(() => undefined);
     this.#index();
+    running.unseen = false;
     this.events.publish({ type: "turn", turn: record });
     if (retryOf === undefined) {
       this.events.publish({

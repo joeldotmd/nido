@@ -1,13 +1,12 @@
-import type { Meta, StoryObj } from "@storybook/react-vite";
+import { composeStories, type Meta, type StoryObj } from "@storybook/react-vite";
 import { http, HttpResponse } from "msw";
 import { expect, fn, userEvent, waitFor, within } from "storybook/test";
-import {
-  styleTemplateAttribute,
-  styleTemplates,
-  type StyleTemplate,
-} from "@nido/ui/style-templates";
+import { styleTemplates } from "@nido/ui/style-templates";
+import { drawnInStyle } from "../../../.storybook/drawn-in-style";
 import { demoNestParam, NidoAppStory } from "../../../.storybook/story-router";
 import { SettingsWindow } from "../settings/SettingsWindow";
+import * as projectDialogs from "./new-item/NewProjectDialog.stories";
+import * as clashes from "./upload/UploadClashDialog.stories";
 
 const meta = {
   title: "Nido/Text levels",
@@ -37,30 +36,17 @@ type Pair = { above: Element; below: Element; larger?: boolean };
  * tie can fail too.
  */
 function reversed(pairs: Record<string, Pair>): string[] {
-  const root = document.documentElement;
-  const before = root.getAttribute(styleTemplateAttribute);
-  // Disable transitions so the browser reports the new style’s text size immediately. Otherwise it can
-  // still report the previous size.
-  const still = document.createElement("style");
-  still.textContent = "* { transition: none !important; }";
-  document.head.append(still);
   const size = (element: Element) => Number.parseFloat(getComputedStyle(element).fontSize);
-  const check = (style: StyleTemplate) => {
-    root.setAttribute(styleTemplateAttribute, style);
-    return Object.entries(pairs).flatMap(([name, { above, below, larger = false }]) => {
-      const [upper, lower] = [size(above), size(below)];
-      return (larger ? upper > lower : upper >= lower)
-        ? []
-        : [`${style} — ${name} (got ${lower}px and ${upper}px)`];
-    });
-  };
-  try {
-    return styleTemplates.flatMap(check);
-  } finally {
-    still.remove();
-    if (before === null) root.removeAttribute(styleTemplateAttribute);
-    else root.setAttribute(styleTemplateAttribute, before);
-  }
+  return styleTemplates.flatMap((style) =>
+    drawnInStyle(style, () =>
+      Object.entries(pairs).flatMap(([name, { above, below, larger = false }]) => {
+        const [upper, lower] = [size(above), size(below)];
+        return (larger ? upper > lower : upper >= lower)
+          ? []
+          : [`${style} — ${name} (got ${lower}px and ${upper}px)`];
+      }),
+    ),
+  );
 }
 
 /** Wait for “inbox” to appear, then limit queries to the Explorer panel. */
@@ -170,6 +156,55 @@ export const SettingsSidebar: Story = {
           above: name,
           below: card.getByText(/shadcn/),
           larger: true,
+        },
+      }),
+    ).toEqual([]);
+  },
+};
+
+const { Default: NewProject } = composeStories(projectDialogs);
+const { WithOthers } = composeStories(clashes);
+
+export const ProjectDialog: Story = {
+  name: "New project dialog",
+  render: () => <NewProject />,
+  play: async () => {
+    const dialog = within(
+      await within(document.body).findByRole("dialog", { name: "New project" }, loaded),
+    );
+    const title = dialog.getByRole("heading", { name: "New project" });
+    const label = dialog.getByText("Location");
+    const button = dialog.getByRole("button", { name: /Choose folder/ });
+    const location = button.previousElementSibling;
+    if (location === null) throw new Error("No location beside its button.");
+    await expect(
+      reversed({
+        "Folder name must be no larger than the Location label": { above: label, below: location },
+        "Location label must be no larger than the New project title": {
+          above: title,
+          below: label,
+        },
+      }),
+    ).toEqual([]);
+  },
+};
+
+export const NameTakenDialog: Story = {
+  name: "File already exists dialog",
+  render: () => <WithOthers />,
+  play: async () => {
+    const dialog = within(await within(document.body).findByRole("dialog", undefined, loaded));
+    const title = dialog.getByRole("heading", { name: "File already exists" });
+    const line = dialog.getByText(/already exists here/);
+    await expect(
+      reversed({
+        "Message must be no larger than the “File already exists” title": {
+          above: title,
+          below: line,
+        },
+        "“Apply to all” label must be no larger than the message": {
+          above: line,
+          below: dialog.getByText("Apply to all 3"),
         },
       }),
     ).toEqual([]);

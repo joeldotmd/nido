@@ -284,6 +284,7 @@ describe("repository ignore rules", () => {
     const noGit = {
       findRepositoryRoot: never,
       ignoredPathSnapshot: never,
+      ignoredPathsWithoutRepository: never,
       canonicalPath: never,
     };
     const ignoredPaths = new Set(["app/build/", "app/debug.log"]);

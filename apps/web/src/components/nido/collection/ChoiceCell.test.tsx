@@ -1,0 +1,584 @@
+import type {
+  CollectionItem,
+  CollectionViewRun,
+  FieldDefinition,
+  FieldValue,
+} from "@nido/core/fields-contract";
+import { QueryClientProvider } from "@tanstack/react-query";
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { http, HttpResponse } from "msw";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { isRecord, Toaster } from "@nido/ui";
+import { useCollectionView } from "@/api/collection-queries";
+import { createNidoQueryClient } from "@/api/query-client";
+import { stubElementSize } from "@/test/element-size";
+import { movesSoFar } from "@/test/move-labels";
+import { server } from "@/test/msw-server";
+import { pageIsAt } from "@/test/page-lookup";
+import { demoItem } from "../../../../.storybook/demo-items";
+import { StoryRouter, storyWorkspace } from "../../../../.storybook/story-router";
+import { WorkspaceContext } from "../workspace-context";
+import { CollectionTable } from "./CollectionTable";
+
+const STATUS: FieldDefinition = {
+  name: "Status",
+  type: "status",
+  choices: [
+    { name: "To do", group: "to-do", color: null },
+    { name: "In progress", group: "in-progress", color: "blue" },
+    { name: "Done", group: "done", color: "green" },
+  ],
+  show: null,
+};
+const AREA: FieldDefinition = {
+  name: "Area",
+  type: "single-choice",
+  choices: [
+    { name: "Home", group: null, color: "orange" },
+    { name: "Admin", group: null, color: "purple" },
+    { name: "Health", group: null, color: "pink" },
+  ],
+  show: null,
+};
+const TAGS: FieldDefinition = {
+  name: "Tags",
+  type: "multi-choice",
+  choices: [
+    { name: "errands", group: null, color: "brown" },
+    { name: "forms", group: null, color: "blue" },
+  ],
+  show: null,
+};
+
+/** The one item's value, which a save changes and the next read gives. */
+let value: FieldValue;
+let definition: FieldDefinition;
+/** The revision the next read of the page's fields gives. */
+let revision = "r1";
+/** The path and reading of each read of a page's fields. */
+let fieldReads: { path: string | null; seen: string | null }[] = [];
+
+const itemNow = (): CollectionItem & { cut: boolean } => ({
+  path: "tasks/renew-passport",
+  title: "Renew passport",
+  name: "renew-passport",
+  id: null,
+  representation: "page-container",
+  fields: [{ name: definition.name, definition, value }],
+  issues: [],
+  cut: false,
+});
+function runNow(): CollectionViewRun {
+  const view: CollectionViewRun["view"] = {
+    name: "All",
+    layout: "table",
+    filter: null,
+    sort: [],
+    group: null,
+    show: [definition.name],
+  };
+  return {
+    collection: { fields: [definition], views: [view], issues: [] },
+    views: [view],
+    view,
+    run: {
+      items: [itemNow()],
+      group: null,
+      needsGroupField: false,
+      dates: null,
+      needsDateField: false,
+    },
+    issues: [],
+  };
+}
+
+const SAVED = { status: "saved", text: "", revision: "r2", added: [] };
+
+/** Answers each value save, and keeps what it sent. */
+function answerValues(answer: object = SAVED, status = 200) {
+  const sent: unknown[] = [];
+  server.use(
+    http.post("*/v1/nests/:nestId/items/fields/value", async ({ request }) => {
+      const body: unknown = await request.json();
+      sent.push(body);
+      if (status === 200 && isRecord(body)) {
+        value = Array.isArray(body.value)
+          ? several(...body.value.map(String))
+          : body.value === null
+            ? { kind: "empty" }
+            : one(String(body.value));
+      }
+      return HttpResponse.json(answer, { status });
+    }),
+  );
+  return sent;
+}
+const answerChanges = () => {
+  const sent: unknown[] = [];
+  server.use(
+    http.post("*/v1/nests/:nestId/items/collection/change", async ({ request }) => {
+      sent.push(await request.json());
+      return HttpResponse.json({
+        status: "saved",
+        text: "",
+        revision: "r2",
+        issues: [],
+        view: null,
+        skipped: [],
+        blocks: null,
+      });
+    }),
+  );
+  return sent;
+};
+
+/** The table over its view as it's read, as on a Collection's page. */
+function LiveTable({ id }: { id: string | null }) {
+  const asked = { view: null, today: "2027-01-01" };
+  const { data } = useCollectionView(storyWorkspace.nest.id, "tasks", asked, { id });
+  return data ? (
+    <CollectionTable id={id} path="tasks" run={data} scrollRef={{ current: document.body }} />
+  ) : null;
+}
+
+function show(shown: FieldDefinition, now: FieldValue, id: string | null = null) {
+  definition = shown;
+  value = now;
+  server.use(
+    http.get("*/v1/nests/:nestId/items/fields", ({ request }) => {
+      const { searchParams } = new URL(request.url);
+      fieldReads.push({ path: searchParams.get("path"), seen: searchParams.get("seen") });
+      return HttpResponse.json({
+        revision,
+        fields: request.url.includes("renew-passport") ? itemNow().fields : [],
+        issues: [],
+        cut: false,
+      });
+    }),
+    http.get("*/v1/nests/:nestId/items/collection", () =>
+      HttpResponse.json(runNow(), movesSoFar()),
+    ),
+  );
+  render(
+    <QueryClientProvider client={createNidoQueryClient()}>
+      <StoryRouter address="/">
+        <WorkspaceContext value={storyWorkspace}>
+          <LiveTable id={id} />
+          <textarea aria-label="Page text" />
+          <Toaster />
+        </WorkspaceContext>
+      </StoryRouter>
+    </QueryClientProvider>,
+  );
+}
+
+let phone = false;
+beforeEach(() => {
+  phone = false;
+  fieldReads = [];
+  revision = "r1";
+  stubElementSize();
+  pageIsAt();
+  vi.spyOn(window, "matchMedia").mockImplementation((query) =>
+    Object.assign(new EventTarget(), {
+      matches: phone,
+      media: query,
+      onchange: null,
+      addListener: () => undefined,
+      removeListener: () => undefined,
+    }),
+  );
+});
+afterEach(() => {
+  vi.restoreAllMocks();
+});
+
+const one = (choice: string): FieldValue => ({ kind: "choice", choice });
+const several = (...choices: string[]): FieldValue => ({ kind: "choices", choices });
+
+async function openPicker(cell: string) {
+  await userEvent.click(await screen.findByRole("button", { name: cell }));
+  return screen.findByRole("dialog", { name: definition.name });
+}
+const optionsIn = (panel: HTMLElement) =>
+  within(panel)
+    .queryAllByRole("option")
+    .map((option) => option.textContent);
+
+describe("A choice cell", () => {
+  it("opens the picker with the picked choice ticked, and saves another, closing it", async () => {
+    const sent = answerValues();
+    show(AREA, one("Admin"));
+    const panel = await openPicker("Area: Admin");
+    expect(within(panel).getByRole("combobox")).toHaveFocus();
+    expect(within(panel).getByRole("option", { selected: true })).toHaveTextContent("Admin");
+    await userEvent.click(within(panel).getByRole("option", { name: "Health" }));
+    expect(screen.queryByRole("dialog")).toBeNull();
+    // Shown at once, with focus back on the cell.
+    expect(screen.getByRole("button", { name: "Area: Health" })).toHaveFocus();
+    const at = { path: "tasks/renew-passport", seen: "demo.0" };
+    await waitFor(() =>
+      expect(sent).toEqual([{ ...at, revision: "r1", name: "Area", value: "Health" }]),
+    );
+    expect(fieldReads).toEqual([at]);
+  });
+
+  it.each(["the ticked choice", "its ×"])("clears the value with %s", async (how) => {
+    const sent = answerValues();
+    show(AREA, one("Admin"));
+    const panel = await openPicker("Area: Admin");
+    await userEvent.click(
+      how === "its ×"
+        ? within(panel).getByRole("button", { name: "Deselect Admin" })
+        : within(panel).getByRole("option", { name: "Admin" }),
+    );
+    await waitFor(() => expect(sent).toMatchObject([{ name: "Area", value: null }]));
+    expect(screen.queryByRole("dialog")).toBeNull();
+  });
+
+  it("stays open for several choices, and saves each tick with the ones before", async () => {
+    const sent = answerValues();
+    show(TAGS, several("forms"));
+    const panel = await openPicker("Tags: forms");
+    await userEvent.click(within(panel).getByRole("option", { name: "errands" }));
+    await userEvent.click(within(panel).getByRole("option", { name: "forms" }));
+    expect(panel).toBeInTheDocument();
+    expect(within(panel).getByRole("option", { selected: true })).toHaveTextContent("errands");
+    await waitFor(() =>
+      expect(sent).toMatchObject([{ value: ["forms", "errands"] }, { value: ["errands"] }]),
+    );
+    expect(
+      await screen.findByRole("button", { name: "Tags: errands", hidden: true }),
+    ).toBeInTheDocument();
+    expect(screen.queryByText(/wasn't saved/u)).toBeNull();
+  });
+
+  it("keeps a list's other choices when it has an empty item", async () => {
+    const sent = answerValues();
+    show(TAGS, { kind: "written", written: ["travel", null, "", "summer"] });
+    const panel = await openPicker('Tags: ["travel",null,"","summer"]');
+    expect(within(panel).getByRole("button", { name: "Deselect travel" })).toBeVisible();
+    await userEvent.click(within(panel).getByRole("option", { name: "forms" }));
+    await waitFor(() => expect(sent).toMatchObject([{ value: ["travel", "summer", "forms"] }]));
+  });
+
+  it.each([
+    ["a number", ["travel", 7, null]],
+    ["a list", ["travel", ["summer"]]],
+    ["a value that isn't a list", { trip: "travel" }],
+  ])("is read-only when picking would lose %s", async (_, written) => {
+    show(TAGS, { kind: "written", written });
+    expect(await screen.findByText(JSON.stringify(written))).toBeVisible();
+    expect(screen.queryByRole("button", { name: /^Tags: / })).toBeNull();
+  });
+
+  it("closes with a second click, and keeps the focus", async () => {
+    show(AREA, one("Admin"));
+    await openPicker("Area: Admin");
+    const cell = screen.getByRole("button", { name: "Area: Admin" });
+    await userEvent.click(cell);
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    expect(cell).toHaveFocus();
+    await userEvent.click(cell);
+    expect(await screen.findByRole("combobox")).toHaveFocus();
+  });
+
+  it("picks once while Enter is held", async () => {
+    const sent = answerValues();
+    show(AREA, one("Admin"));
+    const cell = await screen.findByRole("button", { name: "Area: Admin" });
+    cell.focus();
+    // The press that opens it, then its repeats in the picker's field.
+    await userEvent.keyboard("{Enter>}");
+    const field = await screen.findByRole("combobox");
+    await waitFor(() => expect(field).toHaveFocus());
+    for (let repeats = 0; repeats < 3; repeats += 1) {
+      fireEvent.keyDown(field, { key: "Enter", repeat: true });
+    }
+    expect(field).toBeInTheDocument();
+    expect(sent).toEqual([]);
+
+    // A press that picks closes it, and its repeats on the cell don't open it again.
+    await userEvent.keyboard("he{Enter>4/}");
+    expect(screen.queryByRole("dialog")).toBeNull();
+    await waitFor(() => expect(sent).toMatchObject([{ value: "Health" }]));
+  });
+
+  it("removes the last choice with Backspace, once nothing is typed", async () => {
+    const sent = answerValues();
+    show(TAGS, several("forms", "errands"));
+    const panel = await openPicker("Tags: forms, errands");
+    // Held, it clears what's typed and stops there.
+    await userEvent.keyboard("fo{Backspace>4/}");
+    expect(within(panel).getByRole("combobox")).toHaveValue("");
+    expect(sent).toEqual([]);
+    await userEvent.keyboard("{Backspace}");
+    await waitFor(() => expect(sent).toMatchObject([{ value: ["forms"] }]));
+    expect(panel).toBeInTheDocument();
+  });
+
+  it("saves a second tick made while the first is still saving", async () => {
+    const sent = answerValues();
+    let letGo = () => {};
+    const held = new Promise<void>((resolve) => {
+      letGo = resolve;
+    });
+    server.use(http.post("*/v1/nests/:nestId/items/fields/value", () => held, { once: true }));
+    show(TAGS, several("forms"));
+    const panel = await openPicker("Tags: forms");
+    await userEvent.click(within(panel).getByRole("option", { name: "errands" }));
+    await userEvent.click(within(panel).getByRole("option", { name: "forms" }));
+    letGo();
+    await waitFor(() =>
+      expect(sent).toMatchObject([{ value: ["forms", "errands"] }, { value: ["errands"] }]),
+    );
+    expect(screen.queryByText(/changed elsewhere/u)).toBeNull();
+  });
+
+  it("finds a choice by typing, and Enter takes the first", async () => {
+    const sent = answerValues();
+    show(AREA, one("Admin"));
+    const panel = await openPicker("Area: Admin");
+    await userEvent.keyboard("he");
+    expect(optionsIn(panel)).toEqual(["Health", "Addhe"]);
+    await userEvent.keyboard("{Enter}");
+    await waitFor(() => expect(sent).toMatchObject([{ value: "Health" }]));
+  });
+
+  it("adds a name that isn't there", async () => {
+    const sent = answerValues();
+    show(STATUS, one("To do"));
+    const panel = await openPicker("Status: To do");
+    await userEvent.keyboard("Someday");
+    expect(optionsIn(panel)).toEqual(["AddSomeday"]);
+    expect(within(panel).getByText("New statuses go in To do.")).toBeVisible();
+    await userEvent.keyboard("{Enter}");
+    await waitFor(() => expect(sent).toMatchObject([{ value: "Someday" }]));
+  });
+
+  it("moves between choices with the arrow keys", async () => {
+    const sent = answerValues();
+    show(AREA, one("Admin"));
+    await openPicker("Area: Admin");
+    await userEvent.keyboard("{ArrowUp}{Enter}");
+    await waitFor(() => expect(sent).toMatchObject([{ value: "Home" }]));
+  });
+
+  it("offers to add a value written in another app, and saves it again to do so", async () => {
+    const sent = answerValues();
+    show(STATUS, one("Waiting"));
+    const panel = await openPicker("Status: Waiting");
+    await userEvent.click(
+      within(panel).getByRole("option", { name: "Add Waiting to the choices" }),
+    );
+    await waitFor(() => expect(sent).toMatchObject([{ value: "Waiting" }]));
+  });
+
+  it("says when a property has no choices yet", async () => {
+    show({ ...TAGS, choices: [] }, { kind: "empty" });
+    const panel = await openPicker("Tags: Empty");
+    expect(within(panel).getByText("No choices yet. Type a name to add a choice.")).toBeVisible();
+  });
+
+  it("closes with Escape, saving nothing", async () => {
+    const sent = answerValues();
+    show(AREA, one("Admin"));
+    await openPicker("Area: Admin");
+    await userEvent.keyboard("he{Escape}");
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(screen.getByRole("button", { name: "Area: Admin" })).toHaveFocus();
+    expect(sent).toEqual([]);
+  });
+
+  it("puts the value back and says why when a save is refused", async () => {
+    answerValues({ status: "read-only", paths: ["tasks/renew-passport/page.md"] }, 403);
+    show(AREA, one("Admin"));
+    const panel = await openPicker("Area: Admin");
+    await userEvent.click(within(panel).getByRole("option", { name: "Home" }));
+    expect(await screen.findByText("This page is read-only.")).toBeVisible();
+    expect(screen.getByRole("button", { name: "Area: Admin" })).toBeVisible();
+  });
+
+  it("changes a choice's color in the Collection, keeping the other choices", async () => {
+    const sent = answerChanges();
+    show(AREA, one("Admin"));
+    const panel = await openPicker("Area: Admin");
+    await userEvent.click(within(panel).getByRole("button", { name: "Change Home" }));
+    const menu = await screen.findByRole("dialog", { name: "Home" });
+    expect(within(menu).getByRole("button", { pressed: true })).toHaveTextContent("Orange");
+    await userEvent.click(within(menu).getByRole("button", { name: "Red" }));
+    await waitFor(() =>
+      expect(sent).toEqual([
+        {
+          path: "tasks",
+          seen: "demo.0",
+          revision: "r1",
+          change: {
+            kind: "field",
+            change: {
+              kind: "choices",
+              name: "Area",
+              choices: [{ ...AREA.choices[0], color: "red" }, ...AREA.choices.slice(1)],
+            },
+          },
+        },
+      ]),
+    );
+    // The picker is still there behind it.
+    expect(panel).toBeInTheDocument();
+  });
+
+  it.each(["the picker", "a choice's menu"])(
+    "leaves the focus in a text clicked while %s is open",
+    async (opened) => {
+      const sent = answerValues();
+      show(AREA, one("Admin"));
+      const panel = await openPicker("Area: Admin");
+      if (opened !== "the picker") {
+        await userEvent.click(within(panel).getByRole("button", { name: "Change Home" }));
+        await screen.findByRole("dialog", { name: "Home" });
+      }
+      const text = screen.getByRole("textbox", { name: "Page text" });
+      await userEvent.click(text);
+      await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+      await userEvent.keyboard("hello world");
+      expect(text).toHaveValue("hello world");
+      expect(screen.queryByRole("dialog")).toBeNull();
+      expect(sent).toEqual([]);
+    },
+  );
+
+  it("keeps only the choice clicked when a status lists several, and clears an only one", async () => {
+    const sent = answerValues();
+    show(STATUS, { kind: "written", written: ["To do", "Done"] });
+    let panel = await openPicker('Status: ["To do","Done"]');
+    await userEvent.click(within(panel).getByRole("option", { name: "Done" }));
+    await waitFor(() => expect(sent).toMatchObject([{ value: "Done" }]));
+    panel = await openPicker("Status: Done");
+    await userEvent.click(within(panel).getByRole("option", { name: "Done" }));
+    await waitFor(() => expect(sent).toMatchObject([{ value: "Done" }, { value: null }]));
+  });
+
+  it("goes back to the search field when Escape or its button closes a choice's menu", async () => {
+    show(AREA, one("Admin"));
+    const panel = await openPicker("Area: Admin");
+    await userEvent.click(within(panel).getByRole("button", { name: "Change Home" }));
+    await screen.findByRole("dialog", { name: "Home" });
+    await userEvent.keyboard("{Escape}");
+    await waitFor(() => expect(screen.queryByRole("dialog", { name: "Home" })).toBeNull());
+    expect(panel).toBeInTheDocument();
+    expect(within(panel).getByRole("combobox")).toHaveFocus();
+    await userEvent.click(within(panel).getByRole("button", { name: "Change Home" }));
+    await screen.findByRole("dialog", { name: "Home" });
+    await userEvent.click(within(panel).getByRole("button", { name: "Change Home" }));
+    await waitFor(() => expect(screen.queryByRole("dialog", { name: "Home" })).toBeNull());
+    expect(within(panel).getByRole("combobox")).toHaveFocus();
+    await userEvent.keyboard("he");
+    expect(optionsIn(panel)).toEqual(["Health", "Addhe"]);
+  });
+
+  it("changes a choice again from a fresh read when the file changed in between", async () => {
+    show(AREA, one("Admin"));
+    const panel = await openPicker("Area: Admin");
+    const sent = answerChanges();
+    server.use(
+      http.post(
+        "*/v1/nests/:nestId/items/collection/change",
+        async ({ request }) => {
+          sent.push(await request.json());
+          // Another app added a choice after the read.
+          revision = "r2";
+          definition = {
+            ...AREA,
+            choices: [...AREA.choices, { name: "Garden", group: null, color: null }],
+          };
+          return HttpResponse.json({ status: "send-start-text" }, { status: 409 });
+        },
+        { once: true },
+      ),
+    );
+    await userEvent.click(within(panel).getByRole("button", { name: "Change Home" }));
+    const menu = await screen.findByRole("dialog", { name: "Home" });
+    await userEvent.click(within(menu).getByRole("button", { name: "Red" }));
+    await waitFor(() =>
+      expect(sent).toMatchObject([
+        { revision: "r1", change: { change: { choices: [{ color: "red" }, {}, {}] } } },
+        {
+          revision: "r2",
+          change: { change: { choices: [{ color: "red" }, {}, {}, { name: "Garden" }] } },
+        },
+      ]),
+    );
+    expect(screen.queryByText(/weren't saved/u)).toBeNull();
+  });
+
+  it("changes a choice where the Collection is now, when it moved since its view was read", async () => {
+    const sent = answerChanges();
+    show(AREA, one("Admin"));
+    const panel = await openPicker("Area: Admin");
+    const asked = pageIsAt("errands");
+    await userEvent.click(within(panel).getByRole("button", { name: "Change Home" }));
+    const menu = await screen.findByRole("dialog", { name: "Home" });
+    await userEvent.click(within(menu).getByRole("button", { name: "Red" }));
+    await waitFor(() => expect(sent).toMatchObject([{ path: "errands", seen: "demo.0" }]));
+    expect(asked).toEqual([{ path: "tasks", seen: "demo.0" }]);
+    expect(fieldReads).toEqual([{ path: "errands", seen: "demo.0" }]);
+  });
+
+  it("finds a Collection with an ID by it, so another at its old path isn't changed", async () => {
+    const sent = answerChanges();
+    server.use(
+      http.get("*/v1/items/tasks-id", () =>
+        HttpResponse.json(
+          {
+            nestId: storyWorkspace.nest.id,
+            summary: { ...demoItem("resources/samples"), id: "tasks-id", path: "errands" },
+            ancestorPaths: [],
+          },
+          movesSoFar(),
+        ),
+      ),
+    );
+    show(AREA, one("Admin"), "tasks-id");
+    const panel = await openPicker("Area: Admin");
+    await userEvent.click(within(panel).getByRole("button", { name: "Change Home" }));
+    const menu = await screen.findByRole("dialog", { name: "Home" });
+    await userEvent.click(within(menu).getByRole("button", { name: "Red" }));
+    await waitFor(() => expect(sent).toMatchObject([{ path: "errands" }]));
+  });
+
+  it("moves a status to another group", async () => {
+    const sent = answerChanges();
+    show(STATUS, one("To do"));
+    const panel = await openPicker("Status: To do");
+    await userEvent.click(within(panel).getByRole("button", { name: "Change In progress" }));
+    const menu = await screen.findByRole("dialog", { name: "In progress" });
+    await userEvent.click(
+      within(within(menu).getByRole("group", { name: "Group" })).getByRole("button", {
+        name: "Done",
+      }),
+    );
+    await waitFor(() =>
+      expect(sent).toMatchObject([
+        { change: { change: { choices: [{}, { name: "In progress", group: "done" }, {}] } } },
+      ]),
+    );
+  });
+
+  it("opens a choice's menu in the same panel on a phone, and goes back", async () => {
+    phone = true;
+    show(AREA, one("Admin"));
+    const panel = await openPicker("Area: Admin");
+    expect(within(panel).getByRole("combobox")).toHaveFocus();
+    await userEvent.keyboard("ho");
+    await userEvent.click(within(panel).getByRole("button", { name: "Change Home" }));
+    expect(within(panel).queryByRole("listbox")).toBeNull();
+    expect(within(panel).getByRole("group", { name: "Color" })).toBeVisible();
+    await userEvent.click(within(panel).getByRole("button", { name: /^Back to Area/u }));
+    expect(within(panel).getByRole("listbox")).toBeVisible();
+    // What was typed is still there.
+    expect(within(panel).getByRole("combobox")).toHaveValue("ho");
+    expect(optionsIn(panel)).toEqual(["Home", "Addho"]);
+  });
+});

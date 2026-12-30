@@ -1,5 +1,5 @@
 import { Fragment, type Node as ProseMirrorNode, type ResolvedPos, Slice } from "@tiptap/pm/model";
-import { closeHistory } from "@tiptap/pm/history";
+import { closeHistory, isHistoryTransaction } from "@tiptap/pm/history";
 import { newlineInCode } from "@tiptap/pm/commands";
 import { liftListItem, sinkListItem } from "@tiptap/pm/schema-list";
 import {
@@ -11,13 +11,13 @@ import {
   type EditorState,
   type Transaction,
 } from "@tiptap/pm/state";
-import { ReplaceAroundStep, ReplaceStep, type Step } from "@tiptap/pm/transform";
+import { Mapping, ReplaceAroundStep, ReplaceStep, type Step } from "@tiptap/pm/transform";
 import { addRowAfter, CellSelection, TableMap } from "@tiptap/pm/tables";
 import type { EditorView } from "@tiptap/pm/view";
 import { Extension } from "@tiptap/react";
 import { WHOLE_BLOCKS } from "./block-actions";
 import { turnIntoBlocks } from "./callout-kinds";
-import { boxedListsAsTasks, joinTouchingLists } from "./list-joins";
+import { joinTouchingLists, liftFirstIds } from "./list-joins";
 import { LIST_TYPES, LOCKED_TYPES } from "./page-schema";
 import { markdownSlice, pastable, pastedCells, pasteParser } from "./paste-blocks";
 import { around, cursorIn, tabInLastCell } from "./table-rows";
@@ -39,8 +39,7 @@ import { isSentAsRead } from "./tiptap-to-page-blocks";
  * and the block beside it; the arrow keys always leave it. In a list, Tab and Shift+Tab indent and
  * outdent the item, and Backspace in an empty paragraph right below a list inside an item removes
  * it, as at the top level. Two lists with the same marker that end up touching are joined in the
- * same step, and a mixed list that loses its last plain item is a to-do list again
- * (`list-joins.ts`).
+ * same step (`list-joins.ts`).
  *
  * The editor kit's Markdown typing is off on the editor, for the Page's own
  * (`markdown-typing.ts`); its formatting and block keys are off here. A paste keeps what a Page
@@ -221,7 +220,7 @@ export function deleteWidened(state: EditorState, dispatch: Dispatch): boolean {
 }
 
 /** Blocks whose first or last block is the one right below or above them on screen. */
-const OPEN = new Set([...LIST_TYPES, "listItem", "taskItem"]);
+const OPEN = new Set([...LIST_TYPES, "listItem"]);
 
 /**
  * The block a Backspace at the start of the block right below it, or a Delete at the end of the
@@ -271,8 +270,7 @@ export function selectBeside(
 /** Code, and a block shown as its source, typed in as code. */
 const isCode = (node: ProseMirrorNode) => node.type.spec.code === true;
 
-const isListItemNode = (node: ProseMirrorNode) =>
-  node.type.name === "listItem" || node.type.name === "taskItem";
+const isListItemNode = (node: ProseMirrorNode) => node.type.name === "listItem";
 
 /**
  * Backspace at the start of a block, or Delete at its end, with code on one side: text never moves
@@ -541,7 +539,7 @@ function itemAround(state: EditorState): ProseMirrorNode | null {
   const { $from } = state.selection;
   for (let depth = $from.depth; depth > 0; depth--) {
     const node = $from.node(depth);
-    if (node.type.name === "listItem" || node.type.name === "taskItem") return node;
+    if (isListItemNode(node)) return node;
     if (node.type.name === "table" || closed(node)) return null;
   }
   return null;
@@ -631,9 +629,6 @@ const KIT_KEYS = [
   "Mod-Alt-c",
   "Mod-Alt-C",
 ];
-
-/** A cursor: which of the document's texts it's in, and how far it is from that text's end. */
-type CursorInText = { index: number; fromEnd: number };
 
 /** Text as one line: each run of line breaks, with the spaces around it, becomes one space. */
 const oneLine = (text: string) => text.replace(/[^\S\r\n]*[\r\n]+\s*/gu, " ");
@@ -793,45 +788,6 @@ function dropInCell(view: EditorView, slice: Slice, moved: boolean, at: number):
   view.dispatch(transaction.setMeta("uiEvent", "drop"));
 }
 
-/**
- * Where the cursor is in `state`, kept as the place of its text among the document's and its
- * distance from that text's end. Joining two lists, or showing a to-do's box as text, keeps every
- * text and changes only its start, so the cursor stays after the same letters. Null for a
- * selection that isn't a cursor in text.
- */
-function cursorInText(state: EditorState): CursorInText | null {
-  const { selection } = state;
-  if (!(selection instanceof TextSelection) || !selection.empty) return null;
-  const head = selection.head;
-  let index = 0;
-  let found: CursorInText | null = null;
-  state.doc.descendants((node, position) => {
-    if (found !== null) return false;
-    if (!node.isTextblock) return true;
-    const end = position + node.nodeSize - 1;
-    if (head > position && head <= end) found = { index, fromEnd: end - head };
-    index++;
-    return false;
-  });
-  return found;
-}
-
-/** Puts the cursor back in `transaction`'s document at `cursor`. */
-function putCursor(transaction: Transaction, cursor: CursorInText) {
-  let index = 0;
-  let head: number | null = null;
-  transaction.doc.descendants((node, position) => {
-    if (head !== null) return false;
-    if (!node.isTextblock) return true;
-    if (index === cursor.index) {
-      head = Math.max(position + 1, position + node.nodeSize - 1 - cursor.fromEnd);
-    }
-    index++;
-    return false;
-  });
-  if (head !== null) transaction.setSelection(TextSelection.create(transaction.doc, head));
-}
-
 export const PageTyping = Extension.create({
   name: "nidoPageTyping",
   // Before the kit's own keys, so its formatting keys never run.
@@ -897,23 +853,26 @@ export const PageTyping = Extension.create({
           transaction.getMeta(FROM_CORE) === true ||
           transaction.getMeta(WHOLE_BLOCKS) === true ||
           allowedSteps(transaction),
-        // In the same undo step as the change that made them touch.
+        // In the same undo step as the change itself.
         appendTransaction: (transactions, before, after) => {
           const typed = transactions.some(
-            (transaction) => transaction.docChanged && transaction.getMeta(FROM_CORE) !== true,
+            (transaction) =>
+              transaction.docChanged &&
+              transaction.getMeta(FROM_CORE) !== true &&
+              // Undo and redo put back what was there.
+              !isHistoryTransaction(transaction),
           );
           const from = typed ? before.doc.content.findDiffStart(after.doc.content) : null;
           if (from === null) return null;
           const end = before.doc.content.findDiffEnd(after.doc.content);
           const joining = after.tr;
           const to = Math.max(from, end?.b ?? from);
-          joinTouchingLists(joining, from, to);
-          boxedListsAsTasks(joining, joining.mapping.map(from, -1), joining.mapping.map(to));
-          if (!joining.docChanged) return null;
-          // Read from `after`, which the joins leave as it was: only when something joined.
-          const cursor = cursorInText(after);
-          if (cursor !== null) putCursor(joining, cursor);
-          return joining;
+          joinTouchingLists(joining, from, to, before.doc);
+          const mapping = new Mapping();
+          for (const change of [...transactions, joining]) mapping.appendMapping(change.mapping);
+          const [start, stop] = [joining.mapping.map(from, -1), joining.mapping.map(to)];
+          liftFirstIds(joining, start, stop, before.doc, mapping);
+          return joining.docChanged ? joining : null;
         },
         props: {
           handleTextInput: (view, from, to, text, typed) => {

@@ -99,7 +99,7 @@ export type ItemActionId = keyof typeof ITEM_ACTIONS;
  * then the Page bar's buttons, which head the menu only where the bar doesn't show them.
  */
 export const ITEM_ACTION_GROUPS = [
-  ["new-page", "new-folder", "new-file", "new-project"],
+  ["new-page", "new-collection", "new-folder", "new-file", "new-project"],
   ["favorite", "share", "copy-link", "copy-path", "copy-full-path"],
   ["copy-contents", "copy-plain-text"],
   ["rename", "move", "download", "upload-files", "upload-folder"],

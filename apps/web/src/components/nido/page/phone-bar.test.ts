@@ -68,6 +68,10 @@ function editorWith(inline: PageInline[]): Editor {
     list("ol", true, item("n1", "Numbered item")),
     list("tl", false, item("t1", "To-do item", false)),
     {
+      ...list("ml", false, item("m1", "Bullet beside a to-do")),
+      children: [item("m1", "Bullet beside a to-do"), item("m2", "To-do beside a bullet", true)],
+    },
+    {
       ...block("q", { type: "quote" }),
       children: [block("qp", { type: "paragraph", inline: [text("Quoted words")] })],
     },
@@ -178,6 +182,8 @@ describe("phoneBarAt", () => {
       ["Bulleted item", "bulletedList"],
       ["Numbered item", "numberedList"],
       ["To-do item", "toDo"],
+      ["Bullet beside a to-do", "bulletedList"],
+      ["To-do beside a bullet", "toDo"],
       ["Quoted words", "quote"],
       ["let a", "codeBlock"],
       ["Callout body", "text"],

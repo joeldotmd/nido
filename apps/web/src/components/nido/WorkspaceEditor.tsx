@@ -2,6 +2,7 @@ import type { ItemSummary, ItemMode } from "@nido/core/content-contract";
 import type { RefObject } from "react";
 import type { KnownItem } from "./known-item";
 import type { LayoutMode } from "./workspace-types";
+import { CollectionMode } from "./collection/CollectionMode";
 import { ContentsMode } from "./ContentsMode";
 import { PageMode } from "./PageMode";
 import { PreviewMode } from "./preview/PreviewMode";
@@ -47,6 +48,11 @@ export function WorkspaceEditor({
         scrollRef={scrollRef}
         onShowDetails={onShowDetails}
       />
+    );
+  }
+  if (mode === "collection") {
+    return (
+      <CollectionMode item={item} known={known} scrollRef={scrollRef} onModeChange={onModeChange} />
     );
   }
   if (mode === "preview") {
