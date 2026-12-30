@@ -11,5 +11,6 @@ export { listAction } from "./list-action.js";
 export { findAction, pagesAction, projectsAction } from "./nest-actions.js";
 export { readAction, type ReadAnswer } from "./read-action.js";
 export { rootsAction } from "./roots-action.js";
+export { searchAction } from "./search-action.js";
 export { searchTextAction, TextQueryError, type TextSearchAnswer } from "./search-text-action.js";
 export { treeAction } from "./tree-action.js";

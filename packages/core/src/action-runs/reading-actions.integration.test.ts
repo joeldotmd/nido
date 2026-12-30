@@ -17,6 +17,7 @@ import { inspectAction } from "./inspect-action.js";
 import { listAction } from "./list-action.js";
 import { findAction, pagesAction, projectsAction } from "./nest-actions.js";
 import { readAction } from "./read-action.js";
+import { searchAction } from "./search-action.js";
 import { searchTextAction, TextQueryError } from "./search-text-action.js";
 import { treeAction } from "./tree-action.js";
 
@@ -343,4 +344,12 @@ describe("find files", () => {
     );
     expect(await canceled).toEqual({ files: [], unreadableFolders: 0, cutBy: "signal" });
   });
+});
+
+test("search returns a page with its snippet and rejects blank queries", async () => {
+  await withFiles({ "beans/page.md": "---\ntitle: Beans\n---\nPlant in May.\n" });
+  const { items } = await answer(searchAction, { query: "beans" });
+  expect(items[0]).toMatchObject({ path: "files/beans", title: "Beans", snippet: "Plant in May." });
+  const empty = runAction(searchAction, { query: " " }, context);
+  expect(await empty.catch((error: unknown) => error)).toMatchObject({ problem: "empty" });
 });

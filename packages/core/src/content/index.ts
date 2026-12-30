@@ -114,6 +114,7 @@ export {
   type ItemTextSearchOptions,
 } from "./item-text-search.js";
 export type { FoundLine, MatchRange } from "./matching-lines.js";
+export { compareRanked, type Rank, type RankedItem, type RankedSearch } from "./ranked-search.js";
 export {
   searchText,
   type FoundFile,
