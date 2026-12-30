@@ -1,3 +1,4 @@
+import { resolve } from "node:path";
 import { z } from "zod";
 import type { ChangeSender } from "../content/change-sender.js";
 import { ifNameTaken, type DuplicateNames } from "../content/duplicate-names.js";
@@ -69,6 +70,17 @@ export type TrashContext = NestActionContext & {
   typedPath?: string;
 };
 
+/**
+ * Core shows the path it receives when it refuses to change anything in `.nido` or `.git`.
+ * Pass the full path when the client supplies the path the user typed.
+ */
+export function pathForCore(
+  { nestRoot, typedPath }: Pick<TrashContext, "nestRoot" | "typedPath">,
+  path: string,
+): string {
+  return typedPath === undefined ? path : resolve(nestRoot, path);
+}
+
 export const trashAddAction = defineWritingAction(
   actionFacts("trash add"),
   {
@@ -77,7 +89,8 @@ export const trashAddAction = defineWritingAction(
   },
   async ({ path }, context: TrashContext & WritingContext<TrashEntry>) => {
     const { nestRoot, authority, sender, typedPath } = context;
-    return moveToTrash(nestRoot, currentPath(context, path), { authority, sender, typedPath });
+    const item = pathForCore(context, currentPath(context, path));
+    return moveToTrash(nestRoot, item, { authority, sender, typedPath });
   },
   ({ path }, context) => [currentPath(context, path)],
 );

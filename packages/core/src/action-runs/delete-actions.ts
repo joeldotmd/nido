@@ -8,7 +8,7 @@ import {
 import type { NestActionContext } from "./context.js";
 import { actionFacts, defineAction } from "./define-action.js";
 import { ItemSummarySchema } from "./item-schemas.js";
-import type { TrashContext } from "./trash-actions.js";
+import { pathForCore, type TrashContext } from "./trash-actions.js";
 
 const DeletePreviewSchema = z.strictObject({
   /** A trashed item's original path is null if its record is damaged. */
@@ -53,6 +53,6 @@ export const deletePreviewAction = defineAction(
     if (trashedPath !== undefined) {
       return describeTrashedDeleteAt(nestRoot, trashedPath, { typedPath });
     }
-    return describeDelete(nestRoot, path, { typedPath });
+    return describeDelete(nestRoot, pathForCore({ nestRoot, typedPath }, path), { typedPath });
   },
 );
