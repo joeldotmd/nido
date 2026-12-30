@@ -31,6 +31,7 @@ import type {
   AgentMode,
   AgentModel,
   AgentOptionsAnswer,
+  FavoritesAnswer,
   RecentChoice,
 } from "./options";
 import type { ThreadHead, ThreadState, WaitingMessage } from "./thread";
@@ -464,6 +465,10 @@ export function isAgentOptionsAnswer(value: unknown): value is AgentOptionsAnswe
     isArrayOf(value.modes, isAgentMode) &&
     isArrayOf(value.recent, isRecentChoice)
   );
+}
+
+export function isFavoritesAnswer(value: unknown): value is FavoritesAnswer {
+  return isRecord(value) && isArrayOf(value.favorites, isRecentChoice);
 }
 
 export function isAgentInstallAnswer(value: unknown): value is AgentInstallAnswer {

@@ -30,6 +30,7 @@ import {
 } from "@nido/chats/screens";
 import { useCallback, useEffect, useRef, type RefObject } from "react";
 import { useAgentInstallActions, useInstallProgress } from "@/api/agent-installs";
+import { useFavorites } from "@/api/chat-favorites";
 import { useApiConnection } from "@/api/api-connection";
 import { installableAgents, isChatsNotRunning, useChatAgents } from "@/api/chats-queries";
 import { WithoutTab } from "@/routes/WithoutTab";
@@ -130,6 +131,7 @@ export function ChatPage({ chatId }: { chatId: string }) {
   const request = timeline?.requests[0] ?? null;
   const progress = useInstallProgress();
   const installs = useAgentInstallActions();
+  const favorites = useFavorites();
   // The chat's agent, when its adapter is missing or being installed: its install row shows above
   // the box. Keep Send disabled and Retry hidden until installation finishes.
   const missing =
@@ -300,6 +302,7 @@ export function ChatPage({ chatId }: { chatId: string }) {
                           choice={choice}
                           optionsOf={(id) => (id === agent ? options : null)}
                           progress={progress}
+                          {...favorites}
                           onChange={choose}
                           onInstall={installs.install}
                           onCancel={installs.cancel}

@@ -77,6 +77,11 @@ function AgentTile({
   );
 }
 
+/** Agent tiles and the Favorites button share these classes. */
+const tile =
+  "focus-visible:ring-ring/50 rounded-choice-card shrink-0 outline-none focus-visible:ring-3";
+const selectedTile = "border-primary bg-primary/10 ring-primary/25 ring-3";
+
 /**
  * An agent's logo on its tile, as a button named by the agent and described as installed or not;
  * its name shows when it's pointed at or has the keyboard. `dimmed` dims the tile, as the agent
@@ -103,15 +108,12 @@ export function AgentLogo({
           aria-describedby={describedBy}
           aria-pressed={selected}
           onClick={onSelect}
-          className="focus-visible:ring-ring/50 rounded-choice-card shrink-0 outline-none focus-visible:ring-3"
+          className={tile}
         >
           <AgentTile
             agent={agent}
             dimmed={dimmed}
-            className={cn(
-              "size-14",
-              selected && "border-primary bg-primary/10 ring-primary/25 ring-3",
-            )}
+            className={cn("size-14", selected && selectedTile)}
             iconClassName="size-7"
           />
           <span id={describedBy} hidden>
@@ -120,6 +122,30 @@ export function AgentLogo({
         </button>
       </TooltipTrigger>
       <TooltipContent>{agent.name}</TooltipContent>
+    </Tooltip>
+  );
+}
+
+/** The first button in the agent row gets focus when the menu opens. */
+export function FavoritesButton({ selected, onSelect }: { selected: boolean; onSelect(): void }) {
+  return (
+    <Tooltip>
+      <TooltipTrigger asChild>
+        <button
+          type="button"
+          aria-label="Favorites"
+          aria-pressed={selected}
+          onClick={onSelect}
+          className={cn(
+            tile,
+            "flex size-14 items-center justify-center border",
+            selected ? selectedTile : "hover:bg-accent border-transparent",
+          )}
+        >
+          <UiIcon icon="ui.action.favorite" size={24} />
+        </button>
+      </TooltipTrigger>
+      <TooltipContent>Favorites</TooltipContent>
     </Tooltip>
   );
 }
