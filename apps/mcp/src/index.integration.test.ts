@@ -105,8 +105,7 @@ test("returns the same results for two MCP versions and exits when stdin closes"
     call("read_file", { path: join(shop, "missing.ts"), endLine: 0 }),
   ];
   const readOnly = expect.objectContaining({ readOnlyHint: true });
-  const older = await ask(false, requests);
-  const newest = await ask(true, requests);
+  const [older, newest] = await Promise.all([ask(false, requests), ask(true, requests)]);
   for (const { code, answers } of [older, newest]) {
     expect(code).toBe(0);
     const [connected, tools, skills, roots, image, missing, invalid] = answers;
