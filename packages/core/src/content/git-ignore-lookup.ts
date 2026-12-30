@@ -1,23 +1,40 @@
 import { join } from "node:path";
 import { isPermissionError } from "../filesystem/file-errors.js";
-import { gitRelativePath, isGitIgnored, type GitRepositoryService } from "./git-repository.js";
+import {
+  gitRelativePath,
+  isGitIgnored,
+  nearestGitMarker,
+  type GitRepositoryService,
+} from "./git-repository.js";
 
 /**
- * Tells whether a Nest-relative path is Git-ignored by the repository it's in: the one Git finds
- * from the innermost of `repositories` (Nest-relative folders with a `.git`) that holds it, else
- * the one around the Nest. A `.git` Git doesn't take for a repository, such as an empty one, has
- * no rules of its own. Asks Git once per repository, and only for repositories a path is asked about.
+ * Checks whether Git ignores a Nest-relative path. Each entry in `repositories` is a folder
+ * relative to the Nest that contains a `.git`. Git looks for a repository from the innermost
+ * such folder containing the path, or from the Nest root if none contains it. An empty or
+ * unrecognized `.git` has no rules of its own.
+ *
+ * Requests ignored paths once per repository, only when a lookup needs them. If no repository
+ * surrounds the Nest, `hasGitignore` checks for a `.gitignore` outside the listed repositories.
+ * Only then do we ask Git to apply the Nest's ignore rules.
  */
 export function gitIgnoreLookup(
   nestRoot: string,
   repositories: string[],
   git: GitRepositoryService,
+  hasGitignore: () => boolean,
 ): (path: string) => Promise<boolean> {
   const canonicalRoot = git.canonicalPath(nestRoot);
   let outer: Promise<string | null> | undefined;
   const found = new Map<string, Promise<string | null>>();
   const snapshots = new Map<string, Promise<Set<string>>>();
+  let ownRules: Promise<Set<string>> | undefined;
   const innermostFirst = [...repositories].sort((a, b) => b.length - a.length);
+
+  const readOwnRules = async (root: string): Promise<Set<string>> => {
+    // If Git rejected a repository in or above the Nest, we can't tell which files it tracks.
+    if (!hasGitignore() || (await nearestGitMarker(root)) !== null) return new Set();
+    return git.ignoredPathsWithoutRepository(root);
+  };
 
   return async (path) => {
     const root = await canonicalRoot;
@@ -39,7 +56,11 @@ export function gitIgnoreLookup(
       }
       repositoryRoot = await innerRoot;
     }
-    if (!repositoryRoot) return false;
+    if (!repositoryRoot) {
+      if (inner !== undefined) return false;
+      ownRules ??= readOwnRules(root);
+      return isGitIgnored(await ownRules, path);
+    }
     let snapshot = snapshots.get(repositoryRoot);
     if (!snapshot) {
       snapshot = git.ignoredPathSnapshot(repositoryRoot);

@@ -26,7 +26,7 @@ test("a save the API can't take keeps the text, counts down to the next try, and
 
   await endOf(page, "First words.");
   await page.keyboard.type(" Kept.");
-  const failed = page.getByRole("dialog", { name: "Unable to save “notes.md”" });
+  const failed = page.getByRole("dialog", { name: "“notes.md” couldn’t be saved" });
   await expect(failed).toContainText(/Trying again in \d+ seconds?\./);
   await expect(page.getByText("Not saved", { exact: true }).first()).toBeVisible();
   expect(await readFile(file, "utf8")).not.toContain("Kept.");
@@ -52,7 +52,7 @@ test("typing in a list while the API is down: the items and the split wait, and 
   await page.keyboard.press("Enter");
   await page.keyboard.press("Enter");
   await page.keyboard.type("mid");
-  const failed = page.getByRole("dialog", { name: "Unable to save “notes.md”" });
+  const failed = page.getByRole("dialog", { name: "“notes.md” couldn’t be saved" });
   await expect(failed).toContainText(/Trying again in \d+ seconds?\./);
   expect(await readFile(file, "utf8")).toBe(opened);
 
@@ -74,9 +74,9 @@ test("Ctrl/⌘+S tries again at once instead of waiting", async ({ page, nido })
   await page.route(saves, (route) => route.abort("connectionrefused"));
   await endOf(page, "Some words.");
   await page.keyboard.type(" More.");
-  await expect(page.getByRole("dialog", { name: /Unable to save/ })).toBeVisible();
+  await expect(page.getByRole("dialog", { name: /couldn’t be saved/ })).toBeVisible();
   // Waits out the 2s try, so the next one is 5s away.
-  await expect(page.getByRole("dialog", { name: /Unable to save/ })).toContainText(
+  await expect(page.getByRole("dialog", { name: /couldn’t be saved/ })).toContainText(
     /Trying again in [345] seconds\./,
     { timeout: 10_000 },
   );
@@ -103,7 +103,7 @@ test("a read-only file asks first, and 'Save anyway' saves it", async ({ page, n
   try {
     await endOf(page, "Read-only words.");
     await page.keyboard.type(" Anyway.");
-    const failed = page.getByRole("dialog", { name: "Unable to save “notes.md”" });
+    const failed = page.getByRole("dialog", { name: "“notes.md” couldn’t be saved" });
     await expect(failed).toContainText("This file is read-only.");
     await failed.getByRole("button", { name: "Save anyway" }).click();
     await expect.poll(() => saved(page, file)).toContain("Read-only words. Anyway.\n");
@@ -147,17 +147,15 @@ test("a block Core refuses keeps its words, marked as a conflict, and the rest s
   await endOf(page, "Two.");
   await page.keyboard.type(" B");
 
-  const failed = page.getByRole("dialog", { name: "Unable to save “notes.md”" });
-  await expect(failed).toContainText(
-    "Another device, an agent or someone else edited this block at the same time.",
-  );
+  const failed = page.getByRole("dialog", { name: "“notes.md” couldn’t be saved" });
+  await expect(failed).toContainText("This block was edited elsewhere while you were changing it.");
   const mark = page.locator(".nido-not-saved");
   await expect(mark).toHaveText("Two. B");
   // Its tag says why, and its tooltip gives the toast's sentence.
   const tag = page.getByRole("button", { name: "Conflict", exact: true });
   await tag.hover();
   await expect(page.getByRole("tooltip")).toHaveText(
-    "Another device, an agent or someone else edited this block at the same time.",
+    "This block was edited elsewhere while you were changing it.",
   );
   await expect.poll(() => readFile(file, "utf8")).toContain("One. A\n");
   expect(await readFile(file, "utf8")).not.toContain("Two. B");
@@ -314,7 +312,7 @@ test("a paragraph typed right before a list and a new first item, saved together
   await page.keyboard.press("ArrowUp");
   await expect.poll(() => cursorBlock(page)).toBe("");
   await page.keyboard.type("Top mine.");
-  const failed = page.getByRole("dialog", { name: "Unable to save “notes.md”" });
+  const failed = page.getByRole("dialog", { name: "“notes.md” couldn’t be saved" });
   await expect(failed).toContainText(/Trying again in \d+ seconds?\./);
   expect(await readFile(file, "utf8")).toBe(opened);
 

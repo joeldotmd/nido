@@ -29,7 +29,10 @@ export async function resolveUploadFolder(
     resolved = await resolveSafeContentMutationTarget(nodeFileSystem, nestRoot, folder);
   } catch (error) {
     if (error instanceof ProtectedContentPathError) {
-      throw new UploadError("protected", error.message);
+      throw new UploadError("protected", error.message, [], {
+        reason: "protected",
+        path: error.folder,
+      });
     }
     throw new UploadError(
       "invalid-upload",
@@ -59,6 +62,8 @@ export function checkUploadPath(folder: ResolvedPathWithinRoot, path: string): s
       throw new UploadError(
         "protected",
         `Unable to write in \`${protectedFolder}\`: \`${nestPath(folder, path)}\``,
+        [],
+        { reason: "protected", path: protectedFolder },
       );
     }
     if (Buffer.byteLength(name) > MAX_NAME_BYTES) {

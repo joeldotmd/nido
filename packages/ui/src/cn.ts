@@ -66,6 +66,8 @@ const mergeClasses = extendTailwindMerge({
             "control-sm",
             "field",
             "label",
+            "navigation",
+            "sub",
             "menu",
             "menu-sm",
             "menu-shortcut",

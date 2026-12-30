@@ -3,6 +3,7 @@ import { Plugin, PluginKey, type EditorState, type Transaction } from "@tiptap/p
 import { Decoration, DecorationSet, type EditorView } from "@tiptap/pm/view";
 import { LIST_TYPES } from "./page-schema";
 import { bringPairIntoView, clearRoom } from "./pair-scroll";
+import { isListItem } from "./tiptap-to-page-blocks";
 
 /**
  * Both versions saved: where the same words changed here and elsewhere, Core keeps theirs, and mine
@@ -197,8 +198,6 @@ export function pairsOf(state: EditorState): KeptPair[] {
   return [...byPair.values()];
 }
 
-const ITEMS = new Set(["listItem", "taskItem"]);
-
 /** A block as plain data, without the attributes that follow its place in the file. */
 const wordsOf = (block: ProseMirrorNode) =>
   JSON.stringify(block.toJSON(), (name, value: unknown) =>
@@ -275,12 +274,12 @@ export function keepEdit(state: EditorState, id: number, keep: Side): Transactio
   const transaction = state.tr;
   const target = (keep === "mine" ? pair.mine : pair.theirs)
     .map((at) => ({ at, node: doc.nodeAt(at) }))
-    .find(({ node }) => node !== null && ITEMS.has(node.type.name));
+    .find(({ node }) => node !== null && isListItem(node));
   if (target?.node) {
     let kept = target.node;
     for (const at of other) {
       const node = doc.nodeAt(at);
-      if (node !== null && ITEMS.has(node.type.name)) kept = withUnder(kept, node);
+      if (node !== null && isListItem(node)) kept = withUnder(kept, node);
     }
     if (kept !== target.node) {
       transaction.replaceWith(target.at, target.at + target.node.nodeSize, kept);

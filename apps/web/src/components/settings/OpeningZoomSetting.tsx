@@ -10,16 +10,9 @@ import {
 } from "@nido/core/setting-choices";
 import type { NidoSettings } from "@nido/core/settings-contract";
 import { useState, type KeyboardEvent } from "react";
-import {
-  Input,
-  Skeleton,
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@nido/ui";
+import { Input, Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@nido/ui";
 import { useSettings } from "@/settings/settings-context";
+import { SelectSkeleton } from "./ControlSkeletons";
 import { SettingsMessage } from "./SettingsMessage";
 import { SettingsRow } from "./SettingsRow";
 import { useSettingChoice } from "./use-setting-choice";
@@ -124,7 +117,7 @@ export function OpeningZoomSetting() {
                 {PREVIEW_CONTROL_TYPE_LABELS[type]}
               </span>
               {shown === undefined || value === undefined ? (
-                <Skeleton className="h-(--control-height) w-56" />
+                <SelectSkeleton className="min-w-40" />
               ) : (
                 <span className="flex flex-wrap items-center justify-end gap-2">
                   <Select

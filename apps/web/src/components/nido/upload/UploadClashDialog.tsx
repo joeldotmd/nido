@@ -1,6 +1,7 @@
 import type { UploadClash, UploadItem } from "@nido/core/content-contract";
 import { useId, useState } from "react";
 import { Checkbox, Label } from "@nido/ui";
+import { InlineCodeText } from "../InlineCodeText";
 import { NameTakenContent, NameTakenDialog, type NameTakenChoice } from "../NameTakenDialog";
 import { clashWords, forOthersLabel } from "./upload-sentences";
 
@@ -8,6 +9,8 @@ import { clashWords, forOthersLabel } from "./upload-sentences";
 export type ClashQuestion = {
   clash: UploadClash;
   kind: UploadItem["kind"];
+  /** The destination is already formatted as a folder path or the Nest’s display name. */
+  folder: string;
   others: number;
 };
 
@@ -28,7 +31,7 @@ const CHOICES: Record<ClashChoice, NameTakenChoice<ClashChoice>> = {
 /**
  * Asks what to do with an uploaded item whose name is taken. Merge is offered only when a folder
  * meets a folder. Cancel has first focus, so a stray Enter replaces nothing. It stops the whole
- * upload before anything is sent, and Escape is Cancel. "Apply to all N" makes the choice for the
+ * upload before anything is sent, and Escape is Cancel. "Apply to all N when possible" makes the choice for the
  * taken names still waiting too.
  */
 export function UploadClashDialog({
@@ -61,7 +64,7 @@ function ClashContent({
 }) {
   const boxId = useId();
   const [forOthers, setForOthers] = useState(false);
-  const words = clashWords(question.clash, question.kind);
+  const words = clashWords(question.clash, question.kind, question.folder);
   // Left to right, or row by row on phones.
   const choices: ClashChoice[] = words.merge
     ? ["merge", "keep-both", "replace", "skip"]
@@ -74,7 +77,7 @@ function ClashContent({
           checked={forOthers}
           onCheckedChange={(state) => setForOthers(state === true)}
         />
-        <Label htmlFor={boxId} className="text-ui-sm font-normal">
+        <Label htmlFor={boxId} className="font-normal">
           {forOthersLabel(question.others)}
         </Label>
       </div>
@@ -83,7 +86,7 @@ function ClashContent({
   return (
     <NameTakenContent
       title={words.title}
-      line={words.line}
+      line={<InlineCodeText message={words.line} />}
       choices={choices.map((choice) => CHOICES[choice])}
       option={box}
       onChoose={(choice) => onAnswer({ choice, forOthers })}

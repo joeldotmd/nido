@@ -138,6 +138,25 @@ describe("a trashed item", () => {
     },
   );
 
+  it(
+    "shows a Collection as the page it is: its items aren't read there",
+    firstPageTest,
+    async () => {
+      const reads = serveTrash([entry({ name: "health" })]).reads;
+      const page = demoAnswers.byPath["areas/health"];
+      server.use(
+        http.get("/v1/nests/:nestId/items/by-path", () =>
+          HttpResponse.json({ ...page, modes: ["collection", ...(page?.modes ?? [])] }),
+        ),
+      );
+      renderNido(`${nest}/trash/${entryId}`);
+      await screen.findByRole("heading", { level: 1, name: "health" }, firstPage);
+      await waitFor(() => expect(document.querySelector(".nido-page-content")).not.toBeNull());
+      expect(screen.queryByRole("tablist", { name: "Views" })).toBeNull();
+      expect(reads.some((url) => url.pathname.endsWith("/items/collection"))).toBe(false);
+    },
+  );
+
   it("never saves: the Page takes no typing", firstPageTest, async () => {
     serveTrash([entry({ name: "health" })]);
     renderNido(`${nest}/trash/${entryId}`);
@@ -217,7 +236,7 @@ describe("a trashed item", () => {
     await waitFor(() => expect(restore).toBeEnabled());
     fireEvent.click(restore);
     const dialog = await screen.findByRole("dialog", {}, firstPage);
-    expect(within(dialog).getByText("Page already exists")).toBeInTheDocument();
+    expect(within(dialog).getByText("Name already taken")).toBeInTheDocument();
     fireEvent.click(within(dialog).getByRole("button", { name: "Cancel" }));
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
     expect(within(await bar()).getByRole("button", { name: "Restore" })).toBeEnabled();
@@ -245,9 +264,7 @@ describe("a trashed item", () => {
       );
       renderNido(`${nest}/p/health-${compactId(id)}`);
       const line = await screen.findByText(/which is in the trash/, {}, firstPage);
-      expect(line).toHaveTextContent(
-        "Unable to read areas/health: it's inside areas, which is in the trash.",
-      );
+      expect(line).toHaveTextContent("areas/health is inside areas, which is in the trash.");
       expect(screen.queryByRole("button", { name: "Restore" })).toBeNull();
     },
   );

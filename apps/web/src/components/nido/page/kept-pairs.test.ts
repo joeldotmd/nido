@@ -377,12 +377,13 @@ describe("keeping a list item whose items differ further down", () => {
 
 describe("keeping a list item with no list under it", () => {
   it.each([
-    ["bulletList", "listItem"],
-    ["taskList", "taskItem"],
-  ])("gives it a new %s of the other's items, fitting the schema", (list, kind) => {
+    ["bulletList", null],
+    ["orderedList", null],
+    ["bulletList", false],
+  ])("gives it a new %s of the other's items, boxes %s, fitting the schema", (list, checked) => {
     const entry = (key: string, text: string, under: JSONContent[] = []): JSONContent => ({
-      type: kind,
-      attrs: kind === "taskItem" ? { key, checked: false } : { key },
+      type: "listItem",
+      attrs: { key, checked },
       content: [
         { type: "paragraph", content: [{ type: "text", text }] },
         ...(under.length > 0 ? [{ type: list, content: under }] : []),

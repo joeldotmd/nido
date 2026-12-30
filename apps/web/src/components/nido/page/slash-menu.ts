@@ -3,10 +3,11 @@ import { Extension, type Editor, type Range } from "@tiptap/react";
 import { exitSuggestion, Suggestion, type SuggestionMount } from "@tiptap/suggestion";
 import { closeHistory } from "@tiptap/pm/history";
 import { addCallout, turnIntoCallout } from "./callout-kinds";
-import { runPageKey, type PageKeyCommand } from "./page-keys";
+import { runPageKey } from "./page-keys";
 import { inOneLine } from "./page-typing";
 import type { SlashBlockRow } from "./slash-menu-items";
 import { addTable } from "./table-add-delete";
+import { rowAround } from "./tiptap-to-page-blocks";
 
 /**
  * The open menu a typed trigger opened, as "/" opens the "/" menu: what's typed after the trigger,
@@ -99,14 +100,6 @@ export function openBlockTypes(editor: Editor, current: SlashBlockRow) {
   });
 }
 
-/** The block each row's key turns off again when the cursor's nearest list or quote is one. */
-const TOGGLED: Partial<Record<PageKeyCommand, string>> = {
-  "page.bulletedList": "bulletList",
-  "page.numberedList": "orderedList",
-  "page.toDo": "taskList",
-  "page.quote": "blockquote",
-};
-
 /**
  * Makes `row`'s block in place of the typed "/" and letters at `range`, as its block key does,
  * so the block keeps its key and ID (`runPageKey`). A list or quote picked where the nearest list
@@ -139,14 +132,9 @@ export function pickSlashRow(editor: Editor, range: Range, row: SlashBlockRow): 
     }
     return editor.chain().focus().setHorizontalRule().run();
   }
-  const toggled = TOGGLED[row.command];
-  if (toggled === undefined || nearestListOrQuote(editor) !== toggled) {
-    runPageKey(editor, row.command);
-  }
+  if (rowAround(editor.state.selection.$from) !== row.id) runPageKey(editor, row.command);
   return true;
 }
-
-const LISTS_AND_QUOTES = new Set(Object.values(TOGGLED));
 
 /** Whether `position` is inside a callout, where the "/" menu offers no "Callout". */
 export function inCallout(state: EditorState, position: number): boolean {
@@ -155,16 +143,6 @@ export function inCallout(state: EditorState, position: number): boolean {
     if ($at.node(depth).type.name === "callout") return true;
   }
   return false;
-}
-
-/** The kind of the list or quote nearest around the cursor, if it's in one. */
-function nearestListOrQuote(editor: Editor): string | null {
-  const { $from } = editor.state.selection;
-  for (let depth = $from.depth; depth > 0; depth -= 1) {
-    const name = $from.node(depth).type.name;
-    if (LISTS_AND_QUOTES.has(name)) return name;
-  }
-  return null;
 }
 
 /**

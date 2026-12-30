@@ -248,6 +248,7 @@ describe("restoreFromTrash", () => {
     expect(error.message).toBe(
       "Unable to restore `inbox/budget.xlsx`: every “(restored)” name is taken.",
     );
+    expect(error.refusal?.restoredPath).toBe("inbox/budget (restored).xlsx");
     expect(await listedIds()).toEqual([entry.id]);
   });
 
@@ -326,7 +327,18 @@ describe("restoreFromTrash", () => {
     });
   });
 
-  test("writes the audit record whole for an entry that has none", async () => {
+  test("preserves every field of an unfamiliar sender when restoring an item", async () => {
+    const entry = await moveToTrash(nest, "inbox/budget.xlsx", byCli);
+    const sender = { kind: "agent", chat: "c1" };
+    const saved = JSON.parse(await readFile(auditPath(entry.id), "utf8"));
+    await writeFile(auditPath(entry.id), JSON.stringify({ ...saved, sender }));
+
+    await restoreFromTrash(nest, entry.id, restoreByCli);
+
+    expect(await readAudit(entry.id)).toMatchObject({ outcome: "restored", sender });
+  });
+
+  test("rebuilds a missing trash record with no original sender", async () => {
     const entry = await moveToTrash(nest, "inbox/budget.xlsx", byCli);
     await rm(auditPath(entry.id));
 
@@ -337,6 +349,7 @@ describe("restoreFromTrash", () => {
       id: entry.id,
       principal: "local-owner",
       authority: "local-cli",
+      sender: null,
       path: "inbox/budget.xlsx",
       kind: "file",
       size: 6,
@@ -346,6 +359,7 @@ describe("restoreFromTrash", () => {
       endedAt: LATER.toISOString(),
       restoredTo: "inbox/budget.xlsx",
       endedAuthority: "local-cli",
+      endedSender: null,
     });
   });
 
@@ -613,6 +627,11 @@ describe("restoreFromTrash, stops and stale state", () => {
     expect(unmapped.message).toBe(
       "Unable to restore `inbox/budget.xlsx`: the file system returned `ENOSPC`.",
     );
+    expect(unmapped.refusal).toEqual({
+      action: "restore",
+      path: "inbox/budget.xlsx",
+      systemCode: "ENOSPC",
+    });
     expect(await listedIds()).toEqual([entry.id]);
   });
 

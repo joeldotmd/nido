@@ -6,11 +6,13 @@ import { contentKeys } from "@/api/content-queries";
 import { readingOf } from "@/api/readings";
 import { parentPath } from "@/lib/nest-path";
 import { InlineCodeText } from "../InlineCodeText";
+import { MessageLines } from "../MessageLines";
 import { ItemPage } from "../ItemPage";
 import type { ItemAddress } from "../known-item";
 import { restoreKeptPage } from "../page/kept-page";
 import { useWorkspace } from "../workspace-context";
 import { TrashBar, TrashBarRestore } from "./TrashBar";
+import { trashError } from "./trash-sentences";
 import { restoredText } from "./use-restore";
 
 /** The bar's words: the ones Nido read out to screen readers for a deleted item (08.04). */
@@ -69,7 +71,9 @@ export function DeletedPageView({
     } catch (error) {
       toast.add({
         id: toastId,
-        title: <InlineCodeText message={error instanceof Error ? error.message : String(error)} />,
+        title: (
+          <MessageLines message={trashError(error, item.path, { nestName: nest.displayName })} />
+        ),
         description: undefined,
         timeout: 0,
       });

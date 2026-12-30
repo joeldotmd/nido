@@ -140,6 +140,17 @@ export const chatsInstallTest = base.extend<{ nido: Nido }>({
   request: programRequest,
 });
 
+/** The sample Home has a speech model installed. Its stand-in always hears “Dictated words.” */
+export const chatsDictationTest = base.extend<object, { nido: Nido }>({
+  nido: [
+    async ({}, use) => useChatsNido(["--fake-speech"], use),
+    { scope: "worker", timeout: 120_000 },
+  ],
+  baseURL: async ({ nido }, use) => use(nido.webUrl),
+  context: signedInContext,
+  request: programRequest,
+});
+
 /** A sample Home with the Chats service, started with `flags`, beside the API. */
 function useChatsNido(flags: string[], use: (nido: Nido) => Promise<void>): Promise<void> {
   return useSampleNido(async (dir, homePath) => {

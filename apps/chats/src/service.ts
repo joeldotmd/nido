@@ -9,12 +9,14 @@ import {
   AgentInstalls,
   ChatsEngine,
   ChatThreads,
+  Dictations,
   Uploads,
   SpeechInstalls,
   SpeechProcess,
   type AgentInstallsOptions,
   type EngineLogEvent,
   type SpeechInstallsOptions,
+  type SpeechProcessOptions,
 } from "@nido/chats/server";
 import pkg from "../package.json";
 import type { ChatsServiceAgent } from "./agents.js";
@@ -38,6 +40,8 @@ export type ChatsServiceOptions = ChatsServerOptions & {
   >;
   /** Tests can supply a local catalog and download servers. */
   speech?: Omit<SpeechInstallsOptions, "stateFolder" | "release">;
+  /** Tests can substitute a speech process and control how much memory it sees. */
+  speechProcess?: Pick<SpeechProcessOptions, "program" | "availableMemory">;
 };
 
 export type ChatsService = {
@@ -86,8 +90,13 @@ export async function startChatsService(options: ChatsServiceOptions): Promise<C
     release: (modelId) => speechProcess.release(modelId),
   });
   const speechProcess = new SpeechProcess({
+    ...options.speechProcess,
     model: () => speech.inUse(),
     log,
+  });
+  const dictations = new Dictations({
+    process: speechProcess,
+    keepDecodes: (id, decodes) => speech.keepDecodes(id, decodes),
   });
   // The lock is held, so no install runs: an install's temporary folder here is from one that
   // stopped part way.
@@ -109,7 +118,7 @@ export async function startChatsService(options: ChatsServiceOptions): Promise<C
     server = await listenChatsServer(
       places.socket,
       () => health,
-      (app) => registerChatsRoutes(app, { threads, agents, installs, uploads, speech }),
+      (app) => registerChatsRoutes(app, { threads, agents, installs, uploads, speech, dictations }),
       { dateHeader: options.dateHeader },
     );
     try {
@@ -134,6 +143,7 @@ export async function startChatsService(options: ChatsServiceOptions): Promise<C
           uploads.close();
           await server.close();
           await Promise.all([installs.close(), speech.close()]);
+          dictations.close();
           await speechProcess.close();
           await engine.close();
           await threads.close();

@@ -18,7 +18,7 @@ const meta = {
     docs: {
       description: {
         component:
-          "Contents' floating +, at the bottom right of the folder shown, on desktop and phones: it opens New page, which makes an Untitled page in that folder at once and opens it, New folder and New file, which ask for the name in a dialog and make the item in that folder, New project, which opens the New project dialog with Location at that folder, then Upload files and Upload folder into it. A browser's picker chooses files or one folder, not both, hence two upload rows. The same two upload rows are in More actions and in the right-click menu of every folder, folder page and Project, of Contents' empty space, and of the Explorer's (into the Nest's top).",
+          "Contents' floating +, at the bottom right of the folder shown, on desktop and phones: it opens New page, which makes an Untitled page in that folder at once and opens it, New collection, which does the same with a Collection, New folder and New file, which ask for the name in a dialog and make the item in that folder, New project, which opens the New project dialog with Location at that folder, then Upload files and Upload folder into it. A browser's picker chooses files or one folder, not both, hence two upload rows. The same two upload rows are in More actions and in the right-click menu of every folder, folder page and Project, of Contents' empty space, and of the Explorer's (into the Nest's top).",
       },
     },
   },
@@ -46,10 +46,7 @@ const meta = {
 export default meta;
 type Story = StoryObj<typeof meta>;
 
-/**
- * + opens New page, New folder, New file and New project, then Upload files and Upload folder, in
- * the menus' order.
- */
+/** The + menu lists the five New actions first, followed by Upload files and Upload folder. */
 export const Default: Story = {
   play: async ({ canvasElement }) => {
     await userEvent.click(within(canvasElement).getByRole("button", { name: "Add" }));
@@ -57,6 +54,7 @@ export const Default: Story = {
     const rows = within(menu).getAllByRole("menuitem");
     await expect(rows.map((row) => row.textContent)).toEqual([
       "New page",
+      "New collection",
       "New folder",
       "New file",
       "New project",
@@ -64,7 +62,7 @@ export const Default: Story = {
       "Upload folder",
     ]);
     await expect(within(menu).getAllByRole("separator")).toHaveLength(1);
-    await userEvent.click(rows[4]!);
+    await userEvent.click(rows[5]!);
     await expect(pickFiles).toHaveBeenCalledWith(samples);
   },
 };
@@ -118,7 +116,7 @@ export const NewProject: Story = {
   },
 };
 
-/** Without uploads, + still offers New page, New folder, New file and New project. */
+/** When uploads are unavailable, the + menu still offers all five New actions. */
 export const WithoutUploads: Story = {
   decorators: [
     (Story) => (
@@ -133,6 +131,7 @@ export const WithoutUploads: Story = {
     const rows = within(menu).getAllByRole("menuitem");
     await expect(rows.map((row) => row.textContent)).toEqual([
       "New page",
+      "New collection",
       "New folder",
       "New file",
       "New project",

@@ -4,59 +4,171 @@ import Code from "@tiptap/extension-code";
 import Paragraph from "@tiptap/extension-paragraph";
 import { TableCell, TableHeader, TableKit } from "@tiptap/extension-table";
 import TaskItem from "@tiptap/extension-task-item";
-import TaskList from "@tiptap/extension-task-list";
-import type { DOMOutputSpec } from "@tiptap/pm/model";
+import { DOMSerializer, type DOMOutputSpec, type Node as ProseMirrorNode } from "@tiptap/pm/model";
 import { Plugin } from "@tiptap/pm/state";
-import { Extension, Mark, mergeAttributes, Node, type AnyExtension } from "@tiptap/react";
+import type { NodeView } from "@tiptap/pm/view";
+import {
+  Extension,
+  Mark,
+  mergeAttributes,
+  Node,
+  type AnyExtension,
+  type Editor,
+  type NodeViewRendererProps,
+} from "@tiptap/react";
 import StarterKit from "@tiptap/starter-kit";
 import { blockLabel } from "./callout-kinds";
 
 /** A screen whose main pointer is a finger, where the focus in the Page opens the keyboard. */
 const TOUCH = "(pointer: coarse)";
 
+/** A to-do's box, as screen readers name it, from its own text (not its nested items'). */
+const toDoLabel = (words: string) => (words.trim() === "" ? "To-do" : `To-do: ${words}`);
+
+/** The editor kit's to-do, for its box: the list item below draws it. */
+const KitToDo = TaskItem.configure({
+  nested: true,
+  // How the styles and `parseHTML` below tell a to-do from an item without a box.
+  HTMLAttributes: { "data-type": "taskItem" },
+  a11y: { checkboxLabel: (node) => toDoLabel(node.firstChild?.textContent ?? "") },
+});
+
+/** Whether a list item is a to-do: an item with a box, ticked or not. */
+const hasBox = (item: ProseMirrorNode) => item.attrs.checked !== null;
+
 /**
- * On a touch screen, ticking a to-do's box leaves the focus where it was, so the keyboard stays
- * closed. Elsewhere the editor kit's tick still puts the focus in the Page.
+ * The editor kit's list item, with a box or without one, as Core has it: `checked` is true or
+ * false on a to-do, and null on an item with no box. So one list holds both.
  */
-const ToDoItem = TaskItem.extend({
-  addNodeView() {
-    const kitView = this.parent?.();
-    if (!kitView) return null;
-    return (props) => {
-      const view = kitView(props);
-      const { dom } = view;
-      if (!(dom instanceof HTMLElement)) return view;
-      /** The box as the Page has it: a tick the Page refused goes back. */
-      const settle = (box: HTMLInputElement) => {
-        const position = props.getPos();
-        const item = typeof position === "number" ? props.editor.state.doc.nodeAt(position) : null;
-        if (item !== null) box.checked = item.attrs.checked === true;
+const withBoxes = (kitItem: Node) =>
+  kitItem.extend({
+    addAttributes() {
+      return {
+        ...this.parent?.(),
+        checked: {
+          default: null,
+          keepOnSplit: false,
+          parseHTML: (element: HTMLElement) =>
+            element.getAttribute("data-type") === "taskItem"
+              ? element.getAttribute("data-checked") === "true"
+              : null,
+          renderHTML: ({ checked }: Record<string, unknown>) =>
+            typeof checked === "boolean" ? { "data-checked": String(checked) } : {},
+        },
       };
-      const ownBox = (event: Event) => {
-        const box = event.target;
-        return box instanceof HTMLInputElement && box.closest("li") === dom ? box : null;
+    },
+
+    parseHTML() {
+      return [
+        {
+          tag: 'li[data-type="taskItem"]',
+          priority: 51,
+          contentElement: (element: HTMLElement) => element.querySelector("div") ?? element,
+        },
+        { tag: "li" },
+      ];
+    },
+
+    renderHTML({ node, HTMLAttributes }): DOMOutputSpec {
+      if (!hasBox(node)) return ["li", HTMLAttributes, 0];
+      const checked = node.attrs.checked === true ? "checked" : null;
+      return [
+        "li",
+        mergeAttributes(HTMLAttributes, { "data-type": "taskItem" }),
+        ["label", ["input", { type: "checkbox", checked }], ["span"]],
+        ["div", 0],
+      ];
+    },
+
+    addKeyboardShortcuts() {
+      return { ...this.parent?.(), Enter: ({ editor }) => splitItem(editor) };
+    },
+
+    addNodeView() {
+      const kitView = KitToDo.config.addNodeView?.call({
+        ...this,
+        options: KitToDo.options,
+        parent: null,
+      });
+      return (props) => {
+        const { node } = props;
+        if (!kitView || !hasBox(node)) {
+          const spec = node.type.spec.toDOM?.(node) ?? ["li", 0];
+          return DOMSerializer.renderSpec(document, spec);
+        }
+        return boxView(props, kitView(props));
       };
-      // Before the kit's own listener on the box, which then doesn't run.
-      const tick = (event: Event) => {
-        const box = ownBox(event);
-        if (box === null) return;
-        if (!window.matchMedia(TOUCH).matches || !props.editor.isEditable) return;
-        event.stopPropagation();
-        const position = props.getPos();
-        if (typeof position !== "number") return;
-        const { state, dispatch } = props.editor.view;
-        dispatch(state.tr.setNodeAttribute(position, "checked", box.checked));
-        settle(box);
-      };
-      // After the kit's listener, which has ticked the item by then, or been refused.
-      const ticked = (event: Event) => {
-        const box = ownBox(event);
-        if (box !== null) settle(box);
-      };
-      dom.addEventListener("change", tick, { capture: true });
-      dom.addEventListener("change", ticked);
-      return view;
-    };
+    },
+  });
+
+/**
+ * Enter in a list item: the new item has an empty box where the one it's split from has one. An
+ * empty last item of a nested list goes out to the list around it, and there it has one where the
+ * item it was in does.
+ */
+function splitItem(editor: Editor): boolean {
+  const { $from } = editor.state.selection;
+  if ($from.depth < 2) return false;
+  const item = $from.node(-1);
+  const leaves =
+    $from.depth > 3 && $from.parent.content.size === 0 && $from.indexAfter(-1) === item.childCount;
+  const like = leaves ? $from.node(-3) : item;
+  const checked = like.attrs.checked == null ? null : false;
+  return editor.commands.command(({ tr, commands }) => {
+    if (!commands.splitListItem("listItem", { checked })) return false;
+    if (leaves) tr.setNodeAttribute(tr.selection.$from.before(-1), "checked", checked);
+    return true;
+  });
+}
+
+/**
+ * A to-do's view. On a touch screen, ticking its box leaves the focus where it was, so the keyboard
+ * stays closed. Elsewhere the editor kit's tick still puts the focus in the Page.
+ */
+function boxView(props: NodeViewRendererProps, view: NodeView): NodeView {
+  const { dom } = view;
+  if (!(dom instanceof HTMLElement)) return view;
+  /** The box as the Page has it: a tick the Page refused goes back. */
+  const settle = (box: HTMLInputElement) => {
+    const position = props.getPos();
+    const item = typeof position === "number" ? props.editor.state.doc.nodeAt(position) : null;
+    if (item !== null) box.checked = item.attrs.checked === true;
+  };
+  const ownBox = (event: Event) => {
+    const box = event.target;
+    return box instanceof HTMLInputElement && box.closest("li") === dom ? box : null;
+  };
+  // Before the kit's own listener on the box, which then doesn't run.
+  const tick = (event: Event) => {
+    const box = ownBox(event);
+    if (box === null) return;
+    if (!window.matchMedia(TOUCH).matches || !props.editor.isEditable) return;
+    event.stopPropagation();
+    const position = props.getPos();
+    if (typeof position !== "number") return;
+    const { state, dispatch } = props.editor.view;
+    dispatch(state.tr.setNodeAttribute(position, "checked", box.checked));
+    settle(box);
+  };
+  // After the kit's listener, which has ticked the item by then, or been refused.
+  const ticked = (event: Event) => {
+    const box = ownBox(event);
+    if (box !== null) settle(box);
+  };
+  dom.addEventListener("change", tick, { capture: true });
+  dom.addEventListener("change", ticked);
+  // An item that loses its box is drawn anew, without one.
+  const update: NodeView["update"] = (node, ...rest) =>
+    hasBox(node) && view.update?.(node, ...rest) === true;
+  return { ...view, update };
+}
+
+/** The editor kit, its list item able to have a box. */
+const PageKit = StarterKit.extend({
+  addExtensions() {
+    return (this.parent?.() ?? []).map((extension) =>
+      extension instanceof Node && extension.name === "listItem" ? withBoxes(extension) : extension,
+    );
   },
 });
 
@@ -89,8 +201,8 @@ function shownText() {
  */
 export const LOCKED_TYPES = ["table"];
 
-/** The editor's lists: Core's bullet and numbered lists, and a bullet list whose items all have boxes. */
-export const LIST_TYPES = ["bulletList", "orderedList", "taskList"];
+/** The editor's lists, as Core has them. A to-do is an item with a box, in either. */
+export const LIST_TYPES = ["bulletList", "orderedList"];
 
 /** The nodes a Page's blocks become, which carry the block's key, ID and range. */
 export const BLOCK_TYPES = [
@@ -98,9 +210,7 @@ export const BLOCK_TYPES = [
   "heading",
   "bulletList",
   "orderedList",
-  "taskList",
   "listItem",
-  "taskItem",
   "blockquote",
   "callout",
   "colonFence",
@@ -147,12 +257,6 @@ const BlockAttributes = Extension.create({
       // file, so the editor joins them (`list-joins.ts`).
       types: LIST_TYPES,
       attributes: { marker: dataAttribute("marker") },
-    },
-    {
-      // Set where an item of a mixed list has its box written as text at its start, "[x] " or
-      // "[ ] ". Only then does that text read back as a box.
-      types: ["listItem"],
-      attributes: { box: dataAttribute("box") },
     },
     {
       // A heading's anchor is its ID, which `#anchor` links go to.
@@ -605,13 +709,10 @@ const NidoImage = Node.create({
   },
 });
 
-/** A to-do's box, as screen readers name it, from its own text (not its nested items'). */
-const toDoLabel = (words: string) => (words.trim() === "" ? "To-do" : `To-do: ${words}`);
-
 /** Every extension a Page shows with; `code` replaces the plain code node, as PageEditor does. */
 export function pageExtensions(code: AnyExtension = NidoCode): AnyExtension[] {
   return [
-    StarterKit.configure({
+    PageKit.configure({
       // A Page uses the shared code node and Nido's links. Markdown can't store a trailing
       // paragraph. Underline is written `<u>…</u>`.
       codeBlock: false,
@@ -626,14 +727,6 @@ export function pageExtensions(code: AnyExtension = NidoCode): AnyExtension[] {
     // Keep the paragraph's whitespace, or ProseMirror turns a Markdown soft break ("\n" text) into
     // a hard break when it re-reads the paragraph from the DOM.
     Paragraph.extend({ whitespace: "pre" }),
-    TaskList,
-    // The task view leaves out the data-type its own parse rule looks for, so set it here. Name
-    // each box after its to-do, for screen readers.
-    ToDoItem.configure({
-      nested: true,
-      HTMLAttributes: { "data-type": "taskItem" },
-      a11y: { checkboxLabel: (node) => toDoLabel(node.firstChild?.textContent ?? "") },
-    }),
     // No table view: its wrapper div would put the table a level away from the block's attributes.
     // A table can be selected whole, as Backspace right below it does first.
     TableKit.configure({

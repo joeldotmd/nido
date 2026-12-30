@@ -59,6 +59,15 @@ function stepBefore(router: NidoRouter): string | null {
 /** `href`, an address as the router reads it, with the app's base in front, as history keeps it. */
 const withBase = (basepath: string, href: string) => `${basepath.replace(/\/$/, "")}${href}`;
 
+/**
+ * The router includes the base path in the address it builds. Strip it before saving the tab because
+ * the panel router adds it back.
+ */
+export function withoutBase(basepath: string, href: string): string {
+  const base = basepath.replace(/\/$/, "");
+  return base !== "" && href.startsWith(`${base}/`) ? href.slice(base.length) : href;
+}
+
 /** A panel router, the tab it was made for, and its history as `usePanelRouterFor` keeps it. */
 type MadeRouter = { id: string; router: NidoRouter; kept: { current: PanelHistory } };
 
@@ -163,12 +172,15 @@ export function PanelPage({
   otherTab.current = onOtherTab;
   // The last address this tab's own page reported itself at. The tab takes an address as it
   // resolves, before its page says whose it is, so that address may be another tab's item.
-  const own = useRef(tab.href);
+  // Leave this `null` until the tab shows a page of its own. Going back to the initial address can
+  // open the same folder in a loop.
+  const own = useRef<string | null>(null);
 
   // This tab goes back to its own address: Back, when it's the step before, so no step is left
   // that Back would do nothing at; otherwise in the step's place.
   const stay = useCallback(() => {
     const href = own.current;
+    if (href === null) return;
     if (stepBefore(router) === withBase(router.basepath, href)) router.history.back();
     else void router.navigate({ href, replace: true, resetScroll: false });
   }, [router]);
@@ -195,8 +207,9 @@ export function PanelPage({
           stay();
           return;
         }
-        own.current = router.state.location.href;
-        changeTab.current({ ...shown.current, ...page, href: own.current });
+        const { href } = router.state.location;
+        own.current = href;
+        changeTab.current({ ...shown.current, ...page, href });
       },
       showHeldTab: (target) => otherTab.current((open) => showsTarget(open, target)),
       // The tab keeps an address that shows an error; nothing else here holds it.

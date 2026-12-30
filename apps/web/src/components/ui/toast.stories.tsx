@@ -125,6 +125,20 @@ export const TopLeft: Story = {
   },
 };
 
+/** The × lines up with the first line of text, and the text stops short of it. */
+async function expectCloseInCorner(shown: HTMLElement) {
+  const title = shown.querySelector("[data-slot=toast-title]");
+  const icon = shown.querySelector("[data-slot=toast-close] svg");
+  if (!title || !icon) throw new Error("The toast has no title or no Close.");
+  const text = document.createRange();
+  text.selectNodeContents(title);
+  const line = parseFloat(getComputedStyle(title).lineHeight);
+  const mark = icon.getBoundingClientRect();
+  const firstLine = title.getBoundingClientRect().top + line / 2;
+  await expect(Math.abs(mark.top + mark.height / 2 - firstLine)).toBeLessThan(1);
+  await expect(text.getBoundingClientRect().right).toBeLessThan(mark.left);
+}
+
 /** With `actionProps`, a button; with `timeout: 0`, it stays until it's acted on or closed. */
 export const WithActionAndClose: Story = {
   play: async () => {
@@ -136,9 +150,14 @@ export const WithActionAndClose: Story = {
       timeout: 0,
     });
     const shown = await body.findByRole("dialog");
-    await expect(within(shown).getByRole("button", { name: "Finish move" })).toBeVisible();
+    const finish = within(shown).getByRole("button", { name: "Finish move" });
+    await expect(finish).toBeVisible();
     await userEvent.keyboard("{F6}");
     const close = within(shown).getByRole("button", { name: "Close" });
+    await expect(finish.getBoundingClientRect().top).toBeGreaterThan(
+      close.getBoundingClientRect().bottom - 1,
+    );
+    await expectCloseInCorner(shown);
     await userEvent.click(close);
     await waitFor(() => expect(body.queryByRole("dialog")).not.toBeInTheDocument());
   },
@@ -333,7 +352,7 @@ export const ErrorToast: Story = {
   play: async () => {
     toast.add({
       id: "error",
-      title: "Unable to save “Trip plan”",
+      title: "“Trip plan” couldn’t be saved",
       description: "This file is read-only.",
       type: "error",
       timeout: 0,
@@ -347,11 +366,12 @@ export const ErrorToast: Story = {
     await expect(button.getBoundingClientRect().top).toBeGreaterThan(
       (close?.getBoundingClientRect().bottom ?? Infinity) - 1,
     );
-    // On the right: its right edge lines up with the close button's.
+    // Align the action button’s right edge with the ×, excluding the padding around it.
     await expect(button.getBoundingClientRect().right).toBeCloseTo(
-      close?.getBoundingClientRect().right ?? 0,
+      close?.querySelector("svg")?.getBoundingClientRect().right ?? 0,
       0,
     );
+    await expectCloseInCorner(shown);
     await expect(shown.querySelector("svg")).not.toBeNull();
   },
 };
@@ -367,6 +387,7 @@ export const DoneToast: Story = {
     toast.add({ id: "done", title: "iPhone added", type: "done", timeout: 0 });
     const shown = await within(document.body).findByRole("dialog");
     await expect(within(shown).getByText("iPhone added")).toBeVisible();
+    await expectCloseInCorner(shown);
     await expect(shown.querySelector("svg")).not.toBeNull();
   },
 };

@@ -91,6 +91,7 @@ function show(
       <StoryRouter address="/">
         <WorkspaceContext value={storyWorkspace}>
           <CollectionTable
+            id={null}
             path="tasks"
             run={readNow(runOf(structuredClone(shown), fields, names))}
             scrollRef={scrollRef}
@@ -316,6 +317,7 @@ describe("CollectionTable", () => {
       expect(sent).toEqual([
         {
           path: "tasks/plan-the-garden",
+          seen: "demo.0",
           revision: "r1",
           name: "Notes",
           value: "Roses by the fence",
@@ -525,7 +527,7 @@ describe("CollectionTable", () => {
       http.post("*/v1/nests/:nestId/items/fields/value", async () => {
         await waits;
         return HttpResponse.json(
-          { status: "read-only", paths: [] },
+          { status: "read-only", paths: ["tasks/plan-the-garden/page.md"] },
           { status: 409, ...movesSoFar() },
         );
       }),
@@ -625,7 +627,7 @@ describe("CollectionTable", () => {
       http.post("*/v1/nests/:nestId/items/fields/value", async () => {
         await new Promise<void>((resolve) => refusals.push(resolve));
         return HttpResponse.json(
-          { status: "read-only", paths: [] },
+          { status: "read-only", paths: ["tasks/plan-the-garden/page.md"] },
           { status: 409, ...movesSoFar() },
         );
       }),

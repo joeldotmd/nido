@@ -8,8 +8,9 @@ import { contentKeys, nestPath } from "@/api/content-queries";
 import { readAgain } from "@/api/read-again";
 import { seenField, seenPath, withFreshPaths } from "@/api/readings";
 import { parentPath } from "@/lib/nest-path";
-import { InlineCodeText } from "../InlineCodeText";
+import { MessageLines } from "../MessageLines";
 import { useWorkspace } from "../workspace-context";
+import { trashError } from "./trash-sentences";
 import { showTrashed } from "./trash-toasts";
 import { useRestore } from "./use-restore";
 
@@ -23,9 +24,9 @@ export const useTrashActions = () => useContext(TrashActionsContext);
 
 /**
  * Gives the items under it Move to trash. It never asks first: the item goes at once, and a
- * message offers Undo for 10s. Undo restores it, asking when its name has been taken meanwhile. A
- * move Core refuses shows Core's sentence until it's closed. The item is read again, so a tab open
- * on it shows the red bar.
+ * message offers Undo for 10s. Undo restores it, asking when its name has been taken meanwhile. If
+ * Core refuses to move the item to the trash, the error message stays visible until dismissed. The
+ * item is read again, so a tab open on it shows the red bar.
  */
 export function MoveToTrashProvider({ children }: { children: ReactNode }) {
   const { nest } = useWorkspace();
@@ -55,7 +56,7 @@ export function MoveToTrashProvider({ children }: { children: ReactNode }) {
         toast.add({
           id: `trashed-${item.id ?? item.path}`,
           title: (
-            <InlineCodeText message={error instanceof Error ? error.message : String(error)} />
+            <MessageLines message={trashError(error, item.path, { nestName: nest.displayName })} />
           ),
           description: undefined,
           // Core's reason stays until it's closed, as a failed restore's does.
@@ -68,7 +69,7 @@ export function MoveToTrashProvider({ children }: { children: ReactNode }) {
         });
       }
     },
-    [nest.id, queryClient, restore],
+    [nest.displayName, nest.id, queryClient, restore],
   );
 
   const actions = useMemo<TrashActions>(

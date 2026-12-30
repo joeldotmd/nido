@@ -247,7 +247,7 @@ export function ActivityBar<Id extends string>({
                 "bg-accent text-foreground relative z-10 cursor-grabbing shadow-(--held-row-shadow)",
             )}
           >
-            <UiIcon icon={context.icon} active={selected} />
+            <UiIcon icon={context.icon} active={selected} size="activity-bar" />
           </button>
         </TooltipTrigger>
         <TooltipContent side={tooltipSide} sideOffset={7}>
@@ -372,7 +372,7 @@ export function ActivityBar<Id extends string>({
                   onClick={action.onClick}
                   className={cn(BUTTON, "hover:bg-accent/60 hover:text-foreground")}
                 >
-                  <UiIcon icon={action.icon} />
+                  <UiIcon icon={action.icon} size="activity-bar" />
                 </button>
               </TooltipTrigger>
               <TooltipContent side={tooltipSide} sideOffset={7}>

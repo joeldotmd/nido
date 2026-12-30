@@ -88,7 +88,7 @@ export function StatusLine({
   return (
     <>
       {status !== null ? <VisibleLine status={status} indicator={indicator} /> : null}
-      <p role="status" className="sr-only">
+      <p role="status" data-below-reply="" className="sr-only">
         {said}
       </p>
     </>
@@ -99,8 +99,9 @@ function VisibleLine({ status, indicator }: { status: ChatStatus; indicator: Act
   return (
     <p
       aria-hidden="true"
+      data-below-reply=""
       data-indicator={indicator}
-      className="text-ui-sm text-muted-foreground flex min-h-7.5 min-w-0 items-center gap-2 max-sm:min-h-9"
+      className="text-ui-sm text-muted-foreground flex min-h-(--chat-row-height) min-w-0 items-center gap-2 max-sm:min-h-(--control-height)"
     >
       <ActivityMark indicator={indicator} />
       <span dir="auto" className="text-foreground min-w-0 truncate">

@@ -76,7 +76,7 @@
     /* The border is the strip's room around the thumb: the whole strip can be grabbed. */
     ::-webkit-scrollbar-thumb {
       border: calc((var(--scrollbar-size) - var(--scrollbar-thumb-size)) / 2) solid transparent;
-      border-radius: 9999px;
+      border-radius: var(--radius-round);
       background: var(--scrollbar-thumb) padding-box;
     }
 

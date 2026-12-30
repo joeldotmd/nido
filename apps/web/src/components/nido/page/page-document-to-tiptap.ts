@@ -132,12 +132,8 @@ const paragraph = (content: JSONContent[]): JSONContent =>
   content.length > 0 ? { type: "paragraph", content } : { type: "paragraph" };
 
 /** A list item's first paragraph, then its other blocks. */
-function listItemContent(block: PageBlock, inline: PageInline[], reading: Reading, prefix = "") {
-  const first = inlineNodes(inline, reading);
-  return [
-    paragraph(prefix === "" ? first : [{ type: "text", text: prefix }, ...first]),
-    ...blockNodes(block.children, reading),
-  ];
+function listItemContent(block: PageBlock, inline: PageInline[], reading: Reading) {
+  return [paragraph(inlineNodes(inline, reading)), ...blockNodes(block.children, reading)];
 }
 
 /** The text in front of `offset` on its line. */
@@ -205,35 +201,25 @@ function blockNode(block: PageBlock, reading: Reading): JSONContent {
       const items = block.children.flatMap((child) =>
         child.data.type === "list-item" ? [{ child, item: child.data }] : [],
       );
-      // A task list is a bullet list whose items all have boxes; a box in any other list stays
-      // as its text.
-      const tasks = !data.ordered && items.every(({ item }) => item.checked !== null);
       return {
-        type: tasks ? "taskList" : data.ordered ? "orderedList" : "bulletList",
+        type: data.ordered ? "orderedList" : "bulletList",
         attrs: data.ordered
           ? { ...attrs, marker: data.marker, start: data.start }
           : { ...attrs, marker: data.marker },
-        content: items.map(({ child, item }) => {
-          const attrs = { key: child.key, blockId: child.id, range: child.range };
-          if (tasks) {
-            return {
-              type: "taskItem",
-              attrs: { ...attrs, checked: item.checked },
-              content: listItemContent(child, item.inline, reading),
-            };
-          }
-          const box = item.checked === null ? null : item.checked ? "[x] " : "[ ] ";
-          return {
-            type: "listItem",
-            attrs: { ...attrs, box },
-            content: listItemContent(child, item.inline, reading, box ?? ""),
-          };
-        }),
+        content: items.map(({ child, item }) => ({
+          type: "listItem",
+          attrs: { key: child.key, blockId: child.id, range: child.range, checked: item.checked },
+          content: listItemContent(child, item.inline, reading),
+        })),
       };
     }
     case "list-item":
       // Core puts list items only inside lists.
-      return { type: "listItem", attrs, content: listItemContent(block, data.inline, reading) };
+      return {
+        type: "listItem",
+        attrs: { ...attrs, checked: data.checked },
+        content: listItemContent(block, data.inline, reading),
+      };
     case "quote": {
       const content = blockNodes(block.children, reading);
       return { type: "blockquote", attrs, content: content.length > 0 ? content : [paragraph([])] };

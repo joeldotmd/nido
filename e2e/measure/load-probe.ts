@@ -11,6 +11,8 @@ type PageRecord = {
   watched: Record<string, string>;
   longTasks: [start: number, duration: number][];
   commits: number;
+  /** React commit times in ms since navigation started. */
+  commitTimes: number[];
 };
 
 declare global {
@@ -25,7 +27,7 @@ declare global {
  * every frame for the named parts of the page, keeping the first time each one shows.
  */
 export function installProbe() {
-  const record: PageRecord = { marks: {}, watched: {}, longTasks: [], commits: 0 };
+  const record: PageRecord = { marks: {}, watched: {}, longTasks: [], commits: 0, commitTimes: [] };
   window.__loadProbe = record;
   try {
     new PerformanceObserver((list) => {
@@ -43,6 +45,7 @@ export function installProbe() {
     onScheduleFiberRoot() {},
     onCommitFiberRoot() {
       record.commits += 1;
+      record.commitTimes.push(performance.now());
     },
     onCommitFiberUnmount() {},
     onPostCommitFiberRoot() {},
@@ -97,6 +100,7 @@ export type ProbeReading = {
   marks: Record<string, number>;
   longTasks: [number, number][];
   commits: number;
+  commitTimes: number[];
   /** First contentful paint, in ms from navigation. */
   firstPaint: number | null;
 };
@@ -110,13 +114,14 @@ export function readProbe(page: Page): Promise<ProbeReading> {
       marks: record.marks,
       longTasks: record.longTasks,
       commits: record.commits,
+      commitTimes: record.commitTimes,
       firstPaint: paint?.startTime ?? null,
     };
   });
 }
 
-/** Waits until every mark in `names` is set; false if `timeout` ms pass first. */
-export async function waitForMarks(page: Page, names: string[], timeout = 90_000) {
+/** Checks for all marks every `polling` ms. Returns false if `timeout` ms pass first. */
+export async function waitForMarks(page: Page, names: string[], timeout = 90_000, polling = 100) {
   try {
     await page.waitForFunction(
       (wanted) => {
@@ -124,7 +129,7 @@ export async function waitForMarks(page: Page, names: string[], timeout = 90_000
         return marks !== undefined && wanted.every((name) => marks[name] !== undefined);
       },
       names,
-      { timeout, polling: 100 },
+      { timeout, polling },
     );
     return true;
   } catch {

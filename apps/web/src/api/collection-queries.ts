@@ -21,7 +21,7 @@ import type {
   ViewSort,
 } from "@nido/core/fields-contract";
 import { isRecord } from "@nido/ui";
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { queryOptions, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { parentPath } from "@/lib/nest-path";
 import { markPosition, positionOf } from "./answer-positions";
 import { apiGetLabelled } from "./api-client";
@@ -265,12 +265,30 @@ export function useCollectionView(
   nestId: string,
   path: string,
   asked: ViewAsked,
-  { enabled = true } = {},
+  { enabled = true, id = null }: { enabled?: boolean; id?: string | null } = {},
+) {
+  return useQuery({
+    ...collectionViewQuery(nestId, path, asked, { id }),
+    enabled,
+    // Keep the previous result visible while another view of the same Collection loads, even after
+    // a move if the Collection has an ID.
+    placeholderData: (answer, query) =>
+      query?.meta?.collection === (id ?? path) ? answer : undefined,
+  });
+}
+
+/** A Collection's view, as `useCollectionView` reads it, for an open that starts at once. */
+export function collectionViewQuery(
+  nestId: string,
+  path: string,
+  asked: ViewAsked,
+  { id = null }: { id?: string | null } = {},
 ) {
   const query: Record<string, string> = { path, today: asked.today };
   if (asked.view !== null) query.view = asked.view;
-  return useQuery({
+  return queryOptions({
     queryKey: collectionKeys.view(nestId, path, asked),
+    meta: { collection: id ?? path },
     queryFn: ({ signal }) =>
       readItems(
         apiGetLabelled(nestPath(nestId, "/items/collection", query), isCollectionAnswer, {
@@ -278,7 +296,6 @@ export function useCollectionView(
         }).then(({ body, label }) => ({ body: viewRunOf(body), label })),
       ),
     structuralSharing: keepReadings,
-    enabled,
   });
 }
 

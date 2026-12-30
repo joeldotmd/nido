@@ -381,6 +381,20 @@ export function sendDemoMessage(
   return answer;
 }
 
+/** Moves the message to the front and stops playback only if `turnId` matches the current reply. */
+export function sendDemoMessageNow(
+  thread: string,
+  key: string,
+  turnId: string | null,
+): StopAnswer | null {
+  const chat = liveChat(thread);
+  const message = chat?.queue.find((each) => each.key === key);
+  if (!chat || !message) return demoMessageSent(thread, key) ? { turnId: null } : null;
+  chat.queue = [message, ...chat.queue.filter((each) => each !== message)];
+  publishHead(chat, thread);
+  return chat.playing?.turnId === turnId ? stopDemoChat(thread) : { turnId: null };
+}
+
 /** Publishes the settings for the next turn. Returns null if the chat doesn't exist. */
 export function changeDemoChat(thread: string, next: ChangeThreadBody["next"]): ThreadHead | null {
   const chat = liveChat(thread);

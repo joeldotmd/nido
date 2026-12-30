@@ -113,8 +113,10 @@ test("asks when the moved item's name exists, and Replace sends the other item t
     await destination.getByRole("button", { name: "final", exact: true }).click();
     await dialog.getByRole("button", { name: "Move", exact: true }).click();
 
-    const question = page.getByRole("dialog", { name: "File already exists" });
-    await expect(question).toContainText(`“budget.txt” already exists in ${folder}/final.`);
+    const question = page.getByRole("dialog", { name: "Name already taken" });
+    await expect(question).toContainText(
+      `An item named “budget.txt” already exists in ${folder}/final.`,
+    );
     await expect(question.getByRole("button", { name: "Cancel" })).toBeFocused();
     await question.getByRole("button", { name: "Replace" }).click();
 

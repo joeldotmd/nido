@@ -1,15 +1,20 @@
 #!/usr/bin/env bun
-// Starts the Chats service for tests with one agent, `fake`, which is the fake ACP agent: a message
-// that is a script's name plays that script, any other plays `reply`. Run as
+// Starts Chats with the fake ACP agent. A message that names a script runs it.
+// Other messages run `reply`.
+//
 // `bun fake-agent-service.ts <home> <state folder> [--clock=<time>] [--install-from=<registry>,<npm>]
-// [--fake-install]`. With `--clock`, its times come from a clock that starts then and moves one
-// second at each reading (`stepped-clock.ts`), so a run answers the same times every time. With
-// `--install-from`, it also offers `claude-code`, whose adapter installs from that ACP Registry and
-// npm, both the test's own servers. `--fake-install` starts those two servers itself, on this
-// computer, with an adapter that is the fake agent, and offers Claude Code alone, so no agent is
-// installed at first; its download takes a second, so each step shows. It writes "ready" on
-// stdout once it answers on its socket, and stops cleanly on SIGTERM or SIGINT.
+// [--fake-install] [--fake-speech]`
+//
+// `--clock` sets the start time. Each read advances the clock by 1s so runs are repeatable.
+// `--install-from` also offers `claude-code` from the test's ACP Registry and npm servers.
+// `--fake-install` starts both servers locally and offers only Claude Code, with the fake agent
+// as its adapter. No agent is installed at first. The download takes 1s so each step shows.
+// `--fake-speech` supplies an installed speech model that always returns "Dictated words."
+//
+// The service writes "ready" to stdout once it answers on its socket and stops cleanly on
+// SIGTERM or SIGINT.
 import { existsSync } from "node:fs";
+import { mkdir, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { chatsStatePlaces } from "@nido/core";
 import {
@@ -23,7 +28,11 @@ import {
   fakeAdapterPackage,
   fakeAgentCommand,
   packPackage,
+  standInSpeechProgram,
   startFakeServers,
+  startFakeSpeech,
+  testModel,
+  testPlatform,
   type FakeServers,
 } from "@nido/chats/testing";
 import { startChatsService } from "../service.js";
@@ -111,12 +120,36 @@ const fake: ChatsServiceAgent = {
   }),
 };
 
+const fakeSpeech = flags.includes("--fake-speech") ? await startInstalledSpeech() : null;
+
+/**
+ * Chats checks for the model and runtime folders and reads the saved model choice.
+ * The stand-in needs no model files.
+ */
+async function startInstalledSpeech() {
+  const speech = startFakeSpeech([]);
+  const places = chatsStatePlaces(stateFolder ?? "").speech;
+  await mkdir(places.model(testModel), { recursive: true });
+  await mkdir(places.runtime(speech.runtime.version), { recursive: true });
+  await writeFile(places.state, JSON.stringify({ version: 1, inUse: testModel }));
+  return speech;
+}
+
 const service = await startChatsService({
   homePath,
   stateFolder,
   // With its own servers, Claude Code is the only agent, so no agent is installed at first.
   agents: fakeInstall ? [installable] : registryUrl ? [fake, installable] : [fake],
   installs: { registryUrl, npmRegistry },
+  ...(fakeSpeech && {
+    speech: {
+      models: fakeSpeech.models,
+      detector: fakeSpeech.detector,
+      runtime: fakeSpeech.runtime,
+      platform: testPlatform,
+    },
+    speechProcess: { program: [...standInSpeechProgram, "--says=Dictated words."] },
+  }),
   log: () => {},
   // Each answer's Date header would read the clock too, and an answer can race the chats' own times
   // (a sent message's answer against its turn's start). Without the header, only the chats' times
@@ -126,7 +159,7 @@ const service = await startChatsService({
 process.stdout.write("ready\n");
 
 const stop = () => {
-  Promise.all([service.stop(), fakeInstall?.stop()]).then(
+  Promise.all([service.stop(), fakeInstall?.stop(), fakeSpeech?.stop()]).then(
     () => process.exit(0),
     () => process.exit(1),
   );

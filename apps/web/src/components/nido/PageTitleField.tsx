@@ -9,7 +9,7 @@ import { failedSaveToast } from "./page/page-save-alerts";
 import { pageSaveQueues } from "./page/use-page-saving";
 import { readAgain } from "@/api/read-again";
 import { queueTitleSave, seenPath, titleKey, withFreshPaths } from "@/api/readings";
-import { titleError, titleNotSaved, toastFallback } from "./title-sentences";
+import { isRefused, titleError, titleNotSaved, TOAST_OFFLINE } from "./title-sentences";
 import { useWorkspace } from "./workspace-context";
 
 /**
@@ -116,7 +116,7 @@ export function PageTitleField({ item }: { item: ItemSummary & { title: string }
         pending.current = null;
         // Require Enter to retry a rejected title. After a connection failure or server error,
         // leaving the field can retry it too.
-        if (failure instanceof ApiError && failure.status !== null && failure.status < 500) {
+        if (isRefused(failure)) {
           refused.current = title;
         }
         if (!mounted.current) {
@@ -125,7 +125,7 @@ export function PageTitleField({ item }: { item: ItemSummary & { title: string }
             failedSaveToast({
               id: `title-not-saved-${key}`,
               title: titleNotSaved(name),
-              line: titleError(failure, toastFallback) ?? toastFallback,
+              line: <InlineCodeText message={titleError(failure, "closed") ?? TOAST_OFFLINE} />,
             }),
           );
           return;
@@ -215,7 +215,7 @@ export function PageTitleField({ item }: { item: ItemSummary & { title: string }
         <div
           id={errorId}
           role="alert"
-          className="bg-popover text-destructive-text border-destructive text-ui-sm rounded-surface absolute inset-x-0 top-full z-20 mt-1 flex flex-col gap-1 border px-2 py-1.5 font-sans font-normal tracking-normal shadow-(--field-problem-shadow)"
+          className="bg-popover text-destructive-text border-destructive text-navigation rounded-notice absolute inset-x-0 top-full z-20 mt-1 flex flex-col gap-1 border px-2 py-1.5 font-sans font-normal tracking-normal shadow-(--field-problem-shadow)"
         >
           <p>
             <InlineCodeText message={error} />

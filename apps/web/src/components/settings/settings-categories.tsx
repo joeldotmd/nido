@@ -225,6 +225,7 @@ export const settingsGroups: readonly SettingsGroup[] = [
                 kind: "group",
                 blocks: [
                   { kind: "setting", setting: "appearance.fileIconTheme" },
+                  { kind: "setting", setting: "appearance.fileIconSize" },
                   {
                     kind: "subsection",
                     heading: overrides.title,
@@ -236,6 +237,7 @@ export const settingsGroups: readonly SettingsGroup[] = [
                 kind: "group",
                 blocks: [
                   { kind: "setting", setting: "appearance.interfaceIconTheme" },
+                  { kind: "setting", setting: "appearance.interfaceIconSize" },
                   {
                     kind: "subsection",
                     heading: overrides.title,

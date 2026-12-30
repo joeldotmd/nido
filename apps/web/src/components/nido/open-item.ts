@@ -7,7 +7,13 @@ import { useSettings } from "@/settings/settings-context";
 import { useCloseSidebarOverlay } from "./sidebar-overlay";
 import type { NidoRouter } from "@/routes/router";
 import { useStartItemReads } from "./start-item-reads";
-import { useWorkspace, type TabTarget, type WorkspaceContextValue } from "./workspace-context";
+import { useTrashedPlace } from "./trash/trashed-place";
+import {
+  useWorkspace,
+  type PanelPosition,
+  type TabTarget,
+  type WorkspaceContextValue,
+} from "./workspace-context";
 
 /** The parts of a click that decide where it opens. */
 export type OpenGesture = Pick<MouseEvent, "ctrlKey" | "metaKey" | "button">;
@@ -117,6 +123,23 @@ export function useOpenItem() {
       open({ id: item.id, path: item.path }, itemLink(nestParam, item), options, item),
     [open, nestParam],
   );
+}
+
+/**
+ * Open `target` at `destination` in the chosen panel. Return `undefined` on phones and in the trash
+ * so the menu omits “Open in…”. Pass `item` when available so the tab can show its name and icon
+ * immediately.
+ */
+export function useOpenInPanel(
+  target: TabTarget,
+  destination: NavigateOptions,
+  item?: ItemSummary,
+): ((panel: PanelPosition) => void) | undefined {
+  const router = useRouter();
+  const { openInPanel } = useWorkspace();
+  const trashed = useTrashedPlace();
+  if (!openInPanel || trashed) return undefined;
+  return (panel) => openInPanel(target, router.buildLocation(destination).href, panel, false, item);
 }
 
 /** Gives an item's public address, with the app's base, as Copy link copies it. */

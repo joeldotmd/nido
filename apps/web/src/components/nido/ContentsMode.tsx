@@ -7,6 +7,7 @@ import { ContentsGrid, useContentsGridRowHeight, useGridColumns } from "./Conten
 import { ContentsHeader } from "./ContentsHeader";
 import { ContentsTable, useContentsTableRowHeight } from "./ContentsTable";
 import type { KnownItem } from "./known-item";
+import { rememberedCount, useRememberCount } from "./list-shapes";
 import { LoadError } from "./LoadError";
 import { usePlaceholders } from "./page-loading";
 import { rowsThatFit } from "./placeholder-shapes";
@@ -21,12 +22,13 @@ import type { LayoutMode } from "./workspace-types";
 import { useWorkspace } from "./workspace-context";
 
 /**
- * A folder's items as cards or a table (`layout`), in Core's order. Only the rows on screen are
- * drawn, in `scrollRef`, the page's scrolling element. While the folder loads (`folder` null),
- * placeholders stand in for its items: as many as memory says it holds, else enough to fill the
- * window. Files dragged in upload into the folder card or row under the pointer, else into the
- * folder shown. A trashed folder is read from the trash and only shown: always a table, whose rows
- * open nothing, with no menus, Add or drops.
+ * Show the folder’s items as cards or a table in Core’s order. Render only the rows visible in
+ * `scrollRef`, the page’s scroll container. While the folder loads, use its listing in memory for
+ * placeholders. Otherwise, use this tab’s last item count, capped at the number of items that fit
+ * in the window. If the count is unknown, fill the window. Drop files on a folder card or row to
+ * upload them there. Other drops upload to the current folder. Read trashed folders from trash and
+ * show them in a read-only table. Rows don’t open, and the table has no menus, Add button, or drop
+ * targets.
  */
 export function ContentsMode({
   folder,
@@ -64,11 +66,17 @@ export function ContentsMode({
   const gridRowHeight = useContentsGridRowHeight();
   const tableRowHeight = useContentsTableRowHeight();
   const drawPlaceholders = usePlaceholders(listing.isPending);
+  const seed = known?.seed ?? "";
+  // A trashed folder has the same ID, but other items.
+  const countKey = trashed ? "" : seed;
+  useRememberCount(nest.id, countKey, listing.data?.items.length ?? null);
+  const fit =
+    layout === "grid" ? rowsThatFit(gridRowHeight) * columns : rowsThatFit(tableRowHeight);
   const placeholders = drawPlaceholders
     ? contentsPlaceholders(
         known?.children ?? null,
-        known?.seed ?? "",
-        layout === "grid" ? rowsThatFit(gridRowHeight) * columns : rowsThatFit(tableRowHeight),
+        seed,
+        Math.min(rememberedCount(nest.id, countKey) ?? fit, fit),
       )
     : [];
   // Placeholders and items take turns in the same grid or table, so nothing is drawn anew.

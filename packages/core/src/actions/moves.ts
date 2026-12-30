@@ -15,6 +15,9 @@ export const MOVE_ACTIONS = [
   { name: "move edits", ...MOVES, changes: false },
   { name: "move status", ...MOVES, changes: false },
   { name: "copy", ...MOVES, feature: "copy", rights: ["read", "create"] },
+  { name: "copy preview", ...MOVES, feature: "copy", rights: ["read", "create"], changes: false },
+  { name: "copy edits", ...MOVES, feature: "copy", rights: ["read", "create"], changes: false },
+  { name: "copy status", ...MOVES, feature: "copy", rights: ["read", "create"], changes: false },
   // Recovery can finish an interrupted copy as well as a move.
   { name: "recover", ...MOVES, rights: ["read", "create", "move"] },
   { name: "recover list", ...MOVES, runsIn: "main", changes: false },

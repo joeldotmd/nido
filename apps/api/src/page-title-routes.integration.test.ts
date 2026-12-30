@@ -21,7 +21,8 @@ import type {
   PageTitleAnswer,
 } from "@nido/core/content-contract";
 import { buildSampleHome, nodeFileSystem, type SampleNest } from "@nido/core/testing";
-import Fastify, { type FastifyInstance } from "fastify";
+import type { FastifyInstance } from "fastify";
+import { createBareRoutesApp } from "./testing/bare-routes-app.js";
 import { createSignedInApp } from "./testing/signed-in-app.js";
 import { registerCreateRoutes } from "./create-routes.js";
 import { errorReply } from "./error-reply.js";
@@ -145,7 +146,7 @@ describe("POST /v1/nests/:nestId/items/title", () => {
   test("answers each refusal as its own sentence, and changes nothing", async () => {
     const path = await create();
     await writeFile(join(nest.path, "loose.md"), "# Loose\n");
-    const cases: [string, string, number, string, string][] = [
+    const cases: [string, string, number, string, string, string?][] = [
       [path, "  ", 400, "empty-title", "Unable to rename `untitled`: the title is empty"],
       [
         path,
@@ -160,6 +161,7 @@ describe("POST /v1/nests/:nestId/items/title", () => {
         400,
         "reserved-name",
         "Unable to rename `untitled`: `nul` is a reserved name on Windows",
+        "nul",
       ],
       ["gone", "X", 404, "not-found", "Unable to rename `gone`: the page couldn't be found"],
       [
@@ -172,11 +174,11 @@ describe("POST /v1/nests/:nestId/items/title", () => {
       ["inbox", "X", 400, "not-a-page", "Unable to rename `inbox`: this item isn't a page"],
     ];
     const before = await fileText(path);
-    for (const [at, title, status, code, message] of cases) {
+    for (const [at, title, status, code, message, folderName] of cases) {
       const reply = await retitle(at, title);
       expect({ status: reply.statusCode, body: reply.json() }).toEqual({
         status,
-        body: { error: { code, message } },
+        body: { error: { code, message, ...(folderName && { folderName }) } },
       });
     }
     expect(await fileText(path)).toBe(before);
@@ -281,7 +283,7 @@ describe("Title saves and moves in the same Nest", () => {
     save?: typeof savePageFile;
   }) {
     await app.close();
-    app = Fastify();
+    app = createBareRoutesApp();
     app.setErrorHandler((error, _request, reply) => {
       const { status, body } = errorReply(error);
       return reply.code(status).send(body);

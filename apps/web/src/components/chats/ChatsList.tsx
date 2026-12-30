@@ -12,7 +12,8 @@ import { LoadError } from "../nido/LoadError";
 import { NewItemButton, NewItemFloat, useNewItemFloats } from "../nido/new-item/NewItemButton";
 import { openButtonHandlers, useOpenInWorkspace, type OpenOptions } from "../nido/open-item";
 import { SidebarEntry } from "../nido/SidebarEntry";
-import { SidebarRowsSkeleton } from "../nido/SidebarRowsSkeleton";
+import { rememberedRows, useRememberRows } from "../nido/list-shapes";
+import { SidebarRowsSkeleton, TITLE_ROWS } from "../nido/SidebarRowsSkeleton";
 import { useClock } from "../nido/use-minute-clock";
 import { chatTabKey, useWorkspace } from "../nido/workspace-context";
 import { chatTime } from "./chat-time";
@@ -74,7 +75,25 @@ function ChatRows({ filter }: { filter: string }) {
   const wanted = now.getTime() - newest < MINUTE_MS ? SECOND_MS : MINUTE_MS;
   if (wanted !== step) setStep(wanted);
 
-  if (threads.isPending) return <SidebarRowsSkeleton label="Loading chats" className="px-1.5" />;
+  const activeIndex = chats.findIndex((chat) => chat.id === shownChat);
+  useRememberRows(
+    nest.id,
+    "chats",
+    threads.data ? chats.map((chat) => ({ ...TITLE_ROWS[0]!, length: chat.title.length })) : null,
+    shownChat === undefined || activeIndex < 0 ? null : { key: shownChat, index: activeIndex },
+  );
+
+  if (threads.isPending) {
+    return (
+      <SidebarRowsSkeleton
+        label="Loading chats"
+        rows={TITLE_ROWS}
+        {...rememberedRows(nest.id, "chats", shownChat ?? null)}
+        end
+        className="px-1.5"
+      />
+    );
+  }
   if (threads.isError) {
     // Chats not started: the API's own sentence says so.
     const notRunning = isChatsNotRunning(threads.error) ? threads.error : null;
@@ -89,11 +108,11 @@ function ChatRows({ filter }: { filter: string }) {
     );
   }
   if (chats.length === 0) {
-    return <p className="text-ui-sm text-muted-foreground px-3.5">No chats yet</p>;
+    return <p className="text-navigation text-muted-foreground px-3.5">No chats yet</p>;
   }
   const shown = filteredChats(chats, filter);
   if (shown.length === 0) {
-    return <p className="text-ui-sm text-muted-foreground px-3.5 py-2">No matches</p>;
+    return <p className="text-navigation text-muted-foreground px-3.5 py-2">No matches</p>;
   }
   return (
     <div className="min-h-0 flex-1 overflow-y-auto px-1.5 pb-3">
@@ -118,7 +137,7 @@ function ChatRows({ filter }: { filter: string }) {
                   {...openButtonHandlers((gesture) => open({ gesture }))}
                   end={
                     <span
-                      className={cn("text-ui-xs tabular-nums", !active && "text-muted-foreground")}
+                      className={cn("text-sub tabular-nums", !active && "text-muted-foreground")}
                     >
                       <span aria-hidden="true">{time.text}</span>
                       <span className="sr-only">, {time.spoken}</span>
@@ -131,7 +150,7 @@ function ChatRows({ filter }: { filter: string }) {
         })}
       </ul>
       {shown.length < chats.length ? (
-        <p role="status" className="text-ui-xs text-muted-foreground px-2 pt-2">
+        <p role="status" className="text-sub text-muted-foreground px-2 pt-2">
           {shown.length} of {chats.length} chats
         </p>
       ) : null}

@@ -292,7 +292,7 @@ export function AppTabs({
                   )}
                 >
                   {tab.icon ? (
-                    <UiIcon icon={tab.icon} active={selected} size="text" />
+                    <UiIcon icon={tab.icon} active={selected} size="file" />
                   ) : (
                     <ItemIcon
                       kind={tab.kind}
@@ -302,7 +302,7 @@ export function AppTabs({
                       active={selected}
                     />
                   )}
-                  <span className="text-ui-sm min-w-0 flex-1 truncate">{tab.label}</span>
+                  <span className="min-w-0 flex-1 truncate">{tab.label}</span>
                 </button>
                 <InfoTooltip label="Close tab" shortcut={selected ? closeShortcut : undefined}>
                   <button
@@ -315,7 +315,7 @@ export function AppTabs({
                     onMouseDown={(event) => event.preventDefault()}
                     onClick={() => closeTab(tab)}
                     className={cn(
-                      "hover:bg-accent hover:text-foreground relative mx-(--tab-close-margin-x) flex size-(--tab-close-size) shrink-0 items-center justify-center rounded-full pointer-coarse:after:absolute pointer-coarse:after:size-(--touch-target-size) pointer-coarse:after:content-['']",
+                      "hover:bg-accent hover:text-foreground rounded-icon-button-sm relative mx-(--tab-close-margin-x) flex size-(--tab-close-size) shrink-0 items-center justify-center pointer-coarse:after:absolute pointer-coarse:after:size-(--touch-target-size) pointer-coarse:after:content-['']",
                       // Hidden, not see-through, so it can't be clicked while out of view. Its
                       // place stays, so the row doesn't shift under the pointer. A screen with no
                       // hover could never show it, so there it gives its place to the label, and

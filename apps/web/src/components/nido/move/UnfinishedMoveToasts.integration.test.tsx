@@ -86,7 +86,7 @@ describe("Unfinished moves", firstPageTest, () => {
     const { answers, presses } = answerTransfers(listOf([stoppedMove]));
     renderNido(nest);
     const stopped = await findToast(
-      "A move from resources/samples/notes.txt to archive/notes.txt didn't finish.",
+      "The move from resources/samples/notes.txt to archive/notes.txt didn't finish.",
     );
     expect(within(stopped).getByText("archive/notes.txt").tagName).toBe("CODE");
     answers.list = listOf([runningAt(stoppedMove, "updating-links")]);
@@ -110,20 +110,18 @@ describe("Unfinished moves", firstPageTest, () => {
   it("cleans up a move that stopped while copying", async () => {
     const { answers } = answerTransfers(listOf([stoppedCopying]));
     renderNido(nest);
-    const stopped = await findToast("stopped while copying. Nothing was removed.");
-    answers.list = listOf([runningAt(stoppedCopying, "copying")]);
-    fireEvent.click(within(stopped).getByRole("button", { name: "Clean up" }));
-    const running = await findToast(
-      "Cleaning up the move from resources/samples/notes.txt to archive/notes.txt",
+    const stopped = await findToast(
+      "stopped before copying finished. The original is still in place.",
     );
+    answers.list = listOf([runningAt(stoppedCopying, "copying")]);
+    fireEvent.click(within(stopped).getByRole("button", { name: "Remove incomplete copy" }));
+    const running = await findToast("Removing the incomplete copy at archive/notes.txt");
     // The stopped move's step isn't the clean-up's.
     await new Promise((resolve) => setTimeout(resolve, 1200));
     expect(running).not.toHaveTextContent("Copying");
     expect(within(running).getByRole("progressbar")).not.toHaveAttribute("aria-valuenow");
     answers.list = listOf([]);
-    await findToast(
-      "Move canceled. resources/samples/notes.txt was left at its original location.",
-    );
+    await findToast("Move canceled. The original is still at resources/samples/notes.txt.");
   });
 
   it("says how a press went when the move ends before the list is read again", async () => {
@@ -136,12 +134,10 @@ describe("Unfinished moves", firstPageTest, () => {
     await findToast("Moved resources/samples/notes.txt to archive/notes.txt");
     expect(document.body).not.toHaveTextContent("didn't finish.");
 
-    const cleanUp = await findToast("stopped while copying.");
+    const cleanUp = await findToast("stopped before copying finished.");
     answers.list = listOf([]);
-    fireEvent.click(within(cleanUp).getByRole("button", { name: "Clean up" }));
-    await findToast(
-      "Move canceled. resources/samples/notes.txt was left at its original location.",
-    );
+    fireEvent.click(within(cleanUp).getByRole("button", { name: "Remove incomplete copy" }));
+    await findToast("Move canceled. The original is still at resources/samples/notes.txt.");
   });
 
   it("shows why a finish didn't work, with the button to try again", async () => {
@@ -149,10 +145,13 @@ describe("Unfinished moves", firstPageTest, () => {
     renderNido(nest);
     const stopped = await findToast("didn't finish.");
     answers.list = listOf([
-      { ...stoppedMove, error: { code: "transfer-interrupted", message: "The disk is full." } },
+      {
+        ...stoppedMove,
+        error: { code: "transfer-interrupted", message: "Full.", systemCode: "ENOSPC" },
+      },
     ]);
     fireEvent.click(within(stopped).getByRole("button", { name: "Finish move" }));
-    const failed = await findToast("Unable to finish the move: The disk is full.");
+    const failed = await findToast("The disk is full.");
     expect(failed).toHaveTextContent("didn't finish.");
     fireEvent.click(within(failed).getByRole("button", { name: "Finish move" }));
     await waitFor(() => expect(presses).toHaveLength(2));
@@ -222,14 +221,14 @@ describe("Unfinished moves", firstPageTest, () => {
     try {
       answerTransfers(listOf([], [unreadableRecord]));
       const router = renderNido(nest);
-      await findToast("Unable to read transfer");
+      await findToast("appears to be incomplete.");
       await act(() =>
         router.navigate({ to: `/n/Work-${compactId("01900000-0000-7000-8000-0000000000aa")}` }),
       );
       await screen.findByText("This Home has no Nest with this address.");
       await waitFor(() => expect(toasts()).toHaveLength(0));
       await act(() => router.navigate({ to: nest }));
-      await findToast("Unable to read transfer");
+      await findToast("appears to be incomplete.");
     } finally {
       configure({ reactStrictMode: false });
     }
@@ -279,7 +278,7 @@ describe("Unfinished moves", firstPageTest, () => {
     answerTransfers(listOf([], [unreadableRecord]));
     renderNido(nest);
     const shown = await findToast(
-      "Unable to read transfer 0f6b1d7e-7a43-4a55-9c1e-1c2b3d4e5f61 (.nido/transactions/transfers/0f6b1d7e-7a43-4a55-9c1e-1c2b3d4e5f61.json): Unexpected end of JSON input",
+      "The transfer record at .nido/transactions/transfers/0f6b1d7e-7a43-4a55-9c1e-1c2b3d4e5f61.json appears to be incomplete.",
     );
     expect(Array.from(shown.querySelectorAll("button"), (button) => button.textContent)).toEqual([
       "Close",

@@ -225,6 +225,9 @@ export async function registerChatsRoutes(
   await app.register(async (scope) => {
     acceptByteBodies(scope);
     registerChatsAttachmentsRoute(scope, chats, pass);
+    registerChatsSpeechRoutes(scope, chats, (reply, send, schema) =>
+      withService(reply, async () => passOn(reply, await send(), schema)),
+    );
   });
 
   app.get("/v1/nests/:nestId/chats/threads/:id/steps/:stepId", async (request, reply) => {
@@ -317,10 +320,6 @@ export async function registerChatsRoutes(
     );
   });
 
-  registerChatsSpeechRoutes(app, chats, (reply, send, schema) =>
-    withService(reply, async () => passOn(reply, await send(), schema)),
-  );
-
   const installRoute = (agentId: string) => `/v1/chats/agents/${segment(agentId)}/install`;
 
   app.post("/v1/chats/agents/:agentId/install", async (request, reply) => {
@@ -343,7 +342,11 @@ export async function registerChatsRoutes(
   });
 }
 
-const EventsSearchSchema = z.strictObject({ threads: z.string(), after: z.string().optional() });
+const EventsSearchSchema = z.strictObject({
+  threads: z.string(),
+  after: z.string().optional(),
+  start: z.string().optional(),
+});
 
 /**
  * The query to follow the chats `query` names, or null when it doesn't read. A browser that
@@ -352,14 +355,14 @@ const EventsSearchSchema = z.strictObject({ threads: z.string(), after: z.string
 function eventsSearch(query: unknown, lastEventId: unknown): URLSearchParams | null {
   const asked = EventsSearchSchema.safeParse(query);
   if (!asked.success || !ChatsEventsQuerySchema.safeParse(asked.data).success) return null;
-  const { threads } = asked.data;
+  const { threads, start } = asked.data;
   const resumed =
     typeof lastEventId === "string" &&
     ChatsEventsQuerySchema.safeParse({ threads, after: lastEventId }).success
       ? lastEventId
       : undefined;
   const after = resumed ?? asked.data.after;
-  return new URLSearchParams(after ? { threads, after } : { threads });
+  return new URLSearchParams({ threads, ...(after && { after }), ...(start && { start }) });
 }
 
 function parseJson(text: string): unknown {

@@ -5,7 +5,7 @@ import { ItemIcon } from "../ItemIcon";
 import { ancestorPaths, contentKind, hiddenReason } from "../item-labels";
 import { SidebarEntry } from "../SidebarEntry";
 import { SidebarItemLabel } from "../SidebarItemLabel";
-import { SidebarRowsSkeleton } from "../SidebarRowsSkeleton";
+import { ITEM_ROWS, SidebarRowsSkeleton, TREE_ROWS } from "../SidebarRowsSkeleton";
 import { TreeStatusRow } from "../SidebarTree";
 import { useSidebarRows, type SidebarRow } from "../use-sidebar-rows";
 import { useWorkspace } from "../workspace-context";
@@ -109,7 +109,12 @@ export function FolderPicker({
       )}
     >
       {loading ? (
-        <SidebarRowsSkeleton label="Loading folders" />
+        // The first row is the Nest's top, which has no arrow.
+        <SidebarRowsSkeleton
+          label="Loading folders"
+          rows={[ITEM_ROWS[0]!, ...TREE_ROWS]}
+          active={selected === "." ? 0 : null}
+        />
       ) : (
         <div
           id={listId}

@@ -138,7 +138,7 @@ function useSourceLimitPairState(page: string): SourceLimitPair {
     if (save && refs.blocked) {
       // Saving stopped while this waited: none of it was saved, as after a failed save, so each
       // field it carried says so.
-      const message = saveErrorMessage(null);
+      const message = "The setting couldn't be saved.";
       refs.failed = { ...refs.failed, ...sent };
       set({
         problems: {

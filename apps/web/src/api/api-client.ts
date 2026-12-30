@@ -11,6 +11,9 @@ import { isApiErrorBody, type Guard } from "./api-guards";
  */
 export type ApiErrorKind = "unreachable" | "refused" | "not-found" | "conflict" | "server";
 
+/** The API uses this reply when a request fails validation without a more specific reason. */
+export const INVALID_REQUEST = "Invalid request.";
+
 /** A request that failed. `message` is the API's own when it sent one. */
 export class ApiError extends Error {
   override name = "ApiError";
@@ -23,7 +26,11 @@ export class ApiError extends Error {
     readonly details: ApiErrorBody["error"] | null,
     message: string,
   ) {
-    super(details?.message ?? message);
+    super(
+      details?.message === INVALID_REQUEST
+        ? "The server rejected the request."
+        : (details?.message ?? message),
+    );
   }
 
   get code(): string | null {
@@ -78,7 +85,7 @@ async function requestLabelled<T>(
     // A canceled query isn't a lost connection.
     if (init.signal?.aborted) throw error;
     apiConnection.report("unreachable");
-    throw new ApiError("unreachable", null, null, "Unable to connect to the server.");
+    throw new ApiError("unreachable", null, null, "The server couldn’t be reached.");
   }
   const body: unknown = await response.json().catch(() => undefined);
   return {
@@ -105,7 +112,7 @@ function checkedAnswer<T>(
   // The dev and preview proxy answers 502–504 without the API's error body when it isn't running.
   if (!details && status >= 502 && status <= 504) {
     apiConnection.report("unreachable");
-    throw new ApiError("unreachable", status, null, "Unable to connect to the server.");
+    throw new ApiError("unreachable", status, null, "The server couldn’t be reached.");
   }
   if (status === 401 && details?.code === NOT_SIGNED_IN) {
     signInState.refused();
@@ -220,7 +227,7 @@ export function apiSendBytes<T>(
     });
     request.addEventListener("error", () => {
       apiConnection.report("unreachable");
-      reject(new ApiError("unreachable", null, null, "Unable to connect to the server."));
+      reject(new ApiError("unreachable", null, null, "The server couldn’t be reached."));
     });
     request.addEventListener("abort", () => reject(signal?.reason));
     request.addEventListener("loadend", () => signal?.removeEventListener("abort", abort));

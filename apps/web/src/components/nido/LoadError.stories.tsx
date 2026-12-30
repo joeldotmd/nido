@@ -12,13 +12,13 @@ const meta = {
     docs: {
       description: {
         component:
-          'Shows the reason where the content would appear, next to Try again. The `ApiError` kind determines the sentence. Other errors show "Unknown error." Try again calls `onRetry`.',
+          "Shows the reason where the content would appear, next to Try again. The `ApiError` kind determines the sentence. Other errors say the subject couldn't be loaded. Try again calls `onRetry`.",
       },
     },
   },
   args: {
     subject: "Folder",
-    error: new ApiError("unreachable", null, null, "Unable to connect to the server."),
+    error: new ApiError("unreachable", null, null, "The server couldn’t be reached."),
     onRetry: fn(),
   },
 } satisfies Meta<typeof LoadError>;
@@ -29,7 +29,7 @@ type Story = StoryObj<typeof meta>;
 export const Unreachable: Story = {
   play: async ({ args, canvasElement }) => {
     const canvas = within(canvasElement);
-    await expect(canvas.getByRole("alert")).toHaveTextContent("Unable to connect to the server.");
+    await expect(canvas.getByRole("alert")).toHaveTextContent("The server couldn’t be reached.");
     await userEvent.click(canvas.getByRole("button", { name: "Try again" }));
     await expect(args.onRetry).toHaveBeenCalledOnce();
   },
@@ -77,9 +77,20 @@ export const OldIdRecords: Story = {
   },
 };
 
+export const Changed: Story = {
+  args: { subject: "Projects", error: new ApiError("conflict", 409, null, "") },
+  play: async ({ canvasElement }) => {
+    await expect(within(canvasElement).getByRole("alert")).toHaveTextContent(
+      "The projects changed while they were loading.",
+    );
+  },
+};
+
 export const UnexpectedError: Story = {
   args: { subject: "Page", error: new Error("boom") },
   play: async ({ canvasElement }) => {
-    await expect(within(canvasElement).getByRole("alert")).toHaveTextContent("Unknown error.");
+    await expect(within(canvasElement).getByRole("alert")).toHaveTextContent(
+      "The page couldn't be loaded.",
+    );
   },
 };

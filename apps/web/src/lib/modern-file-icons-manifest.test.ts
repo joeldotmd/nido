@@ -19,15 +19,15 @@ const packageDirectory = path.resolve(process.cwd(), "node_modules/modern-file-i
 const mappings = getIconThemeMappings(manifest);
 
 describe("Modern File Icons release package", () => {
-  it("is the pinned 0.1.2 release with the documented rendering contract", () => {
+  it("uses Modern File Icons 0.2.0 with the expected margins, stencil size, and asset path", () => {
     expect(packageJson.name).toBe("modern-file-icons");
-    expect(packageJson.version).toBe("0.1.2");
+    expect(packageJson.version).toBe("0.2.0");
     const rendering = getModernFileIconsRendering(manifest);
     expect(rendering.version).toBe(packageJson.version);
     expect(rendering.bleed).toBeCloseTo(1 / 3, 12);
     expect({ ...rendering.fixedSizes }).toEqual({ stencil: 24 });
     expect(getModernFileIconsPublicDirectory(rendering.version)).toBe(
-      "icon-themes/modern-file-icons/0.1.2",
+      "icon-themes/modern-file-icons/0.2.0",
     );
   });
 

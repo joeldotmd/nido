@@ -42,6 +42,8 @@ describe("Nido built-in appearance", () => {
       surfaceStyle: "glass",
       styleTemplate: "luma",
       size: "normal",
+      interfaceIconSize: "large",
+      fileIconSize: "medium",
       uiFont: "manrope",
       contentFont: "manrope",
       editorFont: "ibm-plex-mono",
@@ -129,6 +131,28 @@ describe("Nido built-in appearance", () => {
     expect(document.documentElement).toHaveAttribute("data-size", "large");
     unmount();
     expect(document.documentElement).not.toHaveAttribute("data-size");
+  });
+
+  it("applies the default icon sizes, updates both choices, and removes both attributes on unmount", () => {
+    const { rerender, unmount } = render(
+      <AppearanceProvider>
+        <div>Workspace</div>
+      </AppearanceProvider>,
+    );
+    const root = document.documentElement;
+    expect(root).toHaveAttribute("data-interface-icon-size", "large");
+    expect(root).toHaveAttribute("data-file-icon-size", "medium");
+
+    rerender(
+      <AppearanceProvider interfaceIconSize="small" fileIconSize="large">
+        <div>Workspace</div>
+      </AppearanceProvider>,
+    );
+    expect(root).toHaveAttribute("data-interface-icon-size", "small");
+    expect(root).toHaveAttribute("data-file-icon-size", "large");
+    unmount();
+    expect(root).not.toHaveAttribute("data-interface-icon-size");
+    expect(root).not.toHaveAttribute("data-file-icon-size");
   });
 
   it("follows the system's mode with System, and changes when the system does", () => {

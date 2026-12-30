@@ -1,8 +1,10 @@
+import { type ChangeSender } from "./change-sender.js";
 import { dirname, join, posix, relative, resolve, sep } from "node:path";
 import { fileErrorCode } from "../filesystem/file-errors.js";
 import { nodeFileSystem } from "../filesystem/filesystem.js";
 import { inspectPathChain, resolvePathWithinRoot } from "../filesystem/path-safety.js";
 import { refreshNestCatalog, type CatalogIntent } from "./catalog.js";
+import type { TrashRefusal } from "./content-contract.js";
 import {
   isOldIdRecordsError,
   loadIdentityRecords,
@@ -16,6 +18,7 @@ import {
   listTrashAt,
   moveToTrash,
   pathChainReason,
+  pathChainRefusal,
   TRASH_DAMAGED_FIX,
 } from "./trash.js";
 import {
@@ -32,6 +35,7 @@ import { restoreNameTakenText } from "./trash-text.js";
 import { snapshotDigestAt } from "./transfer-snapshot.js";
 import {
   TrashError,
+  type TrashErrorCode,
   type RecordedTrashRestore,
   type TrashEntry,
   type TrashRestoreResult,
@@ -41,8 +45,9 @@ import { ContentInspectError } from "./types.js";
 import { createId } from "../utils/id.js";
 
 export type RestoreFromTrashOptions = {
-  /** How the restore was asked: `local-api` from the API, `local-cli` from the command. */
+  /** Use `local-api` for API requests and `local-cli` for the CLI command. */
   authority: TransferAuthority;
+  sender?: ChangeSender;
   /**
    * What to do when the item's name is taken: come back beside the other as "name (restored)",
    * or move the other to trash first. Without it, a taken name is refused with `name-taken`.
@@ -72,10 +77,20 @@ const MAX_RESTORED_NAMES = 100;
 
 const cannot = (path: string, reason: string) => `Unable to restore \`${path}\`: ${reason}.`;
 
+/** Keep Core’s restore message and include the path and failure details for clients. */
+const refused = (
+  code: TrashErrorCode,
+  path: string,
+  reason: string,
+  details: Pick<TrashRefusal, "reason" | "systemCode" | "restoredPath"> = {},
+) => new TrashError(code, cannot(path, reason), null, { action: "restore", path, ...details });
+
 const notInTrash = (path: string | null) =>
   new TrashError(
     "not-in-trash",
     `Unable to restore ${path === null ? "the item" : `\`${path}\``}: not found in trash`,
+    null,
+    { action: "restore", path },
   );
 
 const damagedTrash = (path: string | null) =>
@@ -86,20 +101,20 @@ const damagedTrash = (path: string | null) =>
         ? "Unable to restore the item: this Nest's trash folder is damaged."
         : cannot(path, "this Nest's trash folder is damaged")
     }${TRASH_DAMAGED_FIX}`,
+    null,
+    { action: "restore", path },
   );
 
 /** A file has the name of a folder above the place. */
 const notAFolder = (path: string) =>
-  new TrashError("not-permitted", cannot(path, "part of the path isn't a folder"));
-
-const noPermission = (path: string) =>
-  new TrashError("not-permitted", cannot(path, "you don't have permission"));
+  refused("not-permitted", path, "part of the path isn't a folder", { reason: "not-a-folder" });
 
 const nameTaken = (path: string) =>
   new TrashError(
     "name-taken",
     `Unable to restore \`${path}\`: ${restoreNameTakenText(path)}`,
     path,
+    { action: "restore", path },
   );
 
 /** The step that failed, said when the system gives no reason. */
@@ -114,16 +129,22 @@ function restoreFailure(path: string, error: unknown, step: keyof typeof FAILED_
   // The entry went between the read and the rename.
   if (code === "ENOENT") return notInTrash(path);
   if (code === "EXDEV") {
-    return new TrashError("other-drive", cannot(path, "its original location is on another drive"));
+    return refused("other-drive", path, "its original location is on another drive");
   }
-  if (code === "EACCES" || code === "EPERM") return noPermission(path);
+  const details = { systemCode: code };
+  if (code === "EACCES" || code === "EPERM") {
+    return refused("not-permitted", path, "you don't have permission", details);
+  }
   // Something holds the item or its place open, such as another app on Windows.
   if (code === "EBUSY") {
-    return new TrashError("not-permitted", cannot(path, "it is being used by another app"));
+    return refused("not-permitted", path, "it is being used by another app", details);
   }
   // A file took the name of a folder above the place.
   if (code === "ENOTDIR") return notAFolder(path);
-  return new TrashError("failed", cannot(path, failureReason(error, FAILED_STEP[step])));
+  return refused("failed", path, failureReason(error, FAILED_STEP[step]), {
+    ...details,
+    ...(step === "folder" && { reason: "original-folder" }),
+  });
 }
 
 /** EEXIST, or ENOTEMPTY for a folder renamed onto a folder that holds something. */
@@ -131,7 +152,11 @@ const isTaken = (error: unknown) => ["EEXIST", "ENOTEMPTY"].includes(fileErrorCo
 
 /** A path that leaves the Nest. */
 const outsideNest = (path: string) =>
-  new ContentInspectError("outside-root", cannot(path, "it's outside this Nest"));
+  new ContentInspectError("outside-root", cannot(path, "it's outside this Nest"), {
+    action: "restore",
+    path,
+    reason: "outside-nest",
+  });
 
 /**
  * The place, resolved as any path a person typed. A path that leaves the Nest, or is reached
@@ -148,7 +173,11 @@ async function resolvePlace(fs: TrashFileSystem, nestRoot: string, path: string)
     const issue = await inspectPathChain(fs, nestRoot, posix.dirname(path)).catch(() => null);
     if (issue?.kind === "ancestor-not-directory") throw notAFolder(path);
     throw issue
-      ? new ContentInspectError("outside-root", cannot(path, pathChainReason(issue)))
+      ? new ContentInspectError("outside-root", cannot(path, pathChainReason(issue)), {
+          action: "restore",
+          path,
+          reason: pathChainRefusal(issue),
+        })
       : outsideNest(path);
   }
 }
@@ -236,10 +265,7 @@ export async function restoreTrashEntry(
 
   // 4. A move or an upload using it.
   if (await isInUse(nestRoot, place.absolutePath, now(), options.uploadJournal)) {
-    throw new TrashError(
-      "busy",
-      cannot(path, "its original location is being used by another move or upload"),
-    );
+    throw refused("busy", path, "its original location is being used by another move or upload");
   }
 
   // 5. The folders above it, made again.
@@ -262,7 +288,9 @@ export async function restoreTrashEntry(
   try {
     for (;;) {
       if (attempt > MAX_RESTORED_NAMES) {
-        throw new TrashError("no-free-name", cannot(path, "every “(restored)” name is taken"));
+        throw refused("no-free-name", path, "every “(restored)” name is taken", {
+          restoredPath: restoredName(path, 1, isFolder),
+        });
       }
       if (attempt > 0) {
         place = await resolvePlace(fs, nestRoot, restoredName(path, attempt, isFolder));
@@ -276,6 +304,7 @@ export async function restoreTrashEntry(
         // Its errors pass through: nothing is restored.
         replaced = await moveToTrash(nestRoot, place.absolutePath, {
           authority: options.authority,
+          sender: options.sender,
           fs,
           now,
         });
@@ -305,6 +334,7 @@ export async function restoreTrashEntry(
     endedAt: now().toISOString(),
     restoredTo: place.relativePath,
     endedAuthority: options.authority,
+    endedSender: options.sender ?? null,
   }).catch(() => undefined);
   const intents = restoreIntents(record, place.relativePath);
   await activateRestoredRecords(fs, nestRoot, intents).catch(() => undefined);
@@ -326,6 +356,7 @@ export async function restoreTrashEntry(
       id,
       principal: "local-owner",
       authority: options.authority,
+      sender: options.sender ?? null,
       entryId,
       path: place.relativePath,
       restoredAt: now().toISOString(),

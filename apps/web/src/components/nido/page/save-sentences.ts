@@ -7,7 +7,7 @@ import { PageRefusal, PageSaveError, type RefusedBlock } from "./page-save";
  */
 
 /** The title of every failed-save toast. */
-export const unableToSave = (name: string) => `Unable to save “${name}”`;
+export const unableToSave = (name: string) => `“${name}” couldn’t be saved`;
 
 /** The line while the next try waits: "Trying again in 5 seconds.", or "1 second". */
 export const tryingAgainIn = (seconds: number) =>
@@ -22,11 +22,9 @@ export const NOT_PERMITTED = "The server isn't allowed to change this file.";
 /** Core's safety check refused a block: writing it would have changed other text. */
 export const CHANGES_OTHER_TEXT = "Saving would have changed other parts of the file.";
 /** Core refused a block whose edit no longer fits the file: someone else changed it meanwhile. */
-export const EDITED_ELSEWHERE =
-  "Another device, an agent or someone else edited this block at the same time.";
+export const EDITED_ELSEWHERE = "This block was edited elsewhere while you were changing it.";
 /** The same, for a table row both versions of which were kept. */
-export const EDITED_ROW_ELSEWHERE =
-  "Another device, an agent or someone else edited this row at the same time.";
+export const EDITED_ROW_ELSEWHERE = "This row was edited elsewhere while you were changing it.";
 
 /** The tag on a block Core's safety check refused. */
 export const NOT_SAVED = "Not saved";

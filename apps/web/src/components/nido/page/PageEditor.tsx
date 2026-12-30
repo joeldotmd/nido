@@ -53,7 +53,7 @@ import { PageSearchPopup } from "./PageSearchPopup";
 import { useLinkToPage, usePageSearch } from "./use-page-search";
 import { SlashMenuPopup } from "./SlashMenuPopup";
 import { TableCellView } from "./table-cell-view";
-import { usePageSaving, type PageSaving } from "./use-page-saving";
+import { pageSaveQueues, usePageSaving, type PageSaving } from "./use-page-saving";
 
 const extensions = [
   ...pageExtensions(CodeView),
@@ -587,7 +587,12 @@ export function PageEditor({
         />
       )}
       {saving && <SelectionToolbar editor={editor} hidden={popup !== null || box !== null} />}
-      {saving && <BlockHandle editor={editor} />}
+      {saving && (
+        <BlockHandle
+          editor={editor}
+          writtenAs={(node) => pageSaveQueues.get(saving.target)?.start.written.get(node)}
+        />
+      )}
       {saving && <TableMenus editor={editor} />}
       <SourcePickerHost editor={editor} />
       <CalloutKindMenu editor={editor} />

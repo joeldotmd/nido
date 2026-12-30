@@ -467,6 +467,7 @@ export const Connecting: Story = {
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
     await expect(canvas.queryByRole("list")).not.toBeInTheDocument();
+    await expect(canvas.getByText("Left panel")).toBeVisible();
     await expect(canvas.getByRole("button", { name: "Restore defaults" })).toBeDisabled();
   },
 };
@@ -481,7 +482,7 @@ export const Offline: Story = {
     await expect(shownOrder(canvasElement)).toEqual(["Pages", "Explorer", "Projects", "Chats"]);
     await expect(canvas.getByRole("button", { name: "Move Explorer up" })).toBeDisabled();
     await expect(canvas.getByRole("group", { name: "View order" })).toHaveAccessibleDescription(
-      expect.stringContaining("Unable to connect to the server."),
+      expect.stringContaining("The server couldn’t be reached."),
     );
   },
 };
@@ -497,12 +498,12 @@ export const SaveFails: Story = {
     await userEvent.click(canvas.getByRole("button", { name: "Move Pages up" }));
     await waitFor(() =>
       expect(canvas.getByRole("alert")).toHaveTextContent(
-        "Unable to connect to the server. Nothing was saved.",
+        "The server couldn’t be reached. Your change may not have been saved.",
       ),
     );
     await expect(shownOrder(canvasElement)).toEqual(["Explorer", "Pages", "Projects", "Chats"]);
     await expect(canvas.getByRole("group", { name: "View order" })).toHaveAccessibleDescription(
-      expect.stringContaining("Unable to connect to the server."),
+      expect.stringContaining("The server couldn’t be reached."),
     );
   },
 };

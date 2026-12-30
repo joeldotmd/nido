@@ -12,6 +12,7 @@ export type IconSvgProps = {
   "aria-hidden": true;
   className: string;
   style: CSSProperties;
+  "data-ui-icon"?: string;
 };
 
 /** Artwork to draw: an icon Nido bundles, or a drawing from the generated icon data files. */

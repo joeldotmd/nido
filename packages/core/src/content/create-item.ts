@@ -20,6 +20,9 @@ import { createProject } from "./project-lifecycle.js";
 /** Default page title. With the default settings, its folder is `untitled`. */
 export const UNTITLED_PAGE_TITLE = "Untitled";
 
+/** What makes a new page a Collection: one table view, and no fields. */
+const NEW_COLLECTION = { collection: { views: [{ name: "Table", layout: "table" }] } };
+
 /** The templates a new Project can start from, the default first. */
 export const NEW_PROJECT_TEMPLATES = [
   "general",
@@ -164,10 +167,10 @@ async function createNamedPage(
 }
 
 /**
- * Return the new item's path in the Nest. For pages and projects, use `item.name` as the title and
- * create a folder containing `page.md`. The default project template is `general`. Roll back a
- * failed project creation and warn if cleanup fails. Writes under `.nido` or `.git` throw
- * `ProtectedContentPathError`.
+ * Return the new item's path in the Nest. For pages, Collections, and projects, use `item.name`
+ * as the title and create a folder containing `page.md`. A Collection starts with one table view.
+ * The default project template is `general`. Roll back a failed project creation and warn if
+ * cleanup fails. Writes under `.nido` or `.git` throw `ProtectedContentPathError`.
  */
 export async function createItem(
   rootPath: string,
@@ -207,10 +210,13 @@ export async function createItem(
     })) !== null;
 
   const naming = { fs, naming: options.naming };
-  if (item.kind === "page") {
+  if (item.kind === "page" || item.kind === "collection") {
     const title = item.name ?? UNTITLED_PAGE_TITLE;
     return createNamedPage(title, () =>
-      createTitledPage(rootPath, folder.relativePath, title, naming),
+      createTitledPage(rootPath, folder.relativePath, title, {
+        ...naming,
+        metadata: item.kind === "collection" ? NEW_COLLECTION : undefined,
+      }),
     );
   }
   const name = item.name;

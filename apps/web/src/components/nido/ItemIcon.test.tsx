@@ -121,8 +121,11 @@ describe("ItemIcon", () => {
     });
     expect(style(fixed)).toMatchObject({ width: "18px", height: "18px" });
     expect(style(fixed, "img")).toMatchObject({ width: "40px", left: "-8px", top: "-8px" });
-    expect(style(inline)).toMatchObject({ width: "1.4em", height: "1.4em" });
-    expect(style(inline, "img").width).toContain("calc(1.4em");
+    expect(style(inline)).toMatchObject({
+      width: "var(--file-icon-size)",
+      height: "var(--file-icon-size)",
+    });
+    expect(style(inline, "img").width).toContain("calc(var(--file-icon-size)");
     expect(container.querySelector("img")).toHaveClass("max-w-none", "pointer-events-none");
   });
 
@@ -150,7 +153,7 @@ describe("ItemIcon", () => {
       unmount();
       return result;
     };
-    const base = "/icon-themes/modern-file-icons/0.1.2/";
+    const base = "/icon-themes/modern-file-icons/0.2.0/";
     expect(sources("nido-light")).toEqual([
       `${base}ada_light.svg`,
       unknownFile,

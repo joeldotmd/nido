@@ -135,7 +135,7 @@ export function EditableCell({
       type="button"
       aria-label={`${label}: ${shown === "" ? "Empty" : shown}`}
       className={cn(
-        "focus-visible:ring-ring h-full w-full cursor-text truncate px-2.5 text-left outline-none focus-visible:ring-2 focus-visible:ring-inset",
+        "focus-visible:ring-ring h-full w-full cursor-text truncate px-2.5 text-left outline-none focus-visible:ring-(length:--focus-ring-width) focus-visible:ring-inset",
         className,
       )}
       onClick={() => {

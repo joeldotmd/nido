@@ -1,10 +1,11 @@
 import {
   DEFAULT_HIDDEN_RULES,
-  inspectContent,
-  listContent,
-  readContentOrTrashed,
-  treeContentWithSummary,
-  type ContentTraversalOptions,
+  inspectAction,
+  listAction,
+  readAction,
+  runAction,
+  treeAction,
+  type ActionContext,
 } from "@nido/core";
 import type { FastifyInstance } from "fastify";
 import { nestParamsSchema, withRegisteredNest, type NestParams } from "./registered-nest.js";
@@ -49,18 +50,9 @@ function contentPath(query: ContentQuery): string {
   return query.path ?? ".";
 }
 
-function treeOptions(query: TreeQuery): ContentTraversalOptions {
-  const options: ContentTraversalOptions = {};
-  if (query.depth !== undefined) options.maxDepth = query.depth;
-  if (query.maxEntries !== undefined) options.maxEntries = query.maxEntries;
-  if (query.hideGitIgnored !== undefined) {
-    options.hidden = { ...DEFAULT_HIDDEN_RULES, hideGitIgnored: query.hideGitIgnored };
-  }
-  if (query.internal !== undefined) {
-    options.includeSystem = query.internal;
-    options.includeRepositoryInternal = query.internal;
-  }
-  return options;
+function treeContext(folder: string, { hideGitIgnored }: TreeQuery): ActionContext {
+  if (hideGitIgnored === undefined) return { folder };
+  return { folder, hidden: { ...DEFAULT_HIDDEN_RULES, hideGitIgnored } };
 }
 
 export async function registerContentRoutes(
@@ -74,7 +66,7 @@ export async function registerContentRoutes(
     },
     async (request, reply) =>
       withRegisteredNest(options.homePath, request.params.nestId, reply, (nest) =>
-        inspectContent(nest.rootPath, contentPath(request.query)),
+        runAction(inspectAction, { path: contentPath(request.query) }, { folder: nest.rootPath }),
       ),
   );
 
@@ -84,9 +76,14 @@ export async function registerContentRoutes(
       schema: { params: nestParamsSchema, querystring: contentQuerySchema },
     },
     async (request, reply) =>
-      withRegisteredNest(options.homePath, request.params.nestId, reply, async (nest) => ({
-        entries: await listContent(nest.rootPath, contentPath(request.query)),
-      })),
+      withRegisteredNest(options.homePath, request.params.nestId, reply, async (nest) => {
+        const { entries } = await runAction(
+          listAction,
+          { path: contentPath(request.query) },
+          { folder: nest.rootPath },
+        );
+        return { entries: entries.map(({ entry }) => entry) };
+      }),
   );
 
   app.get<{ Params: NestParams; Querystring: TreeQuery }>(
@@ -96,10 +93,15 @@ export async function registerContentRoutes(
     },
     async (request, reply) =>
       withRegisteredNest(options.homePath, request.params.nestId, reply, (nest) =>
-        treeContentWithSummary(
-          nest.rootPath,
-          contentPath(request.query),
-          treeOptions(request.query),
+        runAction(
+          treeAction,
+          {
+            path: contentPath(request.query),
+            depth: request.query.depth,
+            maxEntries: request.query.maxEntries,
+            includeInternal: request.query.internal,
+          },
+          treeContext(nest.rootPath, request.query),
         ),
       ),
   );
@@ -111,10 +113,15 @@ export async function registerContentRoutes(
     },
     async (request, reply) =>
       withRegisteredNest(options.homePath, request.params.nestId, reply, async (nest) =>
-        readContentOrTrashed(nest.rootPath, contentPath(request.query), {
-          nestRoot: nest.rootPath,
-          retention: await readTrashRetention(options.homePath),
-        }),
+        runAction(
+          readAction,
+          { path: contentPath(request.query) },
+          {
+            folder: nest.rootPath,
+            nestRoot: nest.rootPath,
+            trashRetention: await readTrashRetention(options.homePath),
+          },
+        ),
       ),
   );
 }

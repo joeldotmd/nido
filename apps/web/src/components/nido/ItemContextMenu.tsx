@@ -7,6 +7,9 @@ import {
   ContextMenuItem,
   ContextMenuSeparator,
   ContextMenuShortcut,
+  ContextMenuSub,
+  ContextMenuSubContent,
+  ContextMenuSubTrigger,
   ContextMenuTrigger,
 } from "@nido/ui";
 import {
@@ -20,10 +23,11 @@ import {
 } from "./item-actions";
 import { canRename, isNestTop, type RenamePlace, useMoveActions } from "./move/move-actions";
 import { useNewItemActions } from "./new-item/new-item-rows";
+import { OpenInPanelMenu } from "./OpenInPanelMenu";
 import { usePageCopyActions } from "./page/use-page-copy";
 import { useDeleteActions } from "./trash/DeleteProvider";
 import { useTrashActions } from "./trash/MoveToTrashProvider";
-import { WorkspaceContext } from "./workspace-context";
+import { WorkspaceContext, type PanelPosition } from "./workspace-context";
 
 /**
  * Some browsers open a right-click menu from the keyboard (the Menu key, Shift+F10) with no
@@ -57,7 +61,7 @@ export function openMenuUnder(item: HTMLElement) {
  * An item's right-click menu, named `label`, on `children` (one element that takes the trigger's
  * props, such as a link or a `SidebarEntry`), since the browser's own menu no longer shows. It
  * lists the item's actions in the order and groups of `ITEM_ACTION_GROUPS`, as More actions does,
- * each with its icon, under "Open in new tab" in a group of its own when given. Given its `item`,
+ * each with its icon, under "Open in new tab" and "Open in…" in a group of their own when given. Given its `item`,
  * it has every action that applies to it, wherever it shows:
  *
  * - The New group, on an item that can hold others: New page, made at once inside it, and New
@@ -84,6 +88,7 @@ export function openMenuUnder(item: HTMLElement) {
 export function ItemContextMenu({
   label,
   onOpenInNewTab,
+  onOpenIn,
   link,
   item,
   place,
@@ -91,6 +96,8 @@ export function ItemContextMenu({
 }: {
   label: string;
   onOpenInNewTab?: () => void;
+  /** Pass the handler from `useOpenInPanel()`. Omit it to hide “Open in…”. */
+  onOpenIn?: (panel: PanelPosition) => void;
   link?: () => string;
   item?: ItemSummary;
   place?: RenamePlace;
@@ -173,11 +180,24 @@ export function ItemContextMenu({
           Shortcut={ContextMenuShortcut}
           actions={actions}
           first={
-            onOpenInNewTab ? (
-              <ContextMenuItem onSelect={onOpenInNewTab}>
-                <UiIcon icon="ui.action.open-new-tab" />
-                Open in new tab
-              </ContextMenuItem>
+            onOpenInNewTab || onOpenIn ? (
+              <>
+                {onOpenInNewTab ? (
+                  <ContextMenuItem onSelect={onOpenInNewTab}>
+                    <UiIcon icon="ui.action.open-new-tab" />
+                    Open in new tab
+                  </ContextMenuItem>
+                ) : null}
+                {onOpenIn ? (
+                  <OpenInPanelMenu
+                    Sub={ContextMenuSub}
+                    SubTrigger={ContextMenuSubTrigger}
+                    SubContent={ContextMenuSubContent}
+                    Item={ContextMenuItem}
+                    onOpenIn={onOpenIn}
+                  />
+                ) : null}
+              </>
             ) : null
           }
         />

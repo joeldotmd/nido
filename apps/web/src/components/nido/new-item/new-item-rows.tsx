@@ -8,22 +8,23 @@ import {
   type ComponentType,
   type ReactNode,
 } from "react";
-import { ItemIcon } from "../ItemIcon";
 import { useCloseSidebarOverlay } from "../sidebar-overlay";
 import { useTrashedPlace } from "../trash/trashed-place";
 import { holdsItems } from "../upload/picked-files";
 import { NewItemNamingContext } from "./new-item-field";
+import { NewItemIcon, type NewItemIconKind } from "./NewItemIcon";
 import { NewItemDialog, type NewItemNaming } from "./NewItemDialog";
 import { useNewPage } from "./use-new-page";
 import { NEW_PROJECT_LABEL, useNewProject } from "./use-new-project";
 import { seenPath, type SeenPath } from "@/api/readings";
 
 /**
- * The New group: the rows that make an item, in their order, wherever they show. Each names the
- * kind it makes and the icon the Explorer gives that kind.
+ * Keep the New actions in the same order across menus. Each row specifies the kind of item to create
+ * and the icon to show.
  */
 export const NEW_ITEM_ROWS = {
   "new-page": { label: "New page", kind: "page", icon: "page" },
+  "new-collection": { label: "New collection", kind: "collection", icon: "collection" },
   "new-folder": { label: "New folder", kind: "folder", icon: "container" },
   "new-file": { label: "New file", kind: "file", icon: "file" },
   "new-project": { label: NEW_PROJECT_LABEL, kind: "project", icon: "project" },
@@ -31,8 +32,8 @@ export const NEW_ITEM_ROWS = {
   string,
   {
     label: string;
-    kind: "page" | "project" | NewItemNaming["kind"];
-    icon: "page" | "container" | "file" | "project";
+    kind: "page" | "collection" | "project" | NewItemNaming["kind"];
+    icon: NewItemIconKind;
   }
 >;
 
@@ -72,7 +73,7 @@ export function NewItemRow({
   const { label, icon } = NEW_ITEM_ROWS[id];
   return (
     <Item onSelect={onSelect}>
-      <ItemIcon kind={icon} />
+      <NewItemIcon kind={icon} />
       {label}
     </Item>
   );
@@ -84,6 +85,7 @@ export function NewItemRow({
  */
 type NewItemStarts = {
   newPage(folder: SeenPath, onOpened: () => void, onFailed?: () => void): void;
+  newCollection(folder: SeenPath, onOpened: () => void, onFailed?: () => void): void;
   name(naming: NewItemNaming, returnFocus: () => HTMLElement | null, onOpened: () => void): void;
   newProject(folder: SeenPath, returnFocus: () => HTMLElement | null, onOpened: () => void): void;
 };
@@ -97,6 +99,7 @@ const NewItemStartsContext = createContext<NewItemStarts | null>(null);
  */
 export function NewItemProvider({ children }: { children: ReactNode }) {
   const { newPage } = useNewPage();
+  const { newPage: newCollection } = useNewPage("collection");
   const project = useNewProject(null);
   const [asked, setAsked] = useState<{
     naming: NewItemNaming;
@@ -109,11 +112,15 @@ export function NewItemProvider({ children }: { children: ReactNode }) {
   // The same value from one render to the next, so the rows that read it don't draw again.
   const latestNewPage = useRef(newPage);
   latestNewPage.current = newPage;
+  const latestNewCollection = useRef(newCollection);
+  latestNewCollection.current = newCollection;
   const latestNewProject = useRef(project.start);
   latestNewProject.current = project.start;
   const starts = useMemo<NewItemStarts>(
     () => ({
       newPage: (folder, onOpened, onFailed) => latestNewPage.current(folder, onOpened, onFailed),
+      newCollection: (folder, onOpened, onFailed) =>
+        latestNewCollection.current(folder, onOpened, onFailed),
       name: (naming, returnFocus, onOpened) => {
         setAsked((last) => ({
           naming,
@@ -148,16 +155,16 @@ export function NewItemProvider({ children }: { children: ReactNode }) {
 }
 
 /**
- * The New group's rows for `folder`: New page makes an "Untitled" Page in it at once and opens it
- * (`useNewPage`). New folder and New file start the Explorer's name row inside `folder` when chosen
- * in the Explorer, and open the dialog anywhere else, which asks for the name and makes the item in
- * it; focus goes back to what `returnFocus` gives when the field or the dialog closes. New project
- * opens the New project dialog with Location at `folder`, wherever it's chosen. `onNaming` runs
- * first, so the menu they were chosen in can leave focus in the field or the dialog; New page runs
- * it too, for the new page's title. If that page can't be made, focus goes back as if no field had
- * opened: `onNaming(false)` lets a menu still closing give it back, and once the menu has gone it
- * goes to what `returnFocus` gives, unless something else has taken it. None where `folder` can't
- * hold items or is trashed, or outside `NewItemProvider`.
+ * The New group's rows for `folder`: New page and New collection make an "Untitled" one in it at
+ * once and open it (`useNewPage`). New folder and New file start the Explorer's name row inside
+ * `folder` when chosen in the Explorer, and open the dialog anywhere else, which asks for the name
+ * and makes the item in it; focus goes back to what `returnFocus` gives when the field or the
+ * dialog closes. New project opens the New project dialog with Location at `folder`, wherever it's
+ * chosen. `onNaming` runs first, so the menu they were chosen in can leave focus in the field or
+ * the dialog; New page runs it too, for the new page's title. If that page can't be made, focus
+ * goes back as if no field had opened: `onNaming(false)` lets a menu still closing give it back,
+ * and once the menu has gone it goes to what `returnFocus` gives, unless something else has taken
+ * it. None where `folder` can't hold items or is trashed, or outside `NewItemProvider`.
  */
 export function useNewItemActions(
   folder: ItemSummary | null | undefined,
@@ -177,16 +184,18 @@ export function useNewItemActions(
     if (nameInExplorer) nameInExplorer(kind, seenPath(folder), returnFocus());
     else starts.name({ kind, folder: seenPath(folder) }, returnFocus, closeOverlay);
   };
+  const atOnce = (make: NewItemStarts["newPage"]) => () => {
+    onNaming?.();
+    const back = returnFocus();
+    make(seenPath(folder), closeOverlay, () => {
+      onNaming?.(false);
+      const now = document.activeElement;
+      if (now === null || now === document.body) back?.focus();
+    });
+  };
   return {
-    "new-page": () => {
-      onNaming?.();
-      const back = returnFocus();
-      starts.newPage(seenPath(folder), closeOverlay, () => {
-        onNaming?.(false);
-        const now = document.activeElement;
-        if (now === null || now === document.body) back?.focus();
-      });
-    },
+    "new-page": atOnce(starts.newPage),
+    "new-collection": atOnce(starts.newCollection),
     "new-folder": () => name(NEW_ITEM_ROWS["new-folder"].kind),
     "new-file": () => name(NEW_ITEM_ROWS["new-file"].kind),
     "new-project": () => {

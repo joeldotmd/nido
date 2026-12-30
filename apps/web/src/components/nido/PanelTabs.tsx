@@ -87,7 +87,7 @@ function HistoryButtons({ router }: { router: AnyRouter }) {
           disabled={!canGoBack}
           onClick={() => router.history.back()}
         >
-          <UiIcon icon="ui.navigation.back" />
+          <UiIcon icon="ui.navigation.back" size="top-row" />
         </Button>
       </InfoTooltip>
       <InfoTooltip label="Forward" description="Go to the next content location.">
@@ -97,7 +97,7 @@ function HistoryButtons({ router }: { router: AnyRouter }) {
           aria-label="Go forward"
           onClick={() => router.history.forward()}
         >
-          <UiIcon icon="ui.navigation.forward" />
+          <UiIcon icon="ui.navigation.forward" size="top-row" />
         </Button>
       </InfoTooltip>
     </>

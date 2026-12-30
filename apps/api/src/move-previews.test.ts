@@ -5,7 +5,13 @@ import {
   MOVE_PREVIEW_MAX_AGE_MS,
 } from "./move-previews.js";
 
-const preview = (id: string, nestId = "nest") => ({ id, nestId, from: "a", to: "b" });
+const preview = (id: string, nestId = "nest") => ({
+  id,
+  operation: "move" as const,
+  nestId,
+  from: "a",
+  to: "b",
+});
 
 test("keeps the newest previews only", () => {
   const previews = createMovePreviews(() => 0);

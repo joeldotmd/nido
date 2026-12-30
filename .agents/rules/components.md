@@ -95,6 +95,8 @@ Follow [Keyboard and Focus](accessibility.md#keyboard-and-focus). Use `--field-e
 
 The keyboard focus ring follows the shape it outlines. Draw it on the element that carries the corner radius, so a rounded row gets a rounded ring and a pill button a pill ring. A row with several focusable parts uses the shared `nido-focus-row` (`styles/globals.css`): one ring around the whole row, none on its parts.
 
+Choose text sizes by the role each piece of text plays. For rows, tabs, fields, and messages in a list, use the selected style’s size for that control, such as `text-navigation`. Use `text-sub` for sections within a category, counts, dates, and hints. Keep supporting text at most as large as the label it belongs to. Keep the fixed `text-ui-*` sizes for page content, chat replies, folder contents, previews, and the right side of Settings. The stories in `apps/web/src/components/nido/TextLevels.stories.tsx` compare text sizes across all seven styles.
+
 Use named shapes such as `rounded-card` or `var(--radius-card)` for corners and `--focus-ring-width` for focus rings. Use `rounded-round` for bars and handles. The test in `packages/ui/src/radius-classes.integration.test.ts` flags fixed radii, including `rounded-full`, and fixed ring widths. Document each exception there and remove it when the component follows the style.
 
 Anything that expands and collapses (a Settings subsection, an Explorer folder) uses the shadcn Collapsible (`Collapsible` from `@nido/ui`). Give its trigger a fixed name, such as "planning contents" or "Icon overrides", and let `aria-expanded` say whether it's open. Never put "Expand" or "Collapse" in the name.
@@ -110,6 +112,10 @@ Use `--floating-edge` for the single line around a floating panel, except on Pre
 Controls that float over content, such as Preview controls and their menus, use `nido-floating-surface` (`styles/globals.css`), never a background or blur of their own; Appearance → Surface style picks its look. Never lower its tokens' contrast; `surface-contrast.test.ts` checks it. An icon-only button in such a bar is a ghost `Button` with `size="icon-control"`. Check floating controls with each Surface style, which Storybook's toolbar switches.
 
 Exception, decided 2026-12-12: the floating "New" pill over a list on a phone (`NewItemFloat`) uses the primary `Button` style instead.
+
+## Dialogs and Sheets
+
+When a dialog or sheet uses a two-column layout for buttons, let the last button span both columns if it’s alone in its row.
 
 ## Settings Page Type
 
@@ -175,9 +181,10 @@ The role system lives in `@nido/ui`; `repo-structure.md` ("`packages/ui`") says 
 
 ### Icon Sizing
 
-- Content icons beside text default to `1.4em`. They read clearly larger than the text and still scale with it.
+- Use `size="file"` by default for `ItemIcon` and its placeholder. **File icon size** under **Appearance → Icons** sets the icon to 1.4, 1.55, or 1.7 times the adjacent text size. The default is 1.55. For other icons beside a label, use `size="text"` (`1.4em`).
+- Use `size="activity-bar"` for activity bar icons (18, 21, or 24 px) and `size="top-row"` for buttons at the top of a panel (18, 20, or 22 px). Both follow **Interface icon size**. Use `size="tree-arrow"` for the arrow beside a folder (12, 14, or 16 px). It follows **File icon size**. Keep the values in `tokens.css` and leave button sizes and row heights unchanged.
 - Standalone UI icons default to `1.125rem` (18px at the normal root size).
-- `UiIcon` sets its size inline, so it beats container rules like `Button`'s SVG sizing. Icon-only buttons keep the 18px default. Use `size="text"` only for an icon beside a label.
+- `UiIcon` sets its size inline, so it beats container rules like `Button`'s SVG sizing. Keep the default 18 px icon in other icon-only buttons. Reserve `size="text"` for icons beside labels.
 - Override size only for deliberate compact indicators/disclosures or standalone illustrative icons.
 
 ### Icon Licenses
@@ -199,7 +206,7 @@ Keep these shipping. Add a copy for any new icon library.
 - Use filesystem theme assets for local files/folders and provider-native brand artwork for provider objects. Don't swap those for icon roles.
 - The default filesystem provider is Modern File Icons: a pinned GitHub Release tarball, resolved through the shared VS Code icon-theme manifest resolver (`src/lib/vscode-icon-theme-manifest.ts`).
 - Vite copies its artwork and license notices to `icon-themes/modern-file-icons/<version>/` under the base URL. Never load filesystem artwork from a CDN or the network at runtime.
-- Unrecognized files and folders use the filesystem theme's default artwork. The semantic `nido.container.collapsed`/`nido.container.expanded` roles (Lucide `Folder`/`FolderOpen`) are the fallback only when a theme has no default folder.
+- Unrecognized files and folders use the filesystem theme's default artwork. In lists, use `nido.container.collapsed` (Lucide `Folder`) and `nido.container.expanded` (Lucide `FolderOpen`) when the theme has no default folder icon. In menus, always use `nido.container.collapsed` for **New folder** and `nido.file` for **New file**, regardless of the file icon pack.
 - Filesystem artwork follows the selected Nido theme's light/dark mode (`useAppearanceMode`), not the OS preference.
 - Image icons keep their logical layout size. Manifest bleed and fixed-size artwork draw around that box, and the SVGs are never recolored.
 - Pass `filesystemOptions` only from real Core/workspace data. Don't guess them:

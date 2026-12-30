@@ -219,7 +219,10 @@ describe("A page's title", () => {
       const message =
         "Unable to rename `resources/manual-page`: `con` is a reserved name on Windows";
       const sent = answerTitles(() =>
-        HttpResponse.json({ error: { code: "reserved-name", message } }, { status: 400 }),
+        HttpResponse.json(
+          { error: { code: "reserved-name", message, folderName: "con" } },
+          { status: 400 },
+        ),
       );
       renderNido(manualPage);
       const field = await titleField();
@@ -227,7 +230,7 @@ describe("A page's title", () => {
       fireEvent.change(field, { target: { value: "CON" } });
       fireEvent.keyDown(field, { key: "Enter" });
       const alert = await screen.findByRole("alert");
-      expect(alert).toHaveTextContent("This name is reserved on Windows. Try a different title.");
+      expect(alert).toHaveTextContent("con is a reserved name on Windows. Try a different title.");
       expect(field.closest("h1")).toContainElement(alert);
       expect(field).toHaveAttribute("aria-invalid", "true");
       expect(field.value).toBe("CON");
@@ -273,7 +276,7 @@ describe("A new page", () => {
         HttpResponse.json({ path: made }, { status: 201, ...movesSoFar() }),
       ),
     );
-    renderNido(`${nest}/pages`);
+    renderNido(nest);
     fireEvent.click(await screen.findByRole("button", { name: "Add" }, firstPage));
     fireEvent.click(await screen.findByRole("menuitem", { name: "New page" }));
     const field = await titleField();
@@ -306,7 +309,7 @@ describe("A new page", () => {
             : HttpResponse.json({ error: { code: "not-found" } }, { status: 404 });
         }),
       );
-      renderNido(`${nest}/pages`);
+      renderNido(nest);
       fireEvent.click(await screen.findByRole("button", { name: "Add" }, firstPage));
       fireEvent.click(await screen.findByRole("menuitem", { name: "New page" }));
       const field = await titleField();
@@ -565,11 +568,19 @@ describe("Saving titles in sequence and leaving a page", () => {
   );
 
   it.each([
-    ["a server error", () => HttpResponse.json({ error: { code: "internal" } }, { status: 500 })],
-    ["a lost connection", () => HttpResponse.error()],
+    [
+      "a server error",
+      "Reopen the page and check the title before trying again.",
+      () => HttpResponse.json({ error: { code: "internal" } }, { status: 500 }),
+    ],
+    [
+      "a lost connection",
+      "When you're back online, reopen the page and check its title.",
+      () => HttpResponse.error(),
+    ],
   ])(
     "shows the reopen line in the toast when a title save fails after navigation with %s",
-    async (_, answerWith) => {
+    async (_, line, answerWith) => {
       const answer = held();
       server.use(
         http.post("/v1/nests/:nestId/items/title", async () => {
@@ -587,9 +598,7 @@ describe("Saving titles in sequence and leaving a page", () => {
       expect(
         await screen.findByText("There was a problem saving the title for “Manual Page”."),
       ).toBeVisible();
-      expect(
-        screen.getByText("Reopen the page and check the title before trying again."),
-      ).toBeVisible();
+      expect(screen.getByText(line)).toBeVisible();
     },
     firstPageTest.timeout,
   );

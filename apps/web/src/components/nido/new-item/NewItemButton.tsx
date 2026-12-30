@@ -10,8 +10,8 @@ import type { RefCallback } from "react";
 import { cn } from "@/lib/utils";
 import { InfoTooltip } from "../InfoTooltip";
 import { InlineCodeText } from "../InlineCodeText";
-import { ItemIcon } from "../ItemIcon";
 import { useMediaQuery } from "../use-media-query";
+import { NewItemIcon, type NewItemIconKind } from "./NewItemIcon";
 
 /** Narrower than this, a list's "New" is a floating button instead of one beside the search box. */
 export const PHONE = "(max-width: 639px)";
@@ -19,8 +19,8 @@ export const PHONE = "(max-width: 639px)";
 /** A choice in the menu "New" opens, such as "Folder" in the Explorer. */
 export type NewItemChoice = {
   label: string;
-  /** What it makes, drawn with the icon the Explorer gives that kind. */
-  kind: "page" | "container" | "file" | "project";
+  /** The item kind determines which icon the menu shows. */
+  kind: NewItemIconKind;
   onSelect(): void;
 };
 
@@ -73,7 +73,7 @@ export function NewItemButton({
       }
       className={cn(
         phone &&
-          "shadow-nido-floating pointer-events-auto h-(--touch-target-size) rounded-full px-(--button-padding-x) has-[>svg]:px-(--button-padding-x)",
+          "shadow-nido-floating pointer-events-auto h-(--touch-target-size) px-(--button-padding-x) has-[>svg]:px-(--button-padding-x)",
         busy && "opacity-60",
       )}
     >
@@ -103,7 +103,7 @@ export function NewItemButton({
       >
         {menu.map((choice) => (
           <DropdownMenuItem key={choice.label} onSelect={choice.onSelect}>
-            <ItemIcon kind={choice.kind} />
+            <NewItemIcon kind={choice.kind} />
             {choice.label}
           </DropdownMenuItem>
         ))}

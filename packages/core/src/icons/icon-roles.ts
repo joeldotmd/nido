@@ -242,6 +242,13 @@ export const ICON_ROLES = defineIconRoles({
     hasActiveState: true,
     group: "viewer",
   },
+  "ui.representation.collection": {
+    title: "Collection representation",
+    keywords: ["collection", "table", "views", "items"],
+    default: { library: "hugeicons", name: "PanelsTopLeftIcon" },
+    hasActiveState: true,
+    group: "viewer",
+  },
   "ui.representation.preview": {
     title: "Preview representation",
     keywords: ["preview", "view", "eye"],
@@ -637,6 +644,34 @@ export const ICON_ROLES = defineIconRoles({
     hasActiveState: true,
     group: "controls",
   },
+  "ui.layout.table": {
+    title: "Table layout",
+    keywords: ["table", "rows", "columns", "layout"],
+    default: { library: "hugeicons", name: "PanelsTopLeftIcon" },
+    hasActiveState: false,
+    group: "controls",
+  },
+  "ui.layout.board": {
+    title: "Board layout",
+    keywords: ["board", "kanban", "columns", "cards", "layout"],
+    default: { library: "hugeicons", name: "KanbanIcon" },
+    hasActiveState: false,
+    group: "controls",
+  },
+  "ui.layout.calendar": {
+    title: "Calendar layout",
+    keywords: ["calendar", "month", "dates", "layout"],
+    default: { library: "hugeicons", name: "Calendar03Icon" },
+    hasActiveState: false,
+    group: "controls",
+  },
+  "ui.layout.timeline": {
+    title: "Timeline layout",
+    keywords: ["timeline", "dates", "bars", "layout"],
+    default: { library: "hugeicons", name: "ChartNoAxesGanttIcon" },
+    hasActiveState: false,
+    group: "controls",
+  },
   "ui.layout.list": {
     title: "List layout",
     keywords: ["list", "rows", "lines", "layout"],
@@ -698,6 +733,13 @@ export const ICON_ROLES = defineIconRoles({
     keywords: ["stop", "reply", "cancel", "square"],
     // A filled square, which reads as Stop at the send button's small size.
     default: { library: "solar", name: "stop", inactive: "bold" },
+    hasActiveState: false,
+    group: "controls",
+  },
+  "ui.chats.dictate": {
+    title: "Dictate message",
+    keywords: ["dictate", "microphone", "mic", "voice", "speech"],
+    default: { library: "hugeicons", name: "Mic01Icon" },
     hasActiveState: false,
     group: "controls",
   },
@@ -1046,6 +1088,15 @@ export const ICON_ROLES = defineIconRoles({
     hasActiveState: true,
     group: "content",
   },
+  "nido.file": {
+    title: "File",
+    description:
+      "Only changes the icon for New file in menus. Files in lists use the file icon pack.",
+    keywords: ["file", "document", "blank", "empty"],
+    default: { library: "hugeicons", name: "FileEmpty01Icon" },
+    hasActiveState: false,
+    group: "content",
+  },
   "nido.project": {
     title: "Project",
     keywords: ["project", "workspace", "board", "folder"],
@@ -1069,7 +1120,8 @@ export const ICON_ROLES = defineIconRoles({
   },
   "nido.container.collapsed": {
     title: "Folder, collapsed",
-    description: "Used when the file icon pack has no folder icon.",
+    description:
+      "Changes the icon for New folder in menus. Collapsed folders in lists also use this icon when the file icon pack has no folder icon.",
     keywords: ["folder", "directory", "container", "closed"],
     default: { library: "lucide", name: "Folder" },
     hasActiveState: true,
@@ -1262,6 +1314,13 @@ export const ICON_ROLES = defineIconRoles({
     title: "Block handle",
     keywords: ["block", "handle", "grip", "menu"],
     default: { library: "hugeicons", name: "DragDropVerticalIcon" },
+    hasActiveState: false,
+    group: "controls",
+  },
+  "ui.block.turn-into": {
+    title: "Change block type",
+    keywords: ["block", "turn into", "change", "type"],
+    default: { library: "hugeicons", name: "RepeatIcon" },
     hasActiveState: false,
     group: "controls",
   },
