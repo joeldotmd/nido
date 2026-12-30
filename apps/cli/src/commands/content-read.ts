@@ -29,6 +29,7 @@ import { cliSettings } from "./content-view.js";
 import { ItemIdNotFoundError, requireItemById } from "./nest-target.js";
 import { getCliIcons, iconValue, type CliIconMode } from "../ui/icons.js";
 import { canPageOutput, displayPagedOutput } from "../ui/pager.js";
+import { resultsOutput } from "../ui/results-output.js";
 import { danger, isCliColorEnabled, path as pathStyle, secondary, warning } from "../ui/style.js";
 
 export type ContentReadCliOptions = {
@@ -282,10 +283,11 @@ export async function runContentReadCommand(
 function terminalReadDeps(rootPath: string, iconMode: CliIconMode): ContentReadCommandDeps {
   const input = process.stdin;
   const output = process.stdout;
+  const { write, print } = resultsOutput(iconMode);
   return {
     rootPath,
-    write: (content) => output.write(content),
-    print: (line) => console.log(line),
+    write,
+    print,
     printError: (line) => console.error(line),
     iconMode,
     interactive: Boolean(output.isTTY),

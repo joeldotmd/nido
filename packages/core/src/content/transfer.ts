@@ -12,6 +12,7 @@ export type {
   SkippedLinkFileReason,
 } from "./move-links.js";
 export {
+  keptPathText,
   listUnfinishedTransfers,
   recoverContentTransfer,
   type UnfinishedTransfer,

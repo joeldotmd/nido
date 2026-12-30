@@ -3,6 +3,7 @@ import { requireNestRoot } from "./content-catalog.js";
 import { formatProjectList } from "./content-format.js";
 import { contentView, warnOnStderr, type ContentView, type HiddenFlags } from "./content-view.js";
 import { getCliIcons, iconValue, type CliIconMode } from "../ui/icons.js";
+import { resultsOutput } from "../ui/results-output.js";
 import { danger } from "../ui/style.js";
 
 export type ProjectsCommandDeps = {
@@ -50,7 +51,7 @@ export async function projects(
 ): Promise<void> {
   const success = await runProjectsCommand({
     rootPath: process.cwd(),
-    print: (line) => console.log(line),
+    print: resultsOutput(iconMode).print,
     printError: (line) => console.error(line),
     iconMode,
     showHidden: flags.showHidden ?? false,

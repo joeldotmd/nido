@@ -53,13 +53,6 @@ export function absoluteFromSnapshot(rootAbsolute: string, relativePath: string)
   return relativePath === "." ? rootAbsolute : join(rootAbsolute, ...relativePath.split("/"));
 }
 
-export function snapshotEntry(
-  snapshot: ContentTransferSnapshot,
-  path: string,
-): TransferSnapshotEntry | undefined {
-  return snapshot.entries.find((entry) => entry.path === path);
-}
-
 /** Distinguish a missing source from a child we couldn't read while scanning it. */
 export class MissingTransferSource extends Error {}
 

@@ -1,13 +1,38 @@
-import { undoChange, UndoError, type UndoStep } from "@nido/core";
+import { join } from "node:path";
+import {
+  EarlierUndoInterrupted,
+  journalRelativePath,
+  resolveHomePath,
+  undoChange,
+  UndoError,
+  undoText,
+  type UndoStep,
+} from "@nido/core";
 import { requireNestRoot } from "./content-catalog.js";
+import { hasEnteredNest } from "./nest-target.js";
+import { recoverCommand, type NestNameDeps } from "./recover-command.js";
 import { command, danger, secondary } from "../ui/style.js";
 
 export type UndoCommandDeps = {
   nestRootPath: string;
+  /** Undo uses this Home's Nest list to locate the other Nest. */
+  homePath?: string | null;
   print(line: string): void;
   printError(line: string): void;
   undo?: typeof undoChange;
-};
+  /** The folder the person is in, or null if unknown. Paths they can't use from there are absolute. */
+  cwd?: string | null;
+} & NestNameDeps;
+
+/** What to run to finish an earlier undo, or which file to delete if it's damaged. */
+async function interruptedLine(
+  { undoId, nestRoot, isDamaged }: EarlierUndoInterrupted,
+  deps: UndoCommandDeps,
+): Promise<string> {
+  if (!isDamaged) return undoText.undoInterrupted(await recoverCommand(undoId, nestRoot, deps));
+  const path = journalRelativePath(undoId);
+  return undoText.undoDamaged(deps.cwd === nestRoot ? path : join(nestRoot, ...path.split("/")));
+}
 
 /**
  * The line after a change that says its ID and how to undo it: "Run `nido undo <id>` to undo it."
@@ -26,7 +51,12 @@ export function recoverLine(id: string): string {
 
 /** What one step of an undo did, in the words the command that does it uses. */
 export function stepLine(step: UndoStep): string {
-  if (step.action === "move") return `Moved \`${step.from}\` to \`${step.to}\``;
+  if (step.action === "move") {
+    const { from, to, fromNestName, toNestName } = step;
+    if (!fromNestName || !toNestName) return `Moved \`${from}\` to \`${to}\``;
+    const place = from === to ? `\`${toNestName}\`` : `\`${to}\` in \`${toNestName}\``;
+    return `Moved \`${from}\` from \`${fromNestName}\` to ${place}`;
+  }
   if (step.action === "trash") return `Moved \`${step.path}\` to trash`;
   if (step.action === "retitle") return `Restored the title of \`${step.path}\``;
   if (step.action === "move-blocks") {
@@ -47,6 +77,11 @@ export function stepLine(step: UndoStep): string {
   return `Restored \`${step.path}\``;
 }
 
+/** A missing Home needn't block an undo within one Nest. */
+export function undoHomePath(): Promise<string | null> {
+  return resolveHomePath({ env: process.env }).catch(() => null);
+}
+
 /**
  * `nido undo <id>`: undoes the change in the current Nest with this ID, through Core's
  * `undoChange`, and says what it did and how to redo it. Refused, it says why and changes nothing.
@@ -56,6 +91,7 @@ export async function runUndoCommand(id: string, deps: UndoCommandDeps): Promise
   try {
     const result = await (deps.undo ?? undoChange)(deps.nestRootPath, id, {
       authority: "local-cli",
+      homePath: deps.homePath ?? null,
     });
     result.steps.forEach((step) => deps.print(stepLine(step)));
     deps.print(undoLine(result.id, "redo it"));
@@ -65,6 +101,10 @@ export async function runUndoCommand(id: string, deps: UndoCommandDeps): Promise
       error.partial.steps.forEach((step) => deps.print(stepLine(step)));
       deps.printError(danger(error.message));
       deps.print(recoverLine(error.partial.id));
+      return false;
+    }
+    if (error instanceof EarlierUndoInterrupted) {
+      deps.printError(danger(await interruptedLine(error, deps)));
       return false;
     }
     const message = error instanceof Error ? error.message : String(error);
@@ -86,6 +126,9 @@ export async function undoCommand(id: string): Promise<boolean> {
   }
   const success = await runUndoCommand(id, {
     nestRootPath,
+    homePath: await undoHomePath(),
+    // `--nest` changed the current folder, not the one the person is in.
+    cwd: hasEnteredNest() ? null : process.cwd(),
     print: (line) => console.log(line),
     printError: (line) => console.error(line),
   });

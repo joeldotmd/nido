@@ -11,6 +11,7 @@ import {
   type HiddenRules,
   type ViewLayout,
 } from "@nido/core";
+import { resultsOutput } from "../ui/results-output.js";
 import { danger, heading, path as pathStyle, secondary, warning } from "../ui/style.js";
 import { relativeNestPath, requireNestRoot } from "./content-catalog.js";
 import { contentView, warnOnStderr } from "./content-view.js";
@@ -166,7 +167,7 @@ export async function contentItems(path: string, options: ItemsCommandOptions): 
     cwd: process.cwd(),
     hidden: async (nestRoot) =>
       (await contentView(nestRoot, {}, process.env, warnOnStderr())).hidden,
-    print: (line) => console.log(line),
+    print: resultsOutput().print,
     printError: (line) => console.error(line),
   });
   if (!ok) process.exitCode = 1;

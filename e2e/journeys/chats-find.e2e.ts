@@ -58,17 +58,19 @@ test(
     await box.fill("A draft to keep");
     if (phone) {
       await page.getByRole("button", { name: "More actions" }).last().click();
-      await page.getByRole("menuitem", { name: "Find" }).click();
+      await page.getByRole("menuitem", { name: "Search" }).click();
     } else {
       await box.focus();
       await page.keyboard.press("ControlOrMeta+f");
     }
     await expect(field).toBeFocused();
-    // On phones, the count and arrows sit below the chat, outside the search field row.
-    const steps = phone ? page.getByRole("group", { name: "Matches" }) : search;
     if (phone) {
-      await expect(box).toBeHidden();
-      await expect(page.getByRole("button", { name: "More actions" }).last()).toBeHidden();
+      // The bar sits below the title row, and the message box stays in view.
+      const more = page.getByRole("button", { name: "More actions" }).last();
+      const [bar, title] = [(await search.boundingBox())!, (await more.boundingBox())!];
+      expect(bar.width).toBe(page.viewportSize()!.width);
+      expect(bar.y).toBeGreaterThanOrEqual(title.y + title.height);
+      await expect(box).toBeInViewport();
     }
 
     const marks = page.locator("[data-find-match]");
@@ -81,7 +83,7 @@ test(
       return inside && mark.y >= row.y && mark.y + mark.height <= row.y + row.height;
     };
     await field.fill("harbor");
-    await expect(steps.getByText(/^\d of 4$/)).toBeVisible();
+    await expect(search.getByText(/^\d\/4$/)).toBeVisible();
     await field.press("Escape");
     await expect(search).toHaveCount(0);
     await expect(marks).toHaveCount(0);
@@ -89,15 +91,15 @@ test(
       await expect(page.getByRole("button", { name: "More actions" }).last()).toBeFocused();
     else await expect(box).toBeFocused();
 
-    // F3 reopens Find with the previous search term.
+    // F3 restores the previous search.
     await page.keyboard.press("F3");
     await expect(field).toHaveValue("harbor");
-    const count = steps.getByText(/^\d of 4$/);
+    const count = search.getByText(/^\d\/4$/);
     await expect(count).toBeVisible();
-    // Advance to the last match regardless of where Find started.
+    // Advance to the last match from any starting point.
     await expect(async () => {
-      if ((await count.textContent()) !== "4 of 4") await field.press("Enter");
-      await expect(count).toHaveText("4 of 4", { timeout: 500 });
+      if ((await count.textContent()) !== "4/4") await field.press("Enter");
+      await expect(count).toHaveText("4/4", { timeout: 500 });
     }).toPass();
     await expect(bubble(TURNS)).toBeInViewport();
     await expect.poll(() => isOn(TURNS)).toBe(true);
@@ -116,24 +118,24 @@ test(
 
     // Wrapping to the first match loads the first message in the chat.
     await field.press("Enter");
-    await expect(count).toHaveText("1 of 4");
+    await expect(count).toHaveText("1/4");
     await expect(bubble(1)).toBeInViewport();
     // Only matches in and near the visible part have marks.
     await expect(marks).toHaveCount(1);
     await expect.poll(() => isOn(1)).toBe(true);
     await expect(page.getByText("Match 1 of 4")).toBeAttached();
 
-    await steps.getByRole("button", { name: "Find next" }).click();
-    await expect(count).toHaveText("2 of 4");
+    await search.getByRole("button", { name: "Find next" }).click();
+    await expect(count).toHaveText("2/4");
     await expect(bubble(40)).toBeInViewport();
     await page.keyboard.press("F3");
-    await expect(count).toHaveText("3 of 4");
+    await expect(count).toHaveText("3/4");
     await page.keyboard.press("Shift+F3");
-    await expect(count).toHaveText("2 of 4");
+    await expect(count).toHaveText("2/4");
 
     await field.fill("harbour");
-    await expect(steps.getByText("No results.").first()).toBeVisible();
-    await expect(steps.getByRole("button", { name: "Find next" })).toHaveCount(0);
+    await expect(search.getByText("0/0")).toBeVisible();
+    await expect(search.getByRole("button", { name: "Find next" })).toBeDisabled();
     await search.getByRole("button", { name: "Close search" }).click();
     await expect(box).toHaveValue("A draft to keep");
   },

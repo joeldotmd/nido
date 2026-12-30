@@ -9,7 +9,15 @@ import { stubElementSize } from "@/test/element-size";
 import { FakeEventSource } from "@/test/fake-event-source";
 import { server } from "@/test/msw-server";
 import { firstPage, renderNido } from "@/test/render-nido";
+import { PHONE } from "../nido/new-item/NewItemButton";
 import { resetKeptChats } from "./kept-chats";
+
+const microphone = vi.hoisted(() => ({ stop: vi.fn(async () => {}) }));
+vi.mock("@nido/chats/client", async (original) => ({
+  ...(await original<typeof import("@nido/chats/client")>()),
+  microphoneProblem: () => null,
+  openMicrophone: async () => ({ stop: microphone.stop, level: () => 0 }),
+}));
 
 const chatId = "CONV-000000000000000000000001";
 const recorded = chatsAnswers.chats[chatId];
@@ -105,7 +113,7 @@ it("counts and highlights visible words while skipping hidden link addresses", a
   await openChat();
   const field = await openFind();
   fireEvent.change(field, { target: { value: "harbor" } });
-  await screen.findByText(/^[12] of 2$/);
+  await screen.findByText(/^[12]\/2$/);
   await waitFor(() => expect(marks()).toHaveLength(2));
   expect(marks().filter((kind) => kind === "current")).toHaveLength(1);
   fireEvent.keyDown(field, { key: "Enter" });
@@ -115,8 +123,12 @@ it("counts and highlights visible words while skipping hidden link addresses", a
   }
 
   fireEvent.change(field, { target: { value: "nowhere" } });
-  expect(await screen.findAllByText("No results.")).toHaveLength(2);
-  expect(screen.queryByRole("button", { name: "Find next" })).toBeNull();
+  expect(await screen.findByText("0/0")).toHaveClass("text-destructive-text");
+  // Screen readers announce “No results.” instead of reading “0/0” aloud.
+  expect(screen.getByText("No results.").closest("[aria-live]")).toHaveClass("sr-only");
+  for (const name of ["Find previous", "Find next"]) {
+    expect(screen.getByRole("button", { name })).toBeDisabled();
+  }
   expect(marks()).toEqual([]);
 });
 
@@ -160,7 +172,7 @@ it("closes Find on Escape from a button and marks the key as handled", async () 
   await openChat();
   const field = await openFind();
   fireEvent.change(field, { target: { value: "harbor" } });
-  await screen.findByText(/^[12] of 2$/);
+  await screen.findByText(/^[12]\/2$/);
   const next = screen.getByRole("button", { name: "Find next" });
   // `fireEvent` returns false when the handler prevents the default action.
   expect(fireEvent.keyDown(next, { key: "Escape" })).toBe(false);
@@ -266,10 +278,10 @@ it("returns focus from Find next to the search field when nothing matches", asyn
   await openChat();
   const field = await openFind();
   fireEvent.change(field, { target: { value: "harbor" } });
-  await screen.findByText(/^[12] of 2$/);
+  await screen.findByText(/^[12]\/2$/);
   fireEvent.change(field, { target: { value: "nowhere" } });
   screen.getByRole("button", { name: "Find next" }).focus();
-  await screen.findAllByText("No results.");
+  await screen.findByText("0/0");
   expect(field).toHaveFocus();
 });
 
@@ -281,7 +293,7 @@ it("searches for text selected in the chat while Find is open", async () => {
   document.getSelection()?.setBaseAndExtent(text, 13, text, 19);
   fireEvent.keyDown(screen.getByText("Where is the harbor?"), { key: "F3", code: "F3" });
   expect(field).toHaveValue("harbor");
-  expect(await screen.findByText(/^[12] of 2$/)).toBeInTheDocument();
+  expect(await screen.findByText(/^[12]\/2$/)).toBeInTheDocument();
   document.getSelection()?.removeAllRanges();
 });
 
@@ -381,4 +393,28 @@ it("scrolls to a match found before the message is drawn", async () => {
     clearInterval(typing);
     watch.disconnect();
   }
+});
+
+it("keeps dictation running and Stop dictating visible when search opens on a phone", async () => {
+  const matchMedia = window.matchMedia.bind(window);
+  vi.stubGlobal("matchMedia", (query: string) =>
+    query === PHONE
+      ? Object.defineProperty(matchMedia(query), "matches", { value: true })
+      : matchMedia(query),
+  );
+  server.use(
+    http.get("/v1/chats/speech", () =>
+      HttpResponse.json({ supported: true, inUse: "sample-model", models: [] }),
+    ),
+    http.post("/v1/chats/speech/dictations", () =>
+      HttpResponse.json({ id: "0193a3f0-1c2b-7d4e-8f90-123456789abc" }),
+    ),
+    http.delete("/v1/chats/speech/dictations/:id", () => HttpResponse.json({ text: "", tail: "" })),
+  );
+  await openChat();
+  fireEvent.click(await screen.findByRole("button", { name: "Dictate" }));
+  const stop = await screen.findByRole("button", { name: "Stop dictating" });
+  await openFind();
+  expect(stop).toBeVisible();
+  expect(microphone.stop).not.toHaveBeenCalled();
 });

@@ -22,6 +22,7 @@ async function answer(samples: Float32Array): Promise<string> {
   if (first === 3) return Bun.sleep(300).then(() => "late");
   if (first === 4) return JSON.stringify(process.env);
   if (first === 6) return Bun.sleep(1_100).then(() => "slow");
+  if (first === 7) return Bun.sleep(2_500).then(() => "slower");
   if (first === 5) await new Promise(() => {});
   return `${spoken.length} samples`;
 }

@@ -63,7 +63,8 @@ export function isFieldIssue(value: unknown): value is FieldIssue {
     isRecord(value) &&
     isOneOf(["field", "view"], value.kind) &&
     isStringOrNull(value.name) &&
-    isString(value.message)
+    isString(value.message) &&
+    isOneOf([true, undefined], value.viewOpens)
   );
 }
 

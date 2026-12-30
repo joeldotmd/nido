@@ -8,6 +8,7 @@ import {
   fakeRuntimePackages,
   standInSpeechProgram,
   startFakeSpeech,
+  otherModel,
   testModel,
   testPlatform,
   type FakeSpeech,
@@ -179,6 +180,21 @@ test("previews words after the first pause and makes them final on stop", async 
   expect((await send("DELETE", `${dictations}/${again}`)).status).toBe(200);
   expect(code(await send("POST", `${dictations}/${again}/finish`))).toBe("dictation-stopped");
   expect((await send("DELETE", `${dictations}/not-an-id`)).status).toBe(400);
+
+  // Switching models stops dictations on the previous model.
+  const other = `/v1/chats/speech/models/${otherModel}`;
+  expect(code(await send("POST", `${other}/use`))).toBe("speech-model-not-installed");
+  const second = eventsUntil('"install-ended"');
+  await second.opened;
+  await send("POST", `${other}/install`, { fromScreen: true });
+  await second.read;
+  const switched = DictationStartedSchema.parse((await send("POST", dictations)).body).id;
+  expect(await send("POST", `${other}/use`)).toMatchObject({
+    status: 200,
+    body: { inUse: otherModel },
+  });
+  expect(code(await send("POST", `${dictations}/${switched}/finish`))).toBe("dictation-stopped");
+  expect((await send("POST", `${model}/use`)).status).toBe(200);
 
   // Removing the active model also ends dictations that use it.
   const removed = DictationStartedSchema.parse((await send("POST", dictations)).body).id;

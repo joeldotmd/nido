@@ -130,11 +130,15 @@ describe("a chat in its tab", () => {
     const model = {
       id: "sample-model",
       name: "Sample",
+      shortName: "Sample",
       maker: "Sample",
       license: "MIT",
       credit: null,
       downloadBytes: 716_000_000,
       installedBytes: null,
+      memoryBytes: 830_000_000,
+      wordErrorRate: null,
+      speed: null,
       languages: ["English"],
       state: "not-installed",
     };
@@ -201,11 +205,15 @@ describe("a chat in its tab", () => {
     const model = {
       id: "sample-model",
       name: "Sample",
+      shortName: "Sample",
       maker: "Sample",
       license: "MIT",
       credit: null,
       downloadBytes: 716_000_000,
       installedBytes: null,
+      memoryBytes: 830_000_000,
+      wordErrorRate: null,
+      speed: null,
       languages: ["English"],
       state: "installing",
     };

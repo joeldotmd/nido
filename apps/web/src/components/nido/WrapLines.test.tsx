@@ -1,3 +1,4 @@
+import { EditorView } from "@codemirror/view";
 import { TooltipProvider } from "@nido/ui";
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import type { ReactNode } from "react";
@@ -133,7 +134,7 @@ describe("Wrap lines", () => {
   });
 });
 
-describe("Find", () => {
+describe("Search", () => {
   const phone = () => {
     const matchMedia = window.matchMedia.bind(window);
     vi.stubGlobal("matchMedia", (query: string) =>
@@ -151,9 +152,9 @@ describe("Find", () => {
   it("appears above Wrap lines on phones and focuses the search field", async () => {
     phone();
     const rows = await openMenu("source", settings(true), viewer);
-    const at = rows.indexOf("Find");
-    expect(rows.slice(at - 1, at + 3)).toEqual(["—", "Find", "Wrap linesAlt+Z", "—"]);
-    fireEvent.click(screen.getByRole("menuitem", { name: "Find" }));
+    const at = rows.indexOf("Search");
+    expect(rows.slice(at - 1, at + 3)).toEqual(["—", "Search", "Wrap linesAlt+Z", "—"]);
+    fireEvent.click(screen.getByRole("menuitem", { name: "Search" }));
     // Check focus before the next task. The tap can still open the keyboard here.
     await Promise.resolve();
     expect(screen.getByRole("textbox", { name: "Search text" })).toHaveFocus();
@@ -169,17 +170,34 @@ describe("Find", () => {
       settings(true),
       <SourceViewer source="alpha beta" place={{ kept: () => kept, keep: vi.fn() }} />,
     );
-    fireEvent.click(screen.getByRole("menuitem", { name: "Find" }));
+    fireEvent.click(screen.getByRole("menuitem", { name: "Search" }));
     const field = await screen.findByRole<HTMLInputElement>("textbox", { name: "Search text" });
     await waitFor(() => expect(field).toHaveValue("alpha"));
     expect([field.selectionStart, field.selectionEnd]).toEqual([0, 5]);
   });
 
+  it("clears the selection when a file change removes the last match", async () => {
+    const { container, rerender } = render(<SourceViewer source="alpha beta" />);
+    fireEvent.keyDown(container.querySelector(".cm-content")!, {
+      key: "f",
+      code: "KeyF",
+      ctrlKey: true,
+    });
+    const field = await screen.findByRole("textbox", { name: "Search text" });
+    fireEvent.change(field, { target: { value: "beta" } });
+    const view = EditorView.findFromDOM(container.querySelector<HTMLElement>(".cm-editor")!)!;
+    const { selection } = view.state;
+    expect(view.state.sliceDoc(selection.main.from, selection.main.to)).toBe("beta");
+    rerender(<SourceViewer source="alpha betta" />);
+    expect(await screen.findByText("0/0")).toBeVisible();
+    expect(view.state.selection.main.empty).toBe(true);
+  });
+
   it("stays hidden on wider screens or when Source has no text to show", async () => {
-    expect(await openMenu("source", settings(true), viewer)).not.toContain("Find");
+    expect(await openMenu("source", settings(true), viewer)).not.toContain("Search");
     cleanup();
     phone();
-    expect(await openMenu("source", settings(true))).not.toContain("Find");
+    expect(await openMenu("source", settings(true))).not.toContain("Search");
   });
 
   it("searches the file in a side panel when it opens as a dialog", async () => {
@@ -197,8 +215,8 @@ describe("Find", () => {
         </div>
       </>
     ));
-    expect(rows).toContain("Find");
-    fireEvent.click(screen.getByRole("menuitem", { name: "Find" }));
+    expect(rows).toContain("Search");
+    fireEvent.click(screen.getByRole("menuitem", { name: "Search" }));
     const search = await screen.findByRole("search");
     expect(screen.getByRole("dialog", { name: "Right panel" })).toContainElement(search);
   });

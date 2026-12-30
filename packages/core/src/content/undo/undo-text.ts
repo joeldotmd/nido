@@ -12,6 +12,15 @@ export const undoText = {
   notInTrash: (path: string) => `Unable to undo: \`${path}\` is no longer in the trash.`,
   otherNest: (path: string) =>
     `Unable to undo: \`${path}\` came from another Nest or from outside one. Move it back by hand.`,
+  /** Undo needs to return the item to the missing source Nest. */
+  missingNestTo: (path: string, name: string) =>
+    `Unable to move \`${path}\` back to \`${name}\` because that Nest can't be found.`,
+  /** Undo needs to retrieve the item from the missing target Nest. */
+  missingNestFrom: (path: string, name: string) =>
+    `Unable to move \`${path}\` back from \`${name}\` because that Nest can't be found.`,
+  /** Another item now occupies the original path in the source Nest. */
+  takenInNest: (path: string, name: string) =>
+    `Unable to undo: \`${path}\` already exists in \`${name}\`.`,
   rolledBack: (path: string) =>
     `Unable to undo: the change to \`${path}\` was rolled back, so nothing changed.`,
   unfinished: (path: string) =>
@@ -19,8 +28,14 @@ export const undoText = {
   /** A transfer finished by recovery: its record can't say whether a Replace moved anything to trash. */
   recovered: (path: string) =>
     `Unable to undo: Nido recovered the change to \`${path}\` but can't tell whether it replaced anything.`,
-  undoUnfinished: (id: string) =>
-    `Unable to undo \`${id}\`: that undo didn't finish. Recover it first.`,
+  /** Core can't know the command, so the CLI adds the one that finishes the undo. */
+  undoInterrupted: (command: string | null = null) =>
+    command === null
+      ? "An earlier undo was interrupted."
+      : `An earlier undo was interrupted. You can finish it by running \`${command}\`.`,
+  /** `path` is the undo's journal. Recovery can't read it either. */
+  undoDamaged: (path: string) =>
+    `An earlier undo was interrupted and its file is damaged. You can undo again after deleting \`${path}\`.`,
   tooOld: (path: string) =>
     `Unable to undo: the change to \`${path}\` was made before Nido could undo changes.`,
   /** The text of moved blocks is kept only for a while. */

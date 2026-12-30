@@ -626,7 +626,7 @@ describe("a file that can't be read into the history it belongs to now", () => {
 
 describe("a save that would expose private files", () => {
   const mistake =
-    "Version history paused: there's a mistake in `versionHistory` in `.nido/nest.json`. Saving continues once it's fixed.";
+    "Version history paused: `versionHistory` in `.nido/nest.json` has errors. Fix them to continue.";
 
   test.each([
     ["a wrong private folder", { deviceOnlyFolders: ["../Journal"] }, mistake],
@@ -635,7 +635,7 @@ describe("a save that would expose private files", () => {
     [
       "a private folder that's missing",
       { deviceOnlyFolders: ["Journal"] },
-      "Version history paused: the private folder `Journal` can't be found.",
+      "Version history paused: private folder `Journal` not found. Restore the folder, or update your private folders.",
     ],
   ])("saves nothing with %s", async (_, versionHistory, sentence) => {
     await write("journal/today.md", "private\n");

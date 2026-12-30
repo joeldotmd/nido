@@ -24,6 +24,6 @@ export function pauseForMissingFolder(warnings: readonly SaveWarning[]): SavePau
 /** The sentence users see. */
 export function savePauseText(pause: SavePause): string {
   return pause.code === "private-folder-missing"
-    ? `Version history paused: the private folder \`${pause.folder}\` can't be found.`
-    : "Version history paused: there's a mistake in `versionHistory` in `.nido/nest.json`. Saving continues once it's fixed.";
+    ? `Version history paused: private folder \`${pause.folder}\` not found. Restore the folder, or update your private folders.`
+    : "Version history paused: `versionHistory` in `.nido/nest.json` has errors. Fix them to continue.";
 }

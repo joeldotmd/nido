@@ -240,6 +240,7 @@ class ViewReader {
       kind: "view",
       name: this.view,
       message: `The view ${this.view} ${message}`,
+      viewOpens: true,
     });
   }
 

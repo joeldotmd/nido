@@ -1,9 +1,10 @@
 import type { ItemSummary } from "@nido/core/content-contract";
-import { useRef, useState, type ReactNode, type RefObject } from "react";
+import { useMemo, useRef, useState, type ReactNode, type RefObject } from "react";
 import { cn } from "@/lib/utils";
 import { useBarWraps } from "./bar-wrap";
 import { type Breadcrumb, Breadcrumbs } from "./Breadcrumbs";
 import { PanelMaximizeButton } from "./panel-maximize";
+import { QuickSearchSlots } from "./QuickSearch";
 import { hiddenRowClasses, useMaximizedLayout } from "./use-maximize";
 import { useFloatingFooter } from "./use-floating-footer";
 import { useTabScroll } from "./use-tab-scroll";
@@ -19,8 +20,8 @@ import { useTabScroll } from "./use-tab-scroll";
  * a few words of the page's name beside the actions, it wraps: the breadcrumbs on a line of their
  * own, the actions on a second line, except on a phone. `notice`, a trashed or deleted item's red bar, sits
  * under the bar across the page, and doesn't scroll with the content. `footer`, such as a chat's
- * message box, floats over the bottom of the scrolling content. Use `insteadOfBar` to replace the
- * bar temporarily, as chat search does on phones. A bar with no `actions`
+ * message box, floats over the bottom of the scrolling content. `QuickSearchSlots` puts search below
+ * the title row on phones and over the content elsewhere. A title row with no `actions`
  * ends with its panel's Maximize; `actions` that have More actions put Maximize just before it.
  */
 export function WorkspacePage({
@@ -32,7 +33,6 @@ export function WorkspacePage({
   busy = false,
   startAtEnd = false,
   notice = null,
-  insteadOfBar = null,
   footer,
   children,
 }: {
@@ -45,7 +45,6 @@ export function WorkspacePage({
   /** With no saved scroll position, follow the bottom for up to `FOLLOW_MS` as content loads. */
   startAtEnd?: boolean;
   notice?: ReactNode;
-  insteadOfBar?: ReactNode;
   /**
    * Floats over the bottom of the content. The content scrolls behind it and leaves
    * the footer's height free at the end. Pass `null` instead of `undefined` to reserve
@@ -66,15 +65,16 @@ export function WorkspacePage({
   const actionsRef = useRef<HTMLDivElement>(null);
   const [crumbsNeed, setCrumbsNeed] = useState(0);
   const wrapped = useBarWraps(rowRef, actionsRef, crumbsNeed);
+  const [top, setTop] = useState<HTMLElement | null>(null);
+  const [over, setOver] = useState<HTMLElement | null>(null);
+  const searchSlots = useMemo(() => ({ top, over }), [top, over]);
   return (
     <div data-workspace-page="" className="flex h-full flex-col">
-      {insteadOfBar}
       {/* The `bar` container has no padding, so its widths (512px, 768px) are the bar's own. */}
       <div
         data-maximize-row={barHidden || undefined}
         className={cn(
           "@container/bar shrink-0",
-          insteadOfBar !== null && "hidden",
           barHidden && ["bg-canvas", hiddenRowClasses("item", layout.revealed)],
         )}
       >
@@ -91,7 +91,9 @@ export function WorkspacePage({
           </div>
         </div>
       </div>
+      <div ref={setTop} className="contents" />
       {notice}
+      <div ref={setOver} className="contents" />
       <div className="relative flex min-h-0 flex-1 flex-col">
         <div
           ref={scroller}
@@ -104,14 +106,19 @@ export function WorkspacePage({
           className={cn(
             "min-h-0 flex-1",
             // Keep all layers inside the content below the footer.
-            // Scroll padding keeps focused items above it.
-            floating && "isolate [scroll-padding-bottom:var(--footer-height,0px)]",
+            // Scroll padding keeps focused items above it, and above the phone keyboard in search.
+            floating &&
+              "isolate [scroll-padding-bottom:max(var(--footer-height,0px),var(--keyboard-cover,0px))]",
             "[scrollbar-gutter:stable] overflow-y-auto [&:has([data-fills-area])]:[scrollbar-gutter:auto]",
           )}
         >
-          {children}
+          <QuickSearchSlots value={searchSlots}>{children}</QuickSearchSlots>
           {floating ? (
-            <div aria-hidden="true" data-footer-space="" className="h-(--footer-height)" />
+            <div
+              aria-hidden="true"
+              data-footer-space=""
+              className="h-[max(var(--footer-height,0px),var(--keyboard-cover,0px))]"
+            />
           ) : null}
         </div>
         {floating ? (

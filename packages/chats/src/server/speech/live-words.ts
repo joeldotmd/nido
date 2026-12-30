@@ -1,3 +1,5 @@
+import { joinWords } from "../../contract/join-words";
+import type { SpeechSpeed } from "../../contract/speech";
 import type { Decode } from "./process-messages";
 import { quietestWindow, sampleRate, windowSize, type Segments } from "./segments";
 import { longestGapSeconds, type SpokenWord, type PieceTranscript } from "./transcript";
@@ -21,6 +23,19 @@ const unsureSeconds = 1;
 /** The same word can shift slightly between decodes. */
 const sameStartSeconds = 0.25;
 const cutSeconds = 0.3;
+
+/** Use the decodes saved on this computer to judge speed and report the median decode time. */
+export function speedOf(decodes: readonly Decode[]): SpeechSpeed | null {
+  const times = decodes.map(({ ms }) => ms).toSorted((one, other) => one - other);
+  const sentenceMs = times[Math.floor(times.length / 2)];
+  if (sentenceMs === undefined) return null;
+  const total = (of: "ms" | "soundMs") => decodes.reduce((sum, decode) => sum + decode[of], 0);
+  const behind = total("ms") > total("soundMs");
+  return {
+    kind: fastEnough(decodes) ? "live" : behind ? "slow" : "pauses",
+    sentenceMs: Math.round(sentenceMs),
+  };
+}
 
 /** Tracks one dictation. Only the tail can change as more sound arrives. */
 export class LiveWords {
@@ -129,7 +144,7 @@ export function agreedWords(
   return Math.max(0, stop);
 }
 
-const joined = (texts: readonly string[]) => texts.filter(Boolean).join(" ");
+const joined = (texts: readonly string[]) => texts.reduce(joinWords, "");
 
 /** A cut can change capitalization and punctuation. */
 const bare = (word = "") => word.toLowerCase().replace(/[^\p{L}\p{N}]+$/u, "");

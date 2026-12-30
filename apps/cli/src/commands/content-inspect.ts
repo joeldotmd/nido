@@ -18,6 +18,7 @@ import {
 } from "./content-format.js";
 import { cliSettings, warnOnStderr } from "./content-view.js";
 import { getCliIcons, iconValue, type CliIconMode } from "../ui/icons.js";
+import { resultsOutput } from "../ui/results-output.js";
 import { danger, warning } from "../ui/style.js";
 
 export type ContentInspectCommandDeps = {
@@ -121,7 +122,7 @@ export async function contentInspect(
 ): Promise<void> {
   const success = await runContentInspectCommand(inputPath, {
     rootPath: process.cwd(),
-    print: (line) => console.log(line),
+    print: resultsOutput(iconMode).print,
     printError: (line) => console.error(line),
     iconMode,
     mediaDetails: (rootPath, entry) =>
