@@ -16,6 +16,16 @@
   body {
     @apply bg-background text-foreground;
   }
+  /*
+   * Some browsers leave a strip above the keyboard where only the page background is visible. Match
+   * the background to the toolbar or panel above the strip.
+   */
+  html:has([data-on-keyboard="chrome"]) {
+    @apply bg-chrome;
+  }
+  html:has([data-on-keyboard="popover"]) {
+    @apply bg-popover;
+  }
 }
 
 /*

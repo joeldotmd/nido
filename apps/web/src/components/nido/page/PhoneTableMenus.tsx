@@ -1,5 +1,11 @@
 import type { IconRoleId } from "@nido/core/icon-roles";
-import { cn, UiIcon, useOnScreenKeyboard, usePortalContainer } from "@nido/ui";
+import {
+  cn,
+  UiIcon,
+  useOnScreenKeyboard,
+  useOnScreenKeyboardBottom,
+  usePortalContainer,
+} from "@nido/ui";
 import type { Transaction } from "@tiptap/pm/state";
 import type { Editor } from "@tiptap/react";
 import {
@@ -37,7 +43,7 @@ import {
   type PhoneTablePlace,
 } from "./table-phone";
 import { clearCells, rowActions, runRowAction } from "./table-rows";
-import { useTypedInSight, useVisibleBottom } from "./typed-menu-place";
+import { useTypedInSight } from "./typed-menu-place";
 
 /** The menus' names, as on desktop. */
 const NAMES: Record<PhoneTableMenu["kind"], string> = {
@@ -88,7 +94,7 @@ const inSight = (box: Box, top: number, bottom: number) =>
  */
 function useHandles(editor: Editor, place: PhoneTablePlace): HandleBoxes | null {
   const [handles, setHandles] = useState<HandleBoxes | null>(null);
-  const bottom = useVisibleBottom();
+  const bottom = useOnScreenKeyboardBottom();
   useLayoutEffect(() => {
     const measure = () => {
       const shown = shownCell(editor, place);
@@ -475,7 +481,7 @@ function Panel({
   place: PhoneTablePlace;
 }) {
   const panel = useRef<HTMLDivElement>(null);
-  const bottom = useVisibleBottom();
+  const bottom = useOnScreenKeyboardBottom();
   const done = () => closePhoneTableMenu(editor);
   // The Page scrolls so the row, or the column's handle, stays in view above the menu.
   const kept = useCallback(() => {

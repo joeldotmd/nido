@@ -1,11 +1,12 @@
 // `@nido/ui`'s on-screen keyboard check, tested here, where the DOM test setup is.
 import { act, renderHook } from "@testing-library/react";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   onScreenKeyboardHeight,
   onScreenKeyboardOpen,
   onScreenKeyboardTop,
   useOnScreenKeyboard,
+  useOnScreenKeyboardBottom,
   useOnScreenKeyboardTop,
 } from "@nido/ui";
 
@@ -148,6 +149,152 @@ describe("onScreenKeyboardHeight", () => {
     expect(onScreenKeyboardHeight()).toBe(200);
     closeKeyboard();
     expect(onScreenKeyboardHeight()).toBe(0);
+  });
+});
+
+describe("useOnScreenKeyboardBottom", () => {
+  it("follows the top of a keyboard that covers the page", () => {
+    const { result } = renderHook(() => useOnScreenKeyboardBottom());
+    act(() => field.focus());
+    act(() => openKeyboard(320));
+    expect(result.current).toBe(480);
+    act(() => viewport.set({ height: 480, offsetTop: 120 }));
+    expect(result.current).toBe(600);
+  });
+});
+
+/** A browser that ends the page above the keyboard, so the visible part is as tall as the window. */
+describe("when the browser resizes the page for the keyboard", () => {
+  let touch: boolean;
+  const page = document.documentElement;
+  const resizePage = (width: number, height: number, tall = { width: 390, height: 844 }) => {
+    for (const [target, name, value] of [
+      [page, "clientWidth", width],
+      [page, "clientHeight", height],
+      [window, "innerHeight", height],
+      [screen, "width", tall.width],
+      [screen, "height", tall.height],
+    ] as const) {
+      Object.defineProperty(target, name, { value, configurable: true });
+    }
+    viewport.height = height;
+    window.dispatchEvent(new Event("resize"));
+    return onScreenKeyboardOpen();
+  };
+  const realScreen = { width: screen.width, height: screen.height };
+
+  beforeEach(() => {
+    touch = true;
+    vi.spyOn(window, "matchMedia").mockImplementation(
+      (query) => Object.assign(new EventTarget(), { matches: touch, media: query }) as never,
+    );
+    resizePage(390, 802);
+  });
+
+  afterEach(() => {
+    field.blur();
+    resizePage(390, 802);
+    vi.restoreAllMocks();
+    Reflect.deleteProperty(page, "clientWidth");
+    Reflect.deleteProperty(page, "clientHeight");
+    for (const name of ["width", "height"] as const) {
+      Object.defineProperty(screen, name, { value: realScreen[name], configurable: true });
+    }
+  });
+
+  it("detects an open keyboard with no overlap and notices when it closes", () => {
+    field.focus();
+    expect(resizePage(390, 448)).toBe(true);
+    expect(onScreenKeyboardHeight()).toBe(0);
+    expect(resizePage(390, 802)).toBe(false);
+  });
+
+  it("reports no overlap even when the visual viewport is shorter than the resized page", () => {
+    field.focus();
+    resizePage(390, 448);
+    viewport.set({ height: 390 });
+    expect(onScreenKeyboardOpen()).toBe(true);
+    expect(onScreenKeyboardHeight()).toBe(0);
+  });
+
+  it("still detects the keyboard after the field loses focus", () => {
+    field.focus();
+    resizePage(390, 448);
+    field.blur();
+    expect(onScreenKeyboardOpen()).toBe(true);
+    expect(resizePage(390, 802)).toBe(false);
+  });
+
+  it("ignores a small change in height caused by a toolbar", () => {
+    field.focus();
+    expect(resizePage(390, 702)).toBe(false);
+  });
+
+  it("ignores window resizing on a device without a touch screen", () => {
+    touch = false;
+    field.focus();
+    expect(resizePage(390, 448)).toBe(false);
+  });
+
+  it("ignores a height change that happened before the field gained focus", () => {
+    resizePage(390, 448);
+    field.focus();
+    expect(onScreenKeyboardOpen()).toBe(false);
+  });
+
+  it.each([
+    ["swaps the reported screen width and height", { width: 844, height: 390 }],
+    ["keeps the original screen dimensions", { width: 390, height: 844 }],
+  ])("detects the keyboard after rotation when the browser %s", (_, turned) => {
+    field.focus();
+    resizePage(390, 448);
+    expect(resizePage(844, 150, turned)).toBe(true);
+    expect(resizePage(844, 348, turned)).toBe(false);
+    expect(resizePage(390, 802)).toBe(false);
+  });
+
+  it("stops detecting a keyboard when the page stays short after the field loses focus", () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "performance"] });
+    try {
+      const { result } = renderHook(() => useOnScreenKeyboard());
+      act(() => field.focus());
+      act(() => void resizePage(390, 448));
+      expect(result.current).toBe(true);
+      act(() => field.blur());
+      act(() => void vi.advanceTimersByTime(900));
+      expect(result.current).toBe(true);
+      act(() => void vi.advanceTimersByTime(200));
+      expect(result.current).toBe(false);
+      // The shorter window is now the full height, so a real keyboard still counts.
+      act(() => field.focus());
+      expect(result.current).toBe(false);
+      act(() => void resizePage(390, 200));
+      expect(result.current).toBe(true);
+      act(() => void resizePage(390, 448));
+      expect(result.current).toBe(false);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("places menus at the end of the resized page, whatever the visual viewport reports", () => {
+    const { result } = renderHook(() => useOnScreenKeyboardBottom());
+    expect(result.current).toBe(802);
+    act(() => field.focus());
+    act(() => void resizePage(390, 448));
+    act(() => viewport.set({ height: 390 }));
+    expect(result.current).toBe(448);
+    act(() => void resizePage(390, 420));
+    expect(result.current).toBe(420);
+  });
+
+  it("updates the component when the keyboard opens and closes", () => {
+    const { result } = renderHook(() => useOnScreenKeyboard());
+    act(() => field.focus());
+    act(() => void resizePage(390, 448));
+    expect(result.current).toBe(true);
+    act(() => void resizePage(390, 802));
+    expect(result.current).toBe(false);
   });
 });
 
