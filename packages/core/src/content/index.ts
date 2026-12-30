@@ -266,6 +266,7 @@ export {
   type TrashedPageRead,
   type TrashedReadRoot,
 } from "./trash-entry-read.js";
+export type { ChangeSender } from "./change-sender.js";
 export {
   TrashError,
   type DeleteItemResult,
@@ -343,6 +344,7 @@ export type {
   VideoCaptions,
   CreateItemErrorCode,
   CreateItemExisting,
+  TrashRefusal,
   NewItem,
   NewItemKind,
   NewProjectTemplate,

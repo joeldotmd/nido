@@ -18,7 +18,7 @@ import {
 } from "@nido/core";
 import type { MovePreview } from "@nido/core/move-review";
 import { nodeFileSystem } from "@nido/core/testing";
-import Fastify, { type FastifyInstance } from "fastify";
+import type { FastifyInstance } from "fastify";
 import { errorReply } from "./error-reply.js";
 import { registerItemRoutes } from "./item-routes.js";
 import { createKeptCatalogs } from "./kept-catalogs.js";
@@ -26,6 +26,7 @@ import { createKeptIdMaps } from "./kept-id-maps.js";
 import { createNestChangeHub } from "./nest-change-hub.js";
 import { NestQueue } from "./nest-queue.js";
 import { MOVE_COUNT_HEADER, PathLog } from "./path-log.js";
+import { createBareRoutesApp } from "./testing/bare-routes-app.js";
 import { createSignedInApp } from "./testing/signed-in-app.js";
 import { registerTrashRoutes } from "./trash-routes.js";
 import { registerUndoRoutes } from "./undo-routes.js";
@@ -547,7 +548,7 @@ describe("undoing a move with Replace", () => {
     const headCache = createPageHeadCache();
     const catalogs = createKeptCatalogs(hub, headCache, counts);
     const idMaps = createKeptIdMaps(hub, catalogs, counts);
-    app = Fastify();
+    app = createBareRoutesApp();
     app.setErrorHandler((error, _request, reply) => {
       const { status, body } = errorReply(error);
       return reply.code(status).send(body);

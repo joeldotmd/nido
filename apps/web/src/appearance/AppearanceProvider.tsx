@@ -27,6 +27,10 @@ export type NidoAppearanceSelection = {
   styleTemplate: NidoSettings["appearance.styleTemplate"];
   /** Size's value: how much room buttons, fields, menus and rows take, on any template. */
   size: NidoSettings["appearance.size"];
+  /** Size of the icons in the activity bar and the top row of each panel. */
+  interfaceIconSize: NidoSettings["appearance.interfaceIconSize"];
+  /** Size of the icons beside item names and the arrows beside folders. */
+  fileIconSize: NidoSettings["appearance.fileIconSize"];
   uiFont: SansFontId;
   contentFont: SansFontId;
   editorFont: MonoFontId;
@@ -37,6 +41,8 @@ export const defaultAppearance: NidoAppearanceSelection = {
   surfaceStyle: "glass",
   styleTemplate: defaultStyleTemplate,
   size: defaultSize,
+  interfaceIconSize: "large",
+  fileIconSize: "medium",
   uiFont: "manrope",
   contentFont: "manrope",
   editorFont: "ibm-plex-mono",
@@ -67,6 +73,8 @@ export function AppearanceProvider({
   surfaceStyle = defaultAppearance.surfaceStyle,
   styleTemplate = defaultAppearance.styleTemplate,
   size = defaultAppearance.size,
+  interfaceIconSize = defaultAppearance.interfaceIconSize,
+  fileIconSize = defaultAppearance.fileIconSize,
   uiFont = defaultAppearance.uiFont,
   contentFont = defaultAppearance.contentFont,
   editorFont = defaultAppearance.editorFont,
@@ -91,6 +99,16 @@ export function AppearanceProvider({
     applySize(size);
     return () => applySize(defaultSize);
   }, [size]);
+  // `@nido/ui/tokens.css` reads both attributes from the document root to size icons across the app.
+  useLayoutEffect(() => {
+    const root = document.documentElement;
+    root.dataset.interfaceIconSize = interfaceIconSize;
+    root.dataset.fileIconSize = fileIconSize;
+    return () => {
+      root.removeAttribute("data-interface-icon-size");
+      root.removeAttribute("data-file-icon-size");
+    };
+  }, [interfaceIconSize, fileIconSize]);
 
   useSelectedFont("ui", uiFont);
   useSelectedFont("content", contentFont);

@@ -1,4 +1,5 @@
-import { MessageBox } from "@nido/chats/screens";
+import { Dictation, joinWords, type DictationState } from "@nido/chats/client";
+import { MessageBox, type BoxDictation } from "@nido/chats/screens";
 import {
   Button,
   DropdownMenu,
@@ -8,8 +9,8 @@ import {
   UiIcon,
 } from "@nido/ui";
 import type { Meta, StoryObj } from "@storybook/react-vite";
-import { useState, type ComponentProps } from "react";
-import { expect, fn, screen, userEvent, waitFor, within } from "storybook/test";
+import { useMemo, useState, useSyncExternalStore, type ComponentProps } from "react";
+import { expect, fireEvent, fn, screen, userEvent, waitFor, within } from "storybook/test";
 
 /** The story holds the draft and clears it after a successful send. */
 function BoxWithDraft({ text: start, ...props }: ComponentProps<typeof MessageBox>) {
@@ -38,7 +39,7 @@ const meta = {
     docs: {
       description: {
         component:
-          "The message box starts on one row. Focus the text field or type a message to move the controls below it. On phones and whenever an on-screen keyboard is open, the box grows to about half the screen or the space available above the keyboard, whichever is smaller. Otherwise, the field grows to eight lines. The text then scrolls. With the on-screen keyboard open, press Enter for a new line and tap Send to send the message. On a hardware keyboard, Enter sends and Shift+Enter starts a new line. While the agent works, the empty box shows Stop and hides Send. Type a message or add a file and Send appears to the right of Stop. Tap Send or press Enter on a hardware keyboard to queue the message. If sending fails, the draft stays in the box and the error appears below it. When the agent lists models, the expanded box shows the model button on the left of the bottom row. The button shows only the model name, without an arrow. Once the agent lists its permission modes, the mode button follows the model button. The warning for Bypass permissions stays below the box even on one row. Only the stories supply `leading`, `above`, `voice`, and `hasFiles`.",
+          "The message box starts on one row. Focus the text field or type a message to move the controls below it. On phones and whenever an on-screen keyboard is open, the box grows to about half the screen or the space available above the keyboard, whichever is smaller. Otherwise, the field grows to eight lines. The text then scrolls. With the on-screen keyboard open, press Enter for a new line and tap Send to send the message. On a hardware keyboard, Enter sends and Shift+Enter starts a new line. When the agent is working and dictation is off, the empty box shows Stop and hides Send. Type a message or add a file and Send appears to the right of Stop. Tap Send or press Enter on a hardware keyboard to queue the message. If sending fails, the draft stays in the box and the error appears below it. When the agent lists models, the expanded box shows the model button on the left of the bottom row. The button shows only the model name, without an arrow. Once the agent lists its permission modes, the mode button follows the model button. The warning for Bypass permissions stays below the box even on one row. With a speech model installed, select Dictate to add spoken words to your draft. Stop dictating keeps the words in your draft. If transcription takes over 1s, three gray dots pulse softly after the last words. They stay still with reduced motion. Tap Send at any time, even after Stop dictating. A small spinner replaces the arrow until the last words arrive. The whole message then goes out once, even if you tap again. While you wait, Discard dictation cancels the send and restores your original draft. If transcription fails, nothing is sent. The box keeps the text and shows why. Only the stories supply `leading`, `above`, and `hasFiles`.",
       },
     },
   },
@@ -96,11 +97,6 @@ const controls = {
     <Button variant="secondary" className="rounded-full">
       Picker
       <UiIcon icon="ui.dropdown.indicator" />
-    </Button>
-  ),
-  voice: (
-    <Button variant="secondary" size="icon" aria-label="Voice">
-      <UiIcon icon="ui.media.unmute" />
     </Button>
   ),
 };
@@ -258,7 +254,6 @@ export const PickerMenu: Story = {
     await waitFor(() => expect(picker).toHaveFocus());
     await expect(isTall(canvasElement)).toBe(true);
     await userEvent.tab();
-    await userEvent.tab();
     await waitFor(() => expect(isTall(canvasElement)).toBe(false));
   },
 };
@@ -364,14 +359,14 @@ export const WorkingWithText: Story = {
 export const Failed: Story = {
   args: {
     onSend: fn(async () => {
-      throw new Error("Unable to connect to the server.");
+      throw new Error("The server couldn’t be reached.");
     }),
   },
   play: async ({ canvasElement, args }) => {
     const field = box(canvasElement);
     await userEvent.type(field, "Hello{Enter}");
     const alert = await within(canvasElement).findByRole("alert");
-    await expect(alert.textContent).toBe("Unable to connect to the server.");
+    await expect(alert.textContent).toBe("The server couldn’t be reached.");
     await expect(field).toHaveValue("Hello");
     await expect(args.onSend).toHaveBeenCalledOnce();
   },
@@ -490,5 +485,338 @@ export const PhoneKeyboardLongText: Story = {
     const room = Math.min(window.innerHeight / 2, window.innerHeight - 200 - 112);
     const height = () => frame(canvasElement).getBoundingClientRect().height;
     await waitFor(() => expect(Math.abs(height() - room)).toBeLessThan(4));
+  },
+};
+
+const still: DictationState = { phase: "idle", text: "", late: false, problem: null };
+const dictationIn = (state: Partial<DictationState>): BoxDictation => ({
+  state: { ...still, ...state },
+  level: () => 0.8,
+  start: fn(),
+  finish: fn(async () => null),
+  discard: fn(),
+});
+
+/** With a speech model installed, Dictate appears to the left of Send. */
+export const DictateButton: Story = {
+  args: { dictation: dictationIn({}) },
+  play: async ({ canvasElement, args }) => {
+    const mic = within(canvasElement).getByRole("button", { name: "Dictate" });
+    const send = within(canvasElement).getByRole("button", { name: "Send" });
+    await expect(mic.getBoundingClientRect().right).toBeLessThan(send.getBoundingClientRect().left);
+    await userEvent.click(mic);
+    await expect(args.dictation?.start).toHaveBeenCalledOnce();
+  },
+};
+
+/** Select the sound bars to hide or show the draft and the words transcribed so far. */
+export const Dictating: Story = {
+  args: {
+    text: "Read my notes",
+    working: true,
+    dictation: dictationIn({ phase: "listening", text: "from this week" }),
+  },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    const text = canvas.getByText("Read my notes from this week");
+    await expect(canvas.queryByRole("textbox")).toBeNull();
+    await expect(canvas.queryByRole("button", { name: "Stop" })).toBeNull();
+    await expect(canvas.getByRole("status")).toHaveTextContent("Dictating");
+    await expect(canvas.getByRole("button", { name: "Stop dictating" })).toHaveFocus();
+    const hide = canvas.getByRole("button", { name: "Hide dictated text" });
+    // At level 0.8, the middle bar reaches 19.8px, 80% of the way from 3px to 24px.
+    const middle = hide.querySelectorAll<HTMLElement>("span > span")[4];
+    // With reduced motion, the bar keeps its full height of 24px.
+    const height = window.matchMedia("(prefers-reduced-motion: reduce)").matches ? 24 : 19.8;
+    await waitFor(() => expect(parseFloat(middle?.style.height ?? "")).toBeCloseTo(height, 1));
+    await expect(hide).toHaveAttribute("aria-expanded", "true");
+    await userEvent.click(hide);
+    await expect(text).not.toBeVisible();
+    const show = canvas.getByRole("button", { name: "Show dictated text" });
+    await expect(show).toHaveAttribute("aria-expanded", "false");
+    await userEvent.click(show);
+    await expect(text).toBeVisible();
+  },
+};
+
+/**
+ * If transcription takes over 1s, three gray dots pulse softly after the last words.
+ * They stay still with reduced motion. You can still send, stop dictating, or discard.
+ */
+export const SlowTranscription: Story = {
+  args: {
+    dictation: dictationIn({
+      phase: "listening",
+      text: "Read my notes from this week",
+      late: true,
+    }),
+  },
+  play: async ({ canvasElement }) => {
+    await expect(canvasElement.querySelector("[data-slot=coming-words]")).toBeVisible();
+    const button = (name: string) => within(canvasElement).getByRole("button", { name });
+    await expect(button("Send")).toBeEnabled();
+    await expect(button("Stop dictating")).toBeEnabled();
+  },
+};
+
+/** After Stop dictating, you can still select Send or Discard dictation while you wait. */
+export const FinishingDictation: Story = {
+  args: { dictation: dictationIn({ phase: "finishing", text: "Read my notes" }) },
+  play: async ({ canvasElement }) => {
+    const button = (name: string) => within(canvasElement).getByRole("button", { name });
+    await expect(button("Stop dictating")).toBeDisabled();
+    await expect(button("Send")).toBeEnabled();
+    await expect(button("Discard dictation")).toBeEnabled();
+  },
+};
+
+/** If the browser blocks the microphone, the box explains where to allow access. */
+export const MicrophoneDenied: Story = {
+  args: {
+    dictation: dictationIn({ problem: { kind: "microphone", problem: "denied" } }),
+  },
+  play: async ({ canvasElement }) => {
+    await expect(within(canvasElement).getByRole("alert")).toHaveTextContent(
+      "Microphone access denied.Allow the microphone for this site in the browser's settings.",
+    );
+  },
+};
+
+/** The dictation error disappears after you send the message successfully. */
+export const DictationProblemAfterSend: Story = {
+  args: {
+    text: "Read my notes",
+    dictation: dictationIn({ problem: { kind: "too-slow" } }),
+  },
+  play: async ({ canvasElement, args }) => {
+    const canvas = within(canvasElement);
+    await expect(canvas.getByRole("alert")).toHaveTextContent("Speech model too slow.");
+    await userEvent.click(canvas.getByRole("button", { name: "Send" }));
+    await expect(args.onSend).toHaveBeenCalledOnce();
+    await waitFor(() => expect(canvas.queryByRole("alert")).toBeNull());
+  },
+};
+
+/** If the last words can’t be transcribed, selecting Send leaves the message unsent. */
+export const SendDictationFails: Story = {
+  args: {
+    text: "Read my notes",
+    dictation: { ...dictationIn({ phase: "listening" }), finish: fn(async () => null) },
+  },
+  play: async ({ canvasElement, args }) => {
+    await userEvent.click(within(canvasElement).getByRole("button", { name: "Send" }));
+    await expect(args.dictation?.finish).toHaveBeenCalledOnce();
+    await expect(args.onSend).not.toHaveBeenCalled();
+  },
+};
+
+const otherProblems: NonNullable<DictationState["problem"]>[] = [
+  { kind: "microphone", problem: "not-found" },
+  { kind: "microphone", problem: "insecure-page" },
+  { kind: "microphone", problem: "not-supported" },
+  { kind: "microphone", problem: "failed" },
+  { kind: "microphone-lost" },
+  { kind: "too-slow" },
+  { kind: "server", error: new Error("Not enough memory.") },
+];
+
+/** The message below the box explains why dictation couldn't start or stopped early. */
+export const DictationProblems: Story = {
+  render: (args) => (
+    <div className="flex flex-col gap-4">
+      {otherProblems.map((problem, at) => (
+        <BoxWithDraft key={at} {...args} dictation={dictationIn({ problem })} />
+      ))}
+    </div>
+  ),
+  play: async ({ canvasElement }) => {
+    const lines = within(canvasElement).getAllByRole("alert");
+    await expect(lines.map(({ textContent }) => textContent)).toEqual([
+      "Microphone not found.",
+      "Dictation requires HTTPS.",
+      "Browser not supported.",
+      "Microphone not available.",
+      "Microphone disconnected.",
+      "Speech model too slow.",
+      "Not enough memory.",
+    ]);
+  },
+};
+
+/** Run Dictation with a stand-in microphone and a fixed answer that arrives only at the end. */
+function BoxWithDictation({
+  text: start,
+  lastWords,
+  ...props
+}: ComponentProps<typeof MessageBox> & { lastWords?: Promise<void> }) {
+  const [text, setText] = useState(start);
+  const [listeners] = useState(() => new Set<() => void>());
+  const dictation = useMemo(
+    () =>
+      new Dictation({
+        transport: {
+          start: async () => ({ id: "story" }),
+          sound: async () => ({ text: "" }),
+          finish: async () => {
+            await lastWords;
+            return { text: "from this week" };
+          },
+          cancel: async () => {},
+        },
+        microphoneProblem: () => null,
+        openMicrophone: async ({ onLost }) => {
+          loseMicrophone = onLost;
+          return { stop: async () => {}, level: () => 0.8 };
+        },
+        onEnd: (words) => setText((before) => joinWords(before, words)),
+        onChange: () => listeners.forEach((listener) => listener()),
+      }),
+    [listeners, lastWords],
+  );
+  const state = useSyncExternalStore(
+    (listener) => {
+      listeners.add(listener);
+      return () => listeners.delete(listener);
+    },
+    () => dictation.state,
+  );
+  return (
+    <MessageBox
+      {...props}
+      text={text}
+      onTextChange={setText}
+      dictation={{
+        state,
+        level: () => dictation.level(),
+        start: () => void dictation.start(),
+        finish: () => dictation.stop(),
+        discard: () => dictation.cancel(),
+      }}
+    />
+  );
+}
+
+const pastDoubleClick = () => new Promise((resolve) => setTimeout(resolve, 600));
+
+/** Stop dictating adds the last words to the draft without sending it. */
+export const StopDictation: Story = {
+  args: { text: "Read my notes" },
+  render: (args) => <BoxWithDictation {...args} />,
+  play: async ({ canvasElement, args }) => {
+    const canvas = within(canvasElement);
+    await userEvent.click(canvas.getByRole("button", { name: "Dictate" }));
+    const stop = await canvas.findByRole("button", { name: "Stop dictating" });
+    // The second click of a double-click lands on Stop dictating and should do nothing.
+    await userEvent.click(stop);
+    await expect(stop).toBeInTheDocument();
+    await pastDoubleClick();
+    await userEvent.click(stop);
+    const field = await canvas.findByRole("textbox");
+    await expect(field).toHaveValue("Read my notes from this week");
+    await expect(canvas.getByRole("status")).toHaveTextContent("Dictation stopped");
+    if (window.matchMedia("(pointer: fine)").matches) await expect(field).toHaveFocus();
+    await expect(args.onSend).not.toHaveBeenCalled();
+  },
+};
+
+const pickModel = fn();
+
+/** Discard dictation restores the draft as it was before you started speaking. */
+export const DiscardDictation: Story = {
+  args: { text: "Read my notes", leading: <Button onClick={pickModel}>Model</Button> },
+  beforeEach: () => void pickModel.mockClear(),
+  render: (args) => <BoxWithDictation {...args} />,
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await userEvent.click(canvas.getByRole("button", { name: "Dictate" }));
+    const discard = await canvas.findByRole("button", { name: "Discard dictation" });
+    await pastDoubleClick();
+    await userEvent.click(discard);
+    await expect(await canvas.findByRole("textbox")).toHaveValue("Read my notes");
+    // Model replaces Discard dictation. Only a fresh click should open it.
+    const model = canvas.getByRole("button", { name: "Model" });
+    fireEvent.click(model, { detail: 2 });
+    await expect(pickModel).not.toHaveBeenCalled();
+    fireEvent.click(model, { detail: 1 });
+    await expect(pickModel).toHaveBeenCalledOnce();
+  },
+};
+
+/** Send waits for the last words and sends the message once. */
+export const SendDictation: Story = {
+  render: (args) => <BoxWithDictation {...args} />,
+  play: async ({ canvasElement, args }) => {
+    const canvas = within(canvasElement);
+    await userEvent.click(canvas.getByRole("button", { name: "Dictate" }));
+    await canvas.findByRole("button", { name: "Stop dictating" });
+    await userEvent.click(canvas.getByRole("button", { name: "Send" }));
+    await waitFor(() => expect(args.onSend).toHaveBeenCalledOnce());
+  },
+};
+
+let lastWords = Promise.withResolvers<void>();
+let loseMicrophone = () => {};
+/** Tap Send twice after Stop dictating. The whole message goes out once the last words arrive. */
+export const SendWaitsForLastWords: Story = {
+  args: { text: "Read my notes" },
+  beforeEach: () => {
+    lastWords = Promise.withResolvers<void>();
+  },
+  render: (args) => <BoxWithDictation {...args} lastWords={lastWords.promise} />,
+  play: async ({ canvasElement, args }) => {
+    const canvas = within(canvasElement);
+    await userEvent.click(canvas.getByRole("button", { name: "Dictate" }));
+    const stop = await canvas.findByRole("button", { name: "Stop dictating" });
+    await pastDoubleClick();
+    // Stop dictating starts the wait. Only Send marks the button busy.
+    await userEvent.click(stop);
+    const send = canvas.getByRole("button", { name: "Send" });
+    await expect(send).toBeEnabled();
+    await expect(send).not.toHaveAttribute("aria-busy");
+    await userEvent.click(send);
+    await expect(send).toHaveAttribute("aria-busy", "true");
+    await userEvent.click(send);
+    await expect(args.onSend).not.toHaveBeenCalled();
+    lastWords.resolve();
+    await waitFor(() => expect(args.onSend).toHaveBeenCalledOnce());
+    await expect(await canvas.findByRole("textbox")).toHaveValue("Read my notes from this week");
+  },
+};
+
+/**
+ * Tap Send after the microphone disconnects. A spinner appears until the last words
+ * arrive, then Chats sends the message once and clears “Microphone disconnected.”
+ */
+export const SendAfterMicrophoneDisconnects: Story = {
+  ...SendWaitsForLastWords,
+  play: async ({ canvasElement, args }) => {
+    const canvas = within(canvasElement);
+    await userEvent.click(canvas.getByRole("button", { name: "Dictate" }));
+    await canvas.findByRole("button", { name: "Stop dictating" });
+    loseMicrophone();
+    const send = canvas.getByRole("button", { name: "Send" });
+    await userEvent.click(send);
+    await expect(send).toHaveAttribute("aria-busy", "true");
+    await expect(args.onSend).not.toHaveBeenCalled();
+    lastWords.resolve();
+    await waitFor(() => expect(args.onSend).toHaveBeenCalledOnce());
+    await waitFor(() => expect(canvas.queryByText("Microphone disconnected.")).toBeNull());
+  },
+};
+
+/** Discard dictation restores the original draft even after you tap Send. Nothing goes out. */
+export const DiscardWhileSendWaits: Story = {
+  ...SendWaitsForLastWords,
+  play: async ({ canvasElement, args }) => {
+    const canvas = within(canvasElement);
+    await userEvent.click(canvas.getByRole("button", { name: "Dictate" }));
+    await canvas.findByRole("button", { name: "Stop dictating" });
+    await userEvent.click(canvas.getByRole("button", { name: "Send" }));
+    await userEvent.click(canvas.getByRole("button", { name: "Discard dictation" }));
+    await expect(await canvas.findByRole("textbox")).toHaveValue("Read my notes");
+    lastWords.resolve();
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    await expect(args.onSend).not.toHaveBeenCalled();
+    await expect(canvas.getByRole("textbox")).toHaveValue("Read my notes");
   },
 };

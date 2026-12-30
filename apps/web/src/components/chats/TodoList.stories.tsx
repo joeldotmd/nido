@@ -1,7 +1,9 @@
 import type { TimelineItem, TurnRecord } from "@nido/chats/contract";
 import { ChatView, TodoList, TodoStrip } from "@nido/chats/screens";
+import { styleTemplates } from "@nido/ui/style-templates";
 import type { Meta, StoryObj } from "@storybook/react-vite";
 import { expect, userEvent, within } from "storybook/test";
+import { drawnInStyle } from "../../../.storybook/drawn-in-style";
 
 const turnId = "0193a3f0-1c2b-7d4e-8f90-123456789abc";
 const at = (seconds: number) => new Date(Date.UTC(2026, 11, 23, 9, 0, seconds)).toISOString();
@@ -190,6 +192,29 @@ export const OneLine: Story = {
   },
 };
 
+/** On a phone, the line is at least 44 px tall in every style and size. */
+export const OneLineOnPhone: Story = {
+  args: { items: reply(long), todoListLength: "one-line", phone: true },
+  globals: { viewport: { value: "phone" } },
+  play: async ({ canvasElement }) => {
+    const line = listIn(canvasElement).getByRole("button", { name: /^Run the existing tests/ });
+    const root = document.documentElement;
+    const before = root.getAttribute("data-size");
+    try {
+      for (const size of ["small", "normal", "large"]) {
+        root.setAttribute("data-size", size);
+        for (const style of styleTemplates) {
+          const height = drawnInStyle(style, () => line.getBoundingClientRect().height);
+          await expect(height, `${style}, ${size}`).toBeGreaterThanOrEqual(44);
+        }
+      }
+    } finally {
+      if (before === null) root.removeAttribute("data-size");
+      else root.setAttribute("data-size", before);
+    }
+  },
+};
+
 /** Short lists show every step even when “One line” is selected. */
 export const ShortOneLine: Story = {
   args: { todoListLength: "one-line" },
@@ -240,7 +265,7 @@ export const Finished: Story = {
 };
 
 /**
- * If the reply ends with a step in progress, the step gets an empty circle and the
+ * If the reply ends with a step in progress, the step gets an empty mark and the
  * screen reader label “To do”.
  */
 export const Stopped: Story = {

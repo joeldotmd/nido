@@ -7,6 +7,7 @@ export { OlderRows } from "./OlderRows";
 export { useChatStream } from "./use-chat-stream";
 export { JumpToLatest } from "./JumpToLatest";
 export { MessageBox } from "./MessageBox";
+export type { BoxDictation } from "./Dictation";
 export { AgentMenu, agentUnready } from "./AgentMenu";
 export {
   AgentIcon,

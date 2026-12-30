@@ -21,7 +21,8 @@ import {
   nodeFileSystem,
   type SampleNest,
 } from "@nido/core/testing";
-import Fastify, { type FastifyInstance } from "fastify";
+import type { FastifyInstance } from "fastify";
+import { createBareRoutesApp } from "./testing/bare-routes-app.js";
 import { createSignedInApp } from "./testing/signed-in-app.js";
 import { createMovePreviews } from "./move-previews.js";
 import { ANOTHER_MOVE_RUNNING, registerMoveRoutes } from "./move-routes.js";
@@ -73,7 +74,7 @@ let movingNests = new Set<string>();
 async function appWithRunFs(fs: (id: string) => FileSystem): Promise<void> {
   runFs = fs;
   await app.close();
-  app = Fastify();
+  app = createBareRoutesApp();
   movingNests = new Set<string>();
   const idMaps = { forget() {} };
   await registerMoveRoutes(app, {
@@ -495,16 +496,39 @@ describe("GET /v1/nests/:nestId/transfers", () => {
     const id = createId();
     const path = `.nido/transactions/transfers/${id}.json`;
     await mkdir(dirname(join(nest.path, path)), { recursive: true });
+    // A trailing comma makes the first record invalid. Only the second record lacks a closing
+    // brace.
+    await writeFile(join(nest.path, path), '{ "id": 1, }');
+    const malformed = await listTransfers();
+    expect(malformed.json<UnfinishedTransfers>().unreadable[0]).not.toHaveProperty("reason");
     await writeFile(join(nest.path, path), "{");
     const listed = await listTransfers();
     expect(listed.statusCode).toBe(200);
     expect(listed.json<UnfinishedTransfers>()).toEqual({
       transfers: [],
-      unreadable: [{ id, path, message: expect.any(String) }],
+      unreadable: [{ id, path, message: expect.any(String), reason: "incomplete" }],
     });
     expect(listed.body).not.toContain(dir);
     const response = await recover(id);
     expect(response.statusCode).toBe(404);
+
+    const others: [record: string, reason: "incomplete" | "invalid" | undefined][] = [
+      ['{ "steps": [{ "path": "a" }', "incomplete"],
+      ['{ "steps": {}', "incomplete"],
+      ['{ "id": "a\\u00', "incomplete"],
+      ['{ "id": "a\\\\', "incomplete"],
+      ['{ "running": tr', "incomplete"],
+      ["", "incomplete"],
+      ['{ "id": 1 } x', undefined],
+      ['{ "id": 1, "steps": [}', undefined],
+      ["not a record", undefined],
+      ["{}", "invalid"],
+    ];
+    for (const [record, reason] of others) {
+      await writeFile(join(nest.path, path), record);
+      const [unreadable] = (await listTransfers()).json<UnfinishedTransfers>().unreadable;
+      expect([record, unreadable?.reason]).toEqual([record, reason]);
+    }
   });
 });
 

@@ -50,7 +50,7 @@ describe("settingsSaveBlock", () => {
 
   it("says when the API can't be reached, even with a last known snapshot", () => {
     expect(settingsSaveBlock({ connection: "offline", snapshot: okSnapshot })).toEqual({
-      reason: "Unable to connect to the server.",
+      reason: "The server couldn’t be reached.",
       brokenFile: false,
     });
   });
@@ -64,7 +64,7 @@ describe("settingsSaveBlock", () => {
     expect(
       settingsSaveBlock({ connection: "live", snapshot: { ...invalidSnapshot, issues: [] } }),
     ).toEqual({
-      reason: "Fix settings.json first. Run `nido settings validate` to check it.",
+      reason: "Run `nido settings validate` to see what to fix in `settings.json`.",
       brokenFile: true,
     });
   });

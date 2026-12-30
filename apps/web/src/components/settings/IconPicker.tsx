@@ -23,6 +23,7 @@ import {
   DialogTitle,
   DialogTrigger,
 } from "@nido/ui";
+import { TextSkeleton } from "@/components/nido/TextSkeleton";
 import { cn } from "@/lib/utils";
 import { saveIconOverride, SettingsSaveError } from "@/settings/settings-api";
 import { useSettings } from "@/settings/settings-context";
@@ -116,7 +117,7 @@ function IconPickerBody({ role, onDone }: { role: IconRoleId; onDone: () => void
       setError(
         saveError instanceof SettingsSaveError
           ? saveError.message
-          : "Unable to save the icon. Nothing was saved.",
+          : "Your icon may not have been saved.",
       );
       setSaving(false);
     }
@@ -299,7 +300,7 @@ function IconResults({
   );
 }
 
-const nameWidths = ["w-10", "w-12", "w-8", "w-11"] as const;
+const nameLengths = [6, 8, 5, 7] as const;
 
 /** The count line and tiles of icon and name, in place of the icons that are still loading. */
 function IconTilesSkeleton() {
@@ -317,10 +318,12 @@ function IconTilesSkeleton() {
         {Array.from({ length: SKELETON_TILES }, (_, index) => (
           <div
             key={index}
-            className="flex h-(--icon-tile-height) flex-col items-center justify-center gap-(--icon-tile-gap)"
+            className="rounded-control flex h-(--icon-tile-height) flex-col items-center justify-center gap-(--icon-tile-gap)"
           >
             <Skeleton className="rounded-small size-(--icon-tile-icon-size)" />
-            <Skeleton className={cn("h-2", nameWidths[index % nameWidths.length])} />
+            <span className="text-ui-xs">
+              <TextSkeleton length={nameLengths[index % nameLengths.length]!} />
+            </span>
           </div>
         ))}
       </div>

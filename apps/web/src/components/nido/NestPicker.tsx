@@ -1,5 +1,6 @@
 import { nestSegment } from "@nido/core/addresses";
 import { Link, useMatch } from "@tanstack/react-router";
+import type { ComponentProps } from "react";
 import { useNests } from "@/api/content-queries";
 import {
   Button,
@@ -12,6 +13,7 @@ import {
 } from "@nido/ui";
 import { cn } from "@/lib/utils";
 import { NO_TABS_ROUTE } from "@/routes/no-tabs-address";
+import { FolderPathMenu } from "./FolderLink";
 import { ItemIcon } from "./ItemIcon";
 import { useCloseSidebarOverlay } from "./sidebar-overlay";
 import { useWorkspace } from "./workspace-context";
@@ -19,19 +21,36 @@ import { useWorkspace } from "./workspace-context";
 /**
  * The open Nest's name and icon, choosing another of the Home's Nests. It fills the room it's given
  * unless `fill` is off: then it keeps its own width, as in a maximized panel's wide top row.
+ * A click lists the Nests. A right-click opens the menu for the current Nest.
  */
 export function NestPicker({ fill = true }: { fill?: boolean }) {
+  const { nest } = useWorkspace();
+  return (
+    <FolderPathMenu path="." name={nest.displayName}>
+      <NestList
+        className={cn(
+          "hover:bg-sidebar-accent dark:hover:bg-sidebar-accent rounded-navigation h-auto min-w-0 shrink justify-start gap-2 px-1.5 py-1 text-left hover:text-current has-[>svg]:px-1.5",
+          fill ? "flex-1" : "mr-auto",
+        )}
+      />
+    </FolderPathMenu>
+  );
+}
+
+/**
+ * The button opens the nearest menu. Keep the button and the list of Nests together inside the
+ * context menu so a click opens the list. Forward the context menu props to the button for
+ * right-clicks.
+ */
+function NestList(props: ComponentProps<typeof Button>) {
   const { nest } = useWorkspace();
   return (
     <DropdownMenu>
       <DropdownMenuTrigger asChild>
         <Button
+          {...props}
           variant="ghost"
           size="sm"
-          className={cn(
-            "hover:bg-sidebar-accent dark:hover:bg-sidebar-accent rounded-navigation h-auto min-w-0 shrink justify-start gap-2 px-1.5 py-1 text-left hover:text-current has-[>svg]:px-1.5",
-            fill ? "flex-1" : "mr-auto",
-          )}
           aria-label={`Choose Nest, ${nest.displayName} open`}
         >
           <ItemIcon kind="container" path="." ownIcon={nest.icon} />

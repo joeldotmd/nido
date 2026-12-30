@@ -6,7 +6,15 @@ import {
   useRenaming,
 } from "./move/move-actions";
 import { RenameField } from "./move/RenameField";
-import { openButtonHandlers, opensNewTab, useItemPublicLink, useOpenItem } from "./open-item";
+import { itemLink } from "@/routes/item-address";
+import {
+  openButtonHandlers,
+  opensNewTab,
+  useItemPublicLink,
+  useOpenInPanel,
+  useOpenItem,
+} from "./open-item";
+import { useWorkspace } from "./workspace-context";
 import { SidebarEntry, type SidebarEntryProps } from "./SidebarEntry";
 import { ItemContextMenu } from "./ItemContextMenu";
 import { itemTitle } from "./item-labels";
@@ -39,7 +47,9 @@ export function ItemSidebarEntry({
   titled?: boolean;
   onOpen?(): void;
 }) {
+  const { nestParam } = useWorkspace();
   const open = useOpenItem();
+  const openIn = useOpenInPanel({ id: item.id, path: item.path }, itemLink(nestParam, item), item);
   const publicLink = useItemPublicLink();
   const renaming = useRenaming(item, place);
   const gestures = useRenameGestures(item, place);
@@ -55,6 +65,7 @@ export function ItemSidebarEntry({
     <ItemContextMenu
       label={`Actions for ${titled ? itemTitle(item) : item.name}`}
       onOpenInNewTab={() => open(item, { newTab: true })}
+      onOpenIn={openIn}
       link={() => publicLink(item)}
       item={item}
       place={place}

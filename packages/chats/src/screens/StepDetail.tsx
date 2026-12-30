@@ -224,9 +224,9 @@ export function StepSheet({
       >
         <div
           aria-hidden
-          className="bg-muted-foreground/30 mx-auto mb-1.5 h-1 w-9 shrink-0 rounded-full"
+          className="bg-muted-foreground/30 rounded-round mx-auto mb-1.5 h-1 w-9 shrink-0"
         />
-        <div className="flex min-h-11 shrink-0 items-center gap-1 ps-2 pe-14">
+        <div className="flex min-h-(--touch-target-size) shrink-0 items-center gap-1 ps-2 pe-14">
           {shown ? (
             <Button variant="ghost" size="icon" aria-label="Back" onClick={() => onShow(null)}>
               <UiIcon icon="ui.navigation.back" />

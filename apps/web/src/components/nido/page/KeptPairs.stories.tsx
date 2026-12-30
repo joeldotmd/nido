@@ -84,7 +84,7 @@ function KeptPage({
       let found: number | null = null;
       editor.state.doc.descendants((node, position) => {
         if (found !== null) return false;
-        const markable = ["listItem", "taskItem"].includes(node.type.name) || node.isTextblock;
+        const markable = node.type.name === "listItem" || node.isTextblock;
         if (markable && node.textContent === words) {
           found = position;
           return false;

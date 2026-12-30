@@ -292,7 +292,7 @@ export function AppTabs({
                   )}
                 >
                   {tab.icon ? (
-                    <UiIcon icon={tab.icon} active={selected} size="text" />
+                    <UiIcon icon={tab.icon} active={selected} size="file" />
                   ) : (
                     <ItemIcon
                       kind={tab.kind}

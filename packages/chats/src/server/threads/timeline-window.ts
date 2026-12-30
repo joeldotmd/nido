@@ -59,7 +59,7 @@ export function timelineWindow(
   moment: ChatMoment,
   steps: readonly StepRecord[],
   query: TimelineQuery,
-): TimelineWindow {
+): Omit<TimelineWindow, "start"> {
   const { events, seq } = moment;
   const { before, limit } = query;
   const live = events.find((event) => event.type === "turn");

@@ -3,9 +3,10 @@ import {
   ContentInspectError,
   findItemByPath,
   findVideoCaptions,
-  inspectContent,
+  inspectAction,
   mediaInfoFor,
   readAudioDetails,
+  runAction,
   type DiscoveryEntry,
   type InspectContentOptions,
   type NidoSettings,
@@ -72,8 +73,9 @@ export async function runContentInspectCommand(
   deps: ContentInspectCommandDeps,
 ): Promise<boolean> {
   try {
-    const inspect = deps.inspect ?? inspectContent;
-    const node = await inspect(deps.rootPath, inputPath);
+    const node = deps.inspect
+      ? await deps.inspect(deps.rootPath, inputPath)
+      : await runAction(inspectAction, { path: inputPath }, { folder: deps.rootPath });
     // A page.md that can't be read leaves the heading on the name; the details still show.
     const title = await (deps.title ?? readPageTitle)(deps.rootPath, node).catch(() => null);
     const mediaDetails =

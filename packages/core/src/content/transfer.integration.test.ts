@@ -768,8 +768,12 @@ describe("safe content transfer", () => {
 
   // `local-api`: approved through the API. `local-cli`: `nido move`, which asks no question.
   test.each(["local-api", "local-cli"] as const)(
-    "records a move approved as %s, through its recovery",
+    "keeps the original sender and %s authority when recovery finishes a move",
     async (authority) => {
+      const sender =
+        authority === "local-api"
+          ? ({ kind: "browser", session: "s1", browser: "Safari on iPhone" } as const)
+          : undefined;
       const nest = await tempNest(`nido-transfer-${authority}-authority-`);
       try {
         await writeFile(join(nest, "notes.md"), "# Notes\n");
@@ -784,7 +788,7 @@ describe("safe content transfer", () => {
         };
         const stopped = await executeContentTransfer(
           plan,
-          { confirmed: true, planId: plan.id, authority },
+          { confirmed: true, planId: plan.id, authority, sender },
           { fs },
         );
         expect(stopped).toMatchObject({ status: "interrupted", recovery: "required" });
@@ -794,13 +798,17 @@ describe("safe content transfer", () => {
             "utf8",
           ),
         );
-        expect(record).toMatchObject({ authority });
+        expect(record).toMatchObject({ authority, sender: sender ?? null });
 
         const recovered = await recoverContentTransfer(nest, plan.id);
         expect(recovered).toMatchObject({ status: "complete", recovered: true });
         if (recovered.status !== "complete") throw new Error("Recovery didn't complete");
         const audit: unknown = JSON.parse(await readFile(recovered.auditPath, "utf8"));
-        expect(audit).toMatchObject({ principal: "local-owner", authority });
+        expect(audit).toMatchObject({
+          principal: "local-owner",
+          authority,
+          sender: sender ?? null,
+        });
       } finally {
         await rm(nest, { recursive: true, force: true });
       }
@@ -1564,6 +1572,7 @@ describe("safe content transfer", () => {
             id: renamed,
             path: `.nido/transactions/transfers/${renamed}.json`,
             message: expect.stringContaining("names another transfer"),
+            reason: "other-transfer",
           }),
         ]),
       });

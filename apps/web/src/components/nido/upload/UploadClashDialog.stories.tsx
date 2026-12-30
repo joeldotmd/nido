@@ -1,5 +1,6 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
 import { expect, fn, userEvent, within } from "storybook/test";
+import { expectFullRows } from "../expect-full-rows";
 import { UploadClashDialog } from "./UploadClashDialog";
 
 const meta = {
@@ -12,7 +13,7 @@ const meta = {
       story: { inline: false, iframeHeight: 360 },
       description: {
         component:
-          "Asked before an upload sends anything, once for each uploaded name already taken in the folder, in name order: a short title and one line naming what's there. A file, or a folder meeting a file, gets Keep both, Replace, Skip and Cancel; a folder meeting a folder gets Merge first. Merge and Keep both share a soft tint, Replace is amber, and Skip and Cancel are plain. Skip leaves out just that item; Cancel (or Escape) stops the whole upload, and has first focus. While more taken names wait, \"Apply to all N\" makes the same choice for them; Merge is still asked about where it doesn't fit. On phones it's a bottom sheet, the buttons two to a row in the same order.",
+          "Before the upload starts, the dialog asks what to do with each name that’s already taken, in name order. Keep both, Replace, Skip, and Cancel are always available. Merge comes first when both items are folders. Skip leaves out one item. Cancel has focus at first, and pressing Escape also cancels the whole upload. Choose “Apply to all 3 when possible” to repeat a choice for the remaining items. If the choice doesn’t fit, the dialog asks again. On a phone, the choices appear in a bottom sheet with two buttons per row.",
       },
     },
   },
@@ -20,6 +21,7 @@ const meta = {
     question: {
       clash: { name: "report.pdf", existing: "file", keepBothName: "report (2).pdf" },
       kind: "file",
+      folder: "`docs`",
       others: 0,
     },
     onAnswer: fn(),
@@ -41,7 +43,9 @@ const buttonNames = (dialog: HTMLElement) =>
 export const File: Story = {
   play: async ({ args }) => {
     const dialog = await body().findByRole("dialog", { name: "File already exists" });
-    await expect(dialog).toHaveTextContent("“report.pdf” already exists here.");
+    await expect(dialog).toHaveTextContent(
+      "A file named “report.pdf” already exists in docs. Replace moves the existing item to trash.",
+    );
     await expect(buttonNames(dialog)).toEqual(["Keep both", "Replace", "Skip", "Cancel"]);
     await expect(within(dialog).queryByRole("checkbox")).toBeNull();
     // Nothing is replaced by a stray Enter: Cancel has focus first.
@@ -57,8 +61,15 @@ export const WithOthers: Story = {
   args: { question: { ...meta.args.question, others: 2 } },
   play: async ({ args }) => {
     const dialog = await body().findByRole("dialog");
-    await userEvent.click(within(dialog).getByRole("checkbox", { name: "Apply to all 3" }));
-    await userEvent.click(within(dialog).getByRole("button", { name: "Skip" }));
+    const forOthers = within(dialog).getByRole("checkbox", {
+      name: "Apply to all 3 when possible",
+    });
+    const skip = within(dialog).getByRole("button", { name: "Skip" });
+    await expect(forOthers.getBoundingClientRect().bottom).toBeLessThan(
+      skip.getBoundingClientRect().top,
+    );
+    await userEvent.click(forOthers);
+    await userEvent.click(skip);
     await expect(args.onAnswer).toHaveBeenCalledWith({ choice: "skip", forOthers: true });
   },
 };
@@ -69,12 +80,13 @@ export const Folder: Story = {
     question: {
       clash: { name: "photos", existing: "folder", keepBothName: "photos (2)" },
       kind: "folder",
+      folder: "`docs`",
       others: 0,
     },
   },
   play: async ({ args }) => {
     const dialog = await body().findByRole("dialog", { name: "Folder already exists" });
-    await expect(dialog).toHaveTextContent("“photos” already exists here.");
+    await expect(dialog).toHaveTextContent("A folder named “photos” already exists in docs.");
     await expect(buttonNames(dialog)).toEqual(["Merge", "Keep both", "Replace", "Skip", "Cancel"]);
     await userEvent.click(within(dialog).getByRole("button", { name: "Merge" }));
     await expect(args.onAnswer).toHaveBeenCalledWith({ choice: "merge", forOthers: false });
@@ -88,6 +100,7 @@ export const FileOnAFolder: Story = {
     question: {
       clash: { name: "photos", existing: "folder", keepBothName: "photos (2)" },
       kind: "file",
+      folder: "`docs`",
       others: 0,
     },
   },
@@ -97,7 +110,7 @@ export const FileOnAFolder: Story = {
   },
 };
 
-/** Phones: a bottom sheet, two buttons to a row in the same order, then Cancel on its own. */
+/** Phones: a bottom sheet, two buttons to a row in the same order. */
 export const Phone: Story = {
   args: { question: { ...meta.args.question, others: 2 } },
   ...phone,
@@ -105,9 +118,11 @@ export const Phone: Story = {
     const sheet = await body().findByRole("dialog", { name: "File already exists" });
     await expect(sheet).toHaveAttribute("data-slot", "sheet-content");
     await expect(buttonNames(sheet)).toEqual(["Keep both", "Replace", "Skip", "Cancel"]);
-    await expect(sheet).toHaveTextContent("Apply to all 3");
-    // Cancel has the last row to itself, for files too.
-    await expect(within(sheet).getByRole("button", { name: "Cancel" })).toHaveClass("col-span-2");
+    await expect(sheet).toHaveTextContent("Apply to all 3 when possible");
+    await expectFullRows(sheet, [
+      ["Keep both", "Replace"],
+      ["Skip", "Cancel"],
+    ]);
   },
 };
 export const PhoneDark: Story = { ...Phone, globals: { ...phone.globals, theme: "dark" } };
@@ -118,7 +133,7 @@ export const PhoneFolder: Story = {
   ...phone,
   play: async () => {
     const sheet = await body().findByRole("dialog", { name: "Folder already exists" });
-    await expect(within(sheet).getByRole("button", { name: "Cancel" })).toHaveClass("col-span-2");
+    await expectFullRows(sheet, [["Merge", "Keep both"], ["Replace", "Skip"], ["Cancel"]]);
   },
 };
 export const PhoneFolderDark: Story = {

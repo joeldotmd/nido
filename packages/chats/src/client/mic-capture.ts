@@ -11,6 +11,8 @@ export class MicrophoneError extends Error {
 export type Microphone = {
   /** Waits up to 500ms for the last samples before turning off the microphone. */
   stop(): Promise<void>;
+  /** Microphone level from 0 (silence) to 1 (loudest). */
+  level(): number;
 };
 
 export type MicrophoneHandlers = {
@@ -52,10 +54,19 @@ export async function openMicrophone(handlers: MicrophoneHandlers): Promise<Micr
     };
     const track = granted.getAudioTracks()[0];
     track?.addEventListener("ended", () => handlers.onLost());
-    context.createMediaStreamSource(granted).connect(node);
+    const source = context.createMediaStreamSource(granted);
+    source.connect(node);
+    const analyser = context.createAnalyser();
+    analyser.fftSize = 1_024;
+    source.connect(analyser);
+    const heard = new Float32Array(analyser.fftSize);
     await context.resume();
     let stopped: Promise<void> | null = null;
     return {
+      level: () => {
+        analyser.getFloatTimeDomainData(heard);
+        return loudness(heard);
+      },
       stop: () =>
         (stopped ??= (async () => {
           node.port.postMessage(null);
@@ -68,6 +79,12 @@ export async function openMicrophone(handlers: MicrophoneHandlers): Promise<Micr
     await release(stream, context);
     throw new MicrophoneError(problemOf(error));
   }
+}
+
+/** Map roughly −50 dB to 0 and −15 dB to 1 for the sound bars. */
+export function loudness(samples: Float32Array): number {
+  const power = samples.reduce((sum, sample) => sum + sample * sample, 0) / samples.length;
+  return Math.min(1, Math.max(0, (10 * Math.log10(power) + 50) / 35));
 }
 
 async function release(stream: MediaStream | null, context: AudioContext): Promise<void> {

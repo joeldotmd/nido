@@ -28,7 +28,8 @@ import type {
 } from "@nido/core/content-contract";
 import type { MovePreview } from "@nido/core/move-review";
 import { buildSampleHome, type SampleNest } from "@nido/core/testing";
-import Fastify, { type FastifyInstance } from "fastify";
+import type { FastifyInstance } from "fastify";
+import { createBareRoutesApp } from "./testing/bare-routes-app.js";
 import { createSignedInApp } from "./testing/signed-in-app.js";
 import { createKeptCatalogs } from "./kept-catalogs.js";
 import { createKeptIdMaps } from "./kept-id-maps.js";
@@ -1137,7 +1138,7 @@ describe("POST /v1/nests/:nestId/items/document/edits", () => {
     /** An app with only the save routes, whose Core save answers `status`. */
     async function appAnswering(status: "changed-again" | "not-permitted") {
       await app.close();
-      app = Fastify();
+      app = createBareRoutesApp();
       const headCache = createPageHeadCache();
       const hub = createNestChangeHub();
       app.addHook("preClose", async () => hub.close());
@@ -1155,7 +1156,7 @@ describe("POST /v1/nests/:nestId/items/document/edits", () => {
       const { id, document } = await page(path, "one\n");
       await rm(join(nest.path, path));
       await app.close();
-      app = Fastify();
+      app = createBareRoutesApp();
       const headCache = createPageHeadCache();
       const hub = createNestChangeHub();
       app.addHook("preClose", async () => hub.close());
@@ -1183,7 +1184,7 @@ describe("POST /v1/nests/:nestId/items/document/edits", () => {
       await writeFile(join(nest.path, path), outside);
       let written = "";
       await app.close();
-      app = Fastify();
+      app = createBareRoutesApp();
       const headCache = createPageHeadCache();
       const hub = createNestChangeHub();
       app.addHook("preClose", async () => hub.close());

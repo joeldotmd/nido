@@ -7,14 +7,15 @@ import { contentKeys, useItemByPath, useTrash } from "@/api/content-queries";
 import { parentPath } from "@/lib/nest-path";
 import { DeletedItemView } from "@/routes/DeletedItemView";
 import { itemLink } from "@/routes/item-address";
-import { InlineCodeText } from "../InlineCodeText";
 import { ItemPage } from "../ItemPage";
 import type { ItemAddress } from "../known-item";
 import { LoadError } from "../LoadError";
+import { MessageLines } from "../MessageLines";
 import { useWorkspace } from "../workspace-context";
 import { PageWithoutRow } from "../panel-maximize";
 import { useDeleteActions } from "./DeleteProvider";
 import { TrashBar, TrashBarDelete, TrashBarRestore } from "./TrashBar";
+import { trashError } from "./trash-sentences";
 import { useRestore } from "./use-restore";
 
 /** The bar's words. The time left joins them once the trash has a retention time. */
@@ -126,7 +127,7 @@ export function TrashedItemView({
           error={failed}
           message={
             failed instanceof ApiError && failed.code === "trash-damaged" ? (
-              <InlineCodeText message={failed.message} />
+              <MessageLines message={trashError(failed, null, { nestName: nest.displayName })} />
             ) : undefined
           }
           onRetry={() => void (place === null ? trash.refetch() : found.refetch())}

@@ -102,7 +102,7 @@ export function ModeMenu({
     <Button
       ref={buttonRef}
       variant="ghost"
-      className="bg-foreground/8 hover:bg-foreground/12 dark:hover:bg-foreground/12 aria-expanded:bg-foreground/12 max-w-56 min-w-0 shrink rounded-full max-sm:size-(--control-height) max-sm:shrink-0 max-sm:p-0"
+      className="bg-foreground/8 hover:bg-foreground/12 dark:hover:bg-foreground/12 aria-expanded:bg-foreground/12 max-w-56 min-w-0 shrink max-sm:size-(--control-height) max-sm:shrink-0 max-sm:p-0"
       aria-label={mode ? `Mode, ${mode.name}` : "Mode"}
       {...(phone
         ? {
@@ -138,7 +138,7 @@ export function ModeMenu({
                 type="button"
                 aria-pressed={each.id === mode?.id}
                 onClick={() => pick(each.id)}
-                className="text-menu rounded-menu-item hover:bg-accent hover:text-accent-foreground focus-visible:ring-ring flex min-h-11 w-full items-center gap-2 px-2 py-2 text-left outline-none focus-visible:ring-(length:--focus-ring-width) focus-visible:ring-inset"
+                className="text-menu rounded-menu-item hover:bg-accent hover:text-accent-foreground focus-visible:ring-ring flex min-h-(--touch-target-size) w-full items-center gap-2 px-2 py-2 text-left outline-none focus-visible:ring-(length:--focus-ring-width) focus-visible:ring-inset"
               >
                 <ModeWords mode={each} />
                 {each.id === mode?.id ? (

@@ -4,10 +4,10 @@ import {
   createRouter,
   Outlet,
   parseSearchWith,
+  redirect,
   stringifySearchWith,
   type RouterHistory,
 } from "@tanstack/react-router";
-import { PagesView } from "@/components/nido/PagesView";
 import { ProjectsView } from "@/components/nido/ProjectsView";
 import { TrashView } from "@/components/nido/trash/TrashView";
 import { isTrashShow, type TrashShow } from "@nido/core/trash-shows";
@@ -64,11 +64,16 @@ const projectsRoute = createRoute({
   component: ProjectsView,
 });
 
-/** `pages`: the Pages context's home view, every Page by folder. */
+/**
+ * Old links to the full list of pages now open the top of the Nest. Replace the history entry so
+ * Back skips the redirect.
+ */
 const pagesRoute = createRoute({
   getParentRoute: () => nestRoute,
   path: "pages",
-  component: PagesView,
+  beforeLoad: ({ params }) => {
+    throw redirect({ to: "/n/$nest", params, replace: true });
+  },
 });
 
 /**

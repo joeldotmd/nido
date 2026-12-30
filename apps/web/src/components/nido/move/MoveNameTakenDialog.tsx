@@ -1,13 +1,14 @@
 import type { ItemSummary } from "@nido/core/content-contract";
-import { restoreNameTakenText } from "@nido/core/trash-text";
 import type { MoveIfTaken } from "@/api/move-queries";
 import { InlineCodeText } from "../InlineCodeText";
+import { nameTakenQuestion } from "../name-taken-text";
 import {
   KEEP_BOTH_OR_REPLACE,
+  NAME_TAKEN_TITLE,
   NameTakenContent,
   NameTakenDialog,
-  nameTakenTitle,
 } from "../NameTakenDialog";
+import { useWorkspace } from "../workspace-context";
 
 /**
  * A move waiting for its answer: `item` was to go to `to`, where the name is taken. `returnFocus`
@@ -31,13 +32,14 @@ export function MoveNameTakenDialog({
   question: MoveNameTaken | null;
   onAnswer(choice: MoveIfTaken | null): void;
 }) {
+  const { nest } = useWorkspace();
   return (
     <NameTakenDialog open={question !== null} onCancel={() => onAnswer(null)}>
       {question ? (
         <NameTakenContent
           key={question.key}
-          title={nameTakenTitle(question.item)}
-          line={<InlineCodeText message={restoreNameTakenText(question.to)} />}
+          title={NAME_TAKEN_TITLE}
+          line={<InlineCodeText message={nameTakenQuestion(question.to, nest.displayName)} />}
           choices={KEEP_BOTH_OR_REPLACE}
           returnFocus={question.returnFocus}
           onChoose={(choice: MoveIfTaken) => onAnswer(choice)}

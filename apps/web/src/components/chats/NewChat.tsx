@@ -36,6 +36,7 @@ import { WorkspacePage } from "../nido/WorkspacePage";
 import { ConnectionNoticeSlot } from "../nido/connection-notice-slot";
 import { useShortcutHint } from "../nido/keyboard-shortcuts";
 import { useChatsHost } from "./screens-host";
+import { useDictation } from "./use-dictation";
 import { newChatDraft, useDraft } from "./use-draft";
 import { useNextMode } from "./use-next-mode";
 
@@ -211,6 +212,7 @@ export function NewChat({
   }, []);
 
   const draft = useDraft(newChatDraft(nest.id));
+  const dictation = useDictation(draft);
   const send = async () => {
     if (folder === null || choice === null) return;
     const { agent, model, effort } = choice;
@@ -228,6 +230,10 @@ export function NewChat({
     // Don't carry edits made while the chat was starting into the next new chat.
     draft.clear();
     void queryClient.invalidateQueries({ queryKey: chatThreadsKey(nest.id) });
+    // Send can outlast a tab switch. Open the chat only if this Nest's New chat page
+    // is open now, even if you left and came back.
+    const newChat = router.buildLocation(newChatLink(nestParam, null)).pathname;
+    if (router.state.location.pathname !== newChat) return;
     // The chat takes this tab's place, so Back doesn't return to an empty new chat.
     void router.navigate({ ...chatLink(nestParam, thread.id), replace: true });
   };
@@ -304,6 +310,7 @@ export function NewChat({
                   </>
                 ) : null
               }
+              dictation={dictation}
               notice={mode?.risky && agentShortName ? bypassingWords(agentShortName) : null}
               text={draft.text}
               onTextChange={draft.setText}

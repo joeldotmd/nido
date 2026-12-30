@@ -67,6 +67,43 @@ export const OpensUnderTheItemFromTheKeyboard: Story = {
   },
 };
 
+/**
+ * “Open in…” appears just below “Open in new tab” and lists all three panels. Phones show one panel
+ * at a time, so they omit the submenu.
+ */
+export const OpenIn: Story = {
+  name: "Open in a panel",
+  args: { onOpenIn: fn() },
+  play: async ({ args, canvasElement }) => {
+    const body = within(canvasElement.ownerDocument.body);
+    const item = within(canvasElement).getByRole("button", { name: "notes" });
+    const openPanels = async () => {
+      fireEvent.contextMenu(item, { clientX: 40, clientY: 40 });
+      await userEvent.click(await body.findByRole("menuitem", { name: "Open in…" }));
+      await body.findByRole("menuitem", { name: "Left panel" });
+    };
+    await openPanels();
+    await expect(body.getAllByRole("menuitem").map((row) => row.textContent)).toEqual([
+      "Open in new tab",
+      "Open in…",
+      "Left panel",
+      "Main panel",
+      "Right panel",
+    ]);
+    await userEvent.click(body.getByRole("menuitem", { name: "Right panel" }));
+    await expect(args.onOpenIn).toHaveBeenCalledWith("right");
+    await waitFor(() => expect(body.queryByRole("menu")).toBeNull());
+    // Left open, for its picture.
+    await openPanels();
+  },
+};
+
+export const OpenInDark: Story = {
+  ...OpenIn,
+  name: "Open in a panel, dark",
+  globals: { theme: "dark" },
+};
+
 // A clipboard that keeps what's written, so the stories don't depend on the browser's permission.
 const writeText = fn((_text: string) => Promise.resolve());
 

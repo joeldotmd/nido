@@ -24,7 +24,7 @@ export function SearchDialog() {
       <InfoTooltip label="Search" description="Find items in this Nest by name.">
         <DialogTrigger asChild>
           <Button variant="ghost" size="icon-sm" aria-label="Search">
-            <UiIcon icon="ui.search" />
+            <UiIcon icon="ui.search" size="top-row" />
           </Button>
         </DialogTrigger>
       </InfoTooltip>

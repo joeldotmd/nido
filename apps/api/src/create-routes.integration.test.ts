@@ -63,6 +63,20 @@ describe("POST /v1/nests/:nestId/items/create", () => {
     ).toMatchObject({ path: "Garden_Plan" });
   });
 
+  test("makes a Collection, which opens as one", async () => {
+    const made = await create({ kind: "collection", folder: "." });
+    expect(made.statusCode).toBe(201);
+    expect(made.json()).toMatchObject({ path: "untitled" });
+    const view = await app.inject({
+      method: "GET",
+      url: `/v1/nests/${nest.id}/items/collection?path=untitled&today=2027-01-04`,
+    });
+    expect(view.json()).toMatchObject({ view: { name: "Table", layout: "table" } });
+    expect(
+      (await create({ kind: "collection", folder: ".", template: "general" })).statusCode,
+    ).toBe(400);
+  });
+
   test("makes a folder and a file", async () => {
     expect((await create({ kind: "folder", folder: ".", name: "photos" })).json()).toMatchObject({
       path: "photos",

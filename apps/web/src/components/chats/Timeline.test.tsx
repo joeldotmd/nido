@@ -198,6 +198,7 @@ it("marks only waiting messages and status lines below the reply", () => {
       <WaitingMessages
         messages={[{ key: "key-B", turnId: "B", text: "Also this", cut: false }]}
         onUndo={() => {}}
+        onSendNow={() => {}}
         loadText={async () => "Also this"}
       />
     ),
@@ -206,7 +207,7 @@ it("marks only waiting messages and status lines below the reply", () => {
   expect(marked.map(({ textContent }) => textContent)).toEqual([
     "Writing",
     "Writing",
-    "Also thisWaiting",
+    "Also thisWaiting·Undo·Send now",
   ]);
   // readRow follows previous siblings to find the last row of the reply.
   const column = screen.getByText("Check").parentElement;

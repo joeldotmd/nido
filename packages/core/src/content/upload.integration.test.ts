@@ -9,6 +9,7 @@ import { restoreFromTrash } from "./trash-restore.js";
 import { findUploadClashes } from "./upload-clashes.js";
 import { UploadError, UploadIncompleteError } from "./upload-names.js";
 import { z } from "zod";
+import type { ChangeSender } from "./change-sender.js";
 import { UPLOAD_RECORDS_RELATIVE_DIR, type UploadRecord } from "./upload-record.js";
 import { parseUploadPlan, receiveUpload, type UploadFile, type UploadPlan } from "./upload.js";
 
@@ -26,6 +27,7 @@ const uploadRecordSchema = z.object({
   id: z.string(),
   principal: z.literal("local-owner"),
   authority: z.enum(["local-interactive", "local-scripted", "local-api", "local-cli"]),
+  sender: z.custom<ChangeSender | null>(),
   folder: z.string(),
   startedAt: z.string(),
   completedAt: z.string(),
@@ -413,7 +415,12 @@ describe("what Replace and Merge replace", () => {
       code: "upload-incomplete",
       items: [{ name: "a.txt", outcome: "created" }],
       failed: [
-        { name: "report.pdf", reason: "other", message: damaged("docs/report.pdf") },
+        {
+          name: "report.pdf",
+          reason: "other",
+          message: damaged("docs/report.pdf"),
+          trash: { code: "trash-damaged", refusal: { action: "trash", path: "docs/report.pdf" } },
+        },
         { name: "photos", reason: "other", message: damaged("docs/photos/old.png") },
       ],
     });
@@ -699,6 +706,7 @@ describe("uploading", () => {
     }
     expect(await failure(upload({ folder: ".git" }, { "a.txt": "a" }))).toMatchObject({
       code: "protected",
+      refusal: { reason: "protected", path: ".git" },
     });
     expect(await namesIn("docs")).toEqual(["photos", "report.pdf"]);
   });

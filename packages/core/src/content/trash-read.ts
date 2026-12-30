@@ -118,6 +118,8 @@ export async function openTrashEntry(nestRoot: string, entryId: string): Promise
     throw new TrashError(
       "trash-damaged",
       `Unable to read the item: this Nest's trash folder is damaged.${TRASH_DAMAGED_FIX}`,
+      null,
+      { action: "list", path: null },
     );
   }
   if (!isValidUuidv7(entryId)) throw notInTrash();

@@ -96,7 +96,7 @@ describe("watchPageSaves", () => {
 
     expect(toast.add).toHaveBeenCalledWith(
       expect.objectContaining({
-        title: "Unable to save “Trip plan”",
+        title: "“Trip plan” couldn’t be saved",
         description: "Trying again in 2 seconds.",
         type: "error",
         timeout: 0,

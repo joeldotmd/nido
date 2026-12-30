@@ -27,10 +27,14 @@ const layoutOptions = [
 
 const editorModeConfig = {
   page: { label: "Page", icon: "ui.representation.page" },
+  collection: { label: "Collection", icon: "ui.representation.collection" },
   preview: { label: "Preview", icon: "ui.representation.preview" },
   contents: { label: "Contents", icon: "ui.representation.contents" },
   source: { label: "Source", icon: "ui.representation.source" },
 } satisfies Record<ItemMode, { label: string; icon: IconRoleId }>;
+
+/** The order the menu lists modes in, whichever the item opens in. */
+const MODE_ORDER: readonly ItemMode[] = ["page", "collection", "preview", "contents", "source"];
 
 /**
  * The item's modes as one dropdown, at every width: closed, the current mode's icon and name under a
@@ -74,7 +78,7 @@ function EditorModeSwitcher({
         </SelectValue>
       </SelectTrigger>
       <SelectContent align="start">
-        {availableModes.map((value) => {
+        {MODE_ORDER.filter((value) => availableModes.includes(value)).map((value) => {
           const option = editorModeConfig[value];
           const preload = value === "source" ? () => void loadSourceViewer() : undefined;
           return (

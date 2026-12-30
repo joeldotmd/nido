@@ -28,7 +28,7 @@ export function ContentsHeader({
           // Icons are 1.4em of their text, which is taller than the line at the title's size, so
           // draw this one at 1.05em.
           <span className="flex text-[0.75em]">
-            <ItemIcon kind="container" path="." ownIcon={nest.icon} />
+            <ItemIcon kind="container" path="." ownIcon={nest.icon} size="text" />
           </span>
         ) : null}
       </PageTitle>

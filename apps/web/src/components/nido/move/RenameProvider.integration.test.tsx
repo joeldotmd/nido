@@ -287,7 +287,7 @@ describe("Rename", () => {
     const { field } = await rename();
     await waitFor(() => expect(field).toHaveAttribute("aria-invalid", "true"));
     expect(field).toHaveAccessibleDescription(
-      "A file or folder named meeting-notes.txt already exists at this location. Choose a different name.",
+      /^An item named meeting-notes\.txt already exists in resources\/samples ?\. Choose a different name\.$/,
     );
     expect(field).not.toHaveAttribute("readonly");
     expect(field).toHaveFocus();
@@ -378,7 +378,7 @@ describe("Rename", () => {
     fireEvent.change(field, { target: { value: "meeting-notes.txt" } });
     fireEvent.keyDown(field, { key: "Enter" });
     await afterPolls(() =>
-      expect(screen.getByText("The disk is full. Nothing was changed.")).toBeDefined(),
+      expect(screen.getByText("The disk is full. The rename was undone.")).toBeDefined(),
     );
     expect(screen.queryByRole("textbox", { name: "Name" })).toBeNull();
   });

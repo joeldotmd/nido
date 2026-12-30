@@ -32,7 +32,7 @@ export const SummaryRow = memo(function SummaryRow({
       aria-controls={opens === "below" && open ? controls : undefined}
       aria-haspopup={opens === "dialog" ? "dialog" : undefined}
       onClick={(event) => onOpen(event.currentTarget)}
-      className="text-ui-sm text-muted-foreground hover:bg-accent focus-visible:ring-ring rounded-control -mx-1.5 flex min-h-7.5 min-w-0 items-center gap-2 self-start px-1.5 text-start outline-none focus-visible:ring-(length:--focus-ring-width) max-sm:min-h-9"
+      className="text-ui-sm text-muted-foreground hover:bg-accent focus-visible:ring-ring rounded-control -mx-1.5 flex min-h-(--chat-row-height) min-w-0 items-center gap-2 self-start px-1.5 text-start outline-none focus-visible:ring-(length:--focus-ring-width) max-sm:min-h-(--control-height)"
     >
       <span
         aria-hidden="true"

@@ -316,7 +316,16 @@ export type UnfinishedTransfer = {
 };
 
 /** A transfer record that couldn't be read, where it is, and why. Recovering it needs a person. */
-export type UnreadableTransfer = { id: string; path: string; message: string };
+export type UnreadableTransfer = {
+  id: string;
+  path: string;
+  message: string;
+  /**
+   * Why the record can’t be used, if known. `incomplete` means it’s empty or appears to end in the
+   * middle of a JSON value.
+   */
+  reason?: "incomplete" | "invalid" | "not-allowed" | "other-transfer";
+};
 
 /**
  * A Nest's unfinished moves and copies, as the API answers them. One the API is finishing is
@@ -326,7 +335,11 @@ export type UnreadableTransfer = { id: string; path: string; message: string };
 export type UnfinishedTransfers = {
   transfers: (UnfinishedTransfer & {
     progress?: TransferProgressReport | null;
-    error?: { code: string; message?: string };
+    /**
+     * When available, `systemCode` identifies the file system error that stopped recovery, such as
+     * `ENOSPC`.
+     */
+    error?: { code: string; message?: string; systemCode?: string };
   })[];
   unreadable: UnreadableTransfer[];
 };

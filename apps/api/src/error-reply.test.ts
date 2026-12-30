@@ -2,9 +2,11 @@ import { describe, expect, test } from "bun:test";
 import {
   FileBytesError,
   ItemIdentityError,
+  PageRenameError,
   ProtectedContentPathError,
   TrashError,
   UndoError,
+  UploadError,
   UploadIncompleteError,
 } from "@nido/core";
 import { errorReply } from "./error-reply.js";
@@ -110,8 +112,42 @@ describe("errorReply", () => {
     });
     expect(errorReply(error)).toEqual({
       status: 403,
-      body: { error: { code: "protected", message: error.message } },
+      body: {
+        error: {
+          code: "protected",
+          message: error.message,
+          protectedPath: { folder: ".git", path: "code/app/.git/HEAD" },
+        },
+      },
     });
+  });
+
+  test("includes trash error details and the folder name from a failed page rename", () => {
+    const refusal = { action: "delete", path: "docs", systemCode: "EBUSY", partial: true } as const;
+    const trash = new TrashError("not-permitted", "Sentence.", null, refusal);
+    expect(errorReply(trash).body.error).toEqual({
+      code: "not-permitted",
+      message: "Sentence.",
+      refusal,
+    });
+    const rename = new PageRenameError("reserved-name", "Sentence.", "CON");
+    expect(errorReply(rename).body.error.folderName).toBe("CON");
+  });
+
+  test("reports when Restore moved the existing item to trash before failing", () => {
+    const error = new TrashError("failed", "Sentence.");
+    error.replaced = "docs/notes";
+    expect(errorReply(error).body.error).toEqual({
+      code: "failed",
+      message: "Sentence.",
+      replaced: true,
+    });
+  });
+
+  test("returns the reason and path for an upload refused before it starts", () => {
+    const refusal = { reason: "protected", path: ".nido" } as const;
+    const error = new UploadError("protected", "Sentence.", [], refusal);
+    expect(errorReply(error).body.error.uploadRefusal).toEqual(refusal);
   });
 
   test("answers anything unknown with internal-error", () => {

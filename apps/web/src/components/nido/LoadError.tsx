@@ -4,12 +4,23 @@ import { cn } from "@/lib/utils";
 import type { ReactNode } from "react";
 import { InlineCodeText } from "./InlineCodeText";
 
+/** Keep “Nest” and “Nests” capitalized mid-sentence. Use “they were” for plural subjects. */
+function inSentence(subject: string) {
+  const the = /^Nests?$/.test(subject)
+    ? subject
+    : `${subject.charAt(0).toLowerCase()}${subject.slice(1)}`;
+  return { the, are: subject.endsWith("s") };
+}
+
 const reasons: Record<ApiErrorKind, (subject: string) => string> = {
-  unreachable: () => "Unable to connect to the server.",
+  unreachable: () => "The server couldn’t be reached.",
   "not-found": (subject) => `${subject} not found.`,
-  conflict: (subject) => `${subject} changed while loading.`,
-  refused: () => "Request refused.",
-  server: () => "Unknown error.",
+  conflict: (subject) => {
+    const { the, are } = inSentence(subject);
+    return `The ${the} changed while ${are ? "they were" : "it was"} loading.`;
+  },
+  refused: () => "The server refused the request.",
+  server: (subject) => `The ${inSentence(subject).the} couldn't be loaded.`,
 };
 
 /** Whether the API reported `old-id-records` for this Nest. */
@@ -18,7 +29,7 @@ export function isOldRecordsError(error: unknown): error is ApiError {
 }
 
 /**
- * Capitalize `subject` as it appears in "Page not found." or "Page changed while loading."
+ * Capitalize `subject` as it appears in "Page not found."
  * Pass `message` to replace the whole sentence when the API gives a more specific reason.
  *
  * Show the API’s instructions for updating old item ID records. Omit Try again because retrying

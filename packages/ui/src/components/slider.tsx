@@ -38,16 +38,16 @@ function Slider({
       )}
       {...props}
     >
-      <SliderPrimitive.Control className="has-focus-visible:ring-ring flex h-(--slider-height) w-full cursor-pointer touch-none items-center rounded-full select-none has-focus-visible:ring-(length:--focus-ring-width) data-disabled:cursor-not-allowed data-disabled:opacity-50">
-        <SliderPrimitive.Track className="bg-muted relative size-full rounded-full">
-          <SliderPrimitive.Indicator className="bg-primary rounded-l-full" />
+      <SliderPrimitive.Control className="has-focus-visible:ring-ring rounded-round flex h-(--slider-height) w-full cursor-pointer touch-none items-center select-none has-focus-visible:ring-(length:--focus-ring-width) data-disabled:cursor-not-allowed data-disabled:opacity-50">
+        <SliderPrimitive.Track className="bg-muted rounded-round relative size-full">
+          <SliderPrimitive.Indicator className="bg-primary rounded-l-round" />
           {Array.from({ length: max + 1 }, (_, step) => (
             <span
               key={step}
               aria-hidden
               data-slot="slider-stop"
               className={cn(
-                "absolute top-1/2 size-1.5 -translate-x-1/2 -translate-y-1/2 rounded-full",
+                "rounded-round absolute top-1/2 size-1.5 -translate-x-1/2 -translate-y-1/2",
                 step < value ? "bg-primary-foreground/75" : "bg-muted-foreground",
               )}
               // Inset the outer dots by the thumb radius so they line up with its center.
@@ -56,15 +56,15 @@ function Slider({
               }}
             />
           ))}
-          {/* The thumb forms the rounded end of the fill. */}
+          {/* The thumb forms the end of the filled track. It's square in Sharp and round in the other styles. */}
           <SliderPrimitive.Thumb
             data-slot="slider-thumb"
             aria-label={label}
             aria-labelledby={labelledBy}
             getAriaValueText={(_, step) => valueText(step)}
-            className="bg-primary size-(--slider-height) rounded-full p-[calc(var(--slider-height)/10)] outline-none"
+            className="bg-primary rounded-round size-(--slider-height) p-[calc(var(--slider-height)/10)] outline-none"
           >
-            <span className="bg-primary-foreground block size-full rounded-full shadow-(--switch-thumb-shadow)" />
+            <span className="bg-primary-foreground rounded-round block size-full shadow-(--switch-thumb-shadow)" />
           </SliderPrimitive.Thumb>
         </SliderPrimitive.Track>
       </SliderPrimitive.Control>

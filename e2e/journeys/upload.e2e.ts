@@ -30,7 +30,7 @@ test("uploads a file into the folder shown, Keep both saves a second, and the fo
 
     await uploadFile(page, "notes.txt", "second");
     const clash = page.getByRole("dialog", { name: "File already exists" });
-    await expect(clash).toContainText("“notes.txt” already exists here.");
+    await expect(clash).toContainText("A file named “notes.txt” already exists in");
     await clash.getByRole("button", { name: "Keep both" }).click();
     await expect(page.getByRole("link", { name: /notes \(2\)\.txt/ })).toBeVisible();
     expect(await readFile(nido.at("resources/upload-here/notes.txt"), "utf8")).toBe("first");

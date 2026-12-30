@@ -1,19 +1,21 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
 import { expect, fn, userEvent, within } from "storybook/test";
 import { demoItem } from "../../../../.storybook/demo-items";
+import { withWorkspace } from "../../../../.storybook/story-router";
 import { MoveNameTakenDialog } from "./MoveNameTakenDialog";
 
 const meta = {
   title: "Nido/Move/MoveNameTakenDialog",
   tags: ["autodocs"],
   component: MoveNameTakenDialog,
+  decorators: [withWorkspace],
   parameters: {
     layout: "fullscreen",
     docs: {
       story: { inline: false, iframeHeight: 320 },
       description: {
         component:
-          "The question a move asks when the folder it goes to has an item with the same name, from the Move dialog or any other move in the Web app. It's the shared name-taken question: the title says what kind of item it is, the line names the item and the folder, then Keep both, Replace and Cancel, with Cancel focused. Keep both moves the item to the first free “name (2)”; Replace moves the item that's there to trash first. Renaming into a taken name doesn't ask: it stays refused under the name field.",
+          "Move asks what to do when a name is taken. Keep both adds a number. Replace moves the existing item to trash. Cancel has focus. Rename shows the conflict under the field instead.",
       },
     },
   },
@@ -33,8 +35,10 @@ const body = () => within(document.body);
 /** Moving notes.txt up to `resources`, which has a notes.txt. */
 export const File: Story = {
   play: async ({ args }) => {
-    const dialog = await body().findByRole("dialog", { name: "File already exists" });
-    await expect(dialog).toHaveTextContent("“notes.txt” already exists in resources.");
+    const dialog = await body().findByRole("dialog", { name: "Name already taken" });
+    await expect(dialog).toHaveTextContent(
+      "An item named “notes.txt” already exists in resources. Replace moves the existing item to trash.",
+    );
     await expect(
       within(dialog)
         .getAllByRole("button")
@@ -49,7 +53,7 @@ export const FileDark: Story = { ...File, ...dark };
 export const FilePhone: Story = {
   ...phone,
   play: async () => {
-    const sheet = await body().findByRole("dialog", { name: "File already exists" });
+    const sheet = await body().findByRole("dialog", { name: "Name already taken" });
     await expect(sheet).toHaveAttribute("data-slot", "sheet-content");
   },
 };
@@ -59,8 +63,10 @@ export const FilePhoneDark: Story = { ...FilePhone, globals: { ...phone.globals,
 export const Folder: Story = {
   args: { question: { key: 2, item: demoItem("resources/samples"), to: "samples" } },
   play: async () => {
-    const dialog = await body().findByRole("dialog", { name: "Folder already exists" });
-    await expect(dialog).toHaveTextContent("“samples” already exists in the Nest's top folder.");
+    const dialog = await body().findByRole("dialog", { name: "Name already taken" });
+    await expect(dialog).toHaveTextContent(
+      "An item named “samples” already exists in Personal. Replace moves the existing item to trash.",
+    );
   },
 };
 export const FolderDark: Story = { ...Folder, ...dark };

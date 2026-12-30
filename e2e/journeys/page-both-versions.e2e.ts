@@ -65,7 +65,7 @@ test("the same words changed here and on disk: both versions show, marked, with 
   await expect(page.locator(".nido-kept-tag-mine")).toHaveText("My edit");
   await expect(pairToasts(page)).toHaveCount(1);
   await expect(pairToasts(page)).toContainText(
-    "Another device, an agent or someone else edited this block at the same time.",
+    "This block was edited elsewhere while you were changing it.",
   );
   // One pair: nothing to tell apart, so no border.
   await expect(content.locator(".nido-kept-asked")).toHaveCount(0);
@@ -317,7 +317,7 @@ test("a save that fails while the toasts show puts its toast in front", async ({
   await page.route("**/items/document/edits", (route) => route.fulfill({ status: 500 }));
   await endOf(page, "Between.");
   await page.keyboard.type(" More.");
-  await expect(front(page)).toContainText("Unable to save", { timeout: 15_000 });
+  await expect(front(page)).toContainText("couldn’t be saved", { timeout: 15_000 });
   await expect(pairToasts(page)).toHaveCount(2);
 });
 

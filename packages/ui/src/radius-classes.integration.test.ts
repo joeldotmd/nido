@@ -96,7 +96,6 @@ export function fixedShapes(css: string): string[] {
 type Allowed = { file: string; found: string; times?: number; why: string };
 
 const nido = "apps/web/src/components/nido";
-const settings = "apps/web/src/components/settings";
 const chats = "packages/chats/src/screens";
 const globals = "apps/web/styles/globals.css";
 
@@ -106,6 +105,12 @@ const staysRound: Allowed[] = [
     file: `${chats}/AgentInstall.tsx`,
     found: "rounded-full",
     why: "Keep the spinner circular as it rotates.",
+  },
+  {
+    file: `${chats}/Dictation.tsx`,
+    found: "rounded-full",
+    times: 2,
+    why: "Keep the spinner and three pulsing dots circular.",
   },
   {
     file: `${chats}/StepDetail.tsx`,
@@ -123,121 +128,6 @@ const staysRound: Allowed[] = [
 /** Remove each exception when the component starts using the selected style. */
 const notFixedYet: Allowed[] = [
   {
-    file: "apps/web/src/index.css",
-    found: "border-radius: 9999px",
-    why: "Scrollbar corners.",
-  },
-  {
-    file: `${nido}/move/MoveProgress.tsx`,
-    found: "rounded-full",
-    times: 2,
-    why: "Move progress bar and track.",
-  },
-  {
-    file: `${nido}/preview/media-controls.tsx`,
-    found: "rounded-full",
-    times: 7,
-    why: "Playback and volume slider tracks, fills, and handles.",
-  },
-  {
-    file: "packages/ui/src/components/slider.tsx",
-    found: "rounded-full",
-    times: 5,
-    why: "Stepped slider focus outline, track, stops, and handle.",
-  },
-  {
-    file: "packages/ui/src/components/slider.tsx",
-    found: "rounded-l-full",
-    why: "Fill of the stepped slider.",
-  },
-  {
-    file: `${settings}/SwitchSetting.tsx`,
-    found: "rounded-full",
-    why: "Placeholder for a switch.",
-  },
-  {
-    file: `${nido}/collection/ChoiceChip.tsx`,
-    found: "rounded-full",
-    why: "Choice chip in a Collection table.",
-  },
-  {
-    file: `${nido}/collection/ChoiceChip.tsx`,
-    found: "ring-1",
-    why: "Outline for a choice missing from the property’s options.",
-  },
-  {
-    file: `${nido}/collection/CellInput.tsx`,
-    found: "ring-2",
-    why: "Ring around the cell being edited.",
-  },
-  {
-    file: `${nido}/collection/EditableCell.tsx`,
-    found: "ring-2",
-    why: "Focus ring on an editable cell.",
-  },
-  {
-    file: `${nido}/collection/NewItemRow.tsx`,
-    found: "ring-2",
-    why: "Focus ring on the last row for adding an item.",
-  },
-  {
-    file: `${nido}/collection/TitleCell.tsx`,
-    found: "ring-1",
-    why: "Outline of the Open button in a title cell.",
-  },
-  {
-    file: `${nido}/collection/TitleCell.tsx`,
-    found: "ring-2",
-    times: 2,
-    why: "Focus rings on the title and Open button in a row.",
-  },
-  {
-    file: `${nido}/LayoutToggle.tsx`,
-    found: "ring-1",
-    why: "Focus rings on the Grid and List buttons.",
-  },
-  {
-    file: `${nido}/NameTakenDialog.tsx`,
-    found: "rounded-full",
-    why: "Drag handle on the name conflict sheet.",
-  },
-  {
-    file: `${nido}/new-item/NewItemButton.tsx`,
-    found: "rounded-full",
-    why: "New button on phones.",
-  },
-  {
-    file: `${nido}/page/PhoneBar.tsx`,
-    found: "rounded-full",
-    times: 2,
-    why: "Table and Block type buttons on the phone toolbar.",
-  },
-  {
-    file: `${nido}/page/SelectionToolbar.tsx`,
-    found: "rounded-full",
-    why: "Toolbar for the current text selection.",
-  },
-  {
-    file: `${nido}/page/SourcePicker.tsx`,
-    found: "rounded-full",
-    why: "Search field in the language picker.",
-  },
-  {
-    file: `${nido}/preview/FileCard.tsx`,
-    found: "rounded-full",
-    why: "Placeholder for the Download button.",
-  },
-  {
-    file: `${nido}/trash/TrashBar.tsx`,
-    found: "rounded-full",
-    why: "Restore and Delete buttons in the trash.",
-  },
-  {
-    file: `${nido}/upload/UploadDropOverlay.tsx`,
-    found: "rounded-full",
-    why: "Label on the folder under the dragged files.",
-  },
-  {
     file: `${chats}/AgentInstall.tsx`,
     found: "rounded-full",
     why: "Cancel button during agent installation.",
@@ -249,89 +139,9 @@ const notFixedYet: Allowed[] = [
     why: "Rings for focused and selected agent tiles.",
   },
   {
-    file: `${chats}/AgentMenu.tsx`,
-    found: "rounded-full",
-    why: "Model button in the message box.",
-  },
-  {
-    file: `${chats}/MenuSheet.tsx`,
-    found: "rounded-full",
-    why: "Drag handle on the menu sheet.",
-  },
-  {
-    file: `${chats}/ModeMenu.tsx`,
-    found: "rounded-full",
-    why: "Mode button in the message box.",
-  },
-  {
-    file: `${chats}/PermissionCard.tsx`,
-    found: "rounded-full",
-    why: "Allow once and Deny buttons on a permission request.",
-  },
-  {
-    file: `${chats}/StepDetail.tsx`,
-    found: "rounded-full",
-    why: "Drag handle on the step details sheet.",
-  },
-  {
-    file: `${chats}/TodoList.tsx`,
-    found: "rounded-full",
-    why: "Check mark for a completed task.",
-  },
-  {
-    file: `${chats}/JumpToLatest.tsx`,
-    found: "rounded-full",
-    why: "Pill shape of the Latest message button in a chat.",
-  },
-  {
     file: `${chats}/WaitingMessages.tsx`,
     found: "ring-2",
     why: "Focus ring around a waiting message in Chats.",
-  },
-  {
-    file: globals,
-    found: "border-radius: 4px",
-    why: "Ring around a divider while its block menu is open.",
-  },
-  {
-    file: globals,
-    found: "border-radius: 5px",
-    why: "Highlights for the current link and text typed for page search or the slash menu.",
-  },
-  {
-    file: globals,
-    found: "border-radius: 7px",
-    why: "Tint behind a block while its menu is open.",
-  },
-  {
-    file: globals,
-    found: "border-radius: 13px",
-    times: 3,
-    why: "Highlights for blocks and dividers changed elsewhere and for unsaved or retained text.",
-  },
-  {
-    file: globals,
-    found: "border-radius: 9px",
-    times: 2,
-    why: "List item highlights for external changes and unsaved or retained text.",
-  },
-  {
-    file: globals,
-    found: "border-radius: 9999px",
-    times: 2,
-    why: "Conflict tag, code language button, and callout type button.",
-  },
-  {
-    file: globals,
-    found: "border-radius: 21px",
-    why: "Code blocks in chat replies.",
-  },
-  { file: globals, found: "border-radius: 15px", why: "Tables in chat replies." },
-  {
-    file: globals,
-    found: "0 0 0 3px var(--ring)",
-    times: 4,
-    why: "Focus rings on previews, the Conflict tag, code language buttons, and rows.",
   },
 ];
 

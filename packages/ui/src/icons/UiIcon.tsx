@@ -11,10 +11,24 @@ import {
 import { bundledArtwork } from "./ui-icon-sources";
 import { useUiIconChoices } from "./UiIconProvider";
 
-export type UiIconSize = "default" | "text" | number;
+/**
+ * The activity bar, top row, file, and tree arrow sizes follow Appearance → Icons through the
+ * variables in `tokens.css`.
+ */
+const NAMED_SIZES = {
+  default: "1.125rem",
+  text: "1.4em",
+  "activity-bar": "var(--activity-bar-icon-size)",
+  // Leave at least 1 px on each side of the icon, even in the smallest panel buttons.
+  "top-row": "min(var(--top-row-icon-size), calc(var(--control-height-sm) - 2px))",
+  file: "var(--file-icon-size)",
+  "tree-arrow": "var(--tree-arrow-size)",
+} as const;
+
+export type UiIconSize = keyof typeof NAMED_SIZES | number;
 
 export function resolveUiIconSize(size: UiIconSize) {
-  return typeof size === "number" ? size : size === "text" ? "1.4em" : "1.125rem";
+  return typeof size === "number" ? size : NAMED_SIZES[size];
 }
 
 type UiIconProps = {
@@ -58,7 +72,8 @@ export function UiIcon({
 
   // Every role's default is bundled (the registry test checks it). It shows while a pick Nido
   // doesn't bundle loads, or if it can't.
-  const defaultArtwork = bundledArtwork(getIconRoleChain(icon).defaultSource);
+  const { defaultSource } = getIconRoleChain(icon);
+  const defaultArtwork = bundledArtwork(defaultSource);
   const artwork: IconArtworkSource | undefined = bundled
     ? { kind: "bundled", artwork: bundled }
     : drawing
@@ -66,11 +81,16 @@ export function UiIcon({
       : defaultArtwork && { kind: "bundled", artwork: defaultArtwork };
   if (!artwork) return null;
 
+  const drawnActive = active && ICON_ROLES[icon].hasActiveState;
+  // Mark only default artwork with `data-ui-icon`. The loading outline can then reuse the bundled
+  // icon without saving a custom drawing.
+  const isDefault = bundled ? source === defaultSource : !drawing;
+  const name = drawnActive ? `${icon}:active` : icon;
   return (
     <IconArtwork
       artwork={artwork}
-      active={active && ICON_ROLES[icon].hasActiveState}
-      svgProps={svgProps}
+      active={drawnActive}
+      svgProps={isDefault ? { ...svgProps, "data-ui-icon": name } : svgProps}
     />
   );
 }

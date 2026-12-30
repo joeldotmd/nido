@@ -181,6 +181,77 @@ describe("applyPageEdits: items in an existing list", () => {
     );
   });
 
+  test("deleting the first items of a numbered list below text restarts the list at 1", () => {
+    for (const { above, front, parent } of [
+      { above: "> [!NOTE]\n", front: "> ", parent: "b0.0" },
+      { above: "- x\n", front: "  ", parent: "b0.0.0" },
+      { above: "- x\n", front: "  > ", parent: "b0.0.0.0" },
+      { above: "> - x\n", front: ">   ", parent: "b0.0.0.0" },
+      { above: "x\n", front: "", parent: "b1" },
+    ]) {
+      const text = (...lines: string[]) =>
+        above + lines.map((line) => `${front}${line}\n`).join("");
+      const abc = text("1. a", "2. b", "   more", "3. c");
+      expect(written(abc, edit(parent, 0, 1))).toBe(text("1. b", "   more", "2. c"));
+      expect(written(abc, edit(parent, 0, 2))).toBe(text("1. c"));
+      // An empty item or a number with multiple digits needs a blank line above it.
+      const blank = above + `${front.trimEnd()}\n`;
+      expect(written(text("1. a", "2.", "3. c"), edit(parent, 0, 1))).toBe(
+        `${blank}${front}1.\n${front}2. c\n`,
+      );
+      expect(written(text("1. a", "10. b", "    more"), edit(parent, 0, 1))).toBe(
+        `${blank}${front}1. b\n${front}   more\n`,
+      );
+    }
+    expect(written("- x\r\n  1. a\r\n  2. b\r\n", edit("b0.0.0", 0, 1))).toBe("- x\r\n  1. b\r\n");
+  });
+
+  test("when deletion leaves an empty item first, exactly one blank line separates it from the text above", () => {
+    expect(written("x\n- a\n-\n", edit("b1", 0, 1))).toBe("x\n\n-\n");
+    expect(written("> [!NOTE]\n> - a\n> -\n", edit("b0.0", 0, 1))).toBe("> [!NOTE]\n>\n> -\n");
+    expect(
+      written("> x\n> 1. a\n> 2.\n", edit("b0", 1, 1, paragraph("new")), edit("b0.1", 0, 1)),
+    ).toBe("> x\n>\n> new\n>\n> 1.\n");
+  });
+
+  test("no blank line goes between a list and its ID, an empty parent item, or a heading", () => {
+    const id = "<!-- nido:block-id=019a3a3f-0000-7000-8000-000000000001 -->\n";
+    for (const { above, front, parent } of [
+      { above: id, front: "", parent: "b0" },
+      { above: `x\n${id}`, front: "", parent: "b1" },
+      { above: "-\n", front: "  ", parent: "b0.0.0" },
+      { above: "1.\n", front: "   ", parent: "b0.0.0" },
+      { above: "# x\n", front: "", parent: "b1" },
+    ]) {
+      const text = (...lines: string[]) =>
+        above + lines.map((line) => `${front}${line}\n`).join("");
+      expect(written(text("- a", "-", "- c"), edit(parent, 0, 1))).toBe(text("-", "- c"));
+      expect(written(text("9. a", "10. b", "11. c"), edit(parent, 0, 1))).toBe(
+        text("9. b", "10. c"),
+      );
+    }
+  });
+
+  test("deleting the text above in the same save keeps the list apart from what's above that", () => {
+    for (const gap of ["", ">\n"]) {
+      const save = (...items: string[]) =>
+        written(
+          `> [!TIP] T\n> Text\n${gap}${items.map((item) => `> ${item}\n`).join("")}`,
+          edit("b0", 0, 1),
+          edit("b0.1", 0, 1),
+        );
+      expect(save("- a", "-", "- c")).toBe("> [!TIP] T\n>\n> -\n> - c\n");
+      expect(save("1. a", "10. b")).toBe("> [!TIP] T\n>\n> 1. b\n");
+      expect(save("1. a", "2. b")).toBe("> [!TIP] T\n> 1. b\n");
+    }
+    expect(
+      written("> [!TIP] T\n> Text\n>\n> 3. a\n> 4. b\n", edit("b0", 0, 1), edit("b0.1", 0, 1)),
+    ).toBe("> [!TIP] T\n>\n> 3. b\n");
+    expect(written("[m]: /u\nx\n- a\n-\n", edit(null, 1, 2), edit("b2", 0, 1))).toBe(
+      "[m]: /u\n\n-\n",
+    );
+  });
+
   test("a list starting at 3 keeps its start", () => {
     expect(written("3. a\n4. b\n", edit("b0", 0, 0, item("new")))).toBe("3. new\n4. a\n5. b\n");
     expect(written("3. a\n4. b\n5. c\n", edit("b0", 0, 1))).toBe("3. b\n4. c\n");
@@ -366,6 +437,52 @@ describe("applyPageEdits: items in an existing list", () => {
     expect(
       written("> - a\n> - b\n", edit("b0.0", 1, 1, item("new", [list(false, [item("x")])]))),
     ).toBe("> - a\n> - new\n>   - x\n> - b\n");
+  });
+
+  test("turning an item into a to-do keeps the blank line after its nested list in a quote or callout", () => {
+    const todo = (key: string) => item("b", [keep(`${key}.0`)], key, false);
+    for (const [below, nested] of [
+      ["1. n", "- c"],
+      ["After", "- c"],
+      ["After", "- c\n>     - d"],
+    ]) {
+      expect(
+        written(
+          `> [!NOTE]\n> - b\n>   ${nested}\n>\n> ${below}\n`,
+          edit("b0.0", 0, 1, todo("b0.0.0")),
+        ),
+      ).toBe(`> [!NOTE]\n> - [ ] b\n>   ${nested}\n>\n> ${below}\n`);
+    }
+    expect(
+      written("> - b\r\n>   - c\r\n>\r\n> After\r\n", edit("b0.0", 0, 1, todo("b0.0.0"))),
+    ).toBe("> - [ ] b\r\n>   - c\r\n>\r\n> After\r\n");
+    expect(
+      written(
+        "- a\n  > - b\n  >   - c\n  >\n  > After\n",
+        edit("b0.0.0.0", 0, 1, todo("b0.0.0.0.0")),
+      ),
+    ).toBe("- a\n  > - [ ] b\n  >   - c\n  >\n  > After\n");
+  });
+
+  test("adding, deleting or moving items keeps the blank line between the quoted list and the next paragraph", () => {
+    const text = "> - a\n> - b\n>   - c\n>\n> After\n";
+    expect(written(text, edit("b0.0", 2, 2, item("new")))).toBe(
+      "> - a\n> - b\n>   - c\n> - new\n>\n> After\n",
+    );
+    expect(written(text, edit("b0.0", 1, 2))).toBe("> - a\n>\n> After\n");
+    expect(written(text, edit("b0.0", 0, 2, keep("b0.0.1"), keep("b0.0.0")))).toBe(
+      "> - b\n>   - c\n> - a\n>\n> After\n",
+    );
+  });
+
+  test("editing a loose list in a quote preserves the blank line after a nested list", () => {
+    const text = "> - a\n>   - b\n>\n> - d\n";
+    expect(written(text, edit("b0.0", 0, 1, item("x", [keep("b0.0.0.0")], "b0.0.0")))).toBe(
+      "> - x\n>   - b\n>\n> - d\n",
+    );
+    expect(written(text, edit("b0.0", 2, 2, item("new")))).toBe(
+      "> - a\n>   - b\n>\n> - d\n>\n> - new\n",
+    );
   });
 
   test("Windows line endings stay", () => {

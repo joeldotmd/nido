@@ -138,7 +138,7 @@ function TableEntry({ entry, nestName, now, restoring, onRestore, onDelete }: Ro
       onRestore={restore}
       onDelete={remove}
     >
-      <TableRow className="relative h-12" data-entry={entry.id}>
+      <TableRow className="relative h-(--contents-row-height)" data-entry={entry.id}>
         <TableCell className="pl-3">
           <Name entry={entry} link={link} />
         </TableCell>
@@ -149,7 +149,14 @@ function TableEntry({ entry, nestName, now, restoring, onRestore, onDelete }: Ro
           </span>
         </TableCell>
         <TableCell className="text-ui-base text-muted-foreground">
-          {entry.trashedAt === null ? "—" : formatItemDate(entry.trashedAt)}
+          {entry.trashedAt === null ? (
+            <>
+              <span aria-hidden>—</span>
+              <span className="sr-only">Date unknown</span>
+            </>
+          ) : (
+            formatItemDate(entry.trashedAt)
+          )}
         </TableCell>
         {now && (
           <TableCell className="text-ui-base text-muted-foreground tabular-nums">
@@ -194,7 +201,7 @@ function PhoneEntry({ entry, nestName, now, restoring, onRestore, onDelete }: Ro
         <div className="min-w-0 flex-1">
           <Name entry={entry} link={link} />
           {/* Only the location shrinks, so a long one never cuts off the time left. */}
-          <p className="text-ui-sm text-muted-foreground flex min-w-0 pl-[calc(1.4em+0.75rem)]">
+          <p className="text-ui-sm text-muted-foreground flex min-w-0 pl-[calc(var(--file-icon-size)+0.75rem)]">
             <span className="min-w-0 truncate">{trashEntryLocation(entry, nestName)}</span>
             {now && (
               <span className="shrink-0 whitespace-pre" data-time-left>
@@ -235,7 +242,7 @@ function PlaceholderRow({
     ? [LOCATION_LENGTH, DATE_LENGTH, TIME_LEFT_LENGTH, SIZE_LENGTH]
     : [LOCATION_LENGTH, DATE_LENGTH, SIZE_LENGTH];
   return (
-    <TableRow className="h-12 hover:bg-transparent">
+    <TableRow className="h-(--contents-row-height) hover:bg-transparent">
       <TableCell className="pl-3">
         <div className="flex min-w-0 items-center gap-3">
           <ItemIconSkeleton kind={placeholder.kind} name={placeholder.name} />
@@ -314,7 +321,7 @@ export function TrashTable({
           <TableHead className="w-[38%] min-w-40 pl-3">Name</TableHead>
           <TableHead className="min-w-36">Original location</TableHead>
           {/* Fits "Yesterday, 10:00 AM", the widest date it shows. */}
-          <TableHead className="w-44 min-w-44">Date trashed</TableHead>
+          <TableHead className="w-44 min-w-44">Moved to trash</TableHead>
           {timeLeft && <TableHead className="w-24 min-w-24">Time left</TableHead>}
           <TableHead className="w-24 min-w-24">Size</TableHead>
           <TableHead className="w-0" aria-label="Actions" />
