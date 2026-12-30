@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { copyFile, readdir, readFile, rm, stat, utimes } from "node:fs/promises";
+import { copyFile, mkdir, readdir, readFile, rm, stat, utimes } from "node:fs/promises";
 import { basename, dirname, join } from "node:path";
 import { renameReplacing } from "../filesystem/atomic-write.js";
 import { isMissingPathError } from "../filesystem/file-errors.js";
@@ -48,6 +48,8 @@ export type PreparedSnapshot = {
   warnings: SaveWarning[];
   /** Gives these paths what the last version has for them, or nothing if it doesn't have them. */
   putBack: (isPutBack: (path: string) => boolean) => Promise<void>;
+  /** Adds the last saved copies of these files from another history of the same Nest. */
+  copyFrom: (other: HistoryPaths, paths: ReadonlySet<string>) => Promise<void>;
   /** The files the last version has and this one doesn't. */
   removedPaths: () => Promise<string[]>;
   write: (options: WriteOptions) => Promise<SnapshotResult>;
@@ -354,6 +356,32 @@ export async function prepareSnapshot(input: SnapshotInput): Promise<PreparedSna
     }
   }
 
+  async function copyFrom(other: HistoryPaths, paths: ReadonlySet<string>): Promise<void> {
+    if (paths.size === 0) return;
+    try {
+      const { gitDir } = other;
+      const listed = splitNul(
+        (await git.run(["ls-tree", "-r", "-z", HISTORY_BRANCH], { gitDir })).stdout,
+      );
+      // `<mode> blob <object>\t<path>`
+      const entries = listed.filter((entry) => paths.has(entry.slice(entry.indexOf("\t") + 1)));
+      const objects = entries.map((entry) => entry.split(/[ \t]/, 3)[2] ?? "");
+      // Git writes the pack straight into this history, so large files don't pass through memory.
+      // It holds only these files, and nothing else of the other history.
+      const pack = join(history.gitDir, "objects", "pack");
+      await mkdir(pack, { recursive: true });
+      await git.run(["pack-objects", "-q", join(pack, "pack")], {
+        gitDir,
+        input: `${objects.join("\n")}\n`,
+        timeoutMs: WRITE_TIMEOUT_MS,
+        syncWrites: true,
+      });
+      await git.run(["update-index", "-z", "--index-info"], { ...bare, input: nulList(entries) });
+    } catch (error) {
+      throw versioningFailure(error, storagePath);
+    }
+  }
+
   async function removedPaths(): Promise<string[]> {
     if (last === "") return [];
     try {
@@ -434,5 +462,5 @@ export async function prepareSnapshot(input: SnapshotInput): Promise<PreparedSna
     throw new VersioningError("history-moved", { path: history.gitDir });
   }
 
-  return { warnings, putBack, removedPaths, write, discard };
+  return { warnings, putBack, copyFrom, removedPaths, write, discard };
 }

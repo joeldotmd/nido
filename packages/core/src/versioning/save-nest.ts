@@ -57,6 +57,11 @@ export type SaveNestInput = SaveText & {
   /** Cancels the save, also for a time limit. Versions being written are still finished. */
   signal?: AbortSignal | undefined;
   onProgress?: ((hashedFiles: number) => void) | undefined;
+  /**
+   * Gets the new place of a damaged history right after it was moved. Tell the user from here: if
+   * the save then fails, no result names the place, and the next save finds a fresh history.
+   */
+  onSetAside?: ((path: string) => void) | undefined;
 };
 
 export type HistorySaveResult =
@@ -85,7 +90,10 @@ type SaveOutcome =
   | { status: "paused"; pause: SavePause }
   /** Nothing was saved, because a version could hold half of these changes. Try again later. */
   | { status: "change-running"; changes: RunningChange[] }
-  /** Nothing was saved: `paths` was given, and a history has no version to take the rest from. */
+  /**
+   * Nothing was saved: `paths` was given, but the rest can't stay as it is. A history has no
+   * version yet, or a folder with other files became private or public.
+   */
   | { status: "whole-save-needed" };
 
 /** How often a save starts over because a big change or an ID record got in between. */
@@ -108,13 +116,15 @@ export async function saveNestHistory(
   const git = withSignal(context.git, input.signal);
   const setAside: string[] = [];
   const open = async ({ gitDir }: HistoryPaths) => {
-    const opened = await openHistory(git, gitDir, context.now());
-    if (opened.setAside !== null) setAside.push(opened.setAside);
+    await openHistory(git, gitDir, context.now(), (path) => {
+      setAside.push(path);
+      input.onSetAside?.(path);
+    });
   };
   return withHistoryLock(paths.lock, { signal: input.signal }, async () => {
     for (let attempt = 1; ; attempt += 1) {
       input.signal?.throwIfAborted();
-      const result = await trySave({ ...context, git }, input, paths, open, attempt === ATTEMPTS);
+      const result = await trySave(context, input, paths, open, attempt === ATTEMPTS);
       if (result.status !== "start-over") return { ...result, setAside };
     }
   });
@@ -128,7 +138,7 @@ async function trySave(
   isLast: boolean,
 ): Promise<Attempt> {
   const { nestRoot, paths, signal } = input;
-  const { git } = context;
+  const git = withSignal(context.git, signal);
   const { settings, warnings: settingWarnings } = await readNest(nestRoot);
   const settingsPause = pauseForSettings(settingWarnings);
   if (settingsPause) return { status: "paused", pause: settingsPause };
@@ -167,19 +177,40 @@ async function trySave(
   const folderPause = pauseForMissingFolder(list.warnings);
   if (folderPause) return { status: "paused", pause: folderPause };
 
+  const belongsTo = (path: string) => historyOf(path, settings, list.privateRecords);
+  // Files that are still in the history they belonged to before the settings changed.
+  const inWrongHistory = {
+    main: (savedMain ?? []).filter((path) => belongsTo(path) === "device-only"),
+    deviceOnly: (savedDeviceOnly ?? []).filter((path) => belongsTo(path) === "main"),
+  };
+  if (paths) {
+    const named = new Set(paths);
+    const isLeftBehind = (path: string) =>
+      // The list didn't read these ID records, so it can't tell where they belong.
+      !isInside(path, RECORDS_FOLDER) && !isInsideAny(path, named);
+    if (Object.values(inWrongHistory).flat().some(isLeftBehind)) {
+      return { status: "whole-save-needed" };
+    }
+  }
+
   const texts = {
     main: textFor("main", input, settings),
     deviceOnly: textFor("device-only", input, settings),
   };
   // A history left without a version would ask for a whole save every time. Give it an empty one.
   if (savedDeviceOnly === null) texts.deviceOnly.hasOwnText = true;
-  const savesDeviceOnly = hasDeviceOnly || list.deviceOnly.size > 0 || texts.deviceOnly.hasOwnText;
+  const savesDeviceOnly =
+    hasDeviceOnly ||
+    list.deviceOnly.size > 0 ||
+    inWrongHistory.main.length > 0 ||
+    texts.deviceOnly.hasOwnText;
   if (savesDeviceOnly && !hasDeviceOnly) await open(histories.deviceOnly);
 
   const changedRecords = new Set<string>();
   const prepare = (history: HistoryPaths, kind: HistoryKind, wanted: Map<string, FileFacts>) =>
     prepareSnapshot({
-      git,
+      // Without the signal, or a cancel would also stop `write`.
+      git: context.git,
       history,
       workTree: nestRoot,
       wanted,
@@ -209,15 +240,38 @@ async function trySave(
     }
     // What ran at the start may name fewer paths once it's done.
     const heldBack = mergeChanges([...running, ...seen]).filter((change) => change.paths !== null);
+    let isPutBack = (_path: string) => false;
     if (heldBack.length > 0 || changedRecords.size > 0) {
       const isHeldBack = await heldBackPaths(nestRoot, heldBack, list);
-      for (const snapshot of prepared) {
-        await snapshot.putBack((path) => changedRecords.has(path) || isHeldBack(path));
-      }
+      isPutBack = (path) => changedRecords.has(path) || isHeldBack(path);
+      await main.putBack((path) => isPutBack(path) && belongsTo(path) === "main");
     }
 
+    // A file that only has its last saved copy may still be in the wrong history. A private one
+    // moves with that copy. One that's public now stays private until it's read again, because
+    // its last copy was saved while it was private.
+    const unreadable = new Set(
+      prepared.flatMap(({ warnings }) =>
+        warnings.filter(({ reason }) => reason === "unreadable").map(({ path }) => path),
+      ),
+    );
+    const hasOnlyLastCopy = (path: string) =>
+      isPutBack(path) || unreadable.has(path) || isKept(list, path);
+    const staysPrivate = new Set(inWrongHistory.deviceOnly.filter(hasOnlyLastCopy));
+    const inDeviceOnly = new Set(savedDeviceOnly);
+    const becomesPrivate = new Set(
+      inWrongHistory.main.filter((path) => hasOnlyLastCopy(path) && !inDeviceOnly.has(path)),
+    );
+    if (heldBack.length > 0 || changedRecords.size > 0 || staysPrivate.size > 0) {
+      await deviceOnly?.putBack((path) => isPutBack(path) || staysPrivate.has(path));
+    }
+    await deviceOnly?.copyFrom(histories.main, becomesPrivate);
+
     const written = await writeVersions(context, {
-      list,
+      list: {
+        ...list,
+        deviceOnly: { has: (path) => list.deviceOnly.has(path) || becomesPrivate.has(path) },
+      },
       settings,
       texts,
       signal,
@@ -242,7 +296,7 @@ async function trySave(
 async function writeVersions(
   { device }: VersioningContext,
   save: {
-    list: SaveFileList;
+    list: Parameters<typeof leftFiles>[2];
     settings: VersionHistorySettings;
     texts: Record<"main" | "deviceOnly", ReturnType<typeof textFor>>;
     signal: AbortSignal | undefined;
@@ -273,11 +327,13 @@ async function writeVersions(
       ? { status: "saved", version: result.version }
       : { status: "unchanged" };
   };
+  // The device-only version first. If the main one then fails, a file that moves between them is
+  // in both, not in neither.
+  const deviceOnly: HistorySaveResult =
+    save.deviceOnly && deviceOnlyMessage !== null
+      ? await write(save.deviceOnly, deviceOnlyMessage, texts.deviceOnly.hasOwnText)
+      : { status: "absent" };
   const main = await write(save.main, mainMessage, texts.main.hasOwnText);
-  if (!save.deviceOnly || deviceOnlyMessage === null) {
-    return { main, deviceOnly: { status: "absent" } };
-  }
-  const deviceOnly = await write(save.deviceOnly, deviceOnlyMessage, texts.deviceOnly.hasOwnText);
   return { main, deviceOnly };
 }
 

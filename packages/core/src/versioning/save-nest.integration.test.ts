@@ -128,6 +128,17 @@ function beforeReading(before: () => Promise<unknown>): GitRunner {
   };
 }
 
+/** Runs `before` each time a Git command starts on a history. */
+function beforeCommand(command: string, gitDir: string, before: () => unknown): GitRunner {
+  return {
+    program: context.git.program,
+    run: async (args, options) => {
+      if (args.includes(command) && options?.gitDir === gitDir) await before();
+      return context.git.run(args, options);
+    },
+  };
+}
+
 async function move(from: string, to: string, fs: TransferFileSystem = nodeFileSystem) {
   const plan = await planContentTransfer("move", nest.root, from, nest.root, to);
   const approval = { confirmed: true, planId: plan.id, authority: "local-scripted" } as const;
@@ -265,12 +276,14 @@ describe("a whole save", () => {
     await save();
     await rm(join(main.gitDir, "HEAD"));
     const setAside = `${main.gitDir}.damaged-20261110T093000Z`;
+    const told: string[] = [];
     // The rest of the Nest can't be taken from a history that's gone.
-    expect(await save({ paths: ["a.md"] })).toEqual({
+    expect(await save({ paths: ["a.md"], onSetAside: (path) => told.push(path) })).toEqual({
       status: "whole-save-needed",
       setAside: [setAside],
     });
     expect(statuses(await save())).toEqual(["saved", "absent"]);
+    expect(told).toEqual([setAside]);
     expect(existsSync(join(setAside, "objects"))).toBe(true);
   });
 
@@ -314,6 +327,43 @@ describe("a limited save", () => {
     // A path that's gone is deleted in the version.
     await save({ paths: ["deleted.md"] });
     expect(await savedNotes(main)).toEqual({ ...limited, "b.md": "old\n" });
+  });
+
+  test.each([
+    ["became private", undefined, { deviceOnlyFolders: ["Journal"] }],
+    ["became public", { deviceOnlyFolders: ["Journal"] }, undefined],
+  ])("needs a whole save after a folder with other files %s", async (_, before, after) => {
+    await useSettings(before);
+    await write("a.md", "one\n");
+    await write("Journal/old.md", "old\n");
+    await write("Journal/today.md", "one\n");
+    await save();
+    const versions = [await versionCount(main), before ? await versionCount(deviceOnly) : 0];
+    await useSettings(after);
+    await write("Journal/today.md", "two\n");
+    for (const path of ["Journal/today.md", "a.md"]) {
+      expect(statuses(await save({ paths: [path] }))).toBe("whole-save-needed");
+    }
+    expect(await versionCount(main)).toBe(versions[0] ?? 0);
+    expect(existsSync(deviceOnly.gitDir) ? await versionCount(deviceOnly) : 0).toBe(
+      versions[1] ?? 0,
+    );
+
+    expect(statuses(await save())).toEqual(["saved", "saved"]);
+    const journal = { "Journal/old.md": "old\n", "Journal/today.md": "two\n" };
+    expect(await savedNotes(after ? deviceOnly : main)).toMatchObject(journal);
+    expect(await savedNotes(after ? main : deviceOnly)).toEqual(after ? { "a.md": "one\n" } : {});
+    await write("a.md", "two\n");
+    expect(statuses(await save({ paths: ["a.md"] }))).toEqual(["saved", "unchanged"]);
+  });
+
+  test("moves the files it names when their folder has no others", async () => {
+    await write("Journal/today.md", "one\n");
+    await save();
+    await useSettings({ deviceOnlyFolders: ["Journal"] });
+    expect(statuses(await save({ paths: ["Journal"] }))).toEqual(["saved", "saved"]);
+    expect(await savedNotes(main)).toEqual({});
+    expect(await savedNotes(deviceOnly)).toEqual({ "Journal/today.md": "one\n" });
   });
 
   test("keeps the device-only history's other files, ID records included", async () => {
@@ -444,10 +494,133 @@ describe("device-only files", () => {
       await record(id, `${reads % 2 === 0 ? "Journal" : "Notes"}/${"x".repeat(reads)}.md`);
     });
     await write("a.md", "one\n");
-    expect(statuses(await save({}, git))).toEqual(["saved", "unchanged"]);
-    const saved = (await savedBytes(main, `.nido/content/${id}.json`)).toString();
+    // The last time the files were listed, it named a private item.
+    expect(statuses(await save({}, git))).toEqual(["saved", "saved"]);
+    const saved = (await savedBytes(deviceOnly, `.nido/content/${id}.json`)).toString();
     expect(JSON.parse(saved)).toMatchObject({ path: "plan.md" });
-    expect(await savedPaths(main)).toContain("a.md");
+    expect(await savedPaths(main)).toEqual([".nido/nest.json", "a.md"]);
+  });
+});
+
+describe("a file that can't be read into the history it belongs to now", () => {
+  const isPrivate = { deviceOnlyFolders: ["Journal"] };
+
+  beforeEach(async () => {
+    await write("Journal/a.md", "old a\n");
+    await write("Journal/b.md", "old b\n");
+  });
+
+  /** Moves of `a.md` that get in between every try. */
+  function movesInBetween(): GitRunner {
+    let moves = 0;
+    return beforeReading(async () => {
+      moves += 1;
+      const places = ["Journal/a.md", "Journal/c.md"] as const;
+      await (moves % 2 === 1 ? move(places[0], places[1]) : move(places[1], places[0]));
+    });
+  }
+
+  test("moves to the device-only history with its last saved copy when it's held back", async () => {
+    await save();
+    await useSettings(isPrivate);
+    await write("Journal/a.md", "new a\n");
+    await write("Journal/b.md", "new b\n");
+    expect(statuses(await save({}, movesInBetween()))).toEqual(["saved", "saved"]);
+    expect(await savedNotes(main)).toEqual({});
+    expect(await savedNotes(deviceOnly)).toEqual({
+      "Journal/a.md": "old a\n",
+      "Journal/b.md": "new b\n",
+    });
+    expect(await newestMessage(main)).toContain('{"rule":"moved-to-device-only","count":2}');
+    // Only what belongs there was copied from the main history.
+    expect((await everything(deviceOnly)).includes('"displayName"')).toBe(false);
+
+    await save();
+    expect(await savedNotes(deviceOnly)).toEqual({
+      "Journal/b.md": "new b\n",
+      "Journal/c.md": "new a\n",
+    });
+  });
+
+  test("stays in the device-only history until it can be read, once it's public", async () => {
+    await useSettings(isPrivate);
+    await save();
+    await useSettings(undefined);
+    await write("Journal/a.md", "new a\n");
+    expect(statuses(await save({}, movesInBetween()))).toEqual(["saved", "saved"]);
+    expect(await savedNotes(main)).toEqual({ "Journal/b.md": "old b\n" });
+    expect(await savedNotes(deviceOnly)).toEqual({ "Journal/a.md": "old a\n" });
+
+    await save();
+    expect(await savedNotes(main)).toEqual({
+      "Journal/b.md": "old b\n",
+      "Journal/c.md": "new a\n",
+    });
+    expect(await savedNotes(deviceOnly)).toEqual({});
+  });
+
+  test.skipIf(!canLockFolders).each([
+    ["file", "Journal/a.md", 0o644],
+    ["folder", "Journal", 0o755],
+  ])("isn't lost when its %s is unreadable", async (_, path, mode) => {
+    const all = { "Journal/a.md": "old a\n", "Journal/b.md": "old b\n" };
+    await save();
+    await useSettings(isPrivate);
+    await chmod(join(nest.root, path), 0o000);
+    try {
+      await save();
+      expect(await savedNotes(main)).toEqual({});
+      expect(await savedNotes(deviceOnly)).toEqual(all);
+      await useSettings(undefined);
+      await save();
+      expect({ ...(await savedNotes(deviceOnly)), ...(await savedNotes(main)) }).toEqual(all);
+    } finally {
+      await chmod(join(nest.root, path), mode);
+    }
+    await save();
+    expect(await savedNotes(main)).toEqual(all);
+    expect(await savedNotes(deviceOnly)).toEqual({});
+  });
+
+  test.skipIf(!canLockFolders)(
+    "isn't lost when it becomes unreadable during the save",
+    async () => {
+      await save();
+      await useSettings(isPrivate);
+      const file = join(nest.root, "Journal/a.md");
+      const git = beforeCommand("update-index", deviceOnly.gitDir, () => chmod(file, 0o000));
+      try {
+        expect(await save({}, git)).toMatchObject({
+          warnings: [{ path: "Journal/a.md", reason: "unreadable" }],
+        });
+      } finally {
+        await chmod(file, 0o644);
+      }
+      expect(await savedNotes(main)).toEqual({});
+      expect(await savedNotes(deviceOnly)).toEqual({
+        "Journal/a.md": "old a\n",
+        "Journal/b.md": "old b\n",
+      });
+    },
+  );
+
+  test("isn't lost when the save fails between the two versions", async () => {
+    await save();
+    await useSettings(isPrivate);
+    let writes = 0;
+    const moves = movesInBetween();
+    const failing: GitRunner = {
+      program: moves.program,
+      run: async (args, options) => {
+        if (args.includes("commit-tree") && ++writes === 2) throw new Error("simulated stop");
+        return moves.run(args, options);
+      },
+    };
+    await rejection(save({}, failing));
+    expect({ ...(await savedNotes(deviceOnly)), ...(await savedNotes(main)) }).toEqual({
+      "Journal/a.md": "old a\n",
+      "Journal/b.md": "old b\n",
+    });
   });
 });
 
@@ -719,6 +892,52 @@ describe("a change that no Nest turn shows", () => {
 });
 
 describe("a cancelled save", () => {
+  test.each(
+    ["write-tree", "commit-tree", "update-ref"].flatMap((command) => [
+      { command, history: "main" },
+      { command, history: "device-only" },
+    ]),
+  )("still writes both versions once $command runs in the $history history", async (at) => {
+    await useSettings({ deviceOnlyFolders: ["Journal"] });
+    await write("a.md", "one\n");
+    await write("Journal/x.md", "one\n");
+    await save();
+    await write("a.md", "two\n");
+    await write("Journal/x.md", "two\n");
+    const stop = new AbortController();
+    const { gitDir } = at.history === "main" ? main : deviceOnly;
+    const git = beforeCommand(at.command, gitDir, () => stop.abort(new Error("stop now")));
+    expect(statuses(await save({ signal: stop.signal }, git))).toEqual(["saved", "saved"]);
+    expect(stop.signal.aborted).toBe(true);
+    expect(await savedNotes(main)).toEqual({ "a.md": "two\n" });
+    expect(await savedNotes(deviceOnly)).toEqual({ "Journal/x.md": "two\n" });
+  });
+
+  test.each(["init", "update-index"])(
+    "has already told where a damaged history went, also during %s",
+    async (command) => {
+      await write("a.md", "one\n");
+      await save();
+      await rm(join(main.gitDir, "HEAD"));
+      const told: string[] = [];
+      const stop = new AbortController();
+      // `init` runs in a folder beside the history.
+      const git: GitRunner = {
+        program: context.git.program,
+        run: (args, options) => {
+          if (args.includes(command)) stop.abort(new Error("stop now"));
+          return context.git.run(args, options);
+        },
+      };
+      const onSetAside = (path: string) => told.push(path);
+      const failed = save({ signal: stop.signal, onSetAside }, git);
+      expect(String(await rejection(failed))).toContain("stop now");
+      expect(told).toEqual([`${main.gitDir}.damaged-20261110T093000Z`]);
+      expect(await save({ onSetAside })).toMatchObject({ status: "done", setAside: [] });
+      expect(told).toHaveLength(1);
+    },
+  );
+
   test("leaves the last version as it was, and nothing of it is in the next one", async () => {
     await write("a.md", "one\n");
     await write("b.md", "one\n");

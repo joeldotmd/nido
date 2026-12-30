@@ -100,7 +100,8 @@ export function textFor(
 export function leftFiles(
   removed: readonly string[],
   history: HistoryKind,
-  list: Pick<SaveFileList, "main" | "deviceOnly" | "skipped" | "privateRecords">,
+  list: Pick<SaveFileList, "skipped" | "privateRecords"> &
+    Record<"main" | "deviceOnly", Pick<ReadonlySet<string>, "has">>,
   settings: VersionHistorySettings,
 ): LeftFiles[] {
   const left = new Map<string, LeftFiles>();
