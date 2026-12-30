@@ -200,7 +200,7 @@ test("an agent that doesn't share starts one process per chat", async () => {
   expect(started).toHaveLength(2);
 });
 
-test("one idle chat keeps the process; it stops once both are idle, and opening a chat wakes it", async () => {
+test("the shared process stops when both chats are idle and restarts when one wakes", async () => {
   const [first, second] = await openChats(fakeAgent(), { keepWarmMs: 200 });
   if (!first || !second) throw new Error("Two chats expected.");
   // Both chats are on the process before either can be idle.
@@ -225,8 +225,8 @@ test("one idle chat keeps the process; it stops once both are idle, and opening 
     chats: 2,
   });
 
-  // Opening the first chat starts the agent and picks up its session; the second waits.
-  await open(first.id);
+  // Waking the first chat resumes only that chat's session.
+  (await open(first.id)).wake();
   await until(async () => (await savedSession(first)).saved?.pickups.length === 1);
   expect(started).toHaveLength(2);
   expect((await savedSession(second)).saved?.pickups).toEqual([]);

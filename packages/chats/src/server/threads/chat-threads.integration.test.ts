@@ -1,0 +1,129 @@
+import { afterEach, beforeEach, expect, test } from "bun:test";
+import { mkdir, mkdtemp, readFile, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import path from "node:path";
+import { chatsStatePlaces, writeTranscript } from "@nido/core";
+import { removeFolder } from "../../testing";
+import { longChat, writeLongChat, type LongChat } from "../../testing/long-chat";
+import { clientInfo } from "../acp/test-agents";
+import { ChatsEngine } from "../engine/engine";
+import { readThreadState, writeThreadState } from "../thread-state/state";
+import { transcriptPath } from "../transcript/place";
+import { readTranscript } from "../transcript/read";
+import { ChatThreads } from "./chat-threads";
+import { timelineWindow } from "./timeline-window";
+
+const nestId = "nest-1";
+let root: string;
+let nest: string;
+let stateFolder: string;
+let threads: ChatThreads;
+let engine: ChatsEngine;
+/** Counts attempts to start the agent. The stub never starts a process. */
+let agentStarts: number;
+
+beforeEach(async () => {
+  root = await mkdtemp(path.join(tmpdir(), "nido-chat-threads-"));
+  nest = path.join(root, "nest");
+  stateFolder = path.join(root, "state");
+  await mkdir(nest);
+  agentStarts = 0;
+});
+
+afterEach(async () => {
+  await threads.close();
+  await engine.close();
+  await removeFolder(root);
+});
+
+const save = (chat: LongChat) => writeLongChat(chat, { id: nestId, path: nest, stateFolder });
+const places = (chat: LongChat) =>
+  chatsStatePlaces(stateFolder).thread(nestId, chat.transcript.head.id);
+const fileOf = ({ transcript: { head } }: LongChat) =>
+  path.join(nest, transcriptPath(head.id, head.createdAt));
+
+/** Starts a fresh service and lists the Nest's chats. */
+async function restart(): Promise<void> {
+  const host = {
+    stateFolder,
+    nestFolder: async () => nest,
+    writeTranscript: (_nest: string, file: string, text: string) =>
+      writeTranscript(path.join(nest, file), text),
+  };
+  engine = new ChatsEngine({
+    host,
+    agent: () => {
+      agentStarts += 1;
+      return undefined;
+    },
+    clientInfo,
+    log: () => {},
+  });
+  threads = new ChatThreads({ engine, host, agent: () => undefined, log: () => {} });
+  await threads.list(nestId);
+}
+
+test("the first window after a restart matches the window from the full transcript", async () => {
+  const chat = longChat({ turns: 200, image: "/photo.png" });
+  await save(chat);
+  await restart();
+  const { id } = chat.transcript.head;
+  const whole = { transcript: chat.transcript, events: [], seq: 0 };
+
+  const first = await threads.timeline(nestId, id, { limit: 50 });
+  expect(first).toEqual({
+    ...timelineWindow(whole, chat.steps, { limit: 50 }),
+    start: first.start,
+  });
+  expect(await threads.timeline(nestId, id, { limit: 50 })).toEqual(first);
+  const older = { limit: 50, before: first.items.at(-1)?.id };
+  expect(await threads.timeline(nestId, id, older)).toEqual({
+    ...timelineWindow(whole, chat.steps, older),
+    start: first.start,
+  });
+});
+
+test("the engine tries to start the agent only after the first window returns", async () => {
+  const chat = longChat({ turns: 50, image: "/photo.png" });
+  await save(chat);
+  const state = await readThreadState(places(chat));
+  if (!state) throw new Error("The chat has no state.");
+  const session = {
+    agent: "fake",
+    sessionId: "session-1",
+    protocolVersion: 1,
+    syncedThrough: null,
+  };
+  await writeThreadState(places(chat), { ...state, sessions: [session] });
+  await restart();
+
+  await threads.timeline(nestId, chat.transcript.head.id, { limit: 50 });
+  expect(agentStarts).toBe(0);
+  while (agentStarts === 0) await Bun.sleep(5);
+});
+
+test("only the first window loads when an earlier turn is damaged", async () => {
+  const chat = longChat({ turns: 200, image: "/photo.png" });
+  await save(chat);
+  await restart();
+  const text = await readFile(fileOf(chat), "utf8");
+  await writeFile(fileOf(chat), text.replace("<!-- nido:end ", "<!-- nido:unknown "));
+  const { id } = chat.transcript.head;
+
+  expect((await threads.timeline(nestId, id, { limit: 50 })).items).toHaveLength(50);
+  await expect(threads.timeline(nestId, id, { limit: 50 })).rejects.toThrow("is unknown");
+  await expect(threads.search(nestId, id, { q: "photo", after: 0 })).rejects.toThrow("is unknown");
+});
+
+test("the first window marks a turn with no end marker as interrupted", async () => {
+  const chat = longChat({ turns: 200, image: "/photo.png" });
+  await save(chat);
+  await restart();
+  const text = await readFile(fileOf(chat), "utf8");
+  await writeFile(fileOf(chat), text.slice(0, text.lastIndexOf("<!-- nido:end ")));
+  const { id } = chat.transcript.head;
+
+  const { turns } = await threads.timeline(nestId, id, { limit: 50 });
+  expect(turns.at(-1)).toMatchObject({ status: "interrupted", endedAt: expect.any(String) });
+  expect(readTranscript(await readFile(fileOf(chat), "utf8")).turns).toHaveLength(200);
+});

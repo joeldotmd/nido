@@ -7,7 +7,11 @@ import { timelineWindow, windowTurns } from "../server/threads/timeline-window";
 import { readThreadState } from "../server/thread-state/state";
 import { readSteps, saveStep, StepsFile } from "../server/thread-state/steps";
 import { transcriptPath } from "../server/transcript/place";
-import { readTranscript } from "../server/transcript/read";
+import {
+  readTranscript,
+  readTranscriptEnd,
+  readTranscriptInPieces,
+} from "../server/transcript/read";
 import { longChat, writeLongChat } from "./long-chat";
 
 const image = "/v1/nests/nest-1/raw?path=photo.png";
@@ -25,6 +29,18 @@ test("the chat written into a Nest reads back whole, every step with its details
     const transcript = readTranscript(text);
     const steps = await readSteps(places);
     expect(transcript).toEqual(chat.transcript);
+    expect(await readTranscriptInPieces(text)).toEqual(chat.transcript);
+    const windowsLineEnds = text.replaceAll("\n", "\r\n");
+    expect(readTranscript(windowsLineEnds)).toEqual(chat.transcript);
+    for (const each of [text, windowsLineEnds]) {
+      const end = readTranscriptEnd(each, 50);
+      expect(end.head).toEqual(chat.transcript.head);
+      expect(end.turns).toEqual(chat.transcript.turns.slice(-end.turns.length));
+      expect(end.turns.length).toBeLessThan(200);
+      const rows = end.turns.slice(1).flatMap((turn) => turn.rows);
+      expect(rows.length).toBeGreaterThanOrEqual(50);
+    }
+    expect(readTranscriptEnd(text, 1e6)).toEqual(chat.transcript);
     expect(steps).toEqual(chat.steps);
     expect((await readThreadState(places))?.next.agent).toBe("fake");
 
