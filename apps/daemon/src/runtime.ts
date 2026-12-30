@@ -8,6 +8,7 @@ import {
   fileErrorCode,
   loadRegisteredNests,
   noDaemonStateFolderMessage,
+  deleteExpiredBlockMoveTexts,
   purgeExpiredTrash,
   readSettings,
   refreshNestCatalog,
@@ -255,6 +256,24 @@ export async function monitorHome(options: MonitorOptions): Promise<MonitorEnd> 
         ),
       ),
     );
+  };
+
+  /** Deletes the text kept to undo moves of blocks once it's too old, whatever the time in trash. */
+  const purgeUndoTexts = async () => {
+    if (stopping) return;
+    const nests = await loadRegisteredNests(options.homePath);
+    await Promise.all(
+      nests.map((nest) =>
+        enqueue(nest, () => deleteExpiredBlockMoveTexts(nest.rootPath, now())).catch(
+          () => undefined,
+        ),
+      ),
+    );
+  };
+
+  const purge = () => {
+    void purgeTrash().catch(() => undefined);
+    void purgeUndoTexts().catch(() => undefined);
   };
 
   const schedule = (nest: RegisteredNest) => {
@@ -547,15 +566,12 @@ export async function monitorHome(options: MonitorOptions): Promise<MonitorEnd> 
     await registryStamps.seed(nidoPath);
     await refreshRegistry("startup");
     if (!stopping) {
-      void purgeTrash().catch(() => undefined);
+      purge();
       options.onReady?.();
       interval = setInterval(() => {
         void refreshRegistry("periodic").catch(() => writeHealth());
       }, integrityIntervalMs);
-      purgeInterval = setInterval(
-        () => void purgeTrash().catch(() => undefined),
-        trashPurgeIntervalMs,
-      );
+      purgeInterval = setInterval(purge, trashPurgeIntervalMs);
     }
     await stopped;
   } finally {

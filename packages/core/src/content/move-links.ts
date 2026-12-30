@@ -150,6 +150,7 @@ export function catalogMarkdownFiles(entries: { kind: string; path: string }[]):
 export function linksIn(
   text: string,
   parser: MarkdownSourceParser = mdastParser,
+  read = parsedLinks,
 ): ParsedLink[] | null {
   const bodyStart = frontmatterBounds(text)?.bodyStart ?? 0;
   let blocks: ReturnType<MarkdownSourceParser["parse"]>;
@@ -158,7 +159,7 @@ export function linksIn(
   } catch {
     return null;
   }
-  return parsedLinks(blocks, text);
+  return read(blocks, text);
 }
 
 /**
