@@ -13,6 +13,7 @@ import { isPathInside } from "./transfer-path.js";
 
 const SEARCH_DEPTH = 3;
 const GIT_CONCURRENCY = 8;
+const GIT_TIMEOUT_MS = 10_000;
 
 export type RepositoryWithWorktrees = {
   /** Null for bare repositories, which can have linked worktrees but no main worktree. */
@@ -33,13 +34,14 @@ async function repositoriesIn(folder: string, depth = SEARCH_DEPTH): Promise<str
   return found;
 }
 
-/** The repository's own folder comes first. Empty when Git is missing or refuses the repository. */
-async function gitWorktreePaths(repository: string): Promise<string[]> {
+/** Git lists the repository first. If Git fails or times out, return an empty list. */
+async function gitWorktreePaths(repository: string, timeout: number): Promise<string[]> {
   const { args, env } = isolatedGitCommand(repository, ["worktree", "list", "--porcelain"]);
   // If `.git` is broken, keep Git from listing a parent repository's worktrees.
   const options = { env: { ...env, GIT_CEILING_DIRECTORIES: dirname(repository) } };
   const { stdout } = await promisify(execFile)("git", args, {
     ...options,
+    timeout,
     windowsHide: true,
     maxBuffer: Infinity,
   }).catch(() => ({ stdout: "" }));
@@ -55,6 +57,7 @@ async function gitWorktreePaths(repository: string): Promise<string[]> {
 export async function findRepositories(
   folder: string | null,
   startFolder: string,
+  gitTimeoutMs = GIT_TIMEOUT_MS,
 ): Promise<RepositoryWithWorktrees[]> {
   const found = folder === null ? [] : await repositoriesIn(folder);
   const started = await nearestGitMarker(await canonicalGitPath(startFolder));
@@ -71,7 +74,9 @@ export async function findRepositories(
   const groups = await Promise.all(
     [...shownPaths.keys()].map((real) =>
       run(async () => {
-        const listed = await Promise.all((await gitWorktreePaths(real)).map(canonicalGitPath));
+        const listed = await Promise.all(
+          (await gitWorktreePaths(real, gitTimeoutMs)).map(canonicalGitPath),
+        );
         const [first, ...linked] = listed;
         // Git can list a different path first for submodules and separate Git directories.
         const main = first !== undefined && linked.includes(real) ? first : real;

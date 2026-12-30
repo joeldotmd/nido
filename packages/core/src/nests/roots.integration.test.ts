@@ -1,7 +1,10 @@
 import { afterEach, beforeEach, expect, test } from "bun:test";
-import { mkdir, mkdtemp, realpath, rm, symlink, writeFile } from "node:fs/promises";
+import { execFile } from "node:child_process";
+import { cp, mkdir, mkdtemp, realpath, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { basename, join, relative, sep } from "node:path";
+import { promisify } from "node:util";
+import { findRepositories } from "../content/git-worktrees.js";
 import { rootsAction, runAction } from "../action-runs/index.js";
 import { writeGitRepository } from "../testing/git-repository.js";
 import { buildSampleHome } from "../testing/sample-home.js";
@@ -24,9 +27,20 @@ async function repository(...path: string[]): Promise<string> {
   return folder;
 }
 
+async function bareRepository(bare: string): Promise<string> {
+  await mkdir(join(bare, "objects"), { recursive: true });
+  await mkdir(join(bare, "refs"));
+  await writeFile(join(bare, "HEAD"), "ref: refs/heads/main\n");
+  await writeFile(join(bare, "config"), "[core]\n\tbare = true\n");
+  return bare;
+}
+
 /** Writes the records for `git worktree add` without a commit or a Git process. */
-async function addWorktree(gitFolder: string, folder: string): Promise<string> {
-  const record = join(gitFolder, "worktrees", basename(folder));
+async function addWorktree(
+  gitFolder: string,
+  folder: string,
+  record = join(gitFolder, "worktrees", basename(folder)),
+): Promise<string> {
   await mkdir(record, { recursive: true });
   await mkdir(folder, { recursive: true });
   await writeFile(join(record, "HEAD"), "ref: refs/heads/other\n");
@@ -109,16 +123,55 @@ test("ignores parent worktrees for a broken `.git` and lists only worktrees for 
   const outer = await repository(homePath, "repos");
   await addWorktree(join(outer, ".git"), join(dir, "outer-fix"));
   await mkdir(join(outer, "broken/.git"), { recursive: true });
-  const bare = join(outer, "site/.bare");
-  await mkdir(join(bare, "objects"), { recursive: true });
-  await mkdir(join(bare, "refs"));
-  await writeFile(join(bare, "HEAD"), "ref: refs/heads/main\n");
-  await writeFile(join(bare, "config"), "[core]\n\tbare = true\n");
+  const bare = await bareRepository(join(outer, "site/.bare"));
   await addWorktree(bare, join(outer, "site/next"));
   expect(await shown(homePath, dir)).toEqual([
     "nest personal nido/nests/personal",
     "repository broken nido/repos/broken",
     "worktree next nido/repos/site/next",
+  ]);
+});
+
+test("lists each worktree once even if repositories share it or it's a Nest", async () => {
+  const site = join(homePath, "repos/site");
+  const bare = await bareRepository(join(site, ".bare"));
+  await writeFile(join(site, ".git"), "gitdir: ./.bare\n");
+  const next = await addWorktree(bare, join(site, "next"));
+  const shop = await repository(homePath, "repos/shop");
+  await addWorktree(join(shop, ".git"), join(shop, "fix"));
+  await addWorktree(join(shop, ".git"), join(homePath, "nests/personal"));
+  await cp(shop, join(homePath, "repos/shop-copy"), { recursive: true });
+  expect(await shown(homePath, next)).toEqual([
+    "nest personal nido/nests/personal",
+    "repository shop nido/repos/shop",
+    "worktree shop/fix nido/repos/shop/fix",
+    "repository shop-copy nido/repos/shop-copy",
+    "repository site nido/repos/site",
+    "worktree site/next nido/repos/site/next",
+  ]);
+});
+
+test("keeps the nested worktree's short name when names match", async () => {
+  const site = await repository(homePath, "repos/site");
+  const shop = await repository(homePath, "repos/shop");
+  await addWorktree(join(site, ".git"), join(site, "fix"));
+  await addWorktree(join(shop, ".git"), join(dir, "wt/shop/fix"));
+  const record = join(site, ".git/worktrees/fix-2");
+  await addWorktree(join(site, ".git"), join(dir, "wt/site/fix"), record);
+  const names = (await listRoots(homePath, dir)).map(({ name }) => name);
+  expect(names.sort()).toEqual(["personal", "shop", "shop/fix", "site", "site/fix", "wt/site/fix"]);
+});
+
+// Git blocks on HEAD because no one writes to the pipe. Windows lacks mkfifo.
+test.skipIf(process.platform === "win32")("keeps the repository when Git times out", async () => {
+  const stuck = await repository(dir, "repos/stuck");
+  const shop = await repository(dir, "repos/shop");
+  const fix = await addWorktree(join(shop, ".git"), join(shop, "fix"));
+  await rm(join(stuck, ".git/HEAD"));
+  await promisify(execFile)("mkfifo", [join(stuck, ".git/HEAD")]);
+  expect(await findRepositories(join(dir, "repos"), dir, 1_000)).toEqual([
+    { path: shop, worktrees: [fix] },
+    { path: stuck, worktrees: [] },
   ]);
 });
 
