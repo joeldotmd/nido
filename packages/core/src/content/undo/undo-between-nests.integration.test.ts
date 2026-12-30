@@ -239,6 +239,28 @@ describe("undoing a move between Nests", () => {
     },
   );
 
+  test("names the Nests as the move recorded them, from either Nest, after a rename", async () => {
+    const id = await moveToWork();
+    for (const nest of [personal, work]) {
+      const metadata = await text(nest, ".nido/nest.json");
+      const renamed = metadata.replace(/"displayName":"(\w+)"/, '"displayName":"New $1"');
+      await write(nest, ".nido/nest.json", renamed);
+    }
+    await write(personal, "plans/Roadmap", "taken\n");
+    for (const nest of [personal, work]) {
+      expect((await refusal(undo(nest, id))).message).toBe(
+        "Unable to undo: `plans/Roadmap` already exists in `Personal`.",
+      );
+    }
+    await rm(join(personal, "plans/Roadmap"));
+
+    const undone = await undo(work, id);
+    expect(undone.steps).toMatchObject([{ fromNestName: "Work", toNestName: "Personal" }]);
+    // The undo's move started after the rename.
+    const redone = await undo(personal, undone.id);
+    expect(redone.steps).toMatchObject([{ fromNestName: "New Personal", toNestName: "New Work" }]);
+  });
+
   test.each(["Personal", "Work"])("refuses from %s, changing nothing", async (from) => {
     const id = await moveToWork();
     await write(personal, "plans/Roadmap", "taken\n");
@@ -359,6 +381,8 @@ describe("recovering an undo between Nests", () => {
       const recovered = await recover(nestOf(from), id);
 
       expect(recovered?.steps.map((step) => step.action)).toEqual(["move", "restore"]);
+      const names = { fromNestName: "Work", toNestName: "Personal" };
+      expect(recovered?.steps[0]).toMatchObject(names);
       // Recovery finishes a move that got past its copy, and runs one that rolled back again.
       const byBrowser = { authority: "local-api", sender };
       const byRecovery = { authority: "local-cli", sender: null };

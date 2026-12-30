@@ -1,11 +1,11 @@
 import { readdir, realpath, rm } from "node:fs/promises";
-import { basename, join, posix } from "node:path";
+import { join, posix } from "node:path";
 import { writeTextAtomic } from "../../filesystem/atomic-write.js";
 import { fileErrorCode } from "../../filesystem/file-errors.js";
 import { nodeFileSystem } from "../../filesystem/filesystem.js";
 import { takeProcessLock } from "../../filesystem/process-lock.js";
 import { readRegularFile } from "../../filesystem/regular-file.js";
-import { findNestRootById, readNestIdAndName } from "../../nests/nest-details.js";
+import { findNestRootById } from "../../nests/nest-details.js";
 import { createId, isValidUuidv7 } from "../../utils/id.js";
 import { ensureManagedDirectory } from "../catalog-state.js";
 import { claimChange, isChangeRunning, releaseChange } from "../change-runner.js";
@@ -226,7 +226,10 @@ export async function undoChange(
       actions: await planChange(toUndo.change, heldIn),
       done: [],
       pendingTransferId: null,
-      otherNest: nests && { id: nests.other.id, name: nests.other.name },
+      nests: nests && {
+        here: { id: nests.here.id, name: nests.here.name },
+        other: { id: nests.other.id, name: nests.other.name },
+      },
       runner: null,
     };
     try {
@@ -303,35 +306,25 @@ async function journalNests(
   journal: UndoJournal,
   homePath: string | null | undefined,
 ): Promise<UndoNests | null> {
-  const { otherNest } = journal;
-  if (!otherNest) return null;
+  if (!journal.nests) return null;
+  const { here, other } = journal.nests;
   const left = journal.actions.slice(journal.done.length);
   const move = left.find((action) => action.action === "move");
-  const rootPath = homePath ? await findNestRootById(homePath, otherNest.id) : null;
+  const rootPath = homePath ? await findNestRootById(homePath, other.id) : null;
   if (!rootPath) {
     if (move) {
-      const text =
-        move.toNestId === otherNest.id ? undoText.missingNestTo : undoText.missingNestFrom;
-      throw new UndoError("other-nest", text(move.from, otherNest.name));
+      const text = move.toNestId === other.id ? undoText.missingNestTo : undoText.missingNestFrom;
+      throw new UndoError("other-nest", text(move.from, other.name));
     }
     const restore = left.find(
-      (action) => action.action === "restore" && action.nestId === otherNest.id,
+      (action) => action.action === "restore" && action.nestId === other.id,
     );
     if (restore?.action === "restore") {
       throw new UndoError("not-in-trash", undoText.notInTrash(restore.path));
     }
     return null;
   }
-  const ids = journal.actions.flatMap((action) =>
-    action.action === "move" ? [action.fromNestId, action.toNestId] : [],
-  );
-  const ownId = ids.find((id) => id !== undefined && id !== otherNest.id);
-  if (!ownId) return null;
-  const own = await readNestIdAndName(nestRoot);
-  return {
-    here: { id: ownId, name: own?.name ?? basename(nestRoot), rootPath: nestRoot },
-    other: { ...otherNest, rootPath },
-  };
+  return { here: { ...here, rootPath: nestRoot }, other: { ...other, rootPath } };
 }
 
 /**

@@ -540,7 +540,7 @@ describe("undoChange", () => {
       ],
       done: [{ action: "move", id: back.id, from: "archive/notes.md", to: "inbox/notes.md" }],
       pendingTransferId: null,
-      otherNest: null,
+      nests: null,
       runner: null,
     };
     await mkdir(join(nest, UNDO_TRANSACTIONS_RELATIVE_DIR), { recursive: true });
@@ -623,7 +623,7 @@ describe("undoChange", () => {
       actions: [{ action: "move", from: "archive/plan.md", to: "inbox/plan.md" }],
       done: [],
       pendingTransferId: plan.id,
-      otherNest: null,
+      nests: null,
       runner: null,
     };
     await mkdir(join(nest, UNDO_TRANSACTIONS_RELATIVE_DIR), { recursive: true });

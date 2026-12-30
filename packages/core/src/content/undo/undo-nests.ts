@@ -34,7 +34,7 @@ export function movedBetween(
   };
 }
 
-type OtherNest = { id: string; name: string; missing: string };
+type OtherNest = { id: string; name: string; moveId: string; missing: string };
 
 /**
  * Read the other Nest's ID and name from the local record. For a redo, follow the undo's move
@@ -43,20 +43,22 @@ type OtherNest = { id: string; name: string; missing: string };
  */
 async function otherNestOf(nestRoot: string, change: Change | MovedOut): Promise<OtherNest | null> {
   if (change.kind === "moved-out") {
-    const { target, outcome } = change.record;
+    const { id: moveId, target, outcome } = change.record;
     if (outcome === "rolled-back") {
       throw new UndoError("unfinished", undoText.rolledBack(target.path));
     }
     const { nestId: id, nestName: name } = target;
-    return id && name ? { id, name, missing: undoText.missingNestFrom(target.path, name) } : null;
+    if (!id || !name) return null;
+    return { id, name, moveId, missing: undoText.missingNestFrom(target.path, name) };
   }
   if (change.kind === "transfer") {
-    const { operation, source, outcome, targetPath } = change.record;
+    const { id: moveId, operation, source, outcome, targetPath } = change.record;
     // Report an unfinished move even if the other Nest is missing.
     if (operation !== "move" || outcome !== "complete") return null;
     if (source.scope !== "nest" || source.relation !== "other") return null;
     const { nestId: id, nestName: name } = source;
-    return id && name ? { id, name, missing: undoText.missingNestTo(targetPath, name) } : null;
+    if (!id || !name) return null;
+    return { id, name, moveId, missing: undoText.missingNestTo(targetPath, name) };
   }
   if (change.kind !== "undo") return null;
   const step = change.record.steps.find((ran) => ran.action === "move" && ran.toNestId);
@@ -64,6 +66,20 @@ async function otherNestOf(nestRoot: string, change: Change | MovedOut): Promise
   const move = await findChange(nestRoot, step.id);
   if (!move) throw new UndoError("changed", undoText.changed(step.to));
   return otherNestOf(nestRoot, move);
+}
+
+/**
+ * This Nest's name when the move started, from the other Nest's record of it. Both Nests then
+ * print the same names, even if this one was renamed since.
+ */
+async function ownNameInMove(
+  otherRoot: string,
+  moveId: string,
+  own: { id: string; name: string },
+): Promise<string> {
+  const there = await findChange(otherRoot, moveId).catch(() => null);
+  const us = there && (await otherNestOf(otherRoot, there).catch(() => null));
+  return us?.id === own.id ? us.name : own.name;
 }
 
 /**
@@ -78,11 +94,15 @@ export async function findUndoNests(
   const found = await otherNestOf(nestRoot, change);
   const own = found && (await readNestIdAndName(nestRoot));
   if (!found || !own) return null;
-  const { id, name, missing } = found;
+  const { id, name, moveId, missing } = found;
   const rootPath = homePath && id !== own.id ? await findNestRootById(homePath, id) : null;
   if (!rootPath) throw new UndoError("other-nest", missing);
   return {
-    here: { id: own.id, name: own.name, rootPath: nestRoot },
+    here: {
+      id: own.id,
+      name: await ownNameInMove(rootPath, moveId, own),
+      rootPath: nestRoot,
+    },
     other: { id, name, rootPath },
   };
 }
