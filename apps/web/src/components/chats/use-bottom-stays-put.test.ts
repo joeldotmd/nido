@@ -21,25 +21,39 @@ class StandInResizeObserver {
 }
 
 /** A conversation 1000px long in a scroller `height` high. */
-function showConversation(height: number, initiallyReady = true) {
+function showConversation(height: number, initiallyReady = true, initialSpace = 0) {
   const scroller = document.createElement("div");
   let clientHeight = height;
   Object.defineProperty(scroller, "clientHeight", { get: () => clientHeight });
+  const space = document.createElement("div");
+  space.dataset.footerSpace = "";
+  let spaceHeight = initialSpace;
+  Object.defineProperty(space, "offsetHeight", { get: () => spaceHeight });
+  scroller.append(space);
   document.body.append(scroller);
   const scrollRef = { current: scroller };
   const hook = renderHook(({ ready }) => useBottomStaysPut(scrollRef, ready), {
     initialProps: { ready: initiallyReady },
   });
+  const notify = (target: Element) => {
+    for (const { callback, targets } of observers)
+      if (targets.includes(target)) callback([], new StandInResizeObserver(() => {}));
+  };
   const resize = (next: number) => {
     clientHeight = next;
-    for (const { callback, targets } of observers)
-      if (targets.includes(scroller)) callback([], new StandInResizeObserver(() => {}));
+    notify(scroller);
+  };
+  const resizeSpace = (next: number) => {
+    spaceHeight = next;
+    notify(space);
+    // jsdom doesn't scroll, so report the new position as a browser would.
+    scroller.dispatchEvent(new Event("scroll"));
   };
   const scrollTo = (top: number) => {
     scroller.scrollTop = top;
     scroller.dispatchEvent(new Event("scroll"));
   };
-  return { scroller, resize, scrollTo, ...hook };
+  return { scroller, resize, resizeSpace, scrollTo, ...hook };
 }
 
 beforeEach(() => {
@@ -59,6 +73,15 @@ describe("useBottomStaysPut", () => {
     scrollTo(400);
     resize(300);
     expect(scroller.scrollTop).toBe(700);
+  });
+
+  it("keeps the same line above the message box as it grows and shrinks", () => {
+    const { scroller, resizeSpace, scrollTo } = showConversation(600, true, 60);
+    scrollTo(400);
+    resizeSpace(160);
+    expect(scroller.scrollTop).toBe(500);
+    resizeSpace(60);
+    expect(scroller.scrollTop).toBe(400);
   });
 
   it("keeps the same message at the bottom when the conversation gets taller again", () => {

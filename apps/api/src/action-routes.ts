@@ -114,6 +114,8 @@ export const ROUTE_ACTIONS: Readonly<Record<string, RouteAction | readonly Route
   "GET /v1/chats/agents/:agentId/options": "agent options",
   "POST /v1/chats/agents/:agentId/install": "agent install",
   "DELETE /v1/chats/agents/:agentId/install": "agent install cancel",
+  "GET /v1/chats/favorites": "favorite list",
+  "PUT /v1/chats/favorites": "favorite change",
   "GET /v1/chats/speech": "speech list",
   "POST /v1/chats/speech/models/:modelId/install": "speech install",
   "DELETE /v1/chats/speech/models/:modelId/install": "speech install cancel",

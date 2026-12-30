@@ -1,5 +1,5 @@
 import { Button, UiIcon } from "@nido/ui";
-import { useEffect, useId, useRef, useState, type CSSProperties } from "react";
+import { useEffect, useId, useLayoutEffect, useRef, useState, type CSSProperties } from "react";
 import { joinWords, type DictationProblem, type DictationState } from "../client";
 import type { DictationInstall } from "./DictationInstall";
 
@@ -178,39 +178,63 @@ function ComingWords() {
 }
 
 /**
- * Heights in pixels at full volume. With reduced motion the bars stay at these heights.
- * Otherwise they shrink to quietBar in silence.
+ * Full-volume heights in pixels repeat from the middle bar outward. With reduced motion,
+ * the bars stay at these heights. Otherwise, they shrink to quietBar in silence.
  */
-const bars = [7, 14, 22, 12, 24, 15, 20, 11, 6];
+const bars = [24, 15, 20, 11, 6, 7, 14, 22, 12];
 const quietBar = 3;
-/** Each bar follows its neighbor this many frames later, from the center out. */
-const framesPerBar = 3;
+const barWidth = 3;
+const barGap = 4;
 
+const fullHeight = (fromMiddle: number) =>
+  bars[((fromMiddle % bars.length) + bars.length) % bars.length] ?? quietBar;
+
+/** Use an odd count so sound spreads both ways from a single middle bar. */
+function barsIn(width: number): number {
+  const fit = Math.floor((width + barGap) / (barWidth + barGap));
+  return Math.max(1, fit % 2 === 0 ? fit - 1 : fit);
+}
+
+/**
+ * Fill the row with as many bars as fit. From the center out, each bar follows
+ * its neighbor one frame later.
+ */
 function SoundWave({ level }: { level(): number }) {
   const ref = useRef<HTMLSpanElement>(null);
+  const [count, setCount] = useState(bars.length);
+  useLayoutEffect(() => {
+    const wave = ref.current;
+    if (!wave || typeof ResizeObserver === "undefined") return;
+    const measure = () => setCount(barsIn(wave.clientWidth));
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(wave);
+    return () => observer.disconnect();
+  }, []);
   useEffect(() => {
     const wave = ref.current;
     if (!wave) return;
     const still = window.matchMedia("(prefers-reduced-motion: reduce)");
-    const middle = (bars.length - 1) / 2;
+    const middle = (count - 1) / 2;
     let recent: number[] = [];
     let frame = 0;
-    const draw = () => {
-      const last = recent[0] ?? 0;
-      recent = [last + (level() - last) * 0.35, ...recent].slice(0, framesPerBar * middle + 1);
+    const setHeights = (heard: (fromMiddle: number) => number) => {
       for (const [at, bar] of [...wave.children].entries()) {
         if (!(bar instanceof HTMLElement)) continue;
-        const heard = recent[Math.abs(at - middle) * framesPerBar] ?? 0;
-        bar.style.height = `${quietBar + ((bars[at] ?? 0) - quietBar) * heard}px`;
+        const full = fullHeight(at - middle);
+        bar.style.height = `${quietBar + (full - quietBar) * heard(Math.abs(at - middle))}px`;
       }
+    };
+    const draw = () => {
+      const last = recent[0] ?? 0;
+      recent = [last + (level() - last) * 0.35, ...recent].slice(0, middle + 1);
+      setHeights((fromMiddle) => recent[fromMiddle] ?? 0);
       frame = requestAnimationFrame(draw);
     };
     const run = () => {
       cancelAnimationFrame(frame);
-      if (!still.matches) return draw();
-      for (const [at, bar] of [...wave.children].entries()) {
-        if (bar instanceof HTMLElement) bar.style.height = `${bars[at] ?? 0}px`;
-      }
+      if (still.matches) setHeights(() => 1);
+      else draw();
     };
     run();
     still.addEventListener("change", run);
@@ -218,11 +242,22 @@ function SoundWave({ level }: { level(): number }) {
       cancelAnimationFrame(frame);
       still.removeEventListener("change", run);
     };
-  }, [level]);
+  }, [level, count]);
   return (
-    <span ref={ref} aria-hidden="true" className="flex items-center gap-1">
-      {bars.map((height, at) => (
-        <span key={at} className="bg-primary rounded-round w-[3px]" style={{ height }} />
+    <span
+      ref={ref}
+      data-slot="sound-bars"
+      aria-hidden="true"
+      // Bar heights change every frame. Keep layout changes inside this span.
+      className="flex h-6 w-full items-center justify-center [contain:strict]"
+      style={{ gap: barGap }}
+    >
+      {Array.from({ length: count }, (_, at) => (
+        <span
+          key={at}
+          className="bg-primary rounded-round shrink-0"
+          style={{ width: barWidth, height: quietBar }}
+        />
       ))}
     </span>
   );

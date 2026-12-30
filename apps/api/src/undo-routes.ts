@@ -1,20 +1,24 @@
 import {
   createId,
+  isValidUuidv7,
   readPathsUndoChanges,
-  readUndoResult,
+  readUndoEnd,
+  readUndoPlaces,
   undoChange,
   UndoError,
+  type ApiErrorBody,
   type RegisteredNest,
   type UndoAction,
   type UndoAnswer,
   type UndoBody,
+  type UndoPlaces,
   type UndoStarted,
   type UndoStep,
 } from "@nido/core";
 import type { FastifyInstance } from "fastify";
 import { askedBy } from "./change-sender.js";
 import type { KeptIdMaps } from "./kept-id-maps.js";
-import { createKeptUndos } from "./kept-undos.js";
+import { createKeptUndos, type KeptUndo } from "./kept-undos.js";
 import { sendError, thrownAnswer } from "./move-routes.js";
 import type { NestQueue } from "./nest-queue.js";
 import { MOVE_COUNT_HEADER, type PathChange, type PathLog } from "./path-log.js";
@@ -31,12 +35,15 @@ type UndoRoutesOptions = {
 
 type UndoParams = NestParams & { id: string };
 
-/** `{ changeId }` and nothing else, closed as the trash routes' bodies are. */
+/** Accept only `changeId` and an optional `id` for the undo itself. */
 const undoBodySchema = {
   type: "object",
   additionalProperties: { not: {} },
   required: ["changeId"],
-  properties: { changeId: { type: "string", minLength: 1 } },
+  properties: {
+    changeId: { type: "string", minLength: 1 },
+    id: { type: "string", minLength: 1 },
+  },
 } as const;
 
 const undoParamsSchema = {
@@ -44,6 +51,19 @@ const undoParamsSchema = {
   additionalProperties: false,
   required: ["nestId", "id"],
   properties: { ...nestParamsSchema.properties, id: { type: "string", minLength: 1 } },
+} as const;
+
+/**
+ * If the first response was lost, `waitedMs` tells the API how long ago the client sent the
+ * request. If the API can’t find the result, it uses `changeId` to look up the item from the
+ * original change.
+ */
+const undoQuerySchema = {
+  type: "object",
+  properties: {
+    waitedMs: { type: "integer", minimum: 0 },
+    changeId: { type: "string", minLength: 1 },
+  },
 } as const;
 
 /**
@@ -67,11 +87,45 @@ function failedStepChanges(action: UndoAction, error: unknown): PathChange[] {
   return ended === "stopped" ? [{ kind: "unsure", paths: [action.from, action.to] }] : [];
 }
 
-function failedAnswer(nest: RegisteredNest, id: string, error: unknown): UndoAnswer {
-  const answer = { id, state: "failed" as const, error: thrownAnswer(nest, error) };
-  return error instanceof UndoError && error.partial
-    ? { ...answer, steps: error.partial.steps }
-    : answer;
+/** Omit `places` if the lookup fails. A successful lookup can still return `item: null`. */
+async function placesOf(
+  nest: RegisteredNest,
+  id: string,
+  changeId: string,
+): Promise<{ places?: UndoPlaces }> {
+  const places = await readUndoPlaces(nest.rootPath, id, changeId).catch(() => null);
+  return places ? { places } : {};
+}
+
+function failedAnswer(
+  nest: RegisteredNest,
+  id: string,
+  error: unknown,
+  places: { places?: UndoPlaces },
+): UndoAnswer {
+  const failed = thrownAnswer(nest, error);
+  if (!(error instanceof UndoError)) return { id, state: "failed", error: failed };
+  return {
+    id,
+    state: "failed",
+    error: { ...failed, ...(error.reason && { cause: error.reason }) },
+    ...places,
+    ...(error.partial && { steps: error.partial.steps }),
+  };
+}
+
+/**
+ * Report a saved result as complete and a journal without a result as incomplete. Keep the steps
+ * that finished.
+ */
+async function endAnswer(
+  nest: RegisteredNest,
+  end: NonNullable<Awaited<ReturnType<typeof readUndoEnd>>>,
+): Promise<UndoAnswer> {
+  if ("complete" in end) return { state: "complete", ...end.complete };
+  const { id, undid, steps } = end.stopped;
+  const places = await placesOf(nest, id, undid);
+  return { id, state: "failed", error: { code: "incomplete" }, ...places, steps };
 }
 
 /**
@@ -90,14 +144,34 @@ export async function registerUndoRoutes(
     { schema: { params: nestParamsSchema, body: undoBodySchema } },
     async (request, reply) =>
       withRegisteredNest(homePath, request.params.nestId, reply, async (nest) => {
-        const { changeId } = request.body;
+        const { changeId, id = createId() } = request.body;
+        if (!isValidUuidv7(id)) return sendError(reply, 400, "invalid-request");
+        // The API already told the client this request never arrived. Don’t let it run now.
+        if (undos.isTurnedAway(id)) return sendError(reply, 409, "undo-not-received");
+        const started: UndoStarted = { id };
+        if (undos.arrived(id)) return reply.code(202).send(started);
+        const kept = undos.start(nest.id, id);
+        // A retry after a restart can refer to an undo that already ran. Look for its result before
+        // starting another one.
+        if (request.body.id !== undefined) {
+          const before = await readUndoEnd(nest.rootPath, id).catch(() => null);
+          if (before) {
+            undos.end(kept, await endAnswer(nest, before));
+            return reply.code(202).send(started);
+          }
+          // Redo uses the undo ID to find the change to reverse. Sharing an ID would make that
+          // lookup ambiguous.
+          if (await readPathsUndoChanges(nest.rootPath, id).catch(() => null)) {
+            undos.end(kept, { id, state: "failed", error: { code: "invalid-request" } });
+            return sendError(reply, 400, "invalid-request");
+          }
+        }
         // A running change may have no record yet. Pass `undefined` to wait for all uploads when
         // the paths are unknown. An empty list would skip that wait.
         // A folder can reappear before the undo finishes. Make uploads into that folder wait too,
         // since a new file could interrupt the undo.
         const affected = await readPathsUndoChanges(nest.rootPath, changeId).catch(() => null);
-        const id = createId();
-        const kept = undos.start(nest.id, id);
+        let places: { places?: UndoPlaces } = {};
         void moves
           .run(
             nest.id,
@@ -119,6 +193,12 @@ export async function registerUndoRoutes(
                   kept.moveId = null;
                   return step;
                 },
+              }).catch(async (error: unknown) => {
+                // Read the location before the next queued change can move the item again.
+                if (error instanceof UndoError && error.code === "incomplete") {
+                  places = await placesOf(nest, id, changeId);
+                }
+                throw error;
               });
               // Capture the move count before the next queued change can advance it.
               return { result, label: counts.label(nest.id) };
@@ -127,35 +207,46 @@ export async function registerUndoRoutes(
           )
           .then(
             ({ result, label }) => undos.end(kept, { state: "complete", ...result }, label),
-            (error: unknown) => undos.end(kept, failedAnswer(nest, id, error)),
+            (error: unknown) => undos.end(kept, failedAnswer(nest, id, error, places)),
           );
-        const started: UndoStarted = { id };
         return reply.code(202).send(started);
       }),
   );
 
-  app.get<{ Params: UndoParams }>(
+  app.get<{ Params: UndoParams; Querystring: { waitedMs?: number; changeId?: string } }>(
     "/v1/nests/:nestId/undos/:id",
-    { schema: { params: undoParamsSchema } },
+    { schema: { params: undoParamsSchema, querystring: undoQuerySchema } },
     async (request, reply) =>
       withRegisteredNest(homePath, request.params.nestId, reply, async (nest) => {
         const { id } = request.params;
-        const kept = undos.get(nest.id, id);
-        if (!kept) {
-          // A completed undo can outlive its cache entry. Read its record from disk.
-          const result = await readUndoResult(nest.rootPath, id);
-          if (!result) return sendError(reply, 404, "undo-not-found");
-          const recorded: UndoAnswer = { state: "complete", ...result };
-          return recorded;
-        }
-        // Return the move count saved at completion. Later changes may have advanced the count.
-        if (kept.ended?.label !== undefined) reply.header(MOVE_COUNT_HEADER, kept.ended.label);
-        const answer: UndoAnswer = kept.ended?.answer ?? {
-          id,
-          state: "running",
-          moveId: kept.moveId,
+        const answerOf = (kept: KeptUndo): UndoAnswer => {
+          // Return the move count saved at completion. Later changes may have advanced the count.
+          if (kept.ended?.label !== undefined) reply.header(MOVE_COUNT_HEADER, kept.ended.label);
+          return kept.ended?.answer ?? { id, state: "running", moveId: kept.moveId };
         };
-        return answer;
+        const kept = undos.get(nest.id, id);
+        if (kept) return answerOf(kept);
+        // Check disk in case the result expired from the cache or the API stopped partway through
+        // the undo.
+        const end = await readUndoEnd(nest.rootPath, id);
+        if (end) return endAnswer(nest, end);
+        // Check again before rejecting a late request. It may have arrived while we were reading
+        // from disk.
+        const late = undos.get(nest.id, id);
+        if (late) return answerOf(late);
+        const { waitedMs, changeId } = request.query;
+        const never = waitedMs !== undefined && undos.turnAway(id, waitedMs);
+        if (never) return sendError(reply, 404, "undo-not-received");
+        if (changeId === undefined || undos.arrived(id)) {
+          return sendError(reply, 404, "undo-not-found");
+        }
+        // Reject late requests with this ID before looking up the item, so the request can’t move
+        // it after we report its location.
+        undos.close(id);
+        const body: ApiErrorBody = {
+          error: { code: "undo-not-found", ...(await placesOf(nest, id, changeId)) },
+        };
+        return reply.code(404).send(body);
       }),
   );
 }

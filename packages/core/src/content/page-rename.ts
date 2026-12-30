@@ -7,7 +7,12 @@ import { nodeFileSystem } from "../filesystem/filesystem.js";
 import { inspectContent } from "./inspect.js";
 import { ensureItemId } from "./item-identity.js";
 import { resolveSafeContentMutationTarget } from "./mutation-safety.js";
-import { readPageTitleAndName, retitlePage } from "./page-retitle.js";
+import {
+  readPageTitleAndName,
+  releaseRetitle,
+  retitlePage,
+  type RetitleRecord,
+} from "./page-retitle.js";
 import {
   DEFAULT_PAGE_NAMING,
   freeRenameName,
@@ -77,6 +82,22 @@ export async function renamePage(
   title: string,
   options: PageRenameOptions,
 ): Promise<PageRenameResult> {
+  const retitles: RetitleRecord[] = [];
+  try {
+    return await renameKeeping(retitles, nestRoot, path, title, options);
+  } finally {
+    for (const record of retitles) await releaseRetitle(nestRoot, record);
+  }
+}
+
+/** Keep all title changes in `retitles` until the rename ends, including any rollback. */
+async function renameKeeping(
+  retitles: RetitleRecord[],
+  nestRoot: string,
+  path: string,
+  title: string,
+  options: PageRenameOptions,
+): Promise<PageRenameResult> {
   const fs = nodeFileSystem;
   const entry = await inspectContent(nestRoot, path, { fs }).catch(() => null);
   if (entry === null || !("kind" in entry)) {
@@ -126,6 +147,14 @@ export async function renamePage(
     retitlePage(nestRoot, folder.relativePath, next, options).catch(() => {
       throw cantEdit();
     });
+  const retitleAsStep = async (next: TitleAndName) => {
+    const record = await retitlePage(nestRoot, folder.relativePath, next, {
+      ...options,
+      partOfChange: true,
+    });
+    retitles.push(record);
+    return record;
+  };
 
   // A change in capitalization alone leaves the folder and saved name untouched.
   // Compare the names derived from both titles too. A numbered folder can have a suffix that
@@ -176,7 +205,9 @@ export async function renamePage(
     next: TitleAndName,
     before: TitleAndName,
   ): Promise<PageRenameResult | null> {
-    const record = await retitle(next);
+    const record = await retitleAsStep(next).catch(() => {
+      throw cantEdit();
+    });
     // Restore the old title if the move is blocked or rolled back.
     let keepTitle = false;
     let targetTaken = false;
@@ -207,7 +238,7 @@ export async function renamePage(
       throw new PageRenameError("move-failed", `Unable to rename \`${path}\`: ${result.message}`);
     } catch (error) {
       if (keepTitle) throw error;
-      const restored = await retitlePage(nestRoot, folder.relativePath, before, options).then(
+      const restored = await retitleAsStep(before).then(
         () => true,
         () => false,
       );

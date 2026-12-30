@@ -32,17 +32,22 @@ import {
 import { transferLinkResult, updateTransferLinks } from "./transfer-links.js";
 import { moveToTrash } from "./trash.js";
 import { putBackFromTrash } from "./trash-restore.js";
+import { releaseTrashAudit } from "./trash-state.js";
 import type { TrashEntry } from "./trash-types.js";
-import { claimTransfer, releaseTransfer, releaseTransferHere } from "./transfer-runner.js";
+import { releaseChange } from "./change-runner.js";
+import { readNestIdAndName } from "../nests/nest-details.js";
+import { claimTransfer, releaseTransfer } from "./transfer-runner.js";
 import {
   auditSource,
   checkpointTransfer,
+  otherSourceNest,
   recordTransferProgress,
   removeTransferTransaction,
   saveTransferTransaction,
   transferCanBeUndone,
   tryWriteTransferAudit,
   writeTransferAudit,
+  writeTransferSourceRecord,
 } from "./transfer-state.js";
 import type {
   ContentTransferApproval,
@@ -451,11 +456,27 @@ export async function executeContentTransfer(
         authority: approval.authority,
         sender: approval.sender,
         now: () => new Date(now()),
+        partOfChange: true,
       });
     }
   }
   if (!replaced || !nestRoot) return runPlannedTransfer(fs, plan, approval, now);
+  try {
+    return await runReplacingTransfer(fs, plan, approval, now, nestRoot, replaced);
+  } finally {
+    await releaseTrashAudit(nodeFileSystem, nestRoot, replaced.id);
+  }
+}
 
+/** Runs the transfer after Replace has moved the previous target to the trash. */
+async function runReplacingTransfer(
+  fs: ExecutableTransferFileSystem,
+  plan: ContentTransferPlan,
+  approval: ContentTransferApproval,
+  now: () => string,
+  nestRoot: string,
+  replaced: TrashEntry,
+): Promise<ContentTransferExecutionResult> {
   /** Brings back what Replace moved to trash. False when it can't, such as when its place is taken. */
   const putBack = (entry: TrashEntry) =>
     putBackFromTrash(nestRoot, entry.id, {
@@ -507,6 +528,13 @@ async function runPlannedTransfer(
   }
 
   const startedAt = now();
+  const otherNest = otherSourceNest({
+    operation: plan.operation,
+    sourceNestRootPath: plan.sourceNestRootPath ?? null,
+    nestRootPath: plan.nestRootPath,
+  });
+  const sourceNest = otherNest === null ? null : await readNestIdAndName(otherNest);
+  const targetNest = otherNest === null ? null : await readNestIdAndName(plan.nestRootPath);
   const tx: TransferTransaction = {
     schema: "nido.transfer-transaction.v5",
     id: plan.id,
@@ -523,6 +551,10 @@ async function runPlannedTransfer(
     targetPath: plan.targetPath,
     nestRootPath: plan.nestRootPath,
     sourceNestRootPath: plan.sourceNestRootPath ?? null,
+    sourceNestId: sourceNest?.id ?? null,
+    sourceNestName: sourceNest?.name ?? null,
+    targetNestId: targetNest?.id ?? null,
+    targetNestName: targetNest?.name ?? null,
     identityMigrations: plan.identityMigrations ?? [],
     copiedPages: plan.copiedPages ?? [],
     snapshot: plan.snapshot,
@@ -542,11 +574,17 @@ async function runPlannedTransfer(
     transactionPath = await saveTransferTransaction(fs, tx, true);
   } catch (error) {
     // The record may be another transfer's, so leave it as it is.
-    releaseTransferHere(tx.id);
+    releaseChange(tx.id);
     throw error;
   }
 
   try {
+    // Save the transaction first so recovery can find the move if the process stops here.
+    await writeTransferSourceRecord(fs, tx, "interrupted", false, now).catch(async (error) => {
+      // No files have been copied yet. Recovery can handle any transaction left behind.
+      await removeTransferTransaction(fs, tx.nestRootPath, tx.id).catch(() => undefined);
+      throw error;
+    });
     return await runTransfer(fs, tx, transactionPath, now, replacedTrashEntryId);
   } finally {
     await releaseTransfer(fs, tx, now);

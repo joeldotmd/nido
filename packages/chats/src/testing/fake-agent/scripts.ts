@@ -167,6 +167,17 @@ export const fakeAgentScripts = {
     ...Array.from({ length: 20 }, (): ScriptStep => ({ type: "step", tool: readAnswer })),
     { type: "say", chunks: ["All 20 steps are done."] },
   ],
+  /** When the reply ends, all ten notes fold into one summary row above the short answer. */
+  notes: [
+    ...Array.from({ length: 10 }, (_, index): ScriptStep[] => [
+      {
+        type: "say",
+        chunks: [`Note ${index + 1}. `, "I read the file and ran its tests. ".repeat(7)],
+      },
+      { type: "step", tool: index % 2 === 0 ? readAnswer : runTests },
+    ]).flat(),
+    { type: "say", chunks: ["All ten notes are done."] },
+  ],
   /**
    * A read, then an edit of `.env` that asks first, then a reply. The file is sensitive, so Chats
    * always shows the request.

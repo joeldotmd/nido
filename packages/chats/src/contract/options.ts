@@ -31,7 +31,7 @@ export const AgentModeSchema = z.strictObject({
 });
 export type AgentMode = z.infer<typeof AgentModeSchema>;
 
-/** The agent, model, and effort level used for a turn. */
+/** The agent, model, and effort level for a recent choice or a favorite. */
 export const RecentChoiceSchema = z.strictObject({
   agent: AgentIdSchema,
   model: LabelSchema.nullable(),
@@ -64,6 +64,19 @@ export const AgentOptionsAnswerSchema = z.strictObject({
   recent: z.array(RecentChoiceSchema).max(recentChoices),
 });
 export type AgentOptionsAnswer = z.infer<typeof AgentOptionsAnswerSchema>;
+
+/** The Home's favorites in the order they were added. */
+export const FavoritesAnswerSchema = z.strictObject({
+  favorites: z.array(RecentChoiceSchema).max(ChatsLimits.favorites),
+});
+export type FavoritesAnswer = z.infer<typeof FavoritesAnswerSchema>;
+
+/** Set one choice's saved status so retrying the request has the same effect. */
+export const ChangeFavoriteBodySchema = z.strictObject({
+  choice: RecentChoiceSchema,
+  saved: z.boolean(),
+});
+export type ChangeFavoriteBody = z.infer<typeof ChangeFavoriteBodySchema>;
 
 /**
  * `PATCH threads/:id` returns the updated thread head. Mode changes take effect immediately,

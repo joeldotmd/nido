@@ -360,6 +360,7 @@ describe("restoreFromTrash", () => {
       restoredTo: "inbox/budget.xlsx",
       endedAuthority: "local-cli",
       endedSender: null,
+      runner: null,
     });
   });
 

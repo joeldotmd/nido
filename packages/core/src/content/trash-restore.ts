@@ -25,6 +25,7 @@ import {
   endTrashAudit,
   entryPaths,
   readTrashEntry,
+  releaseTrashAudit,
   removeEmptyEntry,
   trashFolderState,
   TRASH_RELATIVE_DIR,
@@ -237,6 +238,23 @@ export async function restoreTrashEntry(
   entryId: string,
   options: RestoreFromTrashOptions,
 ): Promise<RecordedTrashRestore> {
+  const replacedIds: string[] = [];
+  try {
+    return await restoreEntry(replacedIds, nestRoot, entryId, options);
+  } finally {
+    for (const id of replacedIds) {
+      await releaseTrashAudit(options.fs ?? nodeFileSystem, nestRoot, id);
+    }
+  }
+}
+
+/** Track replaced items in `replacedIds` so their runners stay set until the restore ends. */
+async function restoreEntry(
+  replacedIds: string[],
+  nestRoot: string,
+  entryId: string,
+  options: RestoreFromTrashOptions,
+): Promise<RecordedTrashRestore> {
   const fs = options.fs ?? nodeFileSystem;
   const now = options.now ?? (() => new Date());
 
@@ -307,7 +325,9 @@ export async function restoreTrashEntry(
           sender: options.sender,
           fs,
           now,
+          partOfChange: true,
         });
+        replacedIds.push(replaced.id);
         if (await taken(place.absolutePath)) throw nameTaken(path);
       }
       try {

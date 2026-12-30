@@ -24,6 +24,7 @@ export {
   currentModel,
   loadChatOptions,
   recentRows,
+  sameChoice,
   withModel,
   type ModelChoice,
   type RecentRow,

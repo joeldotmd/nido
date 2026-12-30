@@ -24,6 +24,7 @@ export {
   type ClaudeProgram,
 } from "./agents/claude-code";
 export { findClaudeAgent } from "./agents/claude-code-sessions";
+export { Favorites } from "./agents/favorites";
 export { AgentInstalls, type AgentInstallsOptions } from "./agents/agent-installs";
 export { userSetsClaudeVariable } from "./agents/claude-user-settings";
 export {
