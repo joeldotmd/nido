@@ -1,3 +1,4 @@
+import type { ItemSummary } from "@nido/core/content-contract";
 import { ApiError } from "./api-client";
 
 /**
@@ -37,6 +38,11 @@ export function seenPath(item: { path: string; id?: string | null }): SeenPath {
 export function seenWith(item: object, path: string): SeenPath {
   return { path, seen: readingOf(item), id: null };
 }
+
+/** A destination and its listing entry. The Nest root has no entry. */
+export type PickedPlace = SeenPath & { item?: ItemSummary };
+
+export const pickedPlace = (item: ItemSummary): PickedPlace => ({ ...seenPath(item), item });
 
 /** Omit the request field when the path has no reading. */
 export function seenField(at: SeenPath, field = "seen"): Record<string, string> {

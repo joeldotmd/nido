@@ -114,7 +114,7 @@ function firstLine(view: EditorView, position: number): number | null {
 }
 
 /** Whether one of `blocks`, or the block they're in, is marked "Not saved". */
-const isNotSaved = (state: EditorState, { from, to }: Blocks) =>
+export const isNotSaved = (state: EditorState, { from, to }: Blocks) =>
   notSavedBlocks(state).some(({ position }) => {
     const size = state.doc.nodeAt(position)?.nodeSize ?? 0;
     return position < to && position + size > from;
