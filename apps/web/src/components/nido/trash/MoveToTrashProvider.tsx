@@ -9,6 +9,9 @@ import { readAgain } from "@/api/read-again";
 import { seenField, seenPath, withFreshPaths } from "@/api/readings";
 import { parentPath } from "@/lib/nest-path";
 import { MessageLines } from "../MessageLines";
+import { inLine } from "../move/change-line";
+import { sayIfWaiting } from "../move/move-runs";
+import { followShownNest } from "../undo/shown-nest";
 import { useWorkspace } from "../workspace-context";
 import { trashError } from "./trash-sentences";
 import { useRestore } from "./use-restore";
@@ -21,11 +24,14 @@ export const TrashActionsContext = createContext<TrashActions | null>(null);
 /** Null where items can't be moved, such as in the demo: Move to trash is left out. */
 export const useTrashActions = () => useContext(TrashActionsContext);
 
+/** Reuse the waiting toast’s ID if the move fails. */
+const failedToastId = (item: ItemSummary) => `trashed-${item.id ?? item.path}`;
+
 /**
- * Gives the items under it Move to trash. It never asks first: the item goes at once, and a message
- * offers Undo for 10s. Undo restores it, asking when its name has been taken meanwhile, and the
- * restore message offers Redo if the restore was recorded. A move Core refuses shows Core's
- * sentence until it's closed. The item is read again, so a tab open on it shows the red bar.
+ * Move to trash waits for earlier changes in this window and Nest so it can follow an item to its
+ * new path. It skips confirmation and offers Undo for 10s. If the original name is taken, Undo asks
+ * how to restore the item. A recorded restore offers Redo. Errors stay visible until dismissed.
+ * Refresh the item so any open tab shows the red bar.
  */
 export function MoveToTrashProvider({ children }: { children: ReactNode }) {
   const { nest } = useWorkspace();
@@ -33,7 +39,7 @@ export function MoveToTrashProvider({ children }: { children: ReactNode }) {
   const { offerUndo, dialog } = useRestore(nest.id);
 
   const moveToTrash = useCallback(
-    async (item: ItemSummary) => {
+    async (item: ItemSummary, isShown: () => boolean) => {
       try {
         // Include the row’s reading so the API can follow moves of the item or any parent folder.
         const { entry } = await withFreshPaths(nest.id, [seenPath(item)], readAgain, ([at]) =>
@@ -44,7 +50,7 @@ export function MoveToTrashProvider({ children }: { children: ReactNode }) {
             isTrashed,
           ),
         );
-        offerUndo(entry);
+        if (isShown()) offerUndo(entry);
         // A tab open on it reads it again, and shows it under the red bar.
         if (item.id)
           void queryClient.invalidateQueries({ queryKey: contentKeys.itemById(item.id) });
@@ -52,8 +58,9 @@ export function MoveToTrashProvider({ children }: { children: ReactNode }) {
           queryKey: contentKeys.itemByPath(nest.id, item.path),
         });
       } catch (error) {
+        if (!isShown()) return;
         toast.add({
-          id: `trashed-${item.id ?? item.path}`,
+          id: failedToastId(item),
           title: (
             <MessageLines message={trashError(error, item.path, { nestName: nest.displayName })} />
           ),
@@ -73,8 +80,20 @@ export function MoveToTrashProvider({ children }: { children: ReactNode }) {
   );
 
   const actions = useMemo<TrashActions>(
-    () => ({ moveToTrash: (item) => void moveToTrash(item) }),
-    [moveToTrash],
+    () => ({
+      moveToTrash: (item) => {
+        const toastId = failedToastId(item);
+        const turnCame = sayIfWaiting(nest.id, toastId);
+        // Show the result only if the original Nest is still open.
+        const shown = followShownNest(() => undefined);
+        void inLine(nest.id, () => {
+          turnCame();
+          toast.close(toastId);
+          return moveToTrash(item, shown.isShown).finally(shown.stop);
+        });
+      },
+    }),
+    [nest.id, moveToTrash],
   );
 
   return (

@@ -1,33 +1,21 @@
 import { createHash } from "node:crypto";
-import { copyFile, readdir, readFile, rm, stat, utimes } from "node:fs/promises";
+import { copyFile, mkdir, readdir, readFile, rm, stat, utimes } from "node:fs/promises";
 import { basename, dirname, join } from "node:path";
 import { renameReplacing } from "../filesystem/atomic-write.js";
 import { isMissingPathError } from "../filesystem/file-errors.js";
 import { nodeFileSystem } from "../filesystem/filesystem.js";
 import { measureRegularFile, NotRegularFileError } from "../filesystem/regular-file.js";
 import { GitCommandError } from "../git/git-errors.js";
-import { DEFAULT_GIT_TIMEOUT_MS, type GitRunner } from "../git/git-runner.js";
+import { DEFAULT_GIT_TIMEOUT_MS, withSignal, type GitRunner } from "../git/git-runner.js";
 import { createId } from "../utils/id.js";
 import { HISTORY_BRANCH, syncBranch, syncObjectFolders } from "./history-store.js";
+import { sameFileFacts, type FileFacts, type SaveWarning } from "./save-file-list.js";
 import { VersioningError, versioningFailure } from "./versioning-errors.js";
 import type { HistoryPaths } from "./versioning-paths.js";
 
-/** File metadata used to detect changes since the initial listing. */
-export type SnapshotFile = {
-  kind: "file" | "symlink";
-  size: number;
-  mtimeNs: string;
-  mode: number;
-};
-
-export type SnapshotWarning = {
-  path: string;
-  reason: "unreadable" | "changing" | "unstorable-name";
-};
-
 export type SnapshotResult =
-  | { status: "saved"; version: string; warnings: SnapshotWarning[] }
-  | { status: "unchanged"; warnings: SnapshotWarning[] };
+  | { status: "saved"; version: string; warnings: SaveWarning[] }
+  | { status: "unchanged"; warnings: SaveWarning[] };
 
 export type SnapshotInput = {
   git: GitRunner;
@@ -35,16 +23,38 @@ export type SnapshotInput = {
   /** Paths are relative to the Nest, or to the Home for its settings history. */
   workTree: string;
   /** The files this version holds, each as it was when the list was made. */
-  wanted: ReadonlyMap<string, SnapshotFile>;
+  wanted: ReadonlyMap<string, FileFacts>;
   /** Reuse the last saved contents of these paths without reading them again. */
   keep: (path: string) => boolean;
   /** A file as it is now, or null when it's gone or is no longer a file or a symlink. */
-  describe: (path: string) => Promise<SnapshotFile | null>;
-  message: string;
+  describe: (path: string) => Promise<FileFacts | null>;
   now: Date;
+  /**
+   * Cancels everything before `write`. That one always runs to its end, or the caller couldn't
+   * tell whether the version exists.
+   */
+  signal?: AbortSignal | undefined;
+  onProgress?: ((hashedFiles: number) => void) | undefined;
+};
+
+export type WriteOptions = {
+  message: string;
   /** Writes a version even when no file differs from the last one. */
   evenIfUnchanged?: boolean;
-  onProgress?: (hashedFiles: number) => void;
+};
+
+/** Files read into Git, before there's a version of them. Always call `discard` in the end. */
+export type PreparedSnapshot = {
+  warnings: SaveWarning[];
+  /** Gives these paths what the last version has for them, or nothing if it doesn't have them. */
+  putBack: (isPutBack: (path: string) => boolean) => Promise<void>;
+  /** Adds the last saved copies of these files from another history of the same Nest. */
+  copyFrom: (other: HistoryPaths, paths: ReadonlySet<string>) => Promise<void>;
+  /** The files the last version has and this one doesn't. */
+  removedPaths: () => Promise<string[]>;
+  write: (options: WriteOptions) => Promise<SnapshotResult>;
+  /** Leaves the history as it was, unless `write` finished. */
+  discard: () => Promise<void>;
 };
 
 const ZERO_ID = "0".repeat(40);
@@ -58,11 +68,6 @@ const WRITE_TIMEOUT_MS = 10 * 60_000;
 /** How often a file that changed during the save is read again. */
 const SETTLE_ROUNDS = 3;
 const IDENTITY = { name: "Nido", email: "nido@nido.invalid" };
-
-function sameFile(a: SnapshotFile | null, b: SnapshotFile | null): boolean {
-  if (a === null || b === null) return a === b;
-  return a.kind === b.kind && a.size === b.size && a.mtimeNs === b.mtimeNs && a.mode === b.mode;
-}
 
 const nulList = (paths: string[]) => (paths.length > 0 ? `${paths.join("\0")}\0` : "");
 const splitNul = (output: Buffer) => output.toString("utf8").split("\0").filter(Boolean);
@@ -124,7 +129,7 @@ type GitTarget = { gitDir: string; workTree: string; indexFile: string };
 async function hashPaths(
   git: GitRunner,
   at: GitTarget,
-  entries: [string, SnapshotFile | null][],
+  entries: [string, FileFacts | null][],
   onProgress: ((hashedFiles: number) => void) | undefined,
 ): Promise<string[]> {
   const failed: string[] = [];
@@ -243,22 +248,39 @@ async function removeOtherIndexes(indexBase: string, keep: string): Promise<void
  * Hold the history lock while saving `wanted`. Skip unchanged versions unless
  * `evenIfUnchanged` is set.
  */
-export async function saveSnapshot(input: SnapshotInput): Promise<SnapshotResult> {
-  const { git, history } = input;
+export async function saveSnapshot(input: SnapshotInput & WriteOptions): Promise<SnapshotResult> {
+  const prepared = await prepareSnapshot(input);
+  try {
+    return await prepared.write(input);
+  } finally {
+    await prepared.discard();
+  }
+}
+
+/**
+ * Reads the files for a version without writing it, so the caller can check first that nothing
+ * moved meanwhile. Hold the history lock from here until `discard`.
+ */
+export async function prepareSnapshot(input: SnapshotInput): Promise<PreparedSnapshot> {
+  const { history, signal } = input;
+  const git = withSignal(input.git, signal);
   // Work on a separate index so an interrupted save can leave only its own copy behind.
   // The next save starts from the last saved version and ignores those unfinished changes.
   const indexFile = `${history.indexBase}.save-${createId()}`;
   const indexOf = (version: string) => `${history.indexBase}.${version}`;
   const bare = { gitDir: history.gitDir, indexFile };
   const at = { ...bare, workTree: input.workTree };
-  const warnings: SnapshotWarning[] = [];
+  const warnings: SaveWarning[] = [];
+  const storagePath = dirname(history.gitDir);
+  let last = "";
+  const discard = () => rm(indexFile, { force: true }).catch(() => undefined);
   const keepIndexFor = async (version: string) => {
     await renameReplacing(nodeFileSystem, indexFile, indexOf(version)).catch(() => undefined);
     await removeOtherIndexes(history.indexBase, indexOf(version));
   };
 
   try {
-    const last = text(
+    last = text(
       (await git.run(["for-each-ref", "--format=%(objectname)", HISTORY_BRANCH], bare)).stdout,
     );
     await removeOtherIndexes(history.indexBase, indexOf(last));
@@ -275,10 +297,10 @@ export async function saveSnapshot(input: SnapshotInput): Promise<SnapshotResult
     // Hash, then look at every file again. One that changed meanwhile is hashed again.
     const kept = new Set<string>();
     const gone = new Set<string>();
-    let pending: [string, SnapshotFile | null][] = [...input.wanted];
+    let pending: [string, FileFacts | null][] = [...input.wanted];
     for (let round = 0; round < SETTLE_ROUNDS && pending.length > 0; round += 1) {
       const failed = new Set(await hashPaths(git, at, pending, input.onProgress));
-      const next: [string, SnapshotFile | null][] = [];
+      const next: [string, FileFacts | null][] = [];
       for (const [path, facts] of pending) {
         const current = await input.describe(path);
         if (failed.has(path)) {
@@ -288,7 +310,7 @@ export async function saveSnapshot(input: SnapshotInput): Promise<SnapshotResult
             kept.add(path);
             warnings.push({ path, reason: "unreadable" });
           }
-        } else if (!sameFile(current, facts)) {
+        } else if (!sameFileFacts(current, facts)) {
           next.push([path, current]);
         }
       }
@@ -312,7 +334,74 @@ export async function saveSnapshot(input: SnapshotInput): Promise<SnapshotResult
       if (inIndex.has(path) || kept.has(path) || gone.has(path)) continue;
       if ((await input.describe(path)) !== null) warnings.push({ path, reason: "unstorable-name" });
     }
+  } catch (error) {
+    await discard();
+    throw versioningFailure(error, storagePath);
+  }
 
+  async function putBack(isPutBack: (path: string) => boolean): Promise<void> {
+    try {
+      const now = splitNul((await git.run(["ls-files", "-z"], bare)).stdout).filter(isPutBack);
+      const listed =
+        last === "" ? [] : splitNul((await git.run(["ls-tree", "-r", "-z", last], bare)).stdout);
+      const saved = listed.filter((entry) => isPutBack(entry.slice(entry.indexOf("\t") + 1)));
+      // All removals first, because a file can now be where the last version has a folder.
+      const removals = now.map((path) => `0 ${ZERO_ID}\t${path}`);
+      await git.run(["update-index", "-z", "--index-info"], {
+        ...bare,
+        input: nulList([...removals, ...saved]),
+      });
+    } catch (error) {
+      throw versioningFailure(error, storagePath);
+    }
+  }
+
+  async function copyFrom(other: HistoryPaths, paths: ReadonlySet<string>): Promise<void> {
+    if (paths.size === 0) return;
+    try {
+      const { gitDir } = other;
+      const listed = splitNul(
+        (await git.run(["ls-tree", "-r", "-z", HISTORY_BRANCH], { gitDir })).stdout,
+      );
+      // `<mode> blob <object>\t<path>`
+      const entries = listed.filter((entry) => paths.has(entry.slice(entry.indexOf("\t") + 1)));
+      const objects = entries.map((entry) => entry.split(/[ \t]/, 3)[2] ?? "");
+      // Git writes the pack straight into this history, so large files don't pass through memory.
+      // It holds only these files, and nothing else of the other history.
+      const pack = join(history.gitDir, "objects", "pack");
+      await mkdir(pack, { recursive: true });
+      await git.run(["pack-objects", "-q", join(pack, "pack")], {
+        gitDir,
+        input: `${objects.join("\n")}\n`,
+        timeoutMs: WRITE_TIMEOUT_MS,
+        syncWrites: true,
+      });
+      await git.run(["update-index", "-z", "--index-info"], { ...bare, input: nulList(entries) });
+    } catch (error) {
+      throw versioningFailure(error, storagePath);
+    }
+  }
+
+  async function removedPaths(): Promise<string[]> {
+    if (last === "") return [];
+    try {
+      const args = ["diff-index", "--cached", "--no-renames", "--diff-filter=D", "--name-only"];
+      return splitNul((await git.run([...args, "-z", last], bare)).stdout);
+    } catch (error) {
+      throw versioningFailure(error, storagePath);
+    }
+  }
+
+  async function write({ message, evenIfUnchanged }: WriteOptions): Promise<SnapshotResult> {
+    try {
+      return await writeVersion(message, evenIfUnchanged ?? false);
+    } catch (error) {
+      throw versioningFailure(error, storagePath);
+    }
+  }
+
+  async function writeVersion(message: string, evenIfUnchanged: boolean): Promise<SnapshotResult> {
+    const { git } = input;
     const synced = { ...bare, syncWrites: true, timeoutMs: WRITE_TIMEOUT_MS };
     const tree = text((await git.run(["write-tree"], synced)).stdout);
     const seconds = Math.floor(input.now.getTime() / 1000);
@@ -334,7 +423,7 @@ export async function saveSnapshot(input: SnapshotInput): Promise<SnapshotResult
       const tip = await readTip();
       const [parent, parentTree = EMPTY_TREE] = tip === "" ? [] : tip.split(" ");
       // By default, skip the first version too if there are no files.
-      if (tree === parentTree && !input.evenIfUnchanged) {
+      if (tree === parentTree && !evenIfUnchanged) {
         if (parent) await keepIndexFor(parent);
         return { status: "unchanged", warnings };
       }
@@ -342,7 +431,7 @@ export async function saveSnapshot(input: SnapshotInput): Promise<SnapshotResult
         (
           await git.run(["commit-tree", tree, ...(parent ? ["-p", parent] : [])], {
             gitDir: history.gitDir,
-            input: input.message,
+            input: message,
             env: identity,
             syncWrites: true,
           })
@@ -371,9 +460,7 @@ export async function saveSnapshot(input: SnapshotInput): Promise<SnapshotResult
       }
     }
     throw new VersioningError("history-moved", { path: history.gitDir });
-  } catch (error) {
-    throw versioningFailure(error, dirname(history.gitDir));
-  } finally {
-    await rm(indexFile, { force: true }).catch(() => undefined);
   }
+
+  return { warnings, putBack, copyFrom, removedPaths, write, discard };
 }

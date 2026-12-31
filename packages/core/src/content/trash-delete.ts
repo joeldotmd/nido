@@ -69,6 +69,11 @@ export type DeleteItemOptions = DeleteOptions & { idFactory?: () => string };
 export type EmptyTrashOptions = DeleteOptions & {
   entryIds: readonly string[];
   show?: TrashShow;
+  /**
+   * Give each removal and the final cleanup separate turns so other changes can run between entries.
+   * Without this option, neither waits for other changes in the Nest.
+   */
+  inTurn?: <T>(task: () => Promise<T>) => Promise<T>;
 };
 
 const cannot = (path: string, reason: string) => `Unable to delete \`${path}\`: ${reason}.`;
@@ -569,6 +574,7 @@ export async function emptyTrash(
   }
   const fs = options.fs ?? nodeFileSystem;
   const now = options.now ?? (() => new Date());
+  const inTurn = options.inTurn ?? ((task) => task());
   const state = await trashFolderState(fs, nestRoot);
   if (state === "missing") return { deleted: 0, stopped: null };
   if (state === "damaged") throw emptyDamaged();
@@ -582,21 +588,23 @@ export async function emptyTrash(
   const known: KnownMoves = new Map();
   for (const row of rows) {
     try {
-      const { record } = await readTrashEntry(fs, trashFolder, row.id);
-      const outcome = await removeTrashEntry(
-        fs,
-        nestRoot,
-        row.id,
-        record,
-        {
-          outcome: "deleted",
-          endedAt: now().toISOString(),
-          restoredTo: null,
-          endedAuthority: options.authority,
-          endedSender: options.sender ?? null,
-        },
-        (item) => forgetDeletedPages(nestRoot, item, known),
-      );
+      const outcome = await inTurn(async () => {
+        const { record } = await readTrashEntry(fs, trashFolder, row.id);
+        return removeTrashEntry(
+          fs,
+          nestRoot,
+          row.id,
+          record,
+          {
+            outcome: "deleted",
+            endedAt: now().toISOString(),
+            restoredTo: null,
+            endedAuthority: options.authority,
+            endedSender: options.sender ?? null,
+          },
+          (item) => forgetDeletedPages(nestRoot, item, known),
+        );
+      });
       if (outcome === "removed") deleted += 1;
     } catch (error) {
       const { code, reason } = removalReason(error);
@@ -618,8 +626,12 @@ export async function emptyTrash(
     }
   }
   if (show === "all") {
-    await removeUnusableEntries(fs, trashFolder).catch(() => undefined);
-    await sweepTrashLeftovers(fs, trashFolder, now(), 0).catch(() => undefined);
+    // A move to the trash creates the entry folder before it puts the item inside.
+    // Without a separate turn, cleanup could remove the folder before the item arrives.
+    await inTurn(async () => {
+      await removeUnusableEntries(fs, trashFolder).catch(() => undefined);
+      await sweepTrashLeftovers(fs, trashFolder, now(), 0).catch(() => undefined);
+    });
   }
   return { deleted, stopped: null };
 }

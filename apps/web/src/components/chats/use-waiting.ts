@@ -5,11 +5,11 @@ import {
   type ChatsHost,
   type ChatTimeline,
 } from "@nido/chats/client";
-import type { WaitingMessage } from "@nido/chats/contract";
+import type { Attachment, WaitingMessage } from "@nido/chats/contract";
 import { reasonOf, type UndoState } from "@nido/chats/screens";
 import { useEffect, useRef, useState, type RefObject } from "react";
 import { ApiError } from "@/api/api-client";
-import type { useDraft } from "./use-draft";
+import { releaseSentPictures, sentPictures, type useDraft } from "./use-draft";
 import type { useOutbox } from "./use-outbox";
 
 /** Retry Undo send and Send now up to four times over 15s. */
@@ -38,11 +38,14 @@ async function untilAnswered<T>(ask: () => Promise<T>): Promise<T> {
 const onTheirWay = new Set<string>();
 
 /**
- * The service can remove a message even if every Undo send response is lost. Keep the full text
+ * The service can remove a message even if every Undo send response is lost. Keep the full message
  * in memory by `<chat>/<key>` until we know the outcome or the page reloads. Restore it to the
  * box if the message leaves the queue without its turn starting.
  */
-const unsure = new Map<string, WaitingMessage>();
+type FullMessage = Pick<WaitingMessage, "key" | "turnId" | "text"> & {
+  files?: readonly Attachment[];
+};
+const unsure = new Map<string, FullMessage>();
 
 /** Clears the record of pending requests and saved messages between tests. */
 export function resetUndos(): void {
@@ -78,19 +81,29 @@ export function useWaiting(
   const waiting = timeline?.head?.waiting ?? [];
   // Hide the waiting bubble if the sent message arrives before the updated head.
   const started = new Set(timeline?.items.map(({ turnId }) => turnId));
-  const restore = (text: string) => {
+  const restore = ({ text, files = [] }: Pick<FullMessage, "text" | "files">) => {
     const box = latest.current;
+    box.addFiles(files);
+    if (text === "") return;
     box.append(box.text === "" ? text : `\n\n${text}`);
   };
   useEffect(() => {
     if (!timeline?.head || timeline.stale) return;
-    for (const [undo, { key, turnId, text }] of unsure) {
+    for (const [undo, message] of unsure) {
+      const { key, turnId } = message;
       if (undo !== `${chatId}/${key}` || onTheirWay.has(undo)) continue;
-      if (waiting.some((message) => message.key === key)) continue;
+      if (waiting.some((each) => each.key === key)) continue;
       unsure.delete(undo);
       setUndo(key, null);
-      if (!started.has(turnId) && !timeline.turns.some(({ id }) => id === turnId)) restore(text);
+      if (!started.has(turnId) && !timeline.turns.some(({ id }) => id === turnId)) restore(message);
     }
+  });
+  useEffect(() => {
+    if (!timeline?.head || timeline.stale) return;
+    const undoing = [...onTheirWay, ...unsure.keys()]
+      .filter((undo) => undo.startsWith(`${chatId}/`))
+      .map((undo) => undo.slice(chatId.length + 1));
+    releaseSentPictures(chatId, new Set([...waiting.map(({ key }) => key), ...undoing]));
   });
   const loadText = async ({ key }: WaitingMessage) => (await waitingText(host, chatId, key)).text;
   // A lost response can leave the same message in both lists. Show it once.
@@ -106,6 +119,7 @@ export function useWaiting(
     ],
     unsent: new Set(unsent.map(({ key }) => key)),
     undos: allUndos,
+    pictures: sentPictures,
     loadText,
     onSendNow: ({ key }: WaitingMessage) => {
       // The service stops only this reply, so a late or repeated request can't stop the next one.
@@ -125,7 +139,7 @@ export function useWaiting(
       // Remove any local copy so the outbox won't resend the message.
       outbox.remove(key);
       if (kept) {
-        restore(message.text);
+        restore({ text: message.text });
         boxRef.current?.focus();
         return;
       }
@@ -134,20 +148,22 @@ export function useWaiting(
       onTheirWay.add(undo);
       setUndo(key, { failure: null });
       const takeBack = async () => {
-        // Fetch the full text for previews before asking the service to remove the message.
+        // The queue can shorten text and omits upload IDs. Fetch the full message before removing it.
         if (!unsure.has(undo)) {
-          const text = message.cut ? await untilAnswered(() => loadText(message)) : message.text;
-          unsure.set(undo, { ...message, text });
+          const { turnId, text, cut, files } = message;
+          const full =
+            cut || files ? await untilAnswered(() => waitingText(host, chatId, key)) : { text };
+          unsure.set(undo, { key, turnId, ...full });
         }
         return untilAnswered(() => takeBackMessage(host, chatId, key));
       };
       takeBack()
         .finally(() => onTheirWay.delete(undo))
         .then(
-          ({ text }) => {
+          (answer) => {
             unsure.delete(undo);
             setUndo(key, null);
-            restore(text);
+            restore(answer);
             boxRef.current?.focus();
           },
           // Keep the draft unchanged if the service rejects the request or retries run out.

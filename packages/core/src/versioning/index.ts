@@ -1,5 +1,6 @@
 // Reading saved versions. Everything that writes is in `versioning-write.ts`.
 export { HISTORY_BRANCH, openHistoryForReading } from "./history-store.js";
+export { type SavePause, savePauseText } from "./save-pause.js";
 export {
   openVersioningForReading,
   type OpenVersioningForReadingOptions,

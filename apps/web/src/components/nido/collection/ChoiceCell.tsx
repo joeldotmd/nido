@@ -14,6 +14,7 @@ import { useChoiceChanges } from "./use-choice-changes";
 import { sayNotSaved } from "./say-not-saved";
 import type { SaveResult } from "./use-item-saves";
 import type { PropertyOwner } from "./use-property-changes";
+import { ValueTip } from "./ValueTip";
 
 /** A property's choices as chips. A click opens the picker; what's picked shows while it saves. */
 export function ChoiceCell({
@@ -23,6 +24,9 @@ export function ChoiceCell({
   owner,
   startOpen = false,
   className = "h-full overflow-hidden px-2.5",
+  named = false,
+  tip,
+  before,
   after,
   onSave,
 }: {
@@ -33,6 +37,11 @@ export function ChoiceCell({
   /** Opens the picker at once. */
   startOpen?: boolean;
   className?: string;
+  /** Puts the property's name on top of the picker. */
+  named?: boolean;
+  tip?: string;
+  /** Shown before the value, such as its property's icon. */
+  before?: ReactNode;
   /** Shown after the saved value, such as what's wrong with it. */
   after?: ReactNode;
   onSave(value: FrontmatterValue | null): Promise<SaveResult>;
@@ -66,29 +75,35 @@ export function ChoiceCell({
 
   return (
     <>
-      <button
-        ref={button}
-        type="button"
-        aria-label={`${name}: ${shown === "" ? "Empty" : shown}`}
-        aria-haspopup="dialog"
-        aria-expanded={open}
-        className={cn(
-          "focus-visible:ring-ring flex w-full cursor-pointer items-center gap-1 text-left outline-none focus-visible:ring-(length:--focus-ring-width) focus-visible:ring-inset",
-          open && "ring-ring ring-(length:--focus-ring-width) ring-inset",
-          className,
-        )}
-        onKeyDown={ignoreHeldEnter}
-        // The picker leaves a press on this button to it.
-        onClick={() => (open ? close(false) : setOpen(true))}
-      >
-        {written ??
-          picked.map((choice) => <ChoiceChip key={choice} name={choice} definition={definition} />)}
-        {sent === null ? after : null}
-      </button>
+      <ValueTip tip={tip} open={open}>
+        <button
+          ref={button}
+          type="button"
+          aria-label={`${name}: ${shown === "" ? "Empty" : shown}`}
+          aria-haspopup="dialog"
+          aria-expanded={open}
+          className={cn(
+            "focus-visible:ring-ring flex w-full cursor-pointer items-center gap-1 text-left outline-none focus-visible:ring-(length:--focus-ring-width) focus-visible:ring-inset",
+            open && "ring-ring ring-(length:--focus-ring-width) ring-inset",
+            className,
+          )}
+          onKeyDown={ignoreHeldEnter}
+          // The picker leaves a press on this button to it.
+          onClick={() => (open ? close(false) : setOpen(true))}
+        >
+          {before}
+          {written ??
+            picked.map((choice) => (
+              <ChoiceChip key={choice} name={choice} definition={definition} />
+            ))}
+          {sent === null ? after : null}
+        </button>
+      </ValueTip>
       {open ? (
         <ChoicePicker
           anchor={button}
           definition={definition}
+          named={named}
           picked={picked}
           onPick={pick}
           onChangeChoice={(choice, change) =>

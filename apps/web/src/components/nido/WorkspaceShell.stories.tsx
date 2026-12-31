@@ -125,6 +125,8 @@ const uploadAnswers = [
     const folder = uploadFolder(form);
     return HttpResponse.json({
       items: [{ name: "notes.txt", path: `${folder}/notes.txt`, outcome: "replaced" }],
+      changeId: null,
+      replaced: [],
     });
   }),
 ];

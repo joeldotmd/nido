@@ -52,6 +52,8 @@ Repository references and physical repository location are separate concerns.
 
 The API uses Core's turns for saves, uploads, moves, and other whole-Nest changes. The CLI and the background monitor don't take turns yet.
 
+In the API, keep the entire removal of a trash entry in one exclusive turn. When emptying the trash, take one turn per entry, never one for the whole trash, so saves can run between removals.
+
 If paths can change while you wait, pass `takeNestTurn` or `withNestTurn` a function that returns the current turn and never throws. Use the paths Core grants for the whole change. Check the paths again before starting.
 
 Never wait in the API's queue while holding the turn you just received. If a local task blocks you or the paths changed, release the turn, wait until nothing local blocks you, then ask Core again. The new request takes a new place in Core's queue.

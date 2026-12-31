@@ -1249,3 +1249,73 @@ describe("Other locations, incomplete copies, and Replace", () => {
     expect(text(" ")).toBe(`${start}.`);
   });
 });
+
+describe("Uploads that replace files or folders", () => {
+  const one: OriginalChange = {
+    kind: "upload",
+    path: "inbox/budget.xlsx",
+    several: false,
+    nestName,
+  };
+  const several: OriginalChange = { kind: "upload", path: "inbox", several: true, nestName };
+  const at = inNest("inbox/budget.xlsx");
+  const say = (error: UndoFailure, change: OriginalChange, label: UndoLabel, places?: UndoPlaces) =>
+    undoFailedText(error, change, label, false, places).description;
+
+  it("identifies which items couldn’t be restored and why", () => {
+    const changed = { code: "changed" };
+    expect(say(changed, one, "Undo")).toBe(
+      "The original “budget.xlsx” couldn’t be restored to `inbox` because some files have changed since the upload.",
+    );
+    expect(say(changed, one, "Redo")).toBe(
+      "The uploaded copy of “budget.xlsx” couldn’t be restored to `inbox` because some files have changed since you undid the upload.",
+    );
+    expect(say(changed, several, "Undo")).toBe(
+      "The original items couldn’t be restored to `inbox` because some files have changed since the upload.",
+    );
+    expect(say({ code: "changed", cause: "item-gone" }, one, "Undo")).toBe(
+      "The original “budget.xlsx” couldn’t be restored to `inbox` because an item from the upload no longer exists.",
+    );
+    expect(say({ code: "changed", cause: "item-gone" }, one, "Redo")).toBe(
+      "The uploaded copy of “budget.xlsx” couldn’t be restored to `inbox` because the original no longer exists.",
+    );
+    expect(say({ code: "changed", cause: "item-gone" }, several, "Redo")).toBe(
+      "The uploaded items couldn’t be restored to `inbox` because one of the original items no longer exists.",
+    );
+    expect(say({ code: "not-in-trash", cause: "deleted" }, one, "Undo")).toBe(
+      "The original item couldn’t be put back at `inbox/budget.xlsx` because the app couldn’t find one of the items in the trash.",
+    );
+    expect(say({ code: "not-in-trash" }, several, "Undo")).toBe(
+      "The original items couldn’t be restored to `inbox` because the app couldn’t find one of the items in the trash.",
+    );
+  });
+
+  it("shows where the items are or where to check when Undo or Redo stops partway", () => {
+    const stop = { code: "incomplete" };
+    const both = { item: inTrash, replaced: inTrash };
+    expect(say(stop, one, "Undo", both)).toBe(
+      "The uploaded copy of “budget.xlsx” went to trash, but the original is still in the trash.",
+    );
+    expect(say(stop, one, "Redo", both)).toBe(
+      "The original “budget.xlsx” went to trash, but the uploaded copy is still in the trash.",
+    );
+    expect(say(stop, one, "Undo", { item: inTrash, replaced: at })).toBe(
+      "The original “budget.xlsx” is back in `inbox`.",
+    );
+    expect(say(stop, one, "Undo", { item: at, replaced: inTrash })).toBe(
+      "The original “budget.xlsx” is still in the trash because the restore stopped partway.",
+    );
+    expect(say(stop, several, "Undo")).toBe(
+      "Check `inbox` and the trash to see if the original items were restored.",
+    );
+  });
+
+  it("names the items the app will check for when it reconnects", () => {
+    expect(undoOfflineText(one, "Undo", "dropped").description).toBe(
+      "Once you’re back online, the app will check whether the original “budget.xlsx” was restored to `inbox`.",
+    );
+    expect(undoOfflineText({ ...several, path: "." }, "Redo", "unreachable").description).toBe(
+      "When the app reconnects, it’ll check whether the uploaded items were restored to Personal.",
+    );
+  });
+});

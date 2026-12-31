@@ -46,6 +46,16 @@ export type RulesContext = {
   privateRecords?: ReadonlySet<string>;
 };
 
+/** The path and the folders above it, the top one first. */
+export function pathAndFolders(path: string): string[] {
+  return pathAndAncestors(path.split("/"));
+}
+
+/** Whether a Nest path is one of `folders` or something inside one. */
+export function isInsideAny(path: string, folders: ReadonlySet<string>): boolean {
+  return pathAndFolders(path).some((candidate) => folders.has(candidate));
+}
+
 /** Whether a Nest path is `folder` or something inside it. */
 export function isInside(path: string, folder: string): boolean {
   return path === folder || path.startsWith(`${folder}/`);
@@ -76,7 +86,7 @@ export function historyOf(
 ): HistoryKind {
   const deviceOnly = isInside(path, ".nido")
     ? isInside(path, BRAIN_FOLDER) ||
-      pathAndAncestors(path.split("/")).some((candidate) => privateRecords.has(candidate)) ||
+      isInsideAny(path, privateRecords) ||
       (isInside(path, AUDIT_FOLDER) && settings.deviceOnlyFolders.length > 0)
     : settings.deviceOnlyFolders.some((folder) => isInside(path, folder));
   return deviceOnly ? "device-only" : "main";

@@ -1,11 +1,11 @@
 import { lstat, mkdir, mkdtemp, readdir, realpath, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { basename, join } from "node:path";
 import { findGitProgram, type GitProgram } from "../git/git-program.js";
 import { createGitRunner, type GitRunner } from "../git/git-runner.js";
 import { createId } from "../utils/id.js";
 import type { DeviceIdentity } from "./device-identity.js";
-import type { SnapshotFile } from "./save-snapshot.js";
+import type { FileFacts } from "./save-file-list.js";
 
 /** A new empty folder under the system's temp folder, by its real path. */
 export async function tempFolder(name: string): Promise<string> {
@@ -48,14 +48,43 @@ export async function createTestHome(root: string): Promise<string> {
   return home;
 }
 
+/** A Nest with only its `nest.json`, at `<home>/nests/<name>`. */
+export async function createTestNest(
+  home: string,
+  name: string,
+  versionHistory?: unknown,
+): Promise<{ root: string; id: string }> {
+  const root = join(home, "nests", name);
+  const id = createId();
+  const record = { version: 1, id, displayName: name, purpose: "personal", versionHistory };
+  await writeTestFile(root, ".nido/nest.json", `${JSON.stringify(record, null, 2)}\n`);
+  return { root, id };
+}
+
+/** Lists the Nests in the Home's `home.json`. Their folder names must be valid slugs. */
+export async function registerTestNests(
+  home: string,
+  nests: readonly { root: string; id: string }[],
+): Promise<void> {
+  const entries = nests.map(({ root, id }) => {
+    const slug = basename(root);
+    return { id, slug, path: `nests/${slug}` };
+  });
+  await writeTestFile(home, ".nido/home.json", JSON.stringify({ version: 1, nests: entries }));
+}
+
 /** Writes a file under `root`, making its folders. `path` uses "/". */
-export async function writeTestFile(root: string, path: string, content: string): Promise<void> {
+export async function writeTestFile(
+  root: string,
+  path: string,
+  content: string | Uint8Array,
+): Promise<void> {
   const file = join(root, ...path.split("/"));
   await mkdir(join(file, ".."), { recursive: true });
   await writeFile(file, content);
 }
 
-export async function describeTestFile(root: string, path: string): Promise<SnapshotFile | null> {
+export async function describeTestFile(root: string, path: string): Promise<FileFacts | null> {
   const found = await lstat(join(root, ...path.split("/")), { bigint: true }).catch(() => null);
   if (!found) return null;
   return {
@@ -69,8 +98,8 @@ export async function describeTestFile(root: string, path: string): Promise<Snap
 export async function listTestFiles(
   root: string,
   ...paths: string[]
-): Promise<Map<string, SnapshotFile>> {
-  const list = new Map<string, SnapshotFile>();
+): Promise<Map<string, FileFacts>> {
+  const list = new Map<string, FileFacts>();
   for (const path of paths) {
     const facts = await describeTestFile(root, path);
     if (facts === null) throw new Error(`${path} is missing`);

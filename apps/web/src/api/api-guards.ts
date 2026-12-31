@@ -473,7 +473,12 @@ const isUploadClash = (value: unknown): value is UploadClash =>
   isString(value.keepBothName);
 
 export function isUploadResult(value: unknown): value is UploadResult {
-  return isRecord(value) && isArrayOf(value.items, isUploadedItem);
+  return (
+    isRecord(value) &&
+    isArrayOf(value.items, isUploadedItem) &&
+    (value.changeId === null || isString(value.changeId)) &&
+    isArrayOf(value.replaced, isString)
+  );
 }
 
 export function isUploadClashes(value: unknown): value is { clashes: UploadClash[] } {
@@ -485,7 +490,8 @@ export function isUploadIncomplete(value: unknown): value is UploadIncomplete {
   return (
     isRecord(value) &&
     isArrayOf(value.items, isUploadedItem) &&
-    isArrayOf(value.failed, isUploadFailedItem)
+    isArrayOf(value.failed, isUploadFailedItem) &&
+    (value.changeId === undefined || isString(value.changeId))
   );
 }
 

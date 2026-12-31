@@ -32,7 +32,7 @@ const trashFields = {
   trashedAtPath: z.array(TrashedMarkSchema).optional(),
 };
 
-const ReadAnswerSchema = z.discriminatedUnion("kind", [
+export const ReadAnswerSchema = z.discriminatedUnion("kind", [
   z.strictObject({
     kind: z.literal("page"),
     node: PageNodeSchema,

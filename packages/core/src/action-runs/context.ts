@@ -58,6 +58,12 @@ export type WritingContext<Answer> = ActionContext & {
   currentPath?: (path: string) => string;
 };
 
+/** Each turn in the same action can return a different type of result. */
+export type ManyTurnsContext = Omit<WritingContext<never>, "inTurn"> & {
+  /** When the turn starts, run `task` once and return its result. */
+  inTurn: <Result>(turn: ActionTurn, task: () => Promise<Result>) => Promise<Result>;
+};
+
 export function currentPath(
   context: Pick<WritingContext<never>, "currentPath">,
   path: string,

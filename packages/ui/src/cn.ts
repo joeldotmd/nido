@@ -41,6 +41,7 @@ const mergeClasses = extendTailwindMerge({
         "sheet",
         "choice-card",
         "choice-preview",
+        "corner-label",
         "round",
       ],
     },

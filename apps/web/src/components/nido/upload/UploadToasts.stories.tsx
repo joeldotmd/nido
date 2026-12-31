@@ -1,9 +1,12 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
 import type { UploadFailedItem } from "@nido/core/content-contract";
+import { QueryClient } from "@tanstack/react-query";
 import { useEffect } from "react";
 import { expect, fn, userEvent, within } from "storybook/test";
 import { Toaster, toast } from "@nido/ui";
 import { ApiError } from "@/api/api-client";
+import { showUndoable } from "../undo/undo-toast";
+import { uploadedReplacing } from "./upload-sentences";
 import { showIncomplete, showUploaded, showUploadError, showUploading } from "./upload-toasts";
 
 const id = "upload-story";
@@ -11,6 +14,7 @@ const onRetry = fn();
 
 type Shown =
   | { toast: "uploading" | "uploaded"; names: string[] }
+  | { toast: "replaced"; button: "Undo" | "Redo" }
   | { toast: "incomplete"; sent: string[]; landed: string[]; failed: UploadFailedItem[] }
   | { toast: "error"; error: unknown; file?: string };
 
@@ -22,6 +26,24 @@ function UploadToast({ shown }: { shown: Shown }) {
         return showUploading(id, shown.names, "Docs");
       case "uploaded":
         return showUploaded(id, shown.names, "Docs");
+      case "replaced": {
+        const path = "Docs/budget.xlsx";
+        const item = { name: "budget.xlsx", path, outcome: "replaced" } as const;
+        const { text, undoneText } = uploadedReplacing([item], [path], "Docs");
+        const undone = shown.button === "Redo";
+        return showUndoable(
+          new QueryClient(),
+          {
+            nestId: "nest",
+            changeId: "upload",
+            toastId: id,
+            text: undone ? undoneText : text,
+            undoneText: undone ? text : undoneText,
+            original: { kind: "upload", path, several: false, nestName: "Personal" },
+          },
+          shown.button,
+        );
+      }
       case "incomplete":
         return showIncomplete(
           id,
@@ -76,6 +98,37 @@ export const Uploaded: Story = {
   play: says("Uploaded “report.pdf” to “Docs”"),
 };
 export const UploadedDark: Story = { ...Uploaded, ...dark };
+
+/** The original file is in the trash. The toast offers Undo. */
+export const Replaced: Story = {
+  name: "File replaced on upload",
+  args: { shown: { toast: "replaced", button: "Undo" } },
+  play: async () => {
+    await says("Replaced “budget.xlsx” in “Docs”")();
+    await expect(body().getByRole("button", { name: "Undo" })).toBeVisible();
+  },
+};
+export const ReplacedDark: Story = { ...Replaced, ...dark, name: "File replaced on upload (dark)" };
+export const ReplacedPhone: Story = {
+  ...Replaced,
+  ...phone,
+  name: "File replaced on upload (phone)",
+};
+
+/** Undo restored the original file. The toast now offers Redo. */
+export const ReplacedUndone: Story = {
+  name: "Original file restored after Undo",
+  args: { shown: { toast: "replaced", button: "Redo" } },
+  play: async () => {
+    await says("Restored Docs/budget.xlsx")();
+    await expect(body().getByRole("button", { name: "Redo" })).toBeVisible();
+  },
+};
+export const ReplacedUndoneDark: Story = {
+  ...ReplacedUndone,
+  ...dark,
+  name: "Original file restored after Undo (dark)",
+};
 
 /** Two items didn't land, for one reason. Retry sends just those. */
 export const Incomplete: Story = {

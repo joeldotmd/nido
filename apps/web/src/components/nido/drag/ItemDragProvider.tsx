@@ -7,6 +7,7 @@ import {
   useDraggable,
 } from "@dnd-kit/react";
 import type { ItemSummary } from "@nido/core/content-contract";
+import type { TrashShow } from "@nido/core/trash-shows";
 import {
   useCallback,
   useEffect,
@@ -24,7 +25,13 @@ import { useWorkspace } from "../workspace-context";
 import { DragLabel, placeDragLabel } from "./DragLabel";
 import { useHoverOpen } from "./drop-spot";
 import { useEdgeScroll } from "./edge-scroll";
-import { ItemDragsContext, type DragList, type ItemDrags, type ListRows } from "./item-drags";
+import {
+  ItemDragsContext,
+  type DragList,
+  type DropTarget,
+  type ItemDrags,
+  type ListRows,
+} from "./item-drags";
 import type { ItemDrop } from "./use-move-dropped";
 
 /** The distance in pixels the mouse or pen must move before a drag starts. */
@@ -47,30 +54,33 @@ const SENSORS = [
 const PLUGINS = [PreventSelection];
 
 /**
- * One provider tracks mouse and pen drags across Explorer and Pages, even when the source row scrolls out
- * of view. It calls `onDrop` only for a valid folder. Escape, loss of window focus, or removing a
- * list cancels the drag. Turning off `files.dragAndDrop` also cancels it and prevents new drags.
+ * Track mouse and pen drags across Explorer and Pages even when the source row scrolls out of view.
+ * Call `onDrop` for a valid folder or `onTrash` for a Trash row. Escape, loss of window focus, or
+ * removing a list or Trash row cancels the drag. Turning off `files.dragAndDrop` cancels the drag
+ * and prevents new ones.
  */
 export function ItemDragProvider({
   onDrop,
+  onTrash,
   children,
-}: {
-  onDrop(drop: ItemDrop): void;
-  children: ReactNode;
-}) {
+}: DropHandlers & { children: ReactNode }) {
   return (
     <DragDropProvider sensors={SENSORS} plugins={PLUGINS}>
-      <Drags onDrop={onDrop}>{children}</Drags>
+      <Drags onDrop={onDrop} onTrash={onTrash}>
+        {children}
+      </Drags>
     </DragDropProvider>
   );
 }
+
+type DropHandlers = { onDrop(drop: ItemDrop): void; onTrash(item: ItemSummary): void };
 
 type AddedList = { list: DragList; element: HTMLElement; rows(): ListRows };
 
 /** The source item, its list, and whether its row had focus when the drag started. */
 type Dragging = { item: ItemSummary; list: DragList; focused: boolean };
 
-function Drags({ onDrop, children }: { onDrop(drop: ItemDrop): void; children: ReactNode }) {
+function Drags({ onDrop, onTrash, children }: DropHandlers & { children: ReactNode }) {
   const { nest } = useWorkspace();
   const { snapshot } = useSettings();
   const enabled = snapshot?.values["files.dragAndDrop"] ?? true;
@@ -78,23 +88,29 @@ function Drags({ onDrop, children }: { onDrop(drop: ItemDrop): void; children: R
   const [lists, setLists] = useState<readonly AddedList[]>([]);
   const listsNow = useRef(lists);
   listsNow.current = lists;
+  const trashRows = useRef<readonly { show: TrashShow; element: HTMLElement }[]>([]);
   const [dragged, setDragged] = useState<Dragging | null>(null);
-  const [target, setTarget] = useState<ItemDrags["target"]>(null);
+  const [target, setTarget] = useState<DropTarget | null>(null);
   // Event handlers need the current drag and target before React renders again.
   const dragging = useRef<Dragging | null>(null);
-  const targetNow = useRef<ItemDrags["target"]>(null);
+  const targetNow = useRef<DropTarget | null>(null);
   const pressed = useRef<Dragging | null>(null);
   const pointer = useRef({ x: 0, y: 0 });
   const label = useRef<HTMLDivElement>(null);
   const drawn = useRef(0);
-  const drop = useRef(onDrop);
-  drop.current = onDrop;
+  const drop = useRef({ onDrop, onTrash });
+  drop.current = { onDrop, onTrash };
   const hover = useHoverOpen();
 
-  /** Finds the list under the pointer and the drop destination within it, if any. */
+  /**
+   * Check for a Trash row first, then look for a destination in the list under the pointer.
+   */
   const spotUnderPointer = useCallback(() => {
     const element = document.elementFromPoint(pointer.current.x, pointer.current.y);
-    const added = element && listsNow.current.find((one) => one.element.contains(element));
+    if (!element) return null;
+    const trash = trashRows.current.find((one) => one.element.contains(element));
+    if (trash) return { trash: trash.show };
+    const added = listsNow.current.find((one) => one.element.contains(element));
     return added ? { added, spot: added.rows().spotAt(element) } : null;
   }, []);
 
@@ -105,20 +121,20 @@ function Drags({ onDrop, children }: { onDrop(drop: ItemDrop): void; children: R
   const look = useCallback(() => {
     const drag = dragging.current;
     if (!drag) return;
-    const under = spotUnderPointer();
+    const found = spotUnderPointer();
+    const trash = found?.trash ? { trash: found.trash } : null;
+    const under = found?.added ? found : null;
     if (under) scroll.at(under.added.element, pointer.current.y, under.added.rows().rowHeight);
     else scroll.stop();
     const spot = under?.spot ?? null;
     // Keep the dragged folder closed because it can’t be dropped inside itself.
     hover.over(spot?.open && !isAtOrInside(spot.open.path, drag.item.path) ? spot.open : undefined);
-    const next =
+    const next: DropTarget | null =
       under && spot && canDropInto(drag.item.path, spot.folder.path)
         ? { folder: spot.folder, list: under.added.list }
-        : null;
+        : trash;
     targetNow.current = next;
-    setTarget((current) =>
-      current?.list === next?.list && current?.folder.path === next?.folder.path ? current : next,
-    );
+    setTarget((current) => (sameTarget(current, next) ? current : next));
   }, [hover, spotUnderPointer]);
   // Restart the hover timer on each scroll step so folders passing under the pointer stay closed.
   const onScrolled = useCallback(() => {
@@ -179,7 +195,9 @@ function Drags({ onDrop, children }: { onDrop(drop: ItemDrop): void; children: R
           setDragged(null);
           setTarget(null);
           if (!drag || event.canceled || !target) return;
-          drop.current({ item: drag.item, focused: drag.focused, ...target });
+          const { item, focused } = drag;
+          if ("trash" in target) drop.current.onTrash(item);
+          else drop.current.onDrop({ item, focused, ...target });
         },
       }),
       [cancel, hover, look, scroll],
@@ -235,6 +253,18 @@ function Drags({ onDrop, children }: { onDrop(drop: ItemDrop): void; children: R
     [cancel],
   );
 
+  const addTrash = useCallback<ItemDrags["addTrash"]>(
+    (show, element) => {
+      const added = { show, element };
+      trashRows.current = [...trashRows.current, added];
+      return () => {
+        cancel();
+        trashRows.current = trashRows.current.filter((one) => one !== added);
+      };
+    },
+    [cancel],
+  );
+
   const press = useCallback((event: PointerEvent, { list, element, rows }: AddedList) => {
     pressed.current = null;
     // Leave touch gestures to the browser and sidebar. On macOS, Control-click opens the context
@@ -260,8 +290,8 @@ function Drags({ onDrop, children }: { onDrop(drop: ItemDrop): void; children: R
   }, []);
 
   const value = useMemo<ItemDrags>(
-    () => ({ dragged, target, addList }),
-    [dragged, target, addList],
+    () => ({ dragged, target, addList, addTrash }),
+    [dragged, target, addList, addTrash],
   );
   return (
     <ItemDragsContext value={value}>
@@ -274,6 +304,12 @@ function Drags({ onDrop, children }: { onDrop(drop: ItemDrop): void; children: R
       ) : null}
     </ItemDragsContext>
   );
+}
+
+function sameTarget(a: DropTarget | null, b: DropTarget | null): boolean {
+  if (a === null || b === null) return a === b;
+  if ("trash" in a || "trash" in b) return "trash" in a && "trash" in b && a.trash === b.trash;
+  return a.list === b.list && a.folder.path === b.folder.path;
 }
 
 /**

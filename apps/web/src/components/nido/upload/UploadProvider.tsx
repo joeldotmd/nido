@@ -22,6 +22,7 @@ import { readAgain } from "@/api/read-again";
 import { freshPath, seenPath, withFreshPaths } from "@/api/readings";
 import { useSettings } from "@/settings/settings-context";
 import { folderText } from "../name-taken-text";
+import { showUndoable } from "../undo/undo-toast";
 import { useMediaQuery } from "../use-media-query";
 import { useWorkspace } from "../workspace-context";
 import { carriesFiles, droppedUpload, takeDrop } from "./dropped-files";
@@ -32,7 +33,7 @@ import {
   type ClashChoice,
   type ClashQuestion,
 } from "./UploadClashDialog";
-import { canMerge } from "./upload-sentences";
+import { canMerge, uploadedReplacing } from "./upload-sentences";
 import { showIncomplete, showUploaded, showUploadError, showUploading } from "./upload-toasts";
 
 /** Uploads into `folder`: a folder, a folder Page, a Project or the Nest's top. */
@@ -75,8 +76,9 @@ const inFolder = (folder: ItemSummary, name: string) =>
  * Before sending, an upload asks about each taken name in turn: Cancel stops the whole upload, and
  * Skip leaves out just that item. Under the Duplicate names setting's Keep both or Replace it
  * doesn't ask, and the API keeps both or sends the item with the name to the trash. One toast
- * follows each upload; when some items didn't land, it says why and offers Retry for those. The
- * folder then reloads, and what landed shows selected in the Explorer.
+ * follows each upload; when some items didn't land, it says why and offers Retry for those.
+ * The toast offers Undo only when the upload succeeds, returns a change ID, and replaces at least
+ * one item. The folder then reloads, and what landed shows selected in the Explorer.
  */
 export function UploadProvider({ children }: { children: ReactNode }) {
   const { nest, revealInExplorer } = useWorkspace();
@@ -184,11 +186,29 @@ export function UploadProvider({ children }: { children: ReactNode }) {
         try {
           const result = await send((now) => sendUpload(nest.id, now, choices, entries));
           const landed = result.items.filter((item) => item.outcome !== "cancelled");
-          showUploaded(
-            id,
-            landed.map((item) => item.name),
-            folderName,
-          );
+          const { changeId, replaced } = result;
+          const [firstReplaced] = replaced;
+          if (changeId !== null && firstReplaced !== undefined) {
+            const several = replaced.length > 1;
+            showUndoable(queryClient, {
+              nestId: nest.id,
+              changeId,
+              toastId: id,
+              ...uploadedReplacing(landed, replaced, folderName),
+              original: {
+                kind: "upload",
+                path: several ? freshPath(nest.id, at).path : firstReplaced,
+                several,
+                nestName: nest.displayName,
+              },
+            });
+          } else {
+            showUploaded(
+              id,
+              landed.map((item) => item.name),
+              folderName,
+            );
+          }
           await reload(landed.map((item) => item.path));
           revealInExplorer(landed.map((item) => item.path));
           return;

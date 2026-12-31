@@ -1,13 +1,21 @@
-import { Plugin, PluginKey, type EditorState } from "@tiptap/pm/state";
+import {
+  Plugin,
+  PluginKey,
+  TextSelection,
+  type EditorState,
+  type Transaction,
+} from "@tiptap/pm/state";
 import { Extension, type Editor, type Range } from "@tiptap/react";
 import { exitSuggestion, Suggestion, type SuggestionMount } from "@tiptap/suggestion";
 import { closeHistory } from "@tiptap/pm/history";
+import { WHOLE_BLOCKS, type Blocks } from "./block-actions";
 import { addCallout, turnIntoCallout } from "./callout-kinds";
 import { runPageKey } from "./page-keys";
-import { inOneLine } from "./page-typing";
+import { FROM_CORE, inOneLine } from "./page-typing";
 import type { SlashBlockRow } from "./slash-menu-items";
 import { addTable } from "./table-add-delete";
-import { rowAround } from "./tiptap-to-page-blocks";
+import { isListItem, rowAround } from "./tiptap-to-page-blocks";
+import { mountAt } from "./typed-menu-place";
 
 /**
  * The open menu a typed trigger opened, as "/" opens the "/" menu: what's typed after the trigger,
@@ -24,9 +32,10 @@ export type TypedMenuState = {
 
 /**
  * The open "/" menu. The phone bar's block-type list is the same menu with nothing typed, opened
- * on the block's own type (`current`), which is null for the "/" menu.
+ * on the block's own type (`current`), which is null for the "/" menu. The "+" beside a block
+ * opens it with nothing typed too. Only a `typed` "/" holds the menu open.
  */
-export type SlashMenuState = TypedMenuState & { current: SlashBlockRow | null };
+export type SlashMenuState = TypedMenuState & { current: SlashBlockRow | null; typed: boolean };
 
 /**
  * What the "/" menu shows and how it takes keys, shared between the editor and the menu drawn
@@ -38,9 +47,12 @@ export class SlashMenuStore<State extends TypedMenuState = SlashMenuState> {
   state: State | null = null;
   keyDown: ((event: KeyboardEvent) => boolean) | null = null;
   escape: (() => boolean) | null = null;
+  /** How many times the menu has opened: each opening is drawn as a new menu. */
+  openings = 0;
   private listeners = new Set<() => void>();
 
   set(state: State | null) {
+    if (this.state === null && state !== null) this.openings += 1;
     this.state = state;
     for (const listener of this.listeners) listener();
   }
@@ -74,12 +86,35 @@ const key = new PluginKey("nidoSlashMenu");
  */
 export function closeSlashMenu(editor: Editor) {
   const store = slashMenuOf(editor);
-  if (store.state?.current) store.set(null);
+  if (store.state?.typed === false) store.set(null);
   else exitSuggestion(editor.view, key);
+}
+
+/**
+ * An edit or a selection change closes a block menu opened without typing `/`.
+ * After a save, keep the menu open unless the cursor moved or the block at
+ * the cursor changed type or content.
+ */
+export function closesUntypedMenu(editor: Editor, transaction: Transaction): boolean {
+  const { state } = slashMenuOf(editor);
+  if (state?.typed !== false) return false;
+  if (transaction.getMeta(FROM_CORE) !== true) {
+    return transaction.docChanged || transaction.selectionSet;
+  }
+  const { from } = state.range;
+  const line = transaction.before.resolve(from).parent;
+  const now = transaction.selection.$from;
+  return now.pos !== from || now.parent.type !== line.type || !now.parent.content.eq(line.content);
 }
 
 /** Whether the phone bar's block-type list is open. */
 export const blockTypesOpen = (editor: Editor) => slashMenuOf(editor).state?.current != null;
+
+/** Where the cursor at `position` is on screen. */
+const cursorRect = (editor: Editor, position: number) => () => {
+  const at = editor.view.coordsAtPos(position);
+  return new DOMRect(at.left, at.top, 0, at.bottom - at.top);
+};
 
 /**
  * Opens the phone bar's block-type list for the block with the cursor, whose type is `current`:
@@ -91,12 +126,62 @@ export function openBlockTypes(editor: Editor, current: SlashBlockRow) {
     query: "",
     range: { from, to: from },
     current,
-    rect: () => {
-      const at = editor.view.coordsAtPos(from);
-      return new DOMRect(at.left, at.top, 0, at.bottom - at.top);
-    },
+    typed: false,
+    rect: cursorRect(editor, from),
     // It's opened only above a phone's keyboard, where the menu isn't placed by its text.
     mount: () => () => {},
+  });
+}
+
+/** Where typing goes in `blocks` if it's one empty block, other than code; null for any other. */
+function emptyLineIn({ doc }: EditorState, { from, to }: Blocks): number | null {
+  const block = doc.nodeAt(from);
+  if (block === null || from + block.nodeSize !== to || block.type.spec.code === true) return null;
+  if (block.isTextblock) return block.content.size === 0 ? from + 1 : null;
+  const line = isListItem(block) || block.type.name === "blockquote" ? block.firstChild : null;
+  const empty = block.childCount === 1 && line?.type.name === "paragraph" && line.childCount === 0;
+  return empty ? from + 2 : null;
+}
+
+/**
+ * Adds an empty block below `blocks`, or `above` them, and opens the block menu on it without a "/".
+ * Beside a list item it's an item, with an empty box beside a to-do; anywhere else it's a paragraph.
+ * If `blocks` is an empty block, the menu opens on that one. Closing the menu leaves the block empty
+ * with the cursor in it.
+ */
+export function addBlockBeside(editor: Editor, blocks: Blocks, above = false) {
+  const { state, view } = editor;
+  const transaction = closeHistory(state.tr).setMeta(WHOLE_BLOCKS, true);
+  let line = emptyLineIn(state, blocks);
+  if (line === null) {
+    const { listItem, paragraph } = state.schema.nodes;
+    const beside = state.doc.nodeAt(blocks.from);
+    const place = above ? blocks.from : blocks.to;
+    const text = paragraph!.create();
+    if (beside !== null && isListItem(beside)) {
+      const checked = beside.attrs.checked === null ? null : false;
+      transaction.insert(place, listItem!.create({ checked }, text));
+      line = place + 2;
+    } else {
+      transaction.insert(place, text);
+      line = place + 1;
+    }
+  }
+  transaction.setSelection(TextSelection.create(transaction.doc, line));
+  view.dispatch(transaction.scrollIntoView());
+  editor.commands.focus();
+  const { from } = editor.state.selection;
+  const rect = cursorRect(editor, from);
+  const store = slashMenuOf(editor);
+  // A menu still open for another block closes first, so this one starts anew.
+  store.set(null);
+  store.set({
+    query: "",
+    range: { from, to: from },
+    current: null,
+    typed: false,
+    rect,
+    mount: mountAt(rect),
   });
 }
 
@@ -111,6 +196,8 @@ export function openBlockTypes(editor: Editor, current: SlashBlockRow) {
  */
 export function pickSlashRow(editor: Editor, range: Range, row: SlashBlockRow): boolean {
   const fromBlockTypes = blockTypesOpen(editor);
+  // "Text" in an empty line changes nothing, so no edit would close the menu.
+  if (slashMenuOf(editor).state?.typed === false) closeSlashMenu(editor);
   const cleared = editor.chain().focus().deleteRange(range).run();
   if (!cleared) return false;
   if (row.id === "table") return addTable(editor);
@@ -165,10 +252,15 @@ export const SlashMenu = Extension.create({
         key: new PluginKey("nidoSlashMenuEscape"),
         props: {
           handleKeyDown: (_view, event) => {
-            if (event.key !== "Escape" || store.state === null) return false;
+            if (store.state === null) return false;
+            // The menu the "+" opened gets no keys from the plugin that follows a typed "/".
+            const added = !store.state.typed && store.state.current === null;
+            // The Enter that pressed the "+" may still be held, and picks no row.
+            if (added && event.key === "Enter" && event.repeat) return true;
+            if (event.key !== "Escape") return added && (store.keyDown?.(event) ?? false);
             if (store.escape?.()) return true;
-            // The block-type list, which no "/" holds open, closes here.
-            if (store.state.current === null) return false;
+            // A menu that no "/" holds open closes here.
+            if (store.state.typed) return false;
             store.set(null);
             return true;
           },
@@ -211,6 +303,7 @@ export const SlashMenu = Extension.create({
               query: props.query,
               range: props.range,
               current: null,
+              typed: true,
               rect: () => props.clientRect?.() ?? null,
               mount: props.mount,
             });

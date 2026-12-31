@@ -15,13 +15,7 @@ import {
   UploadRecordSchema,
   type UploadRecord,
 } from "./upload-record.js";
-import {
-  parseUploadPlan,
-  receiveRecordedUpload,
-  receiveUpload,
-  type UploadFile,
-  type UploadPlan,
-} from "./upload.js";
+import { parseUploadPlan, receiveUpload, type UploadFile, type UploadPlan } from "./upload.js";
 
 const replacedSchema = z.object({
   path: z.string(),
@@ -194,6 +188,7 @@ describe("merging an uploaded folder into a folder", () => {
       },
     );
     expect(result.items).toEqual([{ name: "photos", path: "docs/photos", outcome: "merged" }]);
+    expect(result.replaced).toEqual(["docs/photos/2026/beach.png", "docs/photos/old.png"]);
     expect(await namesIn("docs/photos")).toEqual(["2026", "empty", "new.png", "old.png"]);
     expect(await read("docs/photos/old.png")).toBe("new photo");
     expect(await read("docs/photos/new.png")).toBe("added");
@@ -671,13 +666,13 @@ describe("uploading", () => {
   test("a plain upload still succeeds when its record can't be written", async () => {
     await mkdir(join(nest, ".nido/audit"), { recursive: true });
     await writeFile(join(nest, UPLOAD_RECORDS_RELATIVE_DIR), "a file");
-    const received = await receiveRecordedUpload(
+    const received = await receiveUpload(
       nest,
       parseUploadPlan({ folder: "docs" }),
       filesOf({ "new.txt": "b" }),
       byApi,
     );
-    expect(received).toMatchObject({ changeId: null, result: { items: [{ name: "new.txt" }] } });
+    expect(received).toMatchObject({ changeId: null, items: [{ name: "new.txt" }] });
     expect(await read("docs/new.txt")).toBe("b");
   });
 
@@ -892,6 +887,7 @@ describe("uploading", () => {
     expect(await read("docs/report.pdf")).toBe("new report");
     const [record] = await records();
     expect(record).toMatchObject({ outcome: "failed", files: 2 });
+    expect(error).toMatchObject({ changeId: record?.id });
   });
 
   test("leaves nothing behind when a file's bytes fail partway", async () => {

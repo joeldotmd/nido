@@ -71,6 +71,11 @@ export type RestoreFromTrashOptions = {
    * isn't a change of its own, so it gets no restore record and no ID.
    */
   record?: boolean;
+  /**
+   * Pass the same array to each restore to collect the catalog updates. Refresh the catalog once
+   * with those updates after the batch.
+   */
+  laterIntents?: CatalogIntent[];
 };
 
 /** Names tried beside a taken one: "(restored)" to "(restored 100)". */
@@ -358,12 +363,15 @@ async function restoreEntry(
   }).catch(() => undefined);
   const intents = restoreIntents(record, place.relativePath);
   await activateRestoredRecords(fs, nestRoot, intents).catch(() => undefined);
-  await refreshNestCatalog(nestRoot, {
-    fs,
-    source: "nido-operation",
-    now,
-    intents,
-  }).catch(() => undefined);
+  if (options.laterIntents) options.laterIntents.push(...intents);
+  else {
+    await refreshNestCatalog(nestRoot, {
+      fs,
+      source: "nido-operation",
+      now,
+      intents,
+    }).catch(() => undefined);
+  }
 
   // The restore's own record, so it can be undone. One that can't be written doesn't undo the
   // restore: it only can't be undone by its ID.

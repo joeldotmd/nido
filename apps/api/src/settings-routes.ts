@@ -37,8 +37,9 @@ type ClientChannel = { watcher: SettingsWatcher; streams: Set<ServerSentEventStr
  * `PATCH` takes `{"set": {"<key>": <value>}}`, `{"unset": ["<key>"]}` and, to change one interface
  * icon override, `{"iconOverride": {"theme", "role", "icon"}}` with `icon: null` to remove it,
  * and to change one folder's Contents mode layout, `{"folderLayout": {"id", "layout"}}` with
- * `layout: null` to remove it (Core's `SettingsEditInputSchema` checks them), plus an optional `client`, which saves the keys
- * a client may set in its block. It answers with the new snapshot. A refused edit is 400
+ * `layout: null` to remove it, or one page's property layout, `{"propertyLayout": {"id", "layout"}}`,
+ * the same way (Core's `SettingsEditInputSchema` checks them), plus an optional `client`, which
+ * saves the keys a client may set in its block. It answers with the new snapshot. A refused edit is 400
  * `invalid-edit`; a file Core can't edit is 409 `settings-file-invalid` or `settings-conflict`.
  */
 export async function registerSettingsRoutes(

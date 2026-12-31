@@ -47,6 +47,7 @@ import { WorkspacePage } from "../nido/WorkspacePage";
 import { ConnectionNoticeSlot } from "../nido/connection-notice-slot";
 import { ChatMenu } from "./ChatFind";
 import { useChatsHost } from "./screens-host";
+import { useBoxFiles } from "./use-box-files";
 import { useBottomStaysPut } from "./use-bottom-stays-put";
 import { useChatChoice } from "./use-chat-choice";
 import { useDictation } from "./use-dictation";
@@ -75,6 +76,7 @@ import { useWaiting } from "./use-waiting";
  * Waiting messages appear below the current reply in send order. Undo send appends the full
  * message to the draft when the service returns it, even if the app retries after a disconnect.
  * Send now stops the current reply and sends that message next.
+ * Use the plus button in the message box, paste files, or drop them anywhere on the chat.
  */
 export function ChatPage({ chatId }: { chatId: string }) {
   const { nest, showTab } = useWorkspace();
@@ -124,9 +126,18 @@ export function ChatPage({ chatId }: { chatId: string }) {
     timeline?.items.some(
       (item) => item.turnId === turnId && item.kind === "record" && item.endedTurn,
     ) ?? false;
+  /** If the server couldn't save a file, it can't retry the message. Attach the file again. */
+  const filesSaved = (turnId: string) =>
+    !timeline?.items.some(
+      (item) =>
+        item.turnId === turnId &&
+        item.kind === "message" &&
+        item.files?.some(({ path }) => path === null),
+    );
   const retryReply = useRetryReply(host, chatId);
   const draft = useDraft(chatId);
   const outbox = useOutbox(nest.id, host, chatId);
+  const files = useBoxFiles(host, draft, boxRef);
   const waiting = useWaiting(host, chatId, timeline, draft, boxRef, outbox);
   const stopShortcut = useShortcutHint("chats.stop");
   const request = timeline?.requests[0] ?? null;
@@ -227,6 +238,7 @@ export function ChatPage({ chatId }: { chatId: string }) {
           </>
         ) : undefined
       }
+      handlers={boxShows ? files.handlers : undefined}
       footer={
         boxShows ? (
           <div className="relative" onKeyDown={onBoxKeyDown}>
@@ -281,7 +293,8 @@ export function ChatPage({ chatId }: { chatId: string }) {
                 <MessageBox
                   ref={boxRef}
                   glass
-                  canSend={missing === null}
+                  canSend={missing === null && files.canSend}
+                  {...files.box}
                   placeholder={`Message ${agentName}`}
                   working={working}
                   stopShortcut={stopShortcut}
@@ -370,7 +383,9 @@ export function ChatPage({ chatId }: { chatId: string }) {
                 agentName={nameOf(turn.agent)}
                 explained={turn.status === "stopped" && denyStopped(turn.id)}
                 onRetry={
-                  missing === null && last && canRetry(turn) ? () => retryReply(turn.id) : undefined
+                  missing === null && last && canRetry(turn) && filesSaved(turn.id)
+                    ? () => retryReply(turn.id)
+                    : undefined
                 }
               />
             )}
@@ -385,6 +400,7 @@ export function ChatPage({ chatId }: { chatId: string }) {
                 <OlderRows loading={older.loading} />
               ) : null
             }
+            fileActions={host}
             end={<WaitingMessages {...waiting} />}
             finishedReplies={finishedReplies}
             todoListPlacement={todoListPlacement}
