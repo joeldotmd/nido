@@ -68,12 +68,13 @@ export function useRestoreForUndo(nestId: string, restore: Restore): void {
  * separate toast. A recorded restore offers Undo, or Redo if it reversed a move to trash. Either
  * button moves the restored item back to trash and restores anything it replaced. `pending`
  * contains the IDs being restored. `offerUndo(entry)` offers Undo after a move to trash and checks
- * the result after a disconnect. If the name is taken or the undo record is missing, use the
- * current Nest’s registered restore handler.
+ * the result after a disconnect. If the user has switched Nests, pass `false` for `isShown` to
+ * record the move in the original Nest’s undo history without showing a toast. If the name is taken
+ * or the undo record is missing, use the current Nest’s registered restore handler.
  */
 export function useRestore(nestId: string): {
   restore: Restore;
-  offerUndo(entry: TrashedItem): void;
+  offerUndo(entry: TrashedItem, isShown?: boolean): void;
   pending: ReadonlySet<string>;
   dialog: ReactNode;
 } {
@@ -232,7 +233,7 @@ export function useRestore(nestId: string): {
   );
 
   const offerUndo = useCallback(
-    (entry: TrashedItem) => {
+    (entry: TrashedItem, isShown = true) => {
       const change: UndoableChange = {
         nestId,
         changeId: entry.id,
@@ -247,7 +248,7 @@ export function useRestore(nestId: string): {
         },
       };
       recordChange(change);
-      showUndoable(queryClient, change);
+      if (isShown) showUndoable(queryClient, change);
     },
     [nestId, nestName, queryClient],
   );

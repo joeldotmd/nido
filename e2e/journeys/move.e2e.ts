@@ -245,6 +245,13 @@ test("drops a page on Trash and checks that Undo restores the file at its origin
     await moved.getByRole("button", { name: "Undo" }).click();
     await expect(row).toBeVisible();
     expect(await inPlace()).toBe(true);
+
+    await page.keyboard.press("ControlOrMeta+Shift+z");
+    await expect(moved).toBeVisible();
+    expect(await inPlace()).toBe(false);
+    await page.keyboard.press("ControlOrMeta+z");
+    await expect(row).toBeVisible();
+    expect(await inPlace()).toBe(true);
   } finally {
     await rm(nido.at(folder), { recursive: true, force: true });
   }

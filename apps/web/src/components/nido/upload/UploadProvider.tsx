@@ -22,7 +22,9 @@ import { readAgain } from "@/api/read-again";
 import { freshPath, seenPath, withFreshPaths } from "@/api/readings";
 import { useSettings } from "@/settings/settings-context";
 import { folderText } from "../name-taken-text";
-import { showUndoable } from "../undo/undo-toast";
+import { besideLine } from "../move/change-line";
+import { recordChange } from "../undo/undo-list";
+import { showUndoable, type UndoableChange } from "../undo/undo-toast";
 import { useMediaQuery } from "../use-media-query";
 import { useWorkspace } from "../workspace-context";
 import { carriesFiles, droppedUpload, takeDrop } from "./dropped-files";
@@ -184,13 +186,14 @@ export function UploadProvider({ children }: { children: ReactNode }) {
         const entries = picked.entries.filter((entry) => choices[topName(entry.path)] !== "cancel");
         showUploading(id, sent, folderName);
         try {
-          const result = await send((now) => sendUpload(nest.id, now, choices, entries));
-          const landed = result.items.filter((item) => item.outcome !== "cancelled");
-          const { changeId, replaced } = result;
-          const [firstReplaced] = replaced;
-          if (changeId !== null && firstReplaced !== undefined) {
+          const upload = async () => {
+            const result = await send((now) => sendUpload(nest.id, now, choices, entries));
+            const landed = result.items.filter((item) => item.outcome !== "cancelled");
+            const { changeId, replaced } = result;
+            const [firstReplaced] = replaced;
+            if (changeId === null || firstReplaced === undefined) return { landed, change: null };
             const several = replaced.length > 1;
-            showUndoable(queryClient, {
+            const change: UndoableChange = {
               nestId: nest.id,
               changeId,
               toastId: id,
@@ -201,8 +204,18 @@ export function UploadProvider({ children }: { children: ReactNode }) {
                 several,
                 nestName: nest.displayName,
               },
-            });
-          } else {
+            };
+            recordChange(change);
+            return { landed, change };
+          };
+          // Keyboard Undo waits for Replace and Merge because both can replace existing items. Other
+          // uploads don’t add an undo step, so the shortcut can undo the previous change right away.
+          const canReplace =
+            duplicateNames === "replace" ||
+            Object.values(choices).some((choice) => choice === "replace" || choice === "merge");
+          const { landed, change } = await (canReplace ? besideLine(nest.id, upload()) : upload());
+          if (change) showUndoable(queryClient, change);
+          else {
             showUploaded(
               id,
               landed.map((item) => item.name),
@@ -254,7 +267,7 @@ export function UploadProvider({ children }: { children: ReactNode }) {
         }
       }
     },
-    [askAll, asks, nest.displayName, nest.id, queryClient, revealInExplorer],
+    [askAll, asks, duplicateNames, nest.displayName, nest.id, queryClient, revealInExplorer],
   );
 
   const uploads = useMemo<Uploads>(

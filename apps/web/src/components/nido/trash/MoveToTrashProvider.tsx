@@ -51,7 +51,7 @@ export function MoveToTrashProvider({ children }: { children: ReactNode }) {
             isTrashed,
           ),
         );
-        if (isShown()) offerUndo(entry);
+        offerUndo(entry, isShown());
         // A tab open on it reads it again, and shows it under the red bar.
         if (item.id)
           void queryClient.invalidateQueries({ queryKey: contentKeys.itemById(item.id) });
