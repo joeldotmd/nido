@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, setDefaultTimeout, test } from "bun:test";
 import { existsSync } from "node:fs";
-import { chmod, readdir, readFile, rename, rm, symlink, writeFile } from "node:fs/promises";
+import { chmod, mkdir, readdir, readFile, rename, rm, symlink, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { executeContentTransfer, planContentTransfer } from "../content/transfer.js";
 import type { TransferFileSystem } from "../content/transfer-types.js";
@@ -112,13 +112,13 @@ async function everything({ gitDir }: HistoryPaths): Promise<Buffer> {
   return (await context.git.run(["cat-file", "--batch-all-objects", "--batch"], { gitDir })).stdout;
 }
 
-/** Runs `before` once for each time a save starts to read the files of the main history. */
-function beforeReading(before: () => Promise<unknown>): GitRunner {
+/** Runs `before` once for each time a save starts to read the files of a history. */
+function beforeReading(before: () => Promise<unknown>, history = main): GitRunner {
   const seen = new Set<string | undefined>();
   return {
     program: context.git.program,
     run: async (args, options) => {
-      const isReading = args.includes("--add") && options?.gitDir === main.gitDir;
+      const isReading = args.includes("--add") && options?.gitDir === history.gitDir;
       // Each start works on an index of its own.
       if (isReading && !seen.has(options.indexFile)) {
         seen.add(options.indexFile);
@@ -363,11 +363,11 @@ describe("a limited save", () => {
     await write("a.md", "two\n");
     await write("Journal/today.md", "two\n");
     expect(statuses(await save({ paths: ["a.md"] }))).toEqual(["saved", "unchanged"]);
-    expect(statuses(await save({ paths: ["Journal/today.md"] }))).toEqual(["saved", "unchanged"]);
+    expect(statuses(await save({ paths: ["Journal/today.md"] }))).toEqual(["saved", "saved"]);
     expect(await savedNotes(main)).toEqual({ "a.md": "two\n", "Journal/today.md": "two\n" });
     expect(await savedNotes(deviceOnly)).toEqual({
       "Journal/old.md": "old\n",
-      "Journal/today.md": "one\n",
+      "Journal/today.md": "two\n",
     });
 
     // The first save adds them to the main history, and the next one takes them out of the other.
@@ -406,6 +406,35 @@ describe("a limited save", () => {
     expect(await savedNotes(main)).toEqual({ "Journal/b.md": "old\n", "a.md": "two\n" });
     expect(await savedNotes(deviceOnly)).toEqual({});
   });
+
+  test.each(["cancel", "move"])(
+    "works after a %s stopped the first save of a private file",
+    async (stop) => {
+      await write("a.md", "one\n");
+      await useSettings({ deviceOnlyFolders: ["Journal"] });
+      await mkdir(join(nest.root, "Journal"));
+      await save();
+      expect(existsSync(deviceOnly.gitDir)).toBe(false);
+
+      await write("Journal/b.md", "private\n");
+      await write("a.md", "two\n");
+      const controller = new AbortController();
+      const git = beforeReading(async () => {
+        if (stop === "cancel") controller.abort(new Error("cancelled"));
+        else if (existsSync(join(nest.root, "a.md"))) await move("a.md", "moved.md");
+      }, deviceOnly);
+      const first = save({ paths: ["Journal/b.md"], signal: controller.signal }, git);
+      if (stop === "cancel") {
+        expect(await rejection(first)).toEqual(new Error("cancelled"));
+        expect(existsSync(deviceOnly.gitDir)).toBe(false);
+      } else {
+        expect(statuses(await first)).toEqual(["unchanged", "saved"]);
+      }
+      const next = await save({ paths: ["a.md", "moved.md", "Journal/b.md"] });
+      expect(next.status).toBe("done");
+      expect(await savedNotes(deviceOnly)).toEqual({ "Journal/b.md": "private\n" });
+    },
+  );
 
   test("works after a folder became private whose saved files are gone", async () => {
     await write("a.md", "one\n");
@@ -638,6 +667,32 @@ describe("a file that can't be read into the history it belongs to now", () => {
     });
     expect(await savedNotes(deviceOnly)).toEqual({});
   });
+
+  test.skipIf(!canLockFolders)(
+    "keeps the newest copy when its folder was public for a while",
+    async () => {
+      await useSettings(isPrivate);
+      await save();
+      await useSettings(undefined);
+      await write("Journal/a.md", "new a\n");
+      await save();
+      expect((await savedNotes(main))["Journal/a.md"]).toBe("new a\n");
+
+      await useSettings(isPrivate);
+      const file = join(nest.root, "Journal/a.md");
+      await chmod(file, 0o000);
+      try {
+        await save();
+        expect(await savedNotes(main)).toEqual({});
+        expect(await savedNotes(deviceOnly)).toEqual({
+          "Journal/a.md": "new a\n",
+          "Journal/b.md": "old b\n",
+        });
+      } finally {
+        await chmod(file, 0o644);
+      }
+    },
+  );
 
   test.skipIf(!canLockFolders).each([
     ["file", "Journal/a.md", 0o644],
