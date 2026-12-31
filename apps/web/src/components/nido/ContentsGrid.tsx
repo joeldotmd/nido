@@ -49,7 +49,11 @@ function PlaceholderCard({ placeholder }: { placeholder: ContentsPlaceholder }) 
   return (
     <div className="bg-subtle rounded-card relative h-(--contents-card-height) p-(--contents-card-padding)">
       <div className="flex h-(--contents-card-head-height) items-center gap-(--contents-card-gap) px-(--contents-card-text-inset)">
-        <ItemIconSkeleton kind={placeholder.kind} name={placeholder.name} />
+        <ItemIconSkeleton
+          kind={placeholder.kind}
+          name={placeholder.name}
+          layout={placeholder.layout}
+        />
         {/* Transparent, so the ellipsis of a name cut short is too. */}
         <span className="text-ui-base min-w-0 flex-1 truncate font-medium text-transparent">
           <TextSkeleton length={placeholder.nameLength} />
@@ -118,7 +122,11 @@ export function ContentsGrid({
                   )}
                 >
                   <div className="text-ui-base flex h-(--contents-card-head-height) items-center gap-(--contents-card-gap) px-(--contents-card-text-inset)">
-                    <ItemIcon kind={contentKind(item)} name={item.name} />
+                    <ItemIcon
+                      kind={contentKind(item)}
+                      name={item.name}
+                      layout={item.collectionLayout}
+                    />
                     {/* The link covers the card, so the whole card opens the item. */}
                     <ItemLink
                       item={item}

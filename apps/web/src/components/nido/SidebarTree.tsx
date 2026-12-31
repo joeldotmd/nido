@@ -421,6 +421,7 @@ function TreeRow({
             <ItemIcon
               kind={contentKind(item)}
               name={item.name}
+              layout={item.collectionLayout}
               expanded={row.open}
               active={active}
             />

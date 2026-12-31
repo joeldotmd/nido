@@ -47,7 +47,7 @@ const keys = {
 };
 
 describe("what a change makes stale", () => {
-  it("folder-changed: the folder's listings, what's directly inside it, and the Nest's lists", () => {
+  it("folder-changed: the folder's listings, what's directly inside it, the list it's in, and the Nest's lists", () => {
     expect(staleKeys({ type: "folder-changed", path: "notes" }, keys)).toEqual([
       "listing",
       "peekedListing",
@@ -55,6 +55,7 @@ describe("what a change makes stale", () => {
       "file",
       "text",
       "pageDocument",
+      "top",
       "projects",
       "pages",
       "search",
@@ -72,8 +73,11 @@ describe("what a change makes stale", () => {
     expect(staleKeys({ type: "catalog-changed" }, pagesOnly)).toEqual([]);
   });
 
-  it("folder-changed inside a Page folder: its page.md and its document", () => {
+  it("folder-changed inside a Page folder: its page.md, its document and the list it's in", () => {
+    // Its row there follows its page.md: its first view's icon, its role and its title.
     expect(staleKeys({ type: "folder-changed", path: "notes/plan" }, keys)).toEqual([
+      "listing",
+      "peekedListing",
       "pageText",
       "pageDocument",
       "projects",
@@ -83,9 +87,18 @@ describe("what a change makes stale", () => {
     ]);
   });
 
-  it("item-changed: the item and its folder", () => {
+  it("item-changed: the item, its folder and the list its folder is in", () => {
     expect(staleKeys({ type: "item-changed", path: "notes/plan/page.md", id: null }, keys)).toEqual(
-      ["pageText", "pageDocument", "projects", "pages", "search", "byId"],
+      [
+        "listing",
+        "peekedListing",
+        "pageText",
+        "pageDocument",
+        "projects",
+        "pages",
+        "search",
+        "byId",
+      ],
     );
   });
 
@@ -139,6 +152,7 @@ describe("what a change makes stale", () => {
       "file",
       "text",
       "pageDocument",
+      "top",
       "projects",
       "pages",
       "search",

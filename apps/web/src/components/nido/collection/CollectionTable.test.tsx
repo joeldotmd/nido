@@ -18,6 +18,7 @@ import { stubElementSize } from "@/test/element-size";
 import { movesSoFar, readNow, titleMoved } from "@/test/move-labels";
 import { server } from "@/test/msw-server";
 import { pageIsAt, summaryAt } from "@/test/page-lookup";
+import { ItemIcon } from "../ItemIcon";
 import { StoryRouter, storyWorkspace } from "../../../../.storybook/story-router";
 import type { PageStart } from "../page/page-save";
 import { pageSaveQueues } from "../page/use-page-saving";
@@ -437,6 +438,19 @@ describe("CollectionTable", () => {
     await userEvent.type(screen.getByRole("textbox"), "a lot{Enter}");
     expect(screen.getByRole("alert")).toHaveTextContent("Enter a number, such as 1200.");
     expect(sent).toEqual([]);
+  });
+
+  it("shows an item that's a Collection with its first view's icon", async () => {
+    show([item("Plan the garden"), { ...item("Books"), collectionLayout: "board" }]);
+    const picture = async (title: string) =>
+      (await screen.findByRole("button", { name: `Title: ${title}` }))
+        .closest("td")
+        ?.querySelector("svg")?.innerHTML;
+    render(<ItemIcon kind="page" layout="board" className="expected" />);
+    const board = document.querySelector("svg.expected, .expected svg")?.innerHTML;
+    expect(board).toBeTruthy();
+    expect(await picture("Books")).toBe(board);
+    expect(await picture("Plan the garden")).not.toBe(board);
   });
 
   it("doesn't let a value be changed that was too large to come in full", async () => {

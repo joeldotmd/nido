@@ -31,10 +31,16 @@ const view = (name: string, layout: CollectionView["layout"] = "table"): Collect
 });
 
 /** Answers the page as a Collection, and each view with an item named for it. Records each ask. */
-function answerCollection(views: CollectionView[], issues: CollectionAnswer["issues"] = []) {
+function answerCollection(
+  views: CollectionView[],
+  issues: CollectionAnswer["issues"] = [],
+  collectionLayout?: ItemSummary["collectionLayout"],
+) {
   const asked: (string | null)[] = [];
   server.use(
-    http.get("/v1/items/:itemId", () => HttpResponse.json({ ...details, summary: collection })),
+    http.get("/v1/items/:itemId", () =>
+      HttpResponse.json({ ...details, summary: { ...collection, collectionLayout } }),
+    ),
     http.get("/v1/nests/:nestId/items/collection", ({ request }) => {
       const name = new URL(request.url).searchParams.get("view");
       asked.push(name);
@@ -98,6 +104,16 @@ describe("A Collection full screen", () => {
     expect(screen.getByRole("tabpanel", { name: "All tasks" })).toContainElement(
       screen.getByRole("table"),
     );
+  });
+
+  it("gives its tab its first view's icon", firstPageTest, async () => {
+    answerCollection([view("By status", "board")], [], "board");
+    renderNido(address);
+    await screen.findByRole("tablist", { name: "Views" }, firstPage);
+    const picture = (of: HTMLElement) => of.querySelector("svg")?.innerHTML;
+    const appTab = screen.getByRole("tab", { name: "Manual Page" });
+    expect(picture(appTab)).toBeTruthy();
+    expect(picture(appTab)).toBe(picture(tab("By status")));
   });
 
   it("shows all of its text after a click, and one line again", firstPageTest, async () => {
