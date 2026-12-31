@@ -20,7 +20,7 @@ import { stubElementSize } from "@/test/element-size";
 import { server } from "@/test/msw-server";
 import { firstPage, firstPageTest, renderNido } from "@/test/render-nido";
 import { demoItem } from "../../../../.storybook/demo-items";
-import { forgetLine } from "../move/change-line";
+import { besideLine, forgetLine, inLine, isChanging } from "../move/change-line";
 import { movedHere } from "../move/moves-here";
 import {
   showChecking,
@@ -30,7 +30,9 @@ import {
   showStopped,
 } from "../move/rename-toasts";
 import { useShownNest } from "./shown-nest";
-import { undoingText } from "./undo-sentences";
+import { forgetPresses, pressUndoKey } from "./undo-keys";
+import { forgetSteps, newestStep, recordChange, UNDO_STEPS } from "./undo-list";
+import { undoingText, type UndoLabel } from "./undo-sentences";
 import { showUndoable, type UndoableChange } from "./undo-toast";
 
 const nestId = "nest-1";
@@ -103,6 +105,8 @@ afterEach(() => {
   act(() => apiConnection.report("live"));
   cleanup();
   forgetLine();
+  forgetSteps();
+  forgetPresses();
   vi.restoreAllMocks();
 });
 
@@ -423,6 +427,179 @@ describe("Switching Nests", () => {
     expect(button(await findMessage(backward), "Redo")).toBeDefined();
     expect(url).toBe(`/v1/nests/${nestId}/undos`);
     server.events.removeAllListeners();
+  });
+});
+
+describe("Keyboard Undo and Redo", () => {
+  const numbered = (index: number): UndoableChange => ({
+    ...change,
+    changeId: `move-${index}`,
+    toastId: `moved-${index}`,
+  });
+  const press = (label: UndoLabel, target: EventTarget = document.body) =>
+    pressUndoKey(client, nestId, label, target);
+  const newest = (label: UndoLabel) => newestStep(nestId, label)?.changeId;
+
+  it("undoes changes newest first and redoes them oldest first", async () => {
+    const sent = serveUndos();
+    recordChange(numbered(1));
+    recordChange(numbered(2));
+    // Send all four shortcuts without waiting so the test catches any that use stale history.
+    for (const label of ["Undo", "Undo", "Redo", "Redo"] as const) expect(press(label)).toBe(true);
+    await waitFor(() => expect(sent).toHaveLength(4), { timeout: 4000 });
+    const [second, first] = sent;
+    expect(sent.map(({ changeId }) => changeId)).toEqual([
+      "move-2",
+      "move-1",
+      first!.id,
+      second!.id,
+    ]);
+    await waitFor(() => expect(newest("Undo")).toBe(sent[3]!.id));
+    expect(newest("Redo")).toBeUndefined();
+  });
+
+  it("offers Redo after keyboard Undo even when the original toast is gone", async () => {
+    serveUndos();
+    render(<Toaster />);
+    recordChange(change);
+    press("Undo");
+    expect(button(await findMessage(backward), "Redo")).toBeDefined();
+  });
+
+  it("clears Redo after a new change", async () => {
+    serveUndos();
+    recordChange(numbered(1));
+    press("Undo");
+    await waitFor(() => expect(newest("Redo")).toBeDefined());
+    recordChange(numbered(2));
+    expect(press("Redo")).toBe(false);
+    expect(newest("Undo")).toBe("move-2");
+  });
+
+  it("skips an older change already undone from its toast", async () => {
+    const sent = serveUndos();
+    recordChange(numbered(1));
+    recordChange(numbered(2));
+    // Use the older toast to undo the first change before the second.
+    await pressUndo(numbered(1));
+    await findMessage(backward);
+    press("Undo");
+    await waitFor(() => expect(sent).toHaveLength(2), { timeout: 4000 });
+    expect(sent.map(({ changeId }) => changeId)).toEqual(["move-1", "move-2"]);
+    await waitFor(() => expect(newest("Undo")).toBeUndefined());
+  });
+
+  it(`keeps the last ${UNDO_STEPS} changes`, async () => {
+    const sent = serveUndos();
+    for (let index = 0; index <= UNDO_STEPS; index += 1) recordChange(numbered(index));
+    for (let index = 0; index <= UNDO_STEPS; index += 1) press("Undo");
+    await waitFor(() => expect(sent).toHaveLength(UNDO_STEPS), { timeout: 10_000 });
+    expect(sent.at(-1)?.changeId).toBe("move-1");
+  });
+
+  it("waits for the current change to finish and undoes it first", async () => {
+    const sent = serveUndos();
+    recordChange(numbered(1));
+    let finish = () => {};
+    const trashing = new Promise<void>((resolve) => (finish = resolve));
+    void besideLine(
+      nestId,
+      trashing.then(() => recordChange(numbered(2))),
+    );
+    press("Undo");
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(sent).toHaveLength(0);
+    finish();
+    await waitFor(() => expect(sent.map(({ changeId }) => changeId)).toEqual(["move-2"]));
+  });
+
+  it("discards queued Undo presses when the pending change fails and leaves the older change available", async () => {
+    const sent = serveUndos();
+    recordChange(numbered(1));
+    let fail = () => {};
+    // Failed changes show their own message, so the promise still resolves.
+    void inLine(nestId, () => new Promise<void>((resolve) => (fail = resolve)));
+    press("Undo");
+    press("Undo");
+    fail();
+    await waitFor(() => expect(isChanging(nestId)).toBe(false));
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(sent).toHaveLength(0);
+    // A fresh keypress undoes the older change.
+    press("Undo");
+    await waitFor(() => expect(sent.map(({ changeId }) => changeId)).toEqual(["move-1"]));
+    await waitFor(() => expect(newest("Redo")).toBeDefined());
+  });
+
+  it("undoes the previous change when keyboard Undo follows a toast’s Undo", async () => {
+    const sent = serveUndos();
+    recordChange(numbered(1));
+    recordChange(numbered(2));
+    await pressUndo(numbered(2));
+    press("Undo");
+    await waitFor(() => expect(sent).toHaveLength(2), { timeout: 4000 });
+    expect(sent.map(({ changeId }) => changeId)).toEqual(["move-2", "move-1"]);
+    await waitFor(() => expect(newest("Undo")).toBeUndefined());
+  });
+
+  it("removes a rejected change and discards the queued keypresses", async () => {
+    const sent = serveUndos(failed("changed"));
+    render(<Toaster />);
+    recordChange(numbered(1));
+    recordChange(numbered(2));
+    press("Undo");
+    press("Undo");
+    await findMessage("some files have changed since the move");
+    expect(newest("Undo")).toBe("move-1");
+    expect(sent).toHaveLength(1);
+    // Only a fresh keypress should undo the earlier change.
+    await waitFor(() => {
+      press("Undo");
+      expect(sent.map(({ changeId }) => changeId)).toEqual(["move-2", "move-1"]);
+    });
+  });
+
+  it("keeps the change available for Undo when the user is signed out", async () => {
+    serveUndos(failed("not-signed-in"));
+    render(<Toaster />);
+    recordChange(change);
+    press("Undo");
+    await findMessage("because you’re signed out");
+    expect(newest("Undo")).toBe("move-1");
+  });
+
+  it("discards a queued keypress when the user leaves the Nest", async () => {
+    const sent = serveUndos();
+    const nest = renderHook(() => useShownNest(nestId));
+    recordChange(change);
+    let finish = () => {};
+    void besideLine(nestId, new Promise<void>((resolve) => (finish = resolve)));
+    press("Undo");
+    nest.unmount();
+    finish();
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(sent).toHaveLength(0);
+    expect(newest("Undo")).toBe("move-1");
+  });
+
+  it("ignores Undo in editors, text fields, property controls, and menus, or when history is empty", async () => {
+    document.body.innerHTML = `
+      <input id="field" /><textarea id="area"></textarea>
+      <div contenteditable="true"><span contenteditable="false"><button id="in-page"></button></span></div>
+      <div class="cm-editor"><div id="source" tabindex="0"></div></div>
+      <div role="menu"><div id="item" role="menuitem"></div></div>
+      <div data-property-area=""><button id="property"></button></div>
+      <input id="box" type="checkbox" /><button id="row"></button>`;
+    const at = (id: string) => document.getElementById(id)!;
+    expect(press("Undo", at("row"))).toBe(false);
+    recordChange(change);
+    for (const id of ["field", "area", "in-page", "source", "item", "property"]) {
+      expect(press("Undo", at(id)), id).toBe(false);
+    }
+    serveUndos();
+    expect(press("Undo", at("box"))).toBe(true);
+    await waitFor(() => expect(newest("Redo")).toBeDefined());
+    document.body.innerHTML = "";
   });
 });
 

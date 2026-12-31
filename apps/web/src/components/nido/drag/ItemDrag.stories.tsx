@@ -1,7 +1,9 @@
+import { compactId } from "@nido/core/addresses";
 import type { Decorator, Meta, StoryObj } from "@storybook/react-vite";
 import { http, HttpResponse } from "msw";
 import { expect, waitFor, within } from "storybook/test";
 import { DataSourceProvider } from "@/api/data-source";
+import { demoItem } from "../../../../.storybook/demo-items";
 import { demoNestParam, NidoAppStory } from "../../../../.storybook/story-router";
 
 /** Use a writable workspace so the sidebar accepts drags. */
@@ -23,7 +25,7 @@ const meta = {
     docs: {
       description: {
         component:
-          "Use a mouse or pen to drag an item in Explorer or Pages. Its icon and name follow the pointer as the original row fades. A folder that can accept the item lights up and opens after 500ms. A blocked cursor means you can’t drop the item there. Drop the item on a highlighted folder or on Trash.",
+          "Drag an item in Explorer, Pages, Projects, or Contents with a mouse or pen. On a touch screen, hold the item until its menu opens, then move your finger. The card or row fades and the item’s icon and name follow the pointer. In Explorer and Pages, hold the item over a closed folder for 500ms to open it. In Contents, the label at the bottom shows where the item will go. Drop it on a highlighted destination or on Trash. A blocked cursor means you can’t drop it there.",
       },
       story: { inline: false, height: "40rem" },
     },
@@ -54,8 +56,12 @@ async function dragOver(canvasElement: HTMLElement, from: string, to: string | H
   const row = (name: string) => within(explorer).findByRole("button", { name }, loaded);
   const inbox = await within(explorer).findByRole("button", { name: "inbox contents" }, loaded);
   if (inbox.getAttribute("aria-expanded") !== "true") inbox.click();
-  const start = await row(from);
-  const end = typeof to === "string" ? await row(to) : to;
+  await dragRow(await row(from), typeof to === "string" ? await row(to) : to);
+  return explorer;
+}
+
+/** Press on `start` and move the pointer to `end` without letting go. */
+async function dragRow(start: HTMLElement, end: HTMLElement) {
   start.dispatchEvent(
     new PointerEvent("pointerdown", { ...mouse, ...middle(start), button: 0, buttons: 1 }),
   );
@@ -69,7 +75,6 @@ async function dragOver(canvasElement: HTMLElement, from: string, to: string | H
   });
   await new Promise(requestAnimationFrame);
   move();
-  return explorer;
 }
 
 const letGo = () =>
@@ -100,6 +105,72 @@ export const OverTrash: Story = {
     const label = document.querySelector("[data-drag-label]")!;
     await expect(label).toHaveTextContent("quick-note.md");
     await expect(label.getBoundingClientRect().bottom).toBeLessThan(middle(trash).clientY);
+  },
+};
+
+/** The label follows the pointer and shows the title of the project you’re dragging. */
+export const OverProject: Story = {
+  name: "Drag one project into another",
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    (await canvas.findByRole("tab", { name: "Projects" }, loaded)).click();
+    const projects = await canvas.findByRole("navigation", { name: "Projects" }, loaded);
+    const from = await within(projects).findByRole("button", { name: "General Project" }, loaded);
+    const to = within(projects).getByRole("button", { name: "Software Project" });
+    await dragRow(from, to);
+    await waitFor(() => expect(to.closest(".nido-drop-target")).not.toBeNull());
+    await expect(document.querySelector("[data-drag-label]")).toHaveTextContent("General Project");
+    await expect(from.closest("[data-drop-path]")).toHaveClass("opacity-50");
+  },
+};
+
+/** The folder’s card lights up and the label at the bottom shows where the file will move. */
+export const OverCard: Story = {
+  name: "Drag a card onto a folder in Contents",
+  args: { address: `/n/${demoNestParam}/d/resources-${compactId(demoItem("resources").id ?? "")}` },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    const from = await canvas.findByRole("link", { name: "syntax-tour" }, loaded);
+    const to = canvas.getByRole("link", { name: "samples" });
+    await dragRow(from, to);
+    await waitFor(() => expect(to.closest(".nido-drop-target")).not.toBeNull());
+    await expect(within(document.body).getByText("Move to “samples”")).toBeVisible();
+    await expect(from.closest("[data-drop-path]")).toHaveClass("opacity-50");
+  },
+};
+
+/**
+ * Hold a folder until its menu opens, then drag it. The menu closes and the folder name appears
+ * above your finger.
+ */
+export const ByTouch: Story = {
+  name: "Drag a folder by touch",
+  play: async ({ canvasElement }) => {
+    const explorer = await within(canvasElement).findByRole(
+      "navigation",
+      { name: "Explorer" },
+      loaded,
+    );
+    const from = await within(explorer).findByRole("button", { name: "inbox" }, loaded);
+    const to = await within(explorer).findByRole("button", { name: "projects" }, loaded);
+    const finger = { ...mouse, pointerType: "touch", button: 0, buttons: 1 };
+    from.dispatchEvent(new PointerEvent("pointerdown", { ...finger, ...middle(from) }));
+    const page = within(document.body);
+    const menu = await page.findByRole("menu", undefined, loaded);
+    // Move over the part of the destination row hidden by the menu. The folder should light up as
+    // soon as the menu closes, even if the finger stays still.
+    const at = await waitFor(() => {
+      const point = { ...middle(to), clientX: menu.getBoundingClientRect().left + 10 };
+      const covering = document.elementFromPoint(point.clientX, point.clientY);
+      expect(menu.contains(covering)).toBe(true);
+      expect(menu.getAnimations()).toHaveLength(0);
+      return point;
+    });
+    document.body.dispatchEvent(new PointerEvent("pointermove", { ...finger, ...at }));
+    await waitFor(() => expect(explorer.querySelector(".nido-drop-target")).not.toBeNull());
+    await waitFor(() => expect(page.queryByRole("menu")).toBeNull());
+    const label = document.querySelector("[data-drag-label]")!;
+    await expect(label.getBoundingClientRect().bottom).toBeLessThan(at.clientY);
   },
 };
 

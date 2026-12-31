@@ -168,6 +168,7 @@ function DetailsItemName({ item: opened, nestName }: { item: ItemSummary; nestNa
       <ItemIcon
         kind={contentKind(item)}
         name={item.name}
+        layout={item.collectionLayout}
         path={item.path}
         ownIcon={item.path === "." ? nest.icon : null}
       />

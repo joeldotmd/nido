@@ -322,6 +322,7 @@ export function AppTabs({
                     <ItemIcon
                       kind={tab.kind}
                       name={tab.label}
+                      layout={tab.layout}
                       path={tab.path}
                       ownIcon={tab.path === "." ? nest.icon : null}
                       active={selected}

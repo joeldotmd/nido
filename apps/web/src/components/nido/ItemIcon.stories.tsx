@@ -197,6 +197,21 @@ export const ActiveAndSizing: Story = {
       <IconSample label="Active page">
         <ItemIcon kind="page" name="Roadmap" active />
       </IconSample>
+      <IconSample label="Collection, table first">
+        <ItemIcon kind="page" name="Tasks" layout="table" />
+      </IconSample>
+      <IconSample label="Collection, board first">
+        <ItemIcon kind="page" name="Tasks" layout="board" />
+      </IconSample>
+      <IconSample label="Collection, list first">
+        <ItemIcon kind="page" name="Tasks" layout="list" />
+      </IconSample>
+      <IconSample label="Collection, calendar first">
+        <ItemIcon kind="page" name="Tasks" layout="calendar" />
+      </IconSample>
+      <IconSample label="Collection, timeline first">
+        <ItemIcon kind="page" name="Tasks" layout="timeline" />
+      </IconSample>
       <IconSample label="Large TypeScript">
         <ItemIcon kind="file" name="app.ts" size={32} />
       </IconSample>

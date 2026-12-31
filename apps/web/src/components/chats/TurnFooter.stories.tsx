@@ -79,6 +79,27 @@ export const Copied: Story = {
   },
 };
 
+/** If the start of the reply doesn't load, the Copy button says “Copy failed” for 2s. */
+export const CopyFailed: Story = {
+  args: { text: null, loadText: () => Promise.reject(new Error("Not loaded")) },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await userEvent.click(canvas.getByRole("button", { name: "Copy" }));
+    await expect(await canvas.findByRole("button", { name: "Copy failed" })).toBeVisible();
+    await expect(await screen.findByRole("tooltip")).toHaveTextContent("Copy failed");
+    // When loading fails, the chat can scroll and move Copy away from the pointer.
+    fireEvent.scroll(document);
+    await userEvent.unhover(canvas.getByRole("button", { name: "Copy failed" }));
+    await new Promise((resolve) => setTimeout(resolve, 200));
+    await expect(screen.getByRole("tooltip")).toHaveTextContent("Copy failed");
+    await expect(canvas.getByRole("status")).toHaveTextContent("Copy failed");
+    await waitFor(() => expect(canvas.getByRole("button", { name: "Copy" })).toBeVisible(), {
+      timeout: 4000,
+    });
+    await waitFor(() => expect(screen.queryByRole("tooltip")).toBeNull());
+  },
+};
+
 /** Tab to Copy and press Enter. Focus stays on the button as its name changes. */
 export const WithKeyboard: Story = {
   play: async ({ canvasElement }) => {
@@ -94,8 +115,7 @@ export const WithKeyboard: Story = {
 };
 
 /**
- * Only the end of the reply is visible. This story supplies `loadText` so Copy can fetch
- * the whole reply. In a chat, Copy stays hidden when the start is missing.
+ * Only the end of the reply is loaded. Copy fetches the rest and copies the whole reply.
  */
 export const StartNotLoaded: Story = {
   args: { text: null, loadText: () => Promise.resolve(text) },

@@ -327,13 +327,6 @@
     backdrop-filter: blur(var(--message-glass-tall-blur));
   }
 
-  /* In the dark theme, a reply behind the glass can make red file errors hard to read.
-     A solid patch keeps contrast at 4.5:1 or higher in both themes. When the box is
-     solid, the token is initial, so the patch disappears. */
-  .nido-message-glass .nido-message-lines {
-    background: var(--message-glass-solid, transparent);
-  }
-
   /* A button floating over a chat needs the stronger glass of a tall message box.
      In the dark theme, the one-row glass leaves too little contrast for the text
      over a white picture. When the glass tokens are initial, paint the field fill

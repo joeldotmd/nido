@@ -74,7 +74,7 @@ export function isCollectionFolder(
     const pagePath = join(root, folder, "page.md");
     const details = await fs.describe(pagePath);
     if (details?.kind !== "file") return false;
-    return (await readPageHead(pagePath, details, fs, headCache)).collection;
+    return (await readPageHead(pagePath, details, fs, headCache)).collectionLayout !== null;
   })().catch(() => false);
   known.set(folder, read);
   return read;

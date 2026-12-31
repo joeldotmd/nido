@@ -14,7 +14,7 @@ import {
   writeFile,
 } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join, resolve } from "node:path";
+import { dirname, join, resolve } from "node:path";
 import { promisify } from "node:util";
 import {
   createId,
@@ -24,6 +24,7 @@ import {
   moveToTrash,
   readContentHistory,
   refreshNestCatalog,
+  takeNestTurn,
   unfinishedChangesPath,
   updateSettings,
   watchDirectoryTree,
@@ -1307,6 +1308,16 @@ describe("expired trash", () => {
 
   const inTrash = async (nestPath: string) => (await listTrash(nestPath)).length;
 
+  /** Lists tickets for changes that have a turn or are waiting for one in the Nest. */
+  const tickets = async (nestPath: string) =>
+    (await readdir(join(nestPath, ".nido", "catalog", "changes"))).filter((name) =>
+      name.endsWith(".json"),
+    );
+
+  /** Counts changes waiting for a turn in the Nest. */
+  const waiting = async (nestPath: string) =>
+    (await tickets(nestPath)).filter((name) => name.endsWith(".waiting.json")).length;
+
   /** Starts a monitor in this process; `stop()` ends it the way a pause does. */
   function startMonitor(
     home: string,
@@ -1395,6 +1406,120 @@ describe("expired trash", () => {
       clock += 2 * DAY;
       await waitFor(async () => (await readdir(folder)).length === 0);
       expect(await inTrash(nests[0]!.path)).toBe(1);
+    } finally {
+      await monitor.stop();
+      await rm(base, { recursive: true, force: true });
+    }
+  }, 60_000);
+
+  test("refreshes the catalog while waiting for a turn to delete expired trash", async () => {
+    const { base, home, nests, stateDir } = await homeWithTrash(["notes", "other"]);
+    const [nest, other] = [nests[0]!.path, nests[1]!.path];
+    const change = await takeNestTurn(nest, { kind: "alone", paths: [] }, { what: "change" });
+    const monitor = startMonitor(home, stateDir, {
+      now: () => new Date(TRASHED.getTime() + 31 * DAY),
+      trashPurgeIntervalMs: 50,
+    });
+    try {
+      await waitFor(async () => (await inTrash(other)) === 0);
+      await waitFor(async () => (await waiting(nest)) === 1);
+      await writeFile(join(nest, "new.txt"), "new");
+      await waitFor(async () =>
+        (await readFile(join(nest, ".nido", "catalog", "index.json"), "utf8")).includes("new.txt"),
+      );
+      expect(await inTrash(nest)).toBe(1);
+      expect(await waiting(nest)).toBe(1);
+
+      await change.release();
+      await waitFor(async () => (await inTrash(nest)) === 0);
+    } finally {
+      await change.release();
+      await monitor.stop();
+      await rm(base, { recursive: true, force: true });
+    }
+  }, 60_000);
+
+  test("cancels the wait on shutdown and leaves expired items in the trash", async () => {
+    const { base, home, nests, stateDir } = await homeWithTrash(["notes"]);
+    const nest = nests[0]!.path;
+    const change = await takeNestTurn(nest, { kind: "alone", paths: [] }, { what: "change" });
+    const monitor = startMonitor(home, stateDir, {
+      now: () => new Date(TRASHED.getTime() + 31 * DAY),
+    });
+    try {
+      await waitFor(async () => (await waiting(nest)) === 1);
+      await monitor.stop();
+      await waitFor(async () => (await waiting(nest)) === 0);
+      await change.release();
+      await new Promise((resolvePromise) => setTimeout(resolvePromise, 300));
+      expect(await inTrash(nest)).toBe(1);
+    } finally {
+      await change.release();
+      await monitor.stop();
+      await rm(base, { recursive: true, force: true });
+    }
+  }, 60_000);
+
+  test.each<[string, (home: string, stateFolder: string) => Promise<unknown>]>([
+    ["Never", (home) => updateSettings(home, { set: { "trash.retention": "never" } })],
+    ["a longer time", (home) => updateSettings(home, { set: { "trash.retention": "90-days" } })],
+    [
+      "a setting it can't read",
+      async (home) => {
+        await mkdir(join(home, ".nido", "settings"), { recursive: true });
+        await writeFile(join(home, ".nido", "settings", "settings.json"), "{");
+      },
+    ],
+    [
+      "the Nest missing from the Home",
+      async (home, stateFolder) => {
+        await writeFile(
+          join(home, ".nido", "home.json"),
+          JSON.stringify({ version: 1, nests: [] }),
+        );
+        await waitFor(
+          async () => !(await readFile(join(stateFolder, "status.json"), "utf8")).includes("notes"),
+        );
+      },
+    ],
+  ])(
+    "keeps the entry if the monitor finds %s after waiting for its turn",
+    async (_to, change) => {
+      const { base, home, nests, stateDir } = await homeWithTrash(["notes"]);
+      const nest = nests[0]!.path;
+      const other = await takeNestTurn(nest, { kind: "alone", paths: [] }, { what: "change" });
+      const monitor = startMonitor(home, stateDir, {
+        now: () => new Date(TRASHED.getTime() + 31 * DAY),
+      });
+      try {
+        await waitFor(async () => (await waiting(nest)) === 1);
+        await change(home, stateDir);
+        await other.release();
+        // The monitor removes its ticket when it finishes its turn.
+        await waitFor(async () => (await tickets(nest)).length === 0);
+        expect(await inTrash(nest)).toBe(1);
+      } finally {
+        await other.release();
+        await monitor.stop();
+        await rm(base, { recursive: true, force: true });
+      }
+    },
+    60_000,
+  );
+
+  test("deletes expired trash without a turn if it can't write the turn file", async () => {
+    const { base, home, nests, stateDir } = await homeWithTrash(["notes"]);
+    const nest = nests[0]!.path;
+    const turns = join(nest, ".nido", "catalog", "changes");
+    await rm(turns, { recursive: true, force: true });
+    await mkdir(dirname(turns), { recursive: true });
+    await writeFile(turns, "not a folder");
+    const monitor = startMonitor(home, stateDir, {
+      now: () => new Date(TRASHED.getTime() + 31 * DAY),
+    });
+    try {
+      await waitFor(async () => (await inTrash(nest)) === 0);
+      expect(await readFile(turns, "utf8")).toBe("not a folder");
     } finally {
       await monitor.stop();
       await rm(base, { recursive: true, force: true });

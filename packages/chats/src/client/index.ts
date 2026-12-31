@@ -44,6 +44,7 @@ export {
   chatsEventsQuery,
   fromRow,
   oldestRowId,
+  replyTexts,
   timelineFromWindow,
   withOlderItems,
   type ChatTimeline,

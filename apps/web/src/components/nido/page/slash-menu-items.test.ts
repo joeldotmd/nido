@@ -37,7 +37,7 @@ describe('the "/" menu\'s rows', () => {
     const textBlocks = [
       ["Text", "Headings"],
       ["Bulleted list", "Numbered list", "To-do"],
-      ["Quote", "Code block", "Divider"],
+      ["Quote", "Code block"],
     ];
     const listed = (id: string, inCallout = false) =>
       blockTypeGroups(blockRow(id), inCallout).map((group) => names(group));

@@ -32,6 +32,7 @@ import { chatLink, newChatLink } from "@/routes/chat-address";
 import { PHONE } from "../nido/new-item/NewItemButton";
 import { NidoLogo } from "../nido/NidoLogo";
 import { useMediaQuery } from "../nido/use-media-query";
+import { useToastClearance } from "../nido/use-toast-clearance";
 import { NEW_CHAT_TAB_KEY, useWorkspace } from "../nido/workspace-context";
 import { WorkspacePage } from "../nido/WorkspacePage";
 import { ConnectionNoticeSlot } from "../nido/connection-notice-slot";
@@ -97,6 +98,9 @@ export function NewChat({
   const progress = useInstallProgress();
   const installs = useAgentInstallActions();
   const phone = useMediaQuery(PHONE);
+  // New chat puts the message box at the bottom only on phones.
+  const [boxArea, setBoxArea] = useState<HTMLElement | null>(null);
+  useToastClearance(phone ? boxArea : null, { top: false, gap: 8 });
   // The agent chosen in the card for adding agents: while one is, the card stays, to show its install.
   const [cardAgent, setCardAgent] = useState<string | null>(null);
   // A link can change either folder even when the agent and mode stay the same.
@@ -303,7 +307,7 @@ export function NewChat({
             />
             {agents.length > 0 ? <AgentMenu {...menu} /> : null}
           </div>
-          <div>
+          <div ref={setBoxArea}>
             <ConnectionNoticeSlot />
             <MessageBox
               ref={boxRef}
@@ -331,7 +335,7 @@ export function NewChat({
               notice={mode?.risky && agentShortName ? bypassingWords(agentShortName) : null}
               text={draft.text}
               onTextChange={draft.setText}
-              onSend={send}
+              onSend={() => files.sendWithinLimit(send)}
               onStop={() => {}}
             />
           </div>

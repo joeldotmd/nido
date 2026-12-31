@@ -15,6 +15,8 @@ export type FilesystemCreationResult = {
 
 export type FilesystemCreationOptions = {
   fs?: CreationFileSystem;
+  /** The new file's text. Files are empty without it. */
+  text?: string;
 };
 
 async function writeNewText(fs: CreationFileSystem, path: string, content = ""): Promise<void> {
@@ -126,6 +128,6 @@ export async function createFile(
   const fs = options.fs ?? nodeFileSystem;
   const resolved = await resolveNewTarget(fs, rootPath, inputPath);
   await resolveSafeContentMutationTarget(fs, rootPath, inputPath);
-  await writeNewText(fs, resolved.absolutePath);
+  await writeNewText(fs, resolved.absolutePath, options.text);
   return { kind: "file", path: resolved.relativePath };
 }

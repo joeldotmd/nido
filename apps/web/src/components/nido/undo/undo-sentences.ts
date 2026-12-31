@@ -14,6 +14,8 @@ export type UndoLabel = "Undo" | "Redo";
 export type OriginalChange = { nestName: string } & (
   | { kind: "move"; from: string; to: string }
   | { kind: "rename"; from: string; to: string }
+  /** The page title can change without renaming its folder. */
+  | { kind: "title"; from: string; to: string }
   | { kind: "trash"; path: string }
   | { kind: "restore"; path: string }
   /**
@@ -50,6 +52,11 @@ function homeOf(change: PathChange): string {
 
 const isSeveral = (change: OriginalChange) => change.kind === "upload" && change.several;
 
+const isRename = (
+  change: OriginalChange,
+): change is Extract<OriginalChange, { kind: "rename" | "title" }> =>
+  change.kind === "rename" || change.kind === "title";
+
 /** A move can also rename the item. Use the name the person saw just before pressing the button. */
 function shownName(change: OriginalChange, label: UndoLabel): string {
   if (change.kind === "upload") {
@@ -59,8 +66,12 @@ function shownName(change: OriginalChange, label: UndoLabel): string {
     return `the ${undo ? "original" : "uploaded copy of"} ${quoted(change.path)}`;
   }
   if ("path" in change) return quoted(change.path);
-  return quoted(label === "Undo" ? change.to : change.from);
+  return nameIn(change, label === "Undo" ? "to" : "from");
 }
+
+/** Quote the full title, including any slashes. For a file path, quote only the last component. */
+const nameIn = (change: Extract<OriginalChange, { from: string }>, side: "from" | "to") =>
+  change.kind === "title" ? `“${change[side]}”` : quoted(change[side]);
 
 /**
  * Undoing a move to trash and redoing a restore both bring the item back. For uploads, Undo
@@ -93,8 +104,9 @@ function couldnt(change: OriginalChange, label: UndoLabel, short = false): strin
       if (short) return `${start} moved`;
       return `${start} moved ${undo ? "back to" : "to"} ${destination(change, label)}`;
     case "rename":
+    case "title":
       if (short) return `${start} renamed`;
-      return `${start} renamed ${undo ? "back to" : "to"} ${quoted(undo ? change.from : change.to)}`;
+      return `${start} renamed ${undo ? "back to" : "to"} ${nameIn(change, undo ? "from" : "to")}`;
     case "trash":
     case "restore":
     case "upload":
@@ -113,9 +125,10 @@ function willHave(change: OriginalChange, label: UndoLabel): string {
     case "move":
       return `${name} moved ${undo ? "back to" : "to"} ${destination(change, label)}`;
     case "rename":
+    case "title":
       return undo
-        ? `${name} changed back to ${quoted(change.from)}`
-        : `${name} is now called ${quoted(change.to)}`;
+        ? `${name} changed back to ${nameIn(change, "from")}`
+        : `${name} is now called ${nameIn(change, "to")}`;
     case "trash":
     case "restore":
     case "upload":
@@ -195,9 +208,10 @@ function thereText(change: OriginalChange, label: UndoLabel): string {
     case "move":
       return `${name} is ${undo ? "back" : "now"} in ${destination(change, label)}`;
     case "rename":
+    case "title":
       return undo
-        ? `${name} is called ${quoted(change.from)} again`
-        : `${name} is now called ${quoted(change.to)}`;
+        ? `${name} is called ${nameIn(change, "from")} again`
+        : `${name} is now called ${nameIn(change, "to")}`;
     case "trash":
     case "restore":
     case "upload":
@@ -210,7 +224,9 @@ function thereText(change: OriginalChange, label: UndoLabel): string {
 /** Describe the item’s unchanged name or location. */
 function stillText(change: OriginalChange, label: UndoLabel): string {
   const name = shownName(change, label);
-  if (change.kind === "rename") return `The item is still called ${name}`;
+  if (isRename(change)) {
+    return `The item is still called ${name}`;
+  }
   if (change.kind === "move") {
     return `${name} is still in ${destination(change, label === "Undo" ? "Redo" : "Undo")}`;
   }
@@ -225,7 +241,8 @@ function stoppedText(change: OriginalChange, label: UndoLabel): string {
     case "move":
       return `the move ${back} ${destination(change, label)} stopped partway`;
     case "rename":
-      return `the change ${back} ${quoted(label === "Undo" ? change.from : change.to)} stopped partway`;
+    case "title":
+      return `the change ${back} ${nameIn(change, label === "Undo" ? "from" : "to")} stopped partway`;
     case "trash":
     case "restore":
     case "upload":
@@ -260,9 +277,9 @@ function bothText(
       ? `The original item in ${homeOf(change)} went to trash, but ${stillText(change, label)}.`
       : `${thereText(change, label)}, ${replacedStays}.`;
   }
-  if (change.kind === "rename") {
+  if (isRename(change)) {
     if (leftover === undefined) return null;
-    const other = quoted(undo ? change.from : change.to);
+    const other = nameIn(change, undo ? "from" : "to");
     const [whole, copy] =
       where === "still"
         ? [`still called ${name}`, other]
@@ -302,16 +319,20 @@ function lookText(change: OriginalChange, label: UndoLabel, dropped: boolean): s
       ? say(`check ${both} to see if ${name} moved back`)
       : say(`look in ${both} to see where ${name} is now`);
   }
+  if (change.kind === "title") {
+    const changed = `check whether the page title changed ${undo ? "back to" : "to"} ${nameIn(change, undo ? "from" : "to")}`;
+    return say(dropped ? changed : `${changed} or is still ${name}`);
+  }
   if (change.kind === "rename") {
     if (!undo) {
       return say(
-        `check whether the item is still called ${name} or is now called ${quoted(change.to)}`,
+        `check whether the item is still called ${name} or is now called ${nameIn(change, "to")}`,
       );
     }
     return dropped
-      ? say(`check if ${name} is called ${quoted(change.from)} again`)
+      ? say(`check if ${name} is called ${nameIn(change, "from")} again`)
       : say(
-          `check whether the item is still called ${name} or has its old name, ${quoted(change.from)}`,
+          `check whether the item is still called ${name} or has its old name, ${nameIn(change, "from")}`,
         );
   }
   const folder = homeOf(change);
@@ -326,6 +347,8 @@ function lookText(change: OriginalChange, label: UndoLabel, dropped: boolean): s
  * item stayed put and there’s no partial move to explain.
  */
 function foundText(change: OriginalChange, label: UndoLabel, places: UndoPlaces | undefined) {
+  // The folder path alone can’t tell us which title the page has.
+  if (change.kind === "title") return null;
   const item = placeOfItem(change, label, places);
   if (!places || !item) return null;
   const where = whereabouts(change, label, item);
@@ -375,12 +398,15 @@ export const undoUnconfirmedText = (
 
 function changedText(change: OriginalChange, label: UndoLabel): string {
   const undo = label === "Undo";
+  if (change.kind === "title") {
+    return `${couldnt(change, label)} because the app couldn’t match the page to its saved title and folder name.`;
+  }
   const since = () => {
     switch (change.kind) {
       case "move":
         return undo ? "the move" : `you moved it back to ${destination(change, "Undo")}`;
       case "rename":
-        return undo ? "the rename" : `you changed the name back to ${quoted(change.from)}`;
+        return undo ? "the rename" : `you changed the name back to ${nameIn(change, "from")}`;
       case "trash":
         return undo ? "you moved it to trash" : "you restored it";
       case "restore":
@@ -403,7 +429,7 @@ function goneText(change: OriginalChange, label: UndoLabel): string {
   const what =
     change.kind === "move" && undo
       ? `${couldnt(change, label, true)} back`
-      : couldnt(change, label, !(change.kind === "rename" && undo));
+      : couldnt(change, label, !(isRename(change) && undo));
   return `${what} because it no longer exists.`;
 }
 
@@ -442,6 +468,7 @@ function unfinishedText(change: OriginalChange, label: UndoLabel): string {
   return {
     move: "the original move didn’t go through",
     rename: "the original name change didn’t go through",
+    title: "the original name change didn’t go through",
     trash: "the original move to trash didn’t go through",
     restore: "the original restore didn’t finish",
     upload: "the upload didn’t finish",
@@ -474,6 +501,7 @@ function couldntTitle(change: OriginalChange, label: UndoLabel): string {
     case "move":
       return `Couldn’t move ${name}${undo ? " back" : ""}`;
     case "rename":
+    case "title":
       return `Couldn’t rename ${name}${undo ? " back" : ""}`;
     case "trash":
     case "restore":
@@ -533,7 +561,7 @@ function failedText(
   }
   if (error.cause === "name-taken") {
     return because(
-      change.kind === "rename"
+      isRename(change)
         ? "another item in the same folder already has that name"
         : "an item with that name already exists there",
     );

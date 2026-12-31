@@ -12,6 +12,7 @@ export function EditableCell({
   show,
   type,
   className,
+  undone,
   onOpen,
   onSave,
 }: {
@@ -24,6 +25,8 @@ export function EditableCell({
   show(text: string): string;
   type?: HTMLInputTypeAttribute;
   className?: string;
+  /** Increment after Undo or Redo to clear the cell’s submitted text. */
+  undone?: number;
   /** Called when the cell opens for editing, before the first change. */
   onOpen?(): void;
   /** Null when there's nothing to save, such as a blank title. */
@@ -32,6 +35,7 @@ export function EditableCell({
   const { current, draft, problem, button, open, change, send, cancel } = useTextEdit({
     text,
     itemTitle,
+    undone,
     onOpen,
     onSave,
   });
