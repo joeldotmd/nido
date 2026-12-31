@@ -16,7 +16,13 @@ export type OriginalChange = { nestName: string } & (
   | { kind: "rename"; from: string; to: string }
   | { kind: "trash"; path: string }
   | { kind: "restore"; path: string }
+  /**
+   * For one replacement, `path` identifies the original item. When `several` is true, `path`
+   * identifies the upload destination instead.
+   */
+  | { kind: "upload"; path: string; several: boolean }
 );
+type PathChange = Extract<OriginalChange, { path: string }>;
 
 /** Progress text for an undo or redo that’s still running after 1s. */
 export const undoingText = (label: UndoLabel) =>
@@ -25,21 +31,43 @@ export const undoingText = (label: UndoLabel) =>
 const code = (path: string) => `\`${path}\``;
 const quoted = (path: string) => `“${baseName(path)}”`;
 
+const capitalized = (text: string) => `${text.charAt(0).toUpperCase()}${text.slice(1)}`;
+
 /** Use the Nest’s display name when the parent path is `.`. */
 function folderOf(path: string, nestName: string): string {
   const parent = parentPath(path);
   return parent === "." ? nestName : code(parent);
 }
 
+/**
+ * Use the item’s parent folder unless `path` already names the upload destination. At the Nest
+ * root, use its display name.
+ */
+function homeOf(change: PathChange): string {
+  if (change.kind !== "upload" || !change.several) return folderOf(change.path, change.nestName);
+  return change.path === "." ? change.nestName : code(change.path);
+}
+
+const isSeveral = (change: OriginalChange) => change.kind === "upload" && change.several;
+
 /** A move can also rename the item. Use the name the person saw just before pressing the button. */
 function shownName(change: OriginalChange, label: UndoLabel): string {
+  if (change.kind === "upload") {
+    // Both items have the same name. Identify the one that Undo or Redo would restore.
+    const undo = label === "Undo";
+    if (change.several) return `the ${undo ? "original" : "uploaded"} items`;
+    return `the ${undo ? "original" : "uploaded copy of"} ${quoted(change.path)}`;
+  }
   if ("path" in change) return quoted(change.path);
   return quoted(label === "Undo" ? change.to : change.from);
 }
 
-/** Undoing a move to trash and redoing a restore both bring the item back. */
-const restores = (kind: "trash" | "restore", label: UndoLabel) =>
-  (kind === "trash") === (label === "Undo");
+/**
+ * Undoing a move to trash and redoing a restore both bring the item back. For uploads, Undo
+ * restores the originals and Redo restores the uploaded items.
+ */
+const restores = (kind: PathChange["kind"], label: UndoLabel) =>
+  kind === "upload" || (kind === "trash") === (label === "Undo");
 
 /** Undo returns the item to its original folder. Redo sends it to the original destination. */
 function destination(change: Extract<OriginalChange, { from: string }>, label: UndoLabel): string {
@@ -69,10 +97,9 @@ function couldnt(change: OriginalChange, label: UndoLabel, short = false): strin
       return `${start} renamed ${undo ? "back to" : "to"} ${quoted(undo ? change.from : change.to)}`;
     case "trash":
     case "restore":
+    case "upload":
       if (restores(change.kind, label)) {
-        return short
-          ? `${start} restored`
-          : `${start} restored to ${folderOf(change.path, change.nestName)}`;
+        return short ? `${start} restored` : `${start} restored to ${homeOf(change)}`;
       }
       return `${start} moved ${undo && !short ? "back to trash" : "to trash"}`;
   }
@@ -91,8 +118,9 @@ function willHave(change: OriginalChange, label: UndoLabel): string {
         : `${name} is now called ${quoted(change.to)}`;
     case "trash":
     case "restore":
+    case "upload":
       return restores(change.kind, label)
-        ? `${name} was restored to ${folderOf(change.path, change.nestName)}`
+        ? `${name} ${isSeveral(change) ? "were" : "was"} restored to ${homeOf(change)}`
         : `${name} went back to trash`;
   }
 }
@@ -124,7 +152,7 @@ export function undoOfflineText(
 /** Use only when the server confirms that the request never arrived. */
 export const undoNotReceivedText = (change: OriginalChange, label: UndoLabel): UndoMessage => ({
   title: failedTitle(label),
-  description: `${couldnt(change, label)} because the connection dropped before the request reached the server.`,
+  description: `${capitalized(couldnt(change, label))} because the connection dropped before the request reached the server.`,
 });
 
 /**
@@ -172,8 +200,9 @@ function thereText(change: OriginalChange, label: UndoLabel): string {
         : `${name} is now called ${quoted(change.to)}`;
     case "trash":
     case "restore":
+    case "upload":
       return restores(change.kind, label)
-        ? `${name} is back in ${folderOf(change.path, change.nestName)}`
+        ? `${name} is back in ${homeOf(change)}`
         : `${name} is back in the trash`;
   }
 }
@@ -185,7 +214,7 @@ function stillText(change: OriginalChange, label: UndoLabel): string {
   if (change.kind === "move") {
     return `${name} is still in ${destination(change, label === "Undo" ? "Redo" : "Undo")}`;
   }
-  const folder = folderOf(change.path, change.nestName);
+  const folder = homeOf(change);
   return `${name} is still in ${restores(change.kind, label) ? "the trash" : folder}`;
 }
 
@@ -199,6 +228,7 @@ function stoppedText(change: OriginalChange, label: UndoLabel): string {
       return `the change ${back} ${quoted(label === "Undo" ? change.from : change.to)} stopped partway`;
     case "trash":
     case "restore":
+    case "upload":
       return restores(change.kind, label)
         ? "the restore stopped partway"
         : `the move ${back} trash stopped partway`;
@@ -222,8 +252,12 @@ function bothText(
   const replacedStays = "but the item it replaced is still in the trash";
   if ("path" in change) {
     if (replaced?.in !== "trash" || item?.in !== "trash") return null;
+    if (change.kind === "upload") {
+      const other = shownName(change, undo ? "Redo" : "Undo");
+      return `${other} went to trash, but the ${undo ? "original" : "uploaded copy"} is still in the trash.`;
+    }
     return restores(change.kind, label)
-      ? `The original item in ${folderOf(change.path, change.nestName)} went to trash, but ${stillText(change, label)}.`
+      ? `The original item in ${homeOf(change)} went to trash, but ${stillText(change, label)}.`
       : `${thereText(change, label)}, ${replacedStays}.`;
   }
   if (change.kind === "rename") {
@@ -261,9 +295,7 @@ function lookText(change: OriginalChange, label: UndoLabel, dropped: boolean): s
   const undo = label === "Undo";
   const name = shownName(change, label);
   const say = (look: string) =>
-    dropped
-      ? `The connection dropped, so ${look}.`
-      : `${look.charAt(0).toUpperCase()}${look.slice(1)}.`;
+    dropped ? `The connection dropped, so ${look}.` : `${capitalized(look)}.`;
   if (change.kind === "move") {
     const both = `${destination(change, label)} and ${destination(change, undo ? "Redo" : "Undo")}`;
     return undo && dropped
@@ -282,9 +314,10 @@ function lookText(change: OriginalChange, label: UndoLabel, dropped: boolean): s
           `check whether the item is still called ${name} or has its old name, ${quoted(change.from)}`,
         );
   }
-  const folder = folderOf(change.path, change.nestName);
+  const folder = homeOf(change);
+  const was = isSeveral(change) ? "were" : "was";
   return restores(change.kind, label)
-    ? say(`check ${folder} and the trash to see if ${name} was restored`)
+    ? say(`check ${folder} and the trash to see if ${name} ${was} restored`)
     : say(`check the trash and ${folder} to see where ${name} is now`);
 }
 
@@ -297,11 +330,15 @@ function foundText(change: OriginalChange, label: UndoLabel, places: UndoPlaces 
   if (!places || !item) return null;
   const where = whereabouts(change, label, item);
   const both = bothText(change, label, where, places);
-  if (both !== null) return { text: both, isUnchanged: false };
-  if (where === "there") return { text: `${thereText(change, label)}.`, isUnchanged: false };
-  if (where === "still") return { text: `${stillText(change, label)}.`, isUnchanged: true };
+  if (both !== null) return { text: capitalized(both), isUnchanged: false };
+  if (where === "there") {
+    return { text: `${capitalized(thereText(change, label))}.`, isUnchanged: false };
+  }
+  if (where === "still") {
+    return { text: `${capitalized(stillText(change, label))}.`, isUnchanged: true };
+  }
   const at = item.in === "trash" ? "is in the trash" : `is now at ${code(item.path)}`;
-  return { text: `${shownName(change, label)} ${at}.`, isUnchanged: false };
+  return { text: `${capitalized(shownName(change, label))} ${at}.`, isUnchanged: false };
 }
 
 function incompleteText(
@@ -313,7 +350,7 @@ function incompleteText(
   if (found?.isUnchanged) {
     return {
       title: failedTitle(label),
-      description: `${stillText(change, label)} because ${stoppedText(change, label)}.`,
+      description: `${capitalized(stillText(change, label))} because ${stoppedText(change, label)}.`,
     };
   }
   return {
@@ -348,6 +385,8 @@ function changedText(change: OriginalChange, label: UndoLabel): string {
         return undo ? "you moved it to trash" : "you restored it";
       case "restore":
         return undo ? "you restored it" : "you moved it back to trash";
+      case "upload":
+        return undo ? "the upload" : "you undid the upload";
     }
   };
   return `${couldnt(change, label)} because some files have changed since ${since()}.`;
@@ -355,6 +394,12 @@ function changedText(change: OriginalChange, label: UndoLabel): string {
 
 function goneText(change: OriginalChange, label: UndoLabel): string {
   const undo = label === "Undo";
+  // The missing item is one the action would move to trash before restoring the other item.
+  if (change.kind === "upload") {
+    const original = change.several ? "one of the original items" : "the original";
+    const gone = undo ? "an item from the upload" : original;
+    return `${couldnt(change, label)} because ${gone} no longer exists.`;
+  }
   const what =
     change.kind === "move" && undo
       ? `${couldnt(change, label, true)} back`
@@ -368,7 +413,15 @@ function notInTrashText(
   cause: UndoCause | undefined,
   replaced: boolean,
 ): string {
-  if (replaced || !("path" in change) || !restores(change.kind, label)) {
+  if (isSeveral(change)) {
+    return `${couldnt(change, label)} because the app couldn’t find one of the items in the trash.`;
+  }
+  if (
+    replaced ||
+    change.kind === "upload" ||
+    !("path" in change) ||
+    !restores(change.kind, label)
+  ) {
     const at = code("path" in change ? change.path : change.to);
     return label === "Undo"
       ? `The original item couldn’t be put back at ${at} because the app couldn’t find one of the items in the trash.`
@@ -391,6 +444,7 @@ function unfinishedText(change: OriginalChange, label: UndoLabel): string {
     rename: "the original name change didn’t go through",
     trash: "the original move to trash didn’t go through",
     restore: "the original restore didn’t finish",
+    upload: "the upload didn’t finish",
   }[change.kind];
 }
 
@@ -423,6 +477,7 @@ function couldntTitle(change: OriginalChange, label: UndoLabel): string {
       return `Couldn’t rename ${name}${undo ? " back" : ""}`;
     case "trash":
     case "restore":
+    case "upload":
       return restores(change.kind, label)
         ? `Couldn’t restore ${name}`
         : `Couldn’t move ${name} ${undo ? "back to trash" : "to trash"}`;
@@ -484,8 +539,7 @@ function failedText(
     );
   }
   if (error.cause === "folder-missing") {
-    const folder =
-      "path" in change ? folderOf(change.path, change.nestName) : destination(change, label);
+    const folder = "path" in change ? homeOf(change) : destination(change, label);
     return because(`the folder ${folder} no longer exists`, true);
   }
   // Keep internal error details out of the toast. Use the same fallback as for an empty message.
@@ -507,7 +561,10 @@ export const undoFailedText = (
 ): UndoMessage => {
   if (error.code === "incomplete") return incompleteText(change, label, places);
   if (error.cause === "earlier-undo") return earlierUndoText(error, change, label);
-  return { title: failedTitle(label), description: failedText(error, change, label, replaced) };
+  return {
+    title: failedTitle(label),
+    description: capitalized(failedText(error, change, label, replaced)),
+  };
 };
 
 /**

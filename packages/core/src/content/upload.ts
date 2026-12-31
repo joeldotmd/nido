@@ -428,20 +428,6 @@ export async function receiveUpload(
   files: AsyncIterable<UploadFile>,
   options: ReceiveUploadOptions,
 ): Promise<UploadResult> {
-  return (await receiveRecordedUpload(nestRoot, plan, files, options)).result;
-}
-
-/**
- * Like `receiveUpload`, but also returns the record ID for undo. The ID is null if nothing
- * was saved or a plain upload succeeded without a record. Keep this internal to Core until
- * the API supports undoing uploads.
- */
-export async function receiveRecordedUpload(
-  nestRoot: string,
-  plan: UploadPlan,
-  files: AsyncIterable<UploadFile>,
-  options: ReceiveUploadOptions,
-): Promise<{ result: UploadResult; changeId: string | null }> {
   const now = options.now ?? (() => new Date());
   const startedAt = now().toISOString();
   const folder = await resolveUploadFolder(nestRoot, plan.folder);
@@ -575,8 +561,8 @@ export async function receiveRecordedUpload(
       for (const name of cancelled) {
         items.push({ name, path: nestPath(folder, name), outcome: "cancelled" });
       }
-      if (failed.length > 0) throw new UploadIncompleteError(items, failed);
-      return { result: { items }, changeId };
+      if (failed.length > 0) throw new UploadIncompleteError(items, failed, changeId);
+      return { items, changeId, replaced: replaced.map((item) => item.path) };
     });
   } finally {
     await removeStaged();

@@ -23,7 +23,7 @@ const meta = {
     docs: {
       description: {
         component:
-          "Use a mouse or pen to drag an item in Explorer or Pages. Its icon and name follow the pointer as the original row fades. A folder that can accept the item lights up and opens after 500ms. A blocked cursor means you can’t drop the item there. Drop it on a highlighted folder to move it.",
+          "Use a mouse or pen to drag an item in Explorer or Pages. Its icon and name follow the pointer as the original row fades. A folder that can accept the item lights up and opens after 500ms. A blocked cursor means you can’t drop the item there. Drop the item on a highlighted folder or on Trash.",
       },
       story: { inline: false, height: "40rem" },
     },
@@ -45,7 +45,7 @@ const middle = (element: Element) => {
 };
 
 /** Start dragging the source row and hold the mouse button down over the destination. */
-async function dragOver(canvasElement: HTMLElement, from: string, to: string) {
+async function dragOver(canvasElement: HTMLElement, from: string, to: string | HTMLElement) {
   const explorer = await within(canvasElement).findByRole(
     "navigation",
     { name: "Explorer" },
@@ -55,7 +55,7 @@ async function dragOver(canvasElement: HTMLElement, from: string, to: string) {
   const inbox = await within(explorer).findByRole("button", { name: "inbox contents" }, loaded);
   if (inbox.getAttribute("aria-expanded") !== "true") inbox.click();
   const start = await row(from);
-  const end = await row(to);
+  const end = typeof to === "string" ? await row(to) : to;
   start.dispatchEvent(
     new PointerEvent("pointerdown", { ...mouse, ...middle(start), button: 0, buttons: 1 }),
   );
@@ -85,6 +85,21 @@ export const OverFolder: Story = {
     const label = document.querySelector("[data-drag-label]")!;
     await expect(label.getBoundingClientRect().width).toBeLessThan(200);
     await expect(getComputedStyle(label).pointerEvents).toBe("none");
+  },
+};
+
+/** Drag a page over Trash to highlight the row. */
+export const OverTrash: Story = {
+  name: "Drag a page over Trash",
+  play: async ({ canvasElement }) => {
+    const trash = await within(canvasElement).findByRole("button", { name: "Trash" }, loaded);
+    const explorer = await dragOver(canvasElement, "quick-note.md", trash);
+    await waitFor(() => expect(trash.closest(".nido-drop-target")).not.toBeNull());
+    await expect(explorer.querySelector(".nido-drop-target")).toBeNull();
+    // The label should appear above the pointer so it stays inside the window.
+    const label = document.querySelector("[data-drag-label]")!;
+    await expect(label).toHaveTextContent("quick-note.md");
+    await expect(label.getBoundingClientRect().bottom).toBeLessThan(middle(trash).clientY);
   },
 };
 
