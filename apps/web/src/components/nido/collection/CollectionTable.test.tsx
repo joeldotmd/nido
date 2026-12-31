@@ -22,6 +22,8 @@ import { StoryRouter, storyWorkspace } from "../../../../.storybook/story-router
 import type { PageStart } from "../page/page-save";
 import { pageSaveQueues } from "../page/use-page-saving";
 import { SaveQueue } from "../save-queue";
+import { pressUndoKey } from "../undo/undo-keys";
+import { forgetSteps, newestStep } from "../undo/undo-list";
 import { WorkspaceContext } from "../workspace-context";
 import { CollectionTable } from "./CollectionTable";
 
@@ -213,6 +215,38 @@ describe("CollectionTable", () => {
     await waitFor(() =>
       expect(sent).toMatchObject([{ path: "tasks/plan-the-garden", title: "Roses" }]),
     );
+  });
+
+  it("undoes a title from its cell even if the view never showed the new one, but not from a value", async () => {
+    answer("/items/title", { path: "tasks/roses", moved: true, changeId: "c1" });
+    const undone: unknown[] = [];
+    server.use(
+      http.post("/v1/nests/:nestId/undos", async ({ request }) => {
+        undone.push(await request.json());
+        return HttpResponse.json({ id: "undo-1" }, { status: 202 });
+      }),
+      http.get("/v1/nests/:nestId/undos/:id", () =>
+        HttpResponse.json({ id: "undo-1", state: "complete", undid: "", steps: [] }),
+      ),
+    );
+    const { client } = show();
+    const nestId = storyWorkspace.nest.id;
+    const undo = () => pressUndoKey(client, nestId, "Undo", document.activeElement);
+    await userEvent.click(await screen.findByRole("button", { name: "Title: Plan the garden" }));
+    const input = screen.getByRole("textbox", { name: "Title" });
+    await userEvent.clear(input);
+    await userEvent.type(input, "Roses{Enter}");
+    const title = await screen.findByRole("button", { name: "Title: Roses" });
+    await waitFor(() => expect(newestStep(nestId, "Undo")?.changeId).toBe("c1"));
+
+    screen.getByRole("button", { name: "Notes: Roses" }).focus();
+    expect(undo()).toBe(false);
+    title.focus();
+    expect(undo()).toBe(true);
+    expect(await screen.findByText("Renamed “Roses” to “Plan the garden”")).toBeInTheDocument();
+    expect(undone).toMatchObject([{ changeId: "c1" }]);
+    expect(screen.getByRole("button", { name: "Title: Plan the garden" })).toHaveFocus();
+    forgetSteps();
   });
 
   it("sends what its rows were read at, so the API finds a title or a folder that moved", async () => {

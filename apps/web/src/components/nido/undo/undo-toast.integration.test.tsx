@@ -20,7 +20,7 @@ import { stubElementSize } from "@/test/element-size";
 import { server } from "@/test/msw-server";
 import { firstPage, firstPageTest, renderNido } from "@/test/render-nido";
 import { demoItem } from "../../../../.storybook/demo-items";
-import { besideLine, forgetLine } from "../move/change-line";
+import { besideLine, forgetLine, inLine, isChanging } from "../move/change-line";
 import { movedHere } from "../move/moves-here";
 import {
   showChecking,
@@ -513,6 +513,35 @@ describe("Keyboard Undo and Redo", () => {
     await waitFor(() => expect(sent.map(({ changeId }) => changeId)).toEqual(["move-2"]));
   });
 
+  it("leaves older changes alone when the change it waited for fails", async () => {
+    const sent = serveUndos();
+    recordChange(numbered(1));
+    let fail = () => {};
+    // Failed changes show their own message, so the promise still resolves.
+    void inLine(nestId, () => new Promise<void>((resolve) => (fail = resolve)));
+    press("Undo");
+    press("Undo");
+    fail();
+    await waitFor(() => expect(isChanging(nestId)).toBe(false));
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(sent).toHaveLength(0);
+    // A fresh keypress undoes the older change.
+    press("Undo");
+    await waitFor(() => expect(sent.map(({ changeId }) => changeId)).toEqual(["move-1"]));
+    await waitFor(() => expect(newest("Redo")).toBeDefined());
+  });
+
+  it("goes on to the next change when pressed while a toast’s Undo runs", async () => {
+    const sent = serveUndos();
+    recordChange(numbered(1));
+    recordChange(numbered(2));
+    await pressUndo(numbered(2));
+    press("Undo");
+    await waitFor(() => expect(sent).toHaveLength(2), { timeout: 4000 });
+    expect(sent.map(({ changeId }) => changeId)).toEqual(["move-2", "move-1"]);
+    await waitFor(() => expect(newest("Undo")).toBeUndefined());
+  });
+
   it("removes a rejected change and discards the queued keypresses", async () => {
     const sent = serveUndos(failed("changed"));
     render(<Toaster />);
@@ -553,17 +582,18 @@ describe("Keyboard Undo and Redo", () => {
     expect(newest("Undo")).toBe("move-1");
   });
 
-  it("leaves shortcuts alone in editors, text fields, and menus or when there’s no history", async () => {
+  it("leaves shortcuts alone in editors, text fields, properties, and menus or when there’s no history", async () => {
     document.body.innerHTML = `
       <input id="field" /><textarea id="area"></textarea>
       <div contenteditable="true"><span contenteditable="false"><button id="in-page"></button></span></div>
       <div class="cm-editor"><div id="source" tabindex="0"></div></div>
       <div role="menu"><div id="item" role="menuitem"></div></div>
+      <div data-property-area=""><button id="property"></button></div>
       <input id="box" type="checkbox" /><button id="row"></button>`;
     const at = (id: string) => document.getElementById(id)!;
     expect(press("Undo", at("row"))).toBe(false);
     recordChange(change);
-    for (const id of ["field", "area", "in-page", "source", "item"]) {
+    for (const id of ["field", "area", "in-page", "source", "item", "property"]) {
       expect(press("Undo", at(id)), id).toBe(false);
     }
     serveUndos();

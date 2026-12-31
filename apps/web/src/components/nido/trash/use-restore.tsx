@@ -176,7 +176,7 @@ export function useRestore(nestId: string): {
           showTrashed(
             replaced,
             changeId === null
-              ? () => void besideLine(nestId, runRestore(replaced, "Redo"))
+              ? () => void besideLine(nestId, runRestore(replaced, "Redo"), true)
               : undefined,
           );
         }
@@ -208,7 +208,7 @@ export function useRestore(nestId: string): {
     [nestId, nestName, queryClient, ask],
   );
   const restore = useCallback<Restore>(
-    (entry, label = "Undo") => besideLine(nestId, runRestore(entry, label)),
+    (entry, label = "Undo") => besideLine(nestId, runRestore(entry, label), label === "Redo"),
     [nestId, runRestore],
   );
 

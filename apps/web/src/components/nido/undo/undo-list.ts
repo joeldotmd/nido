@@ -11,6 +11,8 @@ type Steps = Record<UndoLabel, readonly UndoableChange[]>;
 
 const NONE: Steps = { Undo: [], Redo: [] };
 const lists = new Map<string, Steps>();
+// How many changes each Nest has recorded, including those that have left its history.
+const recorded = new Map<string, number>();
 const stepsOf = (nestId: string) => lists.get(nestId) ?? NONE;
 
 /** Put this change first in the history for `label` without changing the opposite history. */
@@ -26,7 +28,11 @@ export function addStep(change: UndoableChange, label: UndoLabel): void {
 export function recordChange(change: UndoableChange): void {
   lists.set(change.nestId, { ...stepsOf(change.nestId), Redo: [] });
   addStep(change, "Undo");
+  recorded.set(change.nestId, changesRecorded(change.nestId) + 1);
 }
+
+/** The number of changes recorded in this Nest so far, not counting Undo and Redo. */
+export const changesRecorded = (nestId: string) => recorded.get(nestId) ?? 0;
 
 /** Remove the change by ID from both lists. A toast can undo an older change first. */
 export function removeStep({ nestId, changeId }: UndoableChange): void {
@@ -40,4 +46,7 @@ export const newestStep = (nestId: string, label: UndoLabel): UndoableChange | u
   stepsOf(nestId)[label][0];
 
 /** Clear all lists between tests. */
-export const forgetSteps = () => lists.clear();
+export function forgetSteps(): void {
+  lists.clear();
+  recorded.clear();
+}

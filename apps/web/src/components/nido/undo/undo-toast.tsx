@@ -136,28 +136,32 @@ export async function undoChange(
   const reverse: UndoLabel = label === "Undo" ? "Redo" : "Undo";
   // Wait for earlier changes in this Nest and update the history before the next queued change
   // starts.
-  const { end, reversed } = await inLine(nestId, async () => {
-    const end = await runUndo(nestId, change.changeId, (next) => {
-      contact = next;
-      lost ||= next !== "live";
-      dropped ||= next === "dropped";
-      sayProgress();
-    });
-    if (!canTryAgain(end)) removeStep(change);
-    if (end.state !== "complete") return { end, reversed: null };
-    const reversed: UndoableChange = {
-      nestId,
-      toastId,
-      changeId: end.id,
-      text: change.undoneText,
-      undoneText: change.text,
-      original,
-      replaced: change.replaced,
-      onDone: change.onDone,
-    };
-    addStep(reversed, reverse);
-    return { end, reversed };
-  });
+  const { end, reversed } = await inLine(
+    nestId,
+    async () => {
+      const end = await runUndo(nestId, change.changeId, (next) => {
+        contact = next;
+        lost ||= next !== "live";
+        dropped ||= next === "dropped";
+        sayProgress();
+      });
+      if (!canTryAgain(end)) removeStep(change);
+      if (end.state !== "complete") return { end, reversed: null };
+      const reversed: UndoableChange = {
+        nestId,
+        toastId,
+        changeId: end.id,
+        text: change.undoneText,
+        undoneText: change.text,
+        original,
+        replaced: change.replaced,
+        onDone: change.onDone,
+      };
+      addStep(reversed, reverse);
+      return { end, reversed };
+    },
+    true,
+  );
   clearTimeout(slow);
   nest.stop();
   // Wait for the API before refreshing. A failed refresh would replace the open page and sidebar

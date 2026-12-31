@@ -17,6 +17,8 @@ import { fetchNow, whereNow } from "@/api/read-again";
 import type { SeenPath } from "@/api/readings";
 import { useSavePageTitle } from "@/api/title-queries";
 import { titleError } from "../title-sentences";
+import { besideLine } from "../move/change-line";
+import { recordTitle } from "../undo/record-title";
 import { useWorkspace } from "../workspace-context";
 import { typedText } from "./field-text";
 import { usePageTurns, type PagePlace } from "./use-page-turns";
@@ -55,15 +57,32 @@ export function useItemSaves(page: PagePlace) {
   // The last text saved here for each property, which the view may not show yet.
   const savedHere = useRef(new Map<string, string>());
 
-  const saveTitle = (title: string): Promise<SaveResult> =>
-    inTurn(({ path, seen }) => sendTitle({ path, seen, title })).then(
-      () => ({ saved: true }),
+  // The last title saved here, or put back by Undo or Redo, and the one it replaced. The view may
+  // still show the older one.
+  const titleHere = useRef<{ before: string; now: string } | null>(null);
+
+  /** `shown` is the title in the view. `onUndone` runs after each Undo or Redo of this save. */
+  const saveTitle = (title: string, shown: string, onUndone: () => void): Promise<SaveResult> => {
+    const saving = inTurn(({ path, seen }) => sendTitle({ path, seen, title })).then(
+      ({ changeId }): SaveResult => {
+        const from = titleHere.current?.before === shown ? titleHere.current.now : shown;
+        titleHere.current = { before: from, now: title };
+        if (title !== from) {
+          recordTitle(nest, { changeId, from, to: title }, (now, before) => {
+            titleHere.current = { before, now };
+            onUndone();
+          });
+        }
+        return { saved: true };
+      },
       (error: unknown) => ({
         saved: false,
         problem: isUnexplained(error) ? TITLE_MAYBE_NOT_SAVED : titleError(error, "cell"),
         mayBeSaved: isUnexplained(error),
       }),
     );
+    return besideLine(nest.id, saving);
+  };
 
   /**
    * The view doesn't include the file revision. Read the page before saving and stop if the value

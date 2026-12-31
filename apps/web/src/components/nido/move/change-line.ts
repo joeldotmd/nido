@@ -7,13 +7,29 @@ const last = new Map<string, Promise<void>>();
 // Track title saves, moves to trash, and restores that run outside the move queue in this window.
 const beside = new Map<string, Set<Promise<unknown>>>();
 
+// How many of the user’s own changes are running or waiting in each Nest, without Undo and Redo.
+const running = new Map<string, number>();
+
+function countWhileRunning(nestId: string, change: Promise<unknown>): void {
+  running.set(nestId, changesRunning(nestId) + 1);
+  const forget = () => running.set(nestId, Math.max(0, changesRunning(nestId) - 1));
+  change.then(forget, forget);
+}
+
+/** The number of changes running or waiting in this Nest, not counting Undo and Redo. */
+export const changesRunning = (nestId: string) => running.get(nestId) ?? 0;
+
 /** Whether this window has a change running or queued in this Nest. */
 export const isLineBusy = (nestId: string) => last.has(nestId);
 
-/** Run `change` after earlier changes in this Nest finish, even if one failed. */
-export function inLine<T>(nestId: string, change: () => Promise<T>): Promise<T> {
+/**
+ * Run `change` after earlier changes in this Nest finish, even if one failed. Set `isUndo` for Undo
+ * and Redo.
+ */
+export function inLine<T>(nestId: string, change: () => Promise<T>, isUndo = false): Promise<T> {
   const before = last.get(nestId);
   const result = before ? before.then(change) : change();
+  if (!isUndo) countWhileRunning(nestId, result);
   const settled = result.then(
     () => undefined,
     () => undefined,
@@ -27,13 +43,15 @@ export function inLine<T>(nestId: string, change: () => Promise<T>): Promise<T> 
 
 /**
  * Track this change so keyboard Undo and Redo can wait for it without adding it to the move queue.
+ * Set `isUndo` if the change is itself an Undo.
  */
-export function besideLine<T>(nestId: string, change: Promise<T>): Promise<T> {
-  const running = beside.get(nestId) ?? new Set();
-  beside.set(nestId, running.add(change));
+export function besideLine<T>(nestId: string, change: Promise<T>, isUndo = false): Promise<T> {
+  if (!isUndo) countWhileRunning(nestId, change);
+  const others = beside.get(nestId) ?? new Set();
+  beside.set(nestId, others.add(change));
   const forget = () => {
-    running.delete(change);
-    if (running.size === 0 && beside.get(nestId) === running) beside.delete(nestId);
+    others.delete(change);
+    if (others.size === 0 && beside.get(nestId) === others) beside.delete(nestId);
   };
   change.then(forget, forget);
   return change;
@@ -53,4 +71,5 @@ export async function changesSettled(nestId: string): Promise<void> {
 export function forgetLine(): void {
   last.clear();
   beside.clear();
+  running.clear();
 }

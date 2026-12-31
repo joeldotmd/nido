@@ -6,12 +6,11 @@ import { useSavePageTitle } from "@/api/title-queries";
 import { InlineCodeText } from "./InlineCodeText";
 import { takeTitleWhenShown } from "./new-page-title";
 import { besideLine } from "./move/change-line";
-import { retitled } from "./move/move-sentences";
 import { failedSaveToast } from "./page/page-save-alerts";
 import { pageSaveQueues } from "./page/use-page-saving";
 import { readAgain } from "@/api/read-again";
 import { queueTitleSave, seenPath, titleKey, withFreshPaths } from "@/api/readings";
-import { recordChange } from "./undo/undo-list";
+import { recordTitle } from "./undo/record-title";
 import { isRefused, titleError, titleNotSaved, TOAST_OFFLINE } from "./title-sentences";
 import { useWorkspace } from "./workspace-context";
 
@@ -74,28 +73,15 @@ export function PageTitleField({ item }: { item: ItemSummary & { title: string }
     }
   }, [nest.id, item.path]);
 
-  /**
-   * Record the saved title for keyboard Undo. Showing a toast after every title edit would
-   * interrupt writing.
-   */
   const record = (changeId: string, from: string, to: string) =>
-    recordChange({
-      nestId: nest.id,
-      changeId,
-      toastId: `title-${changeId}`,
-      text: retitled(from, to),
-      undoneText: retitled(to, from),
-      original: { kind: "title", from, to, nestName: nest.displayName },
-      onDone: (label) => {
-        if (!mounted.current || pending.current !== null) return;
-        // A quick Undo can restore the old title before the page data ever shows the new one.
-        // Update the field directly without overwriting newer edits.
-        const before = saved.current;
-        const now = label === "Undo" ? from : to;
-        saved.current = now;
-        shown.current = now;
-        setValue((typed) => (typed === before ? now : typed));
-      },
+    recordTitle(nest, { changeId, from, to }, (now) => {
+      if (!mounted.current || pending.current !== null) return;
+      // A quick Undo can restore the old title before the page data ever shows the new one.
+      // Update the field directly without overwriting newer edits.
+      const before = saved.current;
+      saved.current = now;
+      shown.current = now;
+      setValue((typed) => (typed === before ? now : typed));
     });
 
   /** Set `again` on Enter to retry a rejected title. Leaving the field skips that retry. */
