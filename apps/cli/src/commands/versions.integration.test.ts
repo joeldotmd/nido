@@ -247,6 +247,15 @@ test("a folder that isn't in a Nest of the Home is refused", async () => {
   );
 });
 
+test("a Nest that isn't in the Home is refused, with how to add it", async () => {
+  await write(home, ".nido/home.json", JSON.stringify({ version: 1, nests: [] }));
+  expect(await run("on")).toEqual(
+    refused(
+      "Unable to turn on version history: this Nest isn't in your Home yet. Run `nido nest adopt` to add it, then run the command again.",
+    ),
+  );
+});
+
 test("a mistake in `nest.json` is named with its line", async () => {
   await write(nest, ".nido/nest.json", '{\n  "version": 1\n  "displayName": "Personal"\n}\n');
   expect(await run("status")).toEqual(
@@ -333,7 +342,8 @@ describe("nido versions status", () => {
       "All changes saved 3 minutes ago.",
       "Saved versions of `Personal` are using 5.2 GB of disk space, more than your 5 GB warning limit.",
       "Unable to compress the saved versions of `Personal` because there's not enough disk space. Free up at least 2 GB.",
-      "The version history was damaged, so a new one was started. The old one is in `.nido/versioning/nests/one.git.damaged-1` in your Home.",
+      "The saved versions of `Personal` were damaged, so they can't be shown anymore. New versions are being saved again.",
+      `The damaged ones are in \`${join(home, ".nido", "versioning", "nests", "one.git.damaged-1")}\`.`,
       "41 pages aren't being saved because a `.gitignore` file excludes them. Run `nido versions status --excluded` to see them.",
       "2 folders aren't being saved because they have their own Git repositories.",
     ];
@@ -356,6 +366,32 @@ describe("nido versions status", () => {
     expect(await status()).toEqual([...listed, "  code/one", "  code/two"]);
   });
 
+  test("names the account that can't read files, and the files", async () => {
+    await useStatus({ notices: [{ code: "files-unreadable" }] });
+    const saved = "All changes saved 3 minutes ago.";
+    expect(await status()).toEqual([
+      saved,
+      "Some files aren't being saved because the `monitor` account can't read them. Check their permissions.",
+    ]);
+    const state = { log: null, rules: "", lastWholeSaveAt: NOW.toISOString(), repositories: [] };
+    const unread = ["notes/taxes.md", "notes/budget.md"];
+    await write(
+      home,
+      `.nido/versioning/nests/${nestId}/state.json`,
+      JSON.stringify({ schema: "nido.history-state.v1", ...state, unread }),
+    );
+    expect(await status()).toEqual([
+      saved,
+      "2 files aren't being saved because the `monitor` account can't read them. Check their permissions:",
+      "  notes/taxes.md",
+      "  notes/budget.md",
+    ]);
+    await useStatus({ state: "paused", pause: { code: "read-denied" } });
+    expect(await status()).toEqual([
+      "Version history paused: the `monitor` account can't open every folder in `Personal`. Check the permissions of your Nest's folder.",
+    ]);
+  });
+
   test("says who else saves, or that nobody does", async () => {
     await useStatus({});
     await lock({ computer: "another" });
@@ -368,7 +404,9 @@ describe("nido versions status", () => {
       "Versions are already being saved on another device. To save them here instead, stop Nido on that device.",
     ]);
     await write(home, ".nido/versioning/writer.lock", "{");
-    expect((await status())[0]).toStartWith("Version history paused: unable to tell whether");
+    expect(await status()).toEqual([
+      `Version history paused: another device might be saving versions too. Stop Nido on your other devices, then delete \`${join(home, ".nido", "versioning", "writer.lock")}\`.`,
+    ]);
 
     await lock({});
     deps.monitor = async () => ({ state: "stopped", health: null });

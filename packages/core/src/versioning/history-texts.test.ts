@@ -22,7 +22,8 @@ test("each code has its approved text, or none", () => {
     "This move is taking longer than usual. Its files won't be saved until it finishes.",
     "If it's stuck, run `nido web restart`, then `nido recover`.",
   ]);
-  expect(historyNoticeText("change-stuck")).toBeNull();
+  expect(historyNoticeText("change-stuck")?.[0]).toStartWith("This change is taking longer");
+  expect(historyNoticeText("later")).toBeNull();
   expect(otherWriterText("studio")).toBe(
     "Versions are already being saved on `studio`. To save them here instead, stop Nido on `studio`.",
   );
@@ -74,5 +75,21 @@ test("the approved texts, with real numbers and the right singular", () => {
   );
   expect(texts.forgottenWriterText("studio")).toBe(
     "No longer using `studio`? Delete `.nido/versioning/writer.lock`.",
+  );
+});
+
+test("a file or folder without access names who can fix it", () => {
+  const what = "turn on version history";
+  expect(texts.nestFileDeniedText(what, "change", "joel")).toBe(
+    "Unable to turn on version history: your account can't change `.nido/nest.json`. Run the command again as `joel`, who owns the file.",
+  );
+  expect(texts.nestFileDeniedText(what, "read", null)).toBe(
+    "Unable to turn on version history: your account can't read `.nido/nest.json`. Check the file's permissions, then run the command again.",
+  );
+  expect(texts.nestFileBusyText(what)).toBe(
+    "Unable to turn on version history: another program is changing `.nido/nest.json`. Run the command again in a few seconds.",
+  );
+  expect(texts.filesUnreadableText(1, null)).toBe(
+    "1 file isn't being saved because the background monitor can't read it. Check its permissions:",
   );
 });
