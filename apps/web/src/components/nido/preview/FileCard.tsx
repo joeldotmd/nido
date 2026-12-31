@@ -3,6 +3,7 @@ import type { ReactNode } from "react";
 import { rawUrl } from "@/api/raw-url";
 import { Button } from "@nido/ui";
 import { ItemIcon } from "../ItemIcon";
+import { MessageLines } from "../MessageLines";
 import { ItemIconSkeleton } from "../ItemIconSkeleton";
 import { contentKind, formatItemDate, formatItemSize } from "../item-labels";
 import type { KnownItem } from "../known-item";
@@ -41,7 +42,7 @@ function FileCardPlaceholder({
 }
 
 /**
- * A file Nido doesn't show: its details, an optional `message` with a `reason` under it, `actions`,
+ * A file Nido doesn't show: its details, an optional `message` with a `reason` under it, a line for each `\n`, `actions`,
  * then Download. `downloadPath` is the file saved, `item`'s own by default. A Page folder has no
  * size. While `item` is null, the card's shape shows from `known`.
  */
@@ -81,7 +82,11 @@ export function FileCard({
       {message ? (
         <div className="max-w-md space-y-1">
           <p className="text-ui-sm">{message}</p>
-          {reason ? <p className="text-ui-sm text-muted-foreground">{reason}</p> : null}
+          {reason ? (
+            <p className="text-ui-sm text-muted-foreground">
+              <MessageLines message={reason} />
+            </p>
+          ) : null}
         </div>
       ) : null}
       <div className="flex flex-wrap justify-center gap-2">

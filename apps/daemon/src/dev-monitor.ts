@@ -28,6 +28,7 @@ import { clearOwnDaemonLock, tryAcquireDaemonLock } from "./lock.js";
 import { copyNestRecords } from "./records-copy.js";
 import { monitorHome, runDaemon, type DaemonRuntimeOptions } from "./runtime.js";
 import { stateIn, stopLockHolder, waitUntil } from "./stop.js";
+import { wordIndexLaunch } from "./word-index.js";
 
 // Deliberate wording.
 
@@ -338,7 +339,11 @@ export async function runMonitorInTerminal(
   print: (line: string) => void,
 ): Promise<void> {
   if ((await thisCopy()).installed) {
-    await runDaemon({ homePath, chatsService: chatsServiceLaunch(homePath) });
+    await runDaemon({
+      homePath,
+      chatsService: chatsServiceLaunch(homePath),
+      wordIndex: wordIndexLaunch(homePath),
+    });
     return;
   }
   const result = await runDevMonitor({
@@ -346,6 +351,7 @@ export async function runMonitorInTerminal(
     starter: null,
     print,
     chatsService: chatsServiceLaunch(homePath),
+    wordIndex: wordIndexLaunch(homePath),
   });
   if (result.end === "taken-over") print(takenOverRunLine(result.by));
   else if (result.end === "stopped-by-command") print(STOPPED_BY_COMMAND_LINE);

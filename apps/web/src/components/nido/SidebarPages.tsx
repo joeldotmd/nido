@@ -10,11 +10,18 @@ export function SidebarPages({
   openPaths,
   onFolderOpenChange,
   activePath,
+  selectedPaths,
+  tintOpenItem,
+  onSelectedShown,
   filter = "",
 }: {
   openPaths: Set<string>;
   onFolderOpenChange(path: string, open: boolean): void;
   activePath: string | null;
+  /** Paths to highlight briefly in Pages after a drop. */
+  selectedPaths?: ReadonlySet<string>;
+  tintOpenItem?: boolean;
+  onSelectedShown?(): void;
   /** Shows the Pages, and the folders with one below, whose names match it, from the whole Nest. */
   filter?: string;
 }) {
@@ -27,6 +34,9 @@ export function SidebarPages({
       openPaths={openPaths}
       onFolderOpenChange={onFolderOpenChange}
       activePath={activePath}
+      selectedPaths={selectedPaths}
+      tintOpenItem={tintOpenItem}
+      onSelectedShown={onSelectedShown}
     />
   );
 }

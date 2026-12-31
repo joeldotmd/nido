@@ -96,13 +96,13 @@ test("the end: ready, failed with its reason, or canceled", () => {
     lines: [{ kind: "done", text: "Claude Agent is ready." }],
   });
   for (const [reason, text] of [
-    ["unreachable", "Unable to connect to the download server."],
-    ["timeout", "Unable to connect to the download server."],
+    ["unreachable", "Download server unreachable."],
+    ["timeout", "Download server unreachable."],
     ["disk-full", "Not enough disk space."],
     ["start-check", "Claude Agent failed to start."],
     ["adapter-invalid", "Claude Agent failed to start."],
-    ["registry-refused", "Unable to read the agent list."],
-    ["entry-refused", "Unable to read the agent list."],
+    ["registry-refused", "Agent list unreadable."],
+    ["entry-refused", "Agent list unreadable."],
     ["not-listed", "Claude Agent not found."],
     ["version-missing", "Version 0.119.2 not found."],
     ["integrity", "Download failed verification."],

@@ -4,6 +4,7 @@ import { whenReachable } from "@/api/api-connection";
 import { refreshAfterMove } from "@/api/title-queries";
 import { runUndo, type UndoContact } from "@/api/undo-queries";
 import { InlineCodeText } from "../InlineCodeText";
+import { inLine } from "../move/change-line";
 import { noteMove, type Moved } from "../move/moves-here";
 import { followShownNest } from "./shown-nest";
 import { undoButtonOptions } from "./undo-button";
@@ -123,12 +124,15 @@ export async function undoFromToast(
     isSlow = true;
     sayProgress();
   }, SLOW_UNDO_MS);
-  const end = await runUndo(nestId, change.changeId, (next) => {
-    contact = next;
-    lost ||= next !== "live";
-    dropped ||= next === "dropped";
-    sayProgress();
-  });
+  // Queue Undo behind earlier changes in this window that can affect the same files.
+  const end = await inLine(nestId, () =>
+    runUndo(nestId, change.changeId, (next) => {
+      contact = next;
+      lost ||= next !== "live";
+      dropped ||= next === "dropped";
+      sayProgress();
+    }),
+  );
   clearTimeout(slow);
   nest.stop();
   // Wait for the API before refreshing. A failed refresh would replace the open page and sidebar

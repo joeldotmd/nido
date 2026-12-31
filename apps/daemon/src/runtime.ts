@@ -37,6 +37,7 @@ import {
   writeUnfinishedChanges,
 } from "./health.js";
 import { FINISH_CHANGES_MS } from "./stop.js";
+import { keepWordIndexes, type WordIndexLaunch } from "./word-index.js";
 
 export type DaemonRuntimeOptions = {
   homePath: string;
@@ -56,6 +57,8 @@ export type DaemonRuntimeOptions = {
   watchDirectoryTree?: typeof watchDirectoryTree;
   /** Starts the Chats service while it monitors (`chatsServiceLaunch`). None by default. */
   chatsService?: ChatsServiceLaunch | null;
+  /** Omit to disable word index updates. */
+  wordIndex?: WordIndexLaunch;
 };
 
 /**
@@ -151,6 +154,7 @@ export async function monitorHome(options: MonitorOptions): Promise<MonitorEnd> 
   let registryTimer: ReturnType<typeof setTimeout> | undefined;
   let heartbeat: ReturnType<typeof setInterval> | undefined;
   let chats: ChatsServiceSupervisor | undefined;
+  const wordIndexes = options.wordIndex && keepWordIndexes(options.wordIndex);
   let stopping = false;
   let healthWrites = Promise.resolve();
 
@@ -206,6 +210,7 @@ export async function monitorHome(options: MonitorOptions): Promise<MonitorEnd> 
     if (covered) lastSignal.delete(nest.id);
     if (covered && (stopping || watchSets.has(nest.id))) settle(entry, written);
     nestHealth.set(nest.id, entry);
+    wordIndexes?.changed(nest.id);
     // The catalog is already saved, so a watcher failure doesn't invalidate this refresh.
     // The next refresh tries again.
     await watchSets
@@ -498,7 +503,7 @@ export async function monitorHome(options: MonitorOptions): Promise<MonitorEnd> 
     // Keep watchers open during the write to catch changes made just before shutdown.
     for (const watcher of watchSets.values()) watcher.close();
     watchSets.clear();
-    await Promise.all([finishChangesInTime(), stopChats()]);
+    await Promise.all([finishChangesInTime(), stopChats(), wordIndexes?.stop()]);
     await letGo();
   };
 

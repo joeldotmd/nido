@@ -1,6 +1,6 @@
 import { Alert, AlertDescription, Button, Tooltip, TooltipContent, TooltipTrigger } from "@nido/ui";
 import type { SettingsSaveBlock } from "@/settings/settings-status";
-import { InlineCodeText } from "@/components/nido/InlineCodeText";
+import { MessageLines } from "@/components/nido/MessageLines";
 
 /**
  * Why nothing can be saved (`block`, shown once by `SettingsBlockBanner`), or why one control's
@@ -22,7 +22,7 @@ export function SettingsMessage({
     <Alert variant="destructive">
       <AlertDescription className="flex flex-wrap items-center gap-3">
         <p id={id}>
-          <InlineCodeText message={message} />
+          <MessageLines message={message} />
         </p>
         {block?.brokenFile && (
           <Tooltip>

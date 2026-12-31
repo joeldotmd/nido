@@ -128,7 +128,7 @@ export const BrokenImage: Story = {
   },
   play: async ({ canvasElement, canvas }) => {
     await drawn(canvasElement);
-    await expect(canvas.getByText("Unable to preview this image.")).toBeVisible();
+    await expect(canvas.getByText("Image preview failed.")).toBeVisible();
     await expect(canvas.getByRole("link", { name: "Download" })).toBeVisible();
   },
 };
@@ -886,7 +886,7 @@ export const BrokenVideo: Story = {
   },
   play: async ({ canvasElement, canvas }) => {
     await drawn(canvasElement);
-    await expect(canvas.getByText("Unable to play this video.")).toBeVisible();
+    await expect(canvas.getByText("Video playback failed.")).toBeVisible();
     await expect(canvas.getByRole("link", { name: "Download" })).toBeVisible();
   },
 };
@@ -899,7 +899,7 @@ export const BrokenAudio: Story = {
   },
   play: async ({ canvasElement, canvas }) => {
     await drawn(canvasElement);
-    await expect(canvas.getByText("Unable to play this audio file.")).toBeVisible();
+    await expect(canvas.getByText("Audio playback failed.")).toBeVisible();
     await expect(canvas.getByRole("link", { name: "Download" })).toBeVisible();
   },
 };

@@ -720,6 +720,10 @@ export const SETTING_TEXT = {
     title: "Other hidden files",
     description: "Hide files and folders that match these patterns.",
   },
+  "files.dragAndDrop": {
+    title: "Drag files and folders to move them",
+    description: "Drop a file on a folder to move it there.",
+  },
   "files.duplicateNames": {
     title: "Duplicate names",
     description:
@@ -913,6 +917,7 @@ export type TitledSettingKey =
   | "files.hideDotfiles"
   | "files.hideGitIgnored"
   | "files.hide"
+  | "files.dragAndDrop"
   | "trash.retention"
   | "explorer.sortOrder"
   | "pages.sortOrder"
@@ -1177,17 +1182,35 @@ export function unclosedBracket(pattern: string): "[" | "{" | null {
   return braces > 0 ? "{" : null;
 }
 
+/** Each fault a `files.hide` pattern can have, and how messages say it after the pattern. */
+const HIDE_PATTERN_PROBLEMS = {
+  empty: "is empty",
+  "starts-with-slash": 'starts with "/"; patterns match paths inside the Nest',
+  "starts-with-dot-slash": 'starts with "./"; leave it off',
+  "starts-with-exclamation": 'starts with "!"; hidden-file patterns have no exceptions',
+  "ends-with-slash": 'ends with "/"; leave it off, a folder pattern hides what\'s inside',
+  backslash: 'has a "\\"; use "/" between folders',
+  "open-bracket": 'has a "[" without its "]"',
+  "open-brace": 'has a "{" without its "}"',
+} as const;
+
+export type HidePatternFault = keyof typeof HIDE_PATTERN_PROBLEMS;
+
+/** What's wrong with a `files.hide` pattern, or null when it can be used. */
+export function hidePatternFault(pattern: string): HidePatternFault | null {
+  if (pattern === "") return "empty";
+  if (pattern.startsWith("/")) return "starts-with-slash";
+  if (pattern.startsWith("./")) return "starts-with-dot-slash";
+  if (pattern.startsWith("!")) return "starts-with-exclamation";
+  if (pattern.endsWith("/")) return "ends-with-slash";
+  if (pattern.includes("\\")) return "backslash";
+  const unclosed = unclosedBracket(pattern);
+  if (unclosed === null) return null;
+  return unclosed === "[" ? "open-bracket" : "open-brace";
+}
+
 /** Why a `files.hide` pattern can't be used, or null when it can. */
 export function hidePatternProblem(pattern: string): string | null {
-  if (pattern === "") return "is empty";
-  if (pattern.startsWith("/")) return 'starts with "/"; patterns match paths inside the Nest';
-  if (pattern.startsWith("./")) return 'starts with "./"; leave it off';
-  if (pattern.startsWith("!")) return 'starts with "!"; hidden-file patterns have no exceptions';
-  if (pattern.endsWith("/"))
-    return 'ends with "/"; leave it off, a folder pattern hides what\'s inside';
-  if (pattern.includes("\\")) return 'has a "\\"; use "/" between folders';
-  const unclosed = unclosedBracket(pattern);
-  if (unclosed === "[") return 'has a "[" without its "]"';
-  if (unclosed === "{") return 'has a "{" without its "}"';
-  return null;
+  const fault = hidePatternFault(pattern);
+  return fault && HIDE_PATTERN_PROBLEMS[fault];
 }

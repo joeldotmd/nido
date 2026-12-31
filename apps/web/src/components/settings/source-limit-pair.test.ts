@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 import {
   commitSourceLimit,
   otherLimit,
+  parseNumberDraft,
   type SourceLimitDrafts,
   type SourceLimitValues,
 } from "./source-limit-pair";
@@ -20,11 +21,16 @@ describe("commitSourceLimit", () => {
     // The user's first case: Warning limit 60 with Download-only at 50.
     expect(commitSourceLimit(WARN, { [WARN]: "60" }, saved)).toEqual({
       save: null,
-      problems: { [WARN]: "Unable to set this limit higher than the Download-only limit (50 MB)." },
+      problems: {
+        [WARN]:
+          "Warning limit too high.\nDownload-only limit: 50 MB\nEnter more than 0 MB and no more than 50 MB.",
+      },
     });
     expect(commitSourceLimit(DOWNLOAD, { [DOWNLOAD]: "3" }, saved)).toEqual({
       save: null,
-      problems: { [DOWNLOAD]: "Unable to set this limit lower than the warning limit (5 MB)." },
+      problems: {
+        [DOWNLOAD]: "Download-only limit too low.\nWarning limit: 5 MB\nEnter 5 MB or more.",
+      },
     });
   });
 
@@ -37,18 +43,20 @@ describe("commitSourceLimit", () => {
     // Still crossed against the pending 60: the error moves to the field just edited.
     expect(commitSourceLimit(DOWNLOAD, { [WARN]: "60", [DOWNLOAD]: "55" }, saved)).toEqual({
       save: null,
-      problems: { [DOWNLOAD]: "Unable to set this limit lower than the warning limit (60 MB)." },
+      problems: {
+        [DOWNLOAD]: "Download-only limit too low.\nWarning limit: 60 MB\nEnter 60 MB or more.",
+      },
     });
   });
 
   it("leaves a field whose own value isn't valid with its own error, and unsaved", () => {
     expect(commitSourceLimit(DOWNLOAD, { [WARN]: "", [DOWNLOAD]: "70" }, saved)).toEqual({
       save: { [DOWNLOAD]: 70 },
-      problems: { [WARN]: "Unable to save: enter a number." },
+      problems: { [WARN]: "Invalid number.\nEnter a number greater than 0." },
     });
     expect(commitSourceLimit(WARN, { [WARN]: "0" }, saved)).toEqual({
       save: null,
-      problems: { [WARN]: "Unable to save 0 MB: it must be more than 0." },
+      problems: { [WARN]: "Invalid number.\nEnter a number greater than 0." },
     });
   });
 
@@ -77,8 +85,11 @@ describe("commitSourceLimit", () => {
           // The other field has an error only for its own bad value, or, while the edited
           // field's value isn't valid, for crossing the saved limit.
           const otherProblem = problems[otherLimit(key)];
-          if (otherProblem !== undefined && !otherProblem.startsWith("Unable to save")) {
-            expect(problems[key]).toMatch(/^Unable to save/);
+          if (
+            otherProblem !== undefined &&
+            otherProblem !== "Invalid number.\nEnter a number greater than 0."
+          ) {
+            expect(problems[key]).toBe("Invalid number.\nEnter a number greater than 0.");
           }
           const left = save
             ? Object.fromEntries(Object.entries(next).filter(([name]) => !(name in save)))
@@ -89,5 +100,23 @@ describe("commitSourceLimit", () => {
     };
     walk(saved, {}, 3);
     expect(checked).toBeGreaterThan(1000);
+  });
+});
+
+describe("parseNumberDraft", () => {
+  it.each([
+    ["source.warnAboveMB", "0", "Invalid number.\nEnter a number greater than 0."],
+    ["preview.hideControlsDelay", "0", "Invalid number.\nEnter a number greater than 0."],
+    ["preview.waveformLimitMinutes", "0", "Invalid number.\nEnter a whole number greater than 0."],
+    [
+      "preview.waveformLimitMinutes",
+      "1.5",
+      "Invalid number.\nEnter a whole number greater than 0.",
+    ],
+    ["pages.warnAboveBlocks", "-1", "Invalid number.\nEnter 0 or a positive whole number."],
+    ["editor.tabLimit", "1.5", "Invalid number.\nEnter 0 or a positive whole number."],
+  ] as const)("says what to enter for %s, for %s and for an empty field", (key, draft, problem) => {
+    expect(parseNumberDraft(key, draft)).toEqual({ problem });
+    expect(parseNumberDraft(key, "")).toEqual({ problem });
   });
 });

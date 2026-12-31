@@ -8,6 +8,8 @@ import {
   stringifySearchWith,
   type RouterHistory,
 } from "@tanstack/react-router";
+import { useInPanel } from "@/components/nido/in-panel";
+import { MoveRuns } from "@/components/nido/move/MoveRuns";
 import { ProjectsView } from "@/components/nido/ProjectsView";
 import { TrashView } from "@/components/nido/trash/TrashView";
 import { isTrashShow, type TrashShow } from "@nido/core/trash-shows";
@@ -26,8 +28,19 @@ import { NestLayout } from "./NestLayout";
 import { NoTabsRoute } from "./NoTabsRoute";
 import { NotFoundView } from "./NotFoundView";
 
+/** Mount `MoveRuns` once per window, outside the Nest view and any extra panels. */
+function RootPage() {
+  const inPanel = useInPanel();
+  return (
+    <>
+      <Outlet />
+      {inPanel ? null : <MoveRuns />}
+    </>
+  );
+}
+
 const rootRoute = createRootRoute({
-  component: Outlet,
+  component: RootPage,
   notFoundComponent: () => <NotFoundView fullPage />,
 });
 

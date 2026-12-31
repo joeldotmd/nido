@@ -17,6 +17,9 @@ export function useShownNest(nestId: string) {
   }, [nestId]);
 }
 
+/** Whether this Nest is currently open in the window. */
+export const isNestShown = (nestId: string) => shown === nestId;
+
 /**
  * Call `leave` when the user leaves the current Nest. `isShown` checks whether that Nest is open,
  * and `stop` removes the listener.
