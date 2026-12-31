@@ -1,6 +1,7 @@
 import {
   findNidoNestRoot,
   findRegisteredNestAt,
+  processAccount,
   requireHomePath,
   type DaemonState,
 } from "@nido/core";
@@ -32,9 +33,12 @@ import {
   type NestHistoryFacts,
   NestSettingsError,
   noRoomForFirstVersionText,
+  nestFileMistakeText,
+  noAccessText,
   noExcludedPagesText,
   noRoomToPackText,
   OTHER_ACCOUNT_SAVES_TEXT,
+  outsideNestText,
   otherWriterText,
   ownGitText,
   ownRepositoriesText,
@@ -42,6 +46,7 @@ import {
   proposedNoticeText,
   proposedPauseText,
   proposedText,
+  readNestFileMistake,
   readNestHistory,
   SAVE_FAILED_TEXT,
   savePauseText,
@@ -53,6 +58,7 @@ import {
 } from "@nido/core/versioning";
 import { getDaemonStatus } from "@nido/daemon";
 import { existsSync } from "node:fs";
+import { stat } from "node:fs/promises";
 import { join } from "node:path";
 import { danger, secondary, warning } from "../ui/style.js";
 import { durationWords } from "./daemon-status.js";
@@ -74,6 +80,7 @@ export type VersionsCommandDeps = DeleteCommandDeps & {
   freeBytes: FreeBytes;
   measure: typeof measureFirstVersion;
   monitor: (homePath: string) => Promise<Pick<DaemonState, "state" | "health">>;
+  accountOf: typeof processAccount;
 };
 
 type Monitor = Awaited<ReturnType<VersionsCommandDeps["monitor"]>>;
@@ -99,17 +106,26 @@ export type HistoryNest = { homePath: string; nestRoot: string; facts: NestHisto
 /** The Nest around `cwd`, or a refusal. `what` is what didn't work, such as "read versions". */
 export async function requireHistoryNest(
   what: string,
+  command: string,
   { cwd, env }: Pick<VersionsCommandDeps, "cwd" | "env">,
 ): Promise<HistoryNest> {
   const nestRoot = await findNidoNestRoot(cwd);
-  const homePath = nestRoot && (await requireHomePath({ env: { ...env } }));
+  if (!nestRoot) throw new Refusal(outsideNestText(what, command));
+  const homePath = await requireHomePath({ env: { ...env } });
   // The monitor only saves the Nests on this list.
-  if (!nestRoot || !homePath || !(await findRegisteredNestAt(homePath, nestRoot))) {
-    throw new Refusal(proposedText.outsideNest(what));
+  if (!(await findRegisteredNestAt(homePath, nestRoot))) {
+    throw new Refusal(proposedText.unregisteredNest(what));
   }
   const facts = await readNestHistory(homePath, nestRoot);
-  if (!facts) throw new Refusal(proposedText.nestUnreadable(what));
+  if (!facts) throw await nestFileRefusal(what, nestRoot);
   return { homePath, nestRoot, facts };
+}
+
+async function nestFileRefusal(what: string, nestRoot: string): Promise<Refusal> {
+  const mistake = await readNestFileMistake(nestRoot);
+  return new Refusal(
+    mistake ? nestFileMistakeText(what, mistake) : proposedText.nestUnreadable(what),
+  );
 }
 
 export async function runVersions(
@@ -119,19 +135,23 @@ export async function runVersions(
 ): Promise<boolean> {
   const what = WHAT[action];
   try {
-    const nest = await requireHistoryNest(what, deps);
+    const nest = await requireHistoryNest(what, `nido versions ${action}`, deps);
     if (action === "on") return await turnOn(nest, options, deps);
     if (action === "off") return await turnOff(nest, deps);
     return await showStatus(nest, options, deps);
   } catch (error) {
-    const message =
-      error instanceof NestSettingsError
-        ? proposedText.settingsRefused(what, error.code)
-        : error instanceof Error
-          ? error.message
-          : String(error);
-    deps.printError(danger(message));
+    deps.printError(danger(error instanceof Error ? error.message : String(error)));
     return false;
+  }
+}
+
+async function turn(to: "on" | "off", nestRoot: string): Promise<void> {
+  try {
+    await turnNestHistory(nestRoot, to);
+  } catch (error) {
+    if (!(error instanceof NestSettingsError)) throw error;
+    if (error.code === "invalid") throw await nestFileRefusal(WHAT[to], nestRoot);
+    throw new Refusal(proposedText.settingsRefused(WHAT[to], error.code));
   }
 }
 
@@ -147,26 +167,27 @@ async function turnOn(
   const { nestName, settings, status } = facts;
   if (settings.enabled) {
     deps.print(alreadyOnText(nestName));
-    const problem = saverProblem(facts, await deps.monitor(homePath), deps.now());
+    const problem = await saverProblem(homePath, facts, await deps.monitor(homePath), deps);
     for (const line of problem ?? []) deps.print(warning(line));
     return true;
   }
   if (pauseForSettings(facts.warnings)) {
-    throw new Refusal(proposedText.settingsRefused(WHAT.on, "invalid"));
+    throw await nestFileRefusal(WHAT.on, nestRoot);
   }
   // With versions from before, only what changed since then is added.
   const isFirst = (status?.lastSavedAt ?? null) === null;
   const size = isFirst ? await deps.measure(nestRoot, settings) : null;
   if (size && !(await hasRoom(size.bytes, homePath, options, deps))) return deps.interactive;
-  await turnNestHistory(nestRoot, "on");
+  await turn("on", nestRoot);
 
   const folder = await missingFolder(nestRoot, settings);
   const problem =
-    saverProblem(
+    (await saverProblem(
+      homePath,
       { ...facts, settingsChangedAt: deps.now().getTime() },
       await deps.monitor(homePath),
-      deps.now(),
-    ) ?? (folder === null ? null : [savePauseText({ code: "private-folder-missing", folder })]);
+      deps,
+    )) ?? (folder === null ? null : [savePauseText({ code: "private-folder-missing", folder })]);
   const isSaving = size !== null && problem === null;
   deps.print(historyOnText(nestName) + (isSaving ? ` ${firstVersionText(size)}` : ""));
   for (const line of problem ?? []) deps.print(warning(line));
@@ -205,7 +226,7 @@ async function turnOff(
     deps.print(alreadyOffText(facts.nestName));
     return true;
   }
-  await turnNestHistory(nestRoot, "off");
+  await turn("off", nestRoot);
   deps.print(turnedOffText(facts.nestName));
   return true;
 }
@@ -230,16 +251,18 @@ async function showStatus(
     return true;
   }
   const monitor = await deps.monitor(homePath);
-  for (const line of statusLines(facts, monitor, deps.now(), options)) deps.print(line);
+  for (const line of await statusLines(homePath, facts, monitor, options, deps)) deps.print(line);
   return true;
 }
 
 /** Why no monitor saves this Nest at all, or null when one does or is about to. */
-function saverProblem(
+async function saverProblem(
+  homePath: string,
   { writer, settingsChangedAt }: Pick<NestHistoryFacts, "writer" | "settingsChangedAt">,
-  { state, health }: Monitor,
-  now: Date,
-): string[] | null {
+  monitor: Monitor,
+  deps: VersionsCommandDeps,
+): Promise<readonly string[] | null> {
+  const { state, health } = monitor;
   if (writer.status === "this-computer") return null;
   if (writer.status === "unknown") return [proposedText.unreadableWriter];
   if (writer.status === "other-computer") {
@@ -250,22 +273,46 @@ function saverProblem(
   }
   if (state === "not-installed") return [MONITOR_NOT_INSTALLED_TEXT];
   if (state !== "running") return [MONITOR_STOPPED_TEXT];
-  // It has no lock and so no status to say why in. It can't write there, most likely.
+  // It has no lock, and so no status to say why in.
   const since = Math.max(settingsChangedAt, Date.parse(health?.startedAt ?? "") || 0);
-  return now.getTime() - since > MONITOR_START_MS
-    ? [proposedPauseText("write-denied") ?? SAVE_FAILED_TEXT]
-    : null;
+  if (deps.now().getTime() - since <= MONITOR_START_MS) return null;
+  return (await noAccess(homePath, monitor, deps)) ?? [SAVE_FAILED_TEXT];
 }
 
+/** Null when the monitor's account owns the folder, unless `isDenied` says that a save was denied. */
+async function noAccess(
+  homePath: string,
+  { health }: Monitor,
+  { accountOf }: VersionsCommandDeps,
+  isDenied = false,
+): Promise<readonly string[] | null> {
+  const folder = join(homePath, ".nido", "versioning");
+  const account = health && (await accountOf(health.pid));
+  if (!account) return [proposedPauseText("write-denied") ?? SAVE_FAILED_TEXT];
+  const found = await stat(folder).catch(() => null);
+  if (!isDenied && found?.uid === account.id) return null;
+  const change = found ? "chown -R" : "install -d -o";
+  return noAccessText(`sudo ${change} ${account.name} ${shellWord(folder)}`);
+}
+
+/** As one word in a terminal. Quotes it only if it needs that. */
+const shellWord = (text: string) =>
+  /^[\w./-]+$/u.test(text) ? text : `'${text.replaceAll("'", `'\\''`)}'`;
+
 /** What `nido versions status` prints for a Nest that has version history on. */
-export function statusLines(
+async function statusLines(
+  homePath: string,
   facts: NestHistoryFacts,
   monitor: Monitor,
-  now: Date,
   options: VersionsOptions,
-): string[] {
+  deps: VersionsCommandDeps,
+): Promise<string[]> {
+  const now = deps.now();
   const { status, writer } = facts;
-  const problem = saverProblem(facts, monitor, now);
+  const isDenied = ["write-denied", "wrong-owner"].includes(status?.pause?.code ?? "");
+  const problem =
+    (await saverProblem(homePath, facts, monitor, deps)) ??
+    (isDenied ? await noAccess(homePath, monitor, deps, isDenied) : null);
   if (problem) return problem.map(warning);
   // Until the monitor has the lock and has seen the settings, the status is an old one.
   const isOutdated =
@@ -273,7 +320,7 @@ export function statusLines(
     facts.settingsChangedAt > Date.parse(status.updatedAt) &&
     now.getTime() - facts.settingsChangedAt < SETTINGS_NOTICED_MS;
   if (!status || writer.status === "none" || isOutdated) {
-    return [status?.lastSavedAt ? proposedText.savingSoon : startingText(facts.nestName)];
+    return [status?.lastSavedAt ? SAVING_NOW_TEXT : startingText(facts.nestName)];
   }
   const lines = [stateLine(facts, status, now), ...noticeLines(facts, status).map(warning)];
   if (status.excludedPages > 0) {
@@ -310,7 +357,7 @@ function stateLine(facts: NestHistoryFacts, status: HistoryStatus, now: Date): s
   }
   if (lastSavedAt === null) return startingText(facts.nestName);
   const wait = nextSaveAt === null ? 0 : Date.parse(nextSaveAt) - now.getTime();
-  return wait > 0 ? unsavedText(Math.max(1, Math.round(wait / 60_000))) : proposedText.savingSoon;
+  return wait > 0 ? unsavedText(Math.max(1, Math.round(wait / 60_000))) : SAVING_NOW_TEXT;
 }
 
 function noticeLines({ nestName }: NestHistoryFacts, { notices }: HistoryStatus): string[] {
@@ -338,6 +385,7 @@ export async function versions(action: VersionsAction, options: VersionsOptions)
     freeBytes: freeBytesAt,
     measure: measureFirstVersion,
     monitor: (homePath) => getDaemonStatus(homePath, { olderMonitor: false }),
+    accountOf: processAccount,
   });
   if (!ok) process.exitCode = 1;
 }

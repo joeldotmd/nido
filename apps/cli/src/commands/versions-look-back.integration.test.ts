@@ -404,7 +404,9 @@ test("without versions it says how they come, and with history off old ones stil
 
 test("a folder outside the Nests is refused", async () => {
   expect(await run({}, { cwd: root })).toEqual(
-    refused("Unable to read versions: the current path isn't inside a registered Nido Nest."),
+    refused(
+      "Unable to read versions: this folder isn't in a Nest. Run `nido versions list` again inside your Nest's folder.",
+    ),
   );
 });
 

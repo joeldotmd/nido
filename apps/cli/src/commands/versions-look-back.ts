@@ -79,7 +79,7 @@ const MAX_COMPARED_FILES = 100;
 
 export async function runLookBack(request: LookBack, deps: LookBackDeps): Promise<boolean> {
   try {
-    const nest = await requireHistoryNest("read versions", deps);
+    const nest = await requireHistoryNest("read versions", `nido versions ${request.action}`, deps);
     const reader = await openVersioningForReading(nest.homePath);
     const versions = await readNestVersions(reader, nest.facts.nestId).catch((error: unknown) => {
       // Nothing was ever saved in this Home.

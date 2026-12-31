@@ -4,6 +4,7 @@
  */
 import { MINIMUM_GIT_VERSION } from "../git/git-program.js";
 import { savePauseText } from "./save-pause.js";
+import type { NestFileMistake } from "./nest-file-mistake.js";
 import type { SaveProgress } from "./save-nest.js";
 import { sizeOfTotalText, sizeText } from "./size-text.js";
 
@@ -21,6 +22,25 @@ export function historyPauseText(code: string): string | null {
     return `Version history paused: the Git version installed needs to be updated. Update Git to version ${MINIMUM_GIT} or newer to continue.`;
   }
   return code === "settings-mistake" ? savePauseText({ code }) : null;
+}
+
+/** `command` gives the monitor's account the folder. It goes on a line of its own. */
+export function noAccessText(command: string): readonly string[] {
+  return [
+    "Version history paused: the background monitor doesn't have permission to save versions. Run this command to fix it:",
+    `  ${command}`,
+  ];
+}
+
+/** `what` is what didn't work, such as "turn on version history". */
+export function outsideNestText(what: string, command: string): string {
+  return `Unable to ${what}: this folder isn't in a Nest. Run \`${command}\` again inside your Nest's folder.`;
+}
+
+export function nestFileMistakeText(what: string, { line, problem }: NestFileMistake): string {
+  const place = line === null ? "" : ` on line ${line}`;
+  const detail = problem === null ? "" : ` (${problem})`;
+  return `Unable to ${what}: \`.nido/nest.json\` has an error${place}${detail}. Fix the error and run the command again.`;
 }
 
 /** For a failure that can pass by itself. */
@@ -112,7 +132,7 @@ export function unsavedText(minutes: number): string {
   return `There are unsaved changes, saving in about ${count(minutes, "minute")}.`;
 }
 
-export const SAVING_NOW_TEXT = "There are unsaved changes, saving now.";
+export const SAVING_NOW_TEXT = "Currently saving any unsaved changes.";
 
 export const MONITOR_NOT_INSTALLED_TEXT =
   "Version history paused: the background monitor isn't installed. Run `nido daemon install` to continue.";

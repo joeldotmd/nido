@@ -119,6 +119,7 @@ async function run(action: VersionsAction, options: Partial<VersionsOptions> = {
       freeBytes: async () => 100 * GB,
       measure: async () => ({ files: 11_544, bytes: 1.4 * GB }),
       monitor: running,
+      accountOf: async () => ({ id: process.getuid?.() ?? 0, name: "monitor" }),
       ...deps,
     },
   );
@@ -218,7 +219,7 @@ describe("nido versions on", () => {
     await useHistory({ enabled: false, deviceOnlyFolders: "private" });
     expect(await run("on", { yes: true })).toEqual(
       refused(
-        "Unable to turn on version history: `.nido/nest.json` has errors. Fix them, then try again.",
+        "Unable to turn on version history: `.nido/nest.json` has an error on line 8 (`deviceOnlyFolders` has a value that can't be used). Fix the error and run the command again.",
       ),
     );
     expect(await savedSettings()).toMatchObject({ enabled: false });
@@ -241,7 +242,16 @@ test("a folder that isn't in a Nest of the Home is refused", async () => {
   deps.cwd = root;
   expect(await run("status")).toEqual(
     refused(
-      "Unable to check version history: the current path isn't inside a registered Nido Nest.",
+      "Unable to check version history: this folder isn't in a Nest. Run `nido versions status` again inside your Nest's folder.",
+    ),
+  );
+});
+
+test("a mistake in `nest.json` is named with its line", async () => {
+  await write(nest, ".nido/nest.json", '{\n  "version": 1\n  "displayName": "Personal"\n}\n');
+  expect(await run("status")).toEqual(
+    refused(
+      "Unable to check version history: `.nido/nest.json` has an error on line 2 (missing comma). Fix the error and run the command again.",
     ),
   );
 });
@@ -260,8 +270,8 @@ describe("nido versions status", () => {
       { state: "unsaved", nextSaveAt: "2026-11-10T09:31:20.000Z" },
       "There are unsaved changes, saving in about 1 minute.",
     ],
-    ["due", { state: "unsaved" }, "There are unsaved changes, saving soon."],
-    ["saving", { state: "saving" }, "There are unsaved changes, saving now."],
+    ["due", { state: "unsaved" }, "Currently saving any unsaved changes."],
+    ["saving", { state: "saving" }, "Currently saving any unsaved changes."],
     [
       "the first version",
       {
@@ -303,7 +313,7 @@ describe("nido versions status", () => {
   test("a status from before the settings changed isn't told as the current one", async () => {
     const before = new Date(NOW.getTime() - 60_000).toISOString();
     await useStatus({ updatedAt: before });
-    expect(await status()).toEqual(["There are unsaved changes, saving soon."]);
+    expect(await status()).toEqual(["Currently saving any unsaved changes."]);
     // By then the monitor has seen the change, and had nothing new to say.
     deps.now = () => new Date(NOW.getTime() + 15_000);
     expect(await status()).toEqual(["All changes saved 3 minutes ago."]);
@@ -378,7 +388,24 @@ describe("nido versions status", () => {
       "Version history is on for `Personal`. The first version will start saving in a few seconds.",
     ]);
     deps.now = () => new Date(NOW.getTime() + 10 * 60_000);
-    expect((await status())[0]).toStartWith("Version history paused: the background monitor can't");
+    // A folder that isn't there has to be made for the monitor's account.
+    const folder = join(home, ".nido", "versioning");
+    const denied =
+      "Version history paused: the background monitor doesn't have permission to save versions. Run this command to fix it:";
+    const lines = await status();
+    expect(lines[0]).toBe(denied);
+    if (process.platform === "win32") return;
+    expect(lines).toEqual([denied, `  sudo install -d -o monitor ${folder}`]);
+
+    await mkdir(folder);
+    expect(await status()).toEqual(["Unable to save the latest changes. Trying again soon."]);
+    deps.accountOf = async () => ({ id: 4_000_000, name: "monitor" });
+    expect(await status()).toEqual([denied, `  sudo chown -R monitor ${folder}`]);
+  });
+
+  test("a save that was denied names the command that fixes it", async () => {
+    await useStatus({ state: "paused", pause: { code: "wrong-owner" } });
+    expect((await status())[1]).toStartWith("  sudo chown -R monitor ");
   });
 
   test("`--excluded` lists each page under the file that excludes it", async () => {
