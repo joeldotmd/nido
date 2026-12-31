@@ -22,6 +22,8 @@ type ReplaceProblem =
   | { status: "no-match"; edit: number }
   /** `lines` lists the line numbers of the first matches, starting at 1. */
   | { status: "several-matches"; edit: number; count: number; lines: number[] }
+  /** The text would be larger than `maxBytes` after this edit. */
+  | { status: "too-large"; edit: number; maxBytes: number }
   /** The edit would add, remove, or change the page ID, or make it unreadable. */
   | { status: "page-id"; problem: "added" | "changed" | "removed" | "unreadable" };
 
@@ -29,7 +31,15 @@ export type TextReplaceOutcome =
   /** `replaced` counts matches and appends, even if the final text is unchanged. */
   { status: "replaced"; replaced: number } | ReplaceProblem | PageWriteFailure;
 
+/** The text must fit this limit after each edit. The API uses the same limit for page saves. */
+export const MAX_EDITED_TEXT_BYTES = 64 * 1024 * 1024;
+
 const MAX_LINES = 5;
+
+/** Join parts in batches to avoid keeping millions of separate pieces in memory. */
+const PARTS_PER_JOIN = 10_000;
+
+const byteLength = (text: string) => Buffer.byteLength(text);
 
 const withLf = (text: string) => text.replaceAll("\r\n", "\n");
 
@@ -40,14 +50,15 @@ function lineBreakOf(text: string): "\r\n" | "\n" {
   return crlf > 0 && crlf * 2 >= all ? "\r\n" : "\n";
 }
 
-function matchesOf(text: string, wanted: string): number[] {
-  const found: number[] = [];
-  let at = text.indexOf(wanted);
-  while (at !== -1) {
-    found.push(at);
-    at = text.indexOf(wanted, at + wanted.length);
+/** A file can have millions of matches. Count them all, but store only the first few positions. */
+function matchesOf(text: string, wanted: string): { count: number; places: number[] } {
+  const places: number[] = [];
+  let count = 0;
+  for (let at = text.indexOf(wanted); at !== -1; at = text.indexOf(wanted, at + wanted.length)) {
+    count += 1;
+    if (places.length < MAX_LINES) places.push(at);
   }
-  return found;
+  return { count, places };
 }
 
 function addToEnd(text: string, added: string, lineBreak: string): string {
@@ -66,6 +77,7 @@ function replaceOne(
   text: string,
   { oldText, newText, all = false }: TextReplacement,
   edit: number,
+  maxBytes: number,
 ): Replaced | ReplaceProblem {
   // Match `\r\n` and `\n` alike in a file that has `\r\n`, and keep every other byte.
   const crlf = text.includes("\r\n");
@@ -75,46 +87,59 @@ function replaceOne(
 
   const wanted = crlf ? withLf(oldText) : oldText;
   const plain = crlf ? withLf(text) : text;
-  const matches = matchesOf(plain, wanted);
-  const first = matches[0];
+  const { count, places } = matchesOf(plain, wanted);
+  const first = places[0];
   if (first === undefined) return { status: "no-match", edit };
   // "aa" matches "aaa" twice, but the matches overlap, so only one can be replaced.
-  const second = matches[1] ?? plain.indexOf(wanted, first + 1);
+  const second = places[1] ?? plain.indexOf(wanted, first + 1);
   if (!all && second !== -1) {
-    const places = matches.length > 1 ? matches : [first, second];
-    const lines = places.slice(0, MAX_LINES).map((at) => lineAt(plain, at));
-    return { status: "several-matches", edit, count: places.length, lines: [...new Set(lines)] };
+    const lines = (count > 1 ? places : [first, second]).map((at) => lineAt(plain, at));
+    const found = Math.max(count, 2);
+    return { status: "several-matches", edit, count: found, lines: [...new Set(lines)] };
   }
+  // Skip building the result if its minimum size exceeds the limit.
+  // Replacing `\n` removes fewer bytes than replacing `\r\n`, so `replaceText` checks again.
+  const longest = crlf ? wanted.replaceAll("\n", "\r\n") : wanted;
+  const least = byteLength(text) + count * (byteLength(next) - byteLength(longest));
+  if (least > maxBytes) return { status: "too-large", edit, maxBytes };
 
   // Track both positions to map each match back to the original line endings.
   let plainAt = 0;
   let textAt = 0;
   const moveTo = (target: number) => {
+    if (!crlf) return target;
     while (plainAt < target) {
-      textAt += crlf && text.startsWith("\r\n", textAt) ? 2 : 1;
+      textAt += text.startsWith("\r\n", textAt) ? 2 : 1;
       plainAt += 1;
     }
     return textAt;
   };
-  const parts: string[] = [];
+  const joined: string[] = [];
+  let parts: string[] = [];
   let kept = 0;
-  for (const at of matches) {
+  for (let at = first; at !== -1; at = plain.indexOf(wanted, at + wanted.length)) {
     parts.push(text.slice(kept, moveTo(at)), next);
     kept = moveTo(at + wanted.length);
+    if (parts.length >= PARTS_PER_JOIN) {
+      joined.push(parts.join(""));
+      parts = [];
+    }
   }
-  parts.push(text.slice(kept));
-  return { text: parts.join(""), replaced: matches.length };
+  joined.push(...parts, text.slice(kept));
+  return { text: joined.join(""), replaced: count };
 }
 
 /** Apply each edit to the previous result. If any edit fails, discard all edits. */
 export function replaceText(
   text: string,
   edits: readonly TextReplacement[],
+  maxBytes = MAX_EDITED_TEXT_BYTES,
 ): Replaced | ReplaceProblem {
   let done: Replaced = { text, replaced: 0 };
   for (const [index, edit] of edits.entries()) {
-    const result = replaceOne(done.text, edit, index);
+    const result = replaceOne(done.text, edit, index, maxBytes);
     if ("status" in result) return result;
+    if (byteLength(result.text) > maxBytes) return { status: "too-large", edit: index, maxBytes };
     done = { text: result.text, replaced: done.replaced + result.replaced };
   }
   return done;

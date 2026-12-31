@@ -35,6 +35,11 @@ const TextReplacedSchema = z.discriminatedUnion("status", [
     lines: z.array(z.number()),
   }),
   z.strictObject({
+    status: z.literal("too-large"),
+    edit: z.number(),
+    maxBytes: z.number(),
+  }),
+  z.strictObject({
     status: z.literal("page-id"),
     problem: z.enum(["added", "changed", "removed", "unreadable"]),
   }),

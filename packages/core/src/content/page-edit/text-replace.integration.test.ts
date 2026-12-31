@@ -4,7 +4,12 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { nodeFileSystem } from "../../filesystem/filesystem.js";
 import { SAVE_ATTEMPTS, type PageFileSystem } from "./page-file-save.js";
-import { replaceText, replaceTextInFile, type TextReplacement } from "./text-replace.js";
+import {
+  MAX_EDITED_TEXT_BYTES,
+  replaceText,
+  replaceTextInFile,
+  type TextReplacement,
+} from "./text-replace.js";
 
 let dir = "";
 let nest = "";
@@ -65,6 +70,35 @@ describe("replaceText", () => {
     });
   });
 
+  test("reports the first edit that would exceed the byte limit", () => {
+    const double = { oldText: "a", newText: "aa", all: true };
+    const doubles = Array.from({ length: 50 }, () => double);
+    expect(replaceText("a", doubles, 1024)).toEqual({
+      status: "too-large",
+      edit: 10,
+      maxBytes: 1024,
+    });
+    // Each é takes two bytes in UTF-8.
+    const accents = [{ newText: "é".repeat(5) }];
+    expect(replaceText("", accents, 10)).toMatchObject({ replaced: 1 });
+    expect(replaceText("", accents, 9)).toMatchObject({ status: "too-large", edit: 0 });
+    // Replacing `\n` removes one byte. Replacing `\r\n` removes two.
+    const breaks = [{ oldText: "\n", newText: "bbb", all: true }];
+    expect(replaceText("\r\n\n\n", breaks, 9)).toMatchObject({ text: "bbbbbbbbb" });
+    expect(replaceText("\r\n\n\n", breaks, 8)).toMatchObject({ status: "too-large" });
+  });
+
+  test("preserves line endings across batches of replacements", () => {
+    const edit = [{ oldText: "a", newText: "b\n", all: true }];
+    expect(replaceText("a".repeat(25_000), edit)).toEqual({
+      text: "b\n".repeat(25_000),
+      replaced: 25_000,
+    });
+    expect(replaceText("a\r\n".repeat(25_000), edit)).toMatchObject({
+      text: "b\r\n\r\n".repeat(25_000),
+    });
+  });
+
   test("adds text at the end on a line of its own", () => {
     const add = [{ newText: "end" }];
     expect(replaceText("", add)).toEqual({ text: "end", replaced: 1 });
@@ -116,6 +150,18 @@ describe("replaceTextInFile", () => {
     const before = await stat(file);
     await replaceTextInFile(nest, "a.txt", [{ oldText: "one", newText: "one" }]);
     expect((await stat(file)).ino).toBe(before.ino);
+  });
+
+  test("leaves the file unchanged if a later edit would exceed the size limit", async () => {
+    const edits = [
+      { oldText: "b", newText: "c" },
+      { oldText: "a", newText: "a".repeat(100_000), all: true },
+    ];
+    expect(await edited("a.txt", `b${"a".repeat(1000)}`, ...edits)).toEqual({
+      status: "too-large",
+      edit: 1,
+      maxBytes: MAX_EDITED_TEXT_BYTES,
+    });
   });
 
   test("keeps the page's ID", async () => {

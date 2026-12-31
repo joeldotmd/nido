@@ -181,6 +181,7 @@ export {
   UNTITLED_PAGE_TITLE,
 } from "./create-item.js";
 export {
+  MAX_EDITED_TEXT_BYTES,
   replaceTextInFile,
   type TextReplacement,
   type TextReplaceOutcome,
