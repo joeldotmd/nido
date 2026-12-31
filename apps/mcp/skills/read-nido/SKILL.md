@@ -36,4 +36,4 @@ Answer from what you read first. For each source, name the Nest, repository, or 
 
 If nothing answers the question, list the words you tried and name each place you searched. Use `list_roots` to check the names.
 
-If general knowledge would help, put it last in a separate section labeled “General knowledge,” even when you found nothing. Never attribute it to the user's notes or code.
+If general knowledge would help, put it last in a separate section labeled “General knowledge,” even when you found nothing. Never attribute it to the user's notes or code. Put any steps missing from the notes, even obvious ones, only in “General knowledge.”
