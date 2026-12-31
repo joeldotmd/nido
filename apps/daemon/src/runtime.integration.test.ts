@@ -1308,11 +1308,15 @@ describe("expired trash", () => {
 
   const inTrash = async (nestPath: string) => (await listTrash(nestPath)).length;
 
+  /** Lists tickets for changes that have a turn or are waiting for one in the Nest. */
+  const tickets = async (nestPath: string) =>
+    (await readdir(join(nestPath, ".nido", "catalog", "changes"))).filter((name) =>
+      name.endsWith(".json"),
+    );
+
   /** Counts changes waiting for a turn in the Nest. */
   const waiting = async (nestPath: string) =>
-    (await readdir(join(nestPath, ".nido", "catalog", "changes"))).filter((name) =>
-      name.endsWith(".waiting.json"),
-    ).length;
+    (await tickets(nestPath)).filter((name) => name.endsWith(".waiting.json")).length;
 
   /** Starts a monitor in this process; `stop()` ends it the way a pause does. */
   function startMonitor(
@@ -1455,6 +1459,41 @@ describe("expired trash", () => {
       await rm(base, { recursive: true, force: true });
     }
   }, 60_000);
+
+  test.each<[string, (home: string) => Promise<unknown>]>([
+    ["Never", (home) => updateSettings(home, { set: { "trash.retention": "never" } })],
+    ["a longer time", (home) => updateSettings(home, { set: { "trash.retention": "90-days" } })],
+    [
+      "a setting it can't read",
+      async (home) => {
+        await mkdir(join(home, ".nido", "settings"), { recursive: true });
+        await writeFile(join(home, ".nido", "settings", "settings.json"), "{");
+      },
+    ],
+  ])(
+    "keeps the entry if the monitor finds %s after waiting for its turn",
+    async (_to, change) => {
+      const { base, home, nests, stateDir } = await homeWithTrash(["notes"]);
+      const nest = nests[0]!.path;
+      const other = await takeNestTurn(nest, { kind: "alone", paths: [] }, { what: "change" });
+      const monitor = startMonitor(home, stateDir, {
+        now: () => new Date(TRASHED.getTime() + 31 * DAY),
+      });
+      try {
+        await waitFor(async () => (await waiting(nest)) === 1);
+        await change(home);
+        await other.release();
+        // The monitor removes its ticket when it finishes its turn.
+        await waitFor(async () => (await tickets(nest)).length === 0);
+        expect(await inTrash(nest)).toBe(1);
+      } finally {
+        await other.release();
+        await monitor.stop();
+        await rm(base, { recursive: true, force: true });
+      }
+    },
+    60_000,
+  );
 
   test("deletes expired trash without a turn if it can't write the turn file", async () => {
     const { base, home, nests, stateDir } = await homeWithTrash(["notes"]);

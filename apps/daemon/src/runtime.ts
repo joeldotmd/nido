@@ -249,28 +249,39 @@ export async function monitorHome(options: MonitorOptions): Promise<MonitorEnd> 
     enqueue(nest, () => refreshOne(nest, source));
 
   /**
-   * Asks Core to delete the expired items in each registered Nest's trash, under the time in trash
-   * in force. A setting that can't be read skips the run. Failures are dropped quietly, and an
-   * entry that can't go is tried again at the next run.
+   * Asks Core to delete expired entries in each registered Nest's trash. The monitor reads
+   * the time in trash again when each entry gets its turn. It silently retries failed
+   * deletions on the next run.
    *
    * Wait for a turn outside the Nest's queue so a long move can't delay catalog refreshes.
    */
   const purgeTrash = async () => {
     if (stopping) return;
-    const settings = await readSettings(options.homePath);
-    if (settings.status === "invalid") return;
-    if (settings.issues.some((issue) => issue.key === "trash.retention")) return;
-    const retention = settings.values["trash.retention"];
+    const retention = await readRetention();
     const nests = await loadRegisteredNests(options.homePath);
     await Promise.all(
       nests.map(async (nest) => {
         if (stopping || purging.has(nest.id)) return;
         purging.add(nest.id);
         const inTurn = purgeTurn(nest.rootPath);
-        await purgeExpiredTrash(nest.rootPath, { retention, now, inTurn }).catch(() => undefined);
+        await purgeExpiredTrash(nest.rootPath, {
+          retention,
+          retentionNow: readRetention,
+          now,
+          inTurn,
+        }).catch(() => undefined);
         purging.delete(nest.id);
       }),
     );
+  };
+
+  /** If the monitor can't read the time in trash, return "never" to prevent deletion. */
+  const readRetention = async () => {
+    const settings = await readSettings(options.homePath);
+    const isUnreadable =
+      settings.status === "invalid" ||
+      settings.issues.some((issue) => issue.key === "trash.retention");
+    return isUnreadable ? "never" : settings.values["trash.retention"];
   };
 
   /**

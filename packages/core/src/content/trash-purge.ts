@@ -22,6 +22,11 @@ export type TrashPurgeOptions = {
    * don't wait for other changes in the Nest.
    */
   inTurn?: <T>(task: () => Promise<T>) => Promise<T>;
+  /**
+   * Reads the time in trash again when the entry gets its turn. If the setting changed
+   * during the wait and the entry is no longer expired, Core keeps it.
+   */
+  retentionNow?: () => Promise<TrashRetention>;
 };
 
 export type TrashPurgeResult = {
@@ -50,10 +55,14 @@ export async function purgeExpiredTrash(
   const trashFolder = join(nestRoot, TRASH_RELATIVE_DIR);
   const known: KnownMoves = new Map();
   for (const row of await readTrashRows(fs, trashFolder)) {
-    const expiresAt = trashExpiresAt(row.trashedAt, options.retention);
-    if (expiresAt === null || Date.parse(expiresAt) > now.getTime()) continue;
+    const hasExpired = (retention: TrashRetention) => {
+      const expiresAt = trashExpiresAt(row.trashedAt, retention);
+      return expiresAt !== null && Date.parse(expiresAt) <= now.getTime();
+    };
+    if (!hasExpired(options.retention)) continue;
     try {
       const removed = await inTurn(async () => {
+        if (options.retentionNow && !hasExpired(await options.retentionNow())) return "kept";
         const { record } = await readTrashEntry(fs, trashFolder, row.id);
         return removeTrashEntry(
           fs,

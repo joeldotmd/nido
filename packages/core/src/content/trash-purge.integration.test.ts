@@ -294,6 +294,19 @@ describe("purgeExpiredTrash", () => {
     expect(await entryIds()).toHaveLength(1);
   });
 
+  test("deletes only entries that are still expired when their turn comes", async () => {
+    for (const name of ["a.txt", "b.txt", "c.txt"]) await trash(`inbox/${name}`);
+    const later: TrashRetention[] = ["7-days", "90-days", "never"];
+    const result = await purgeExpiredTrash(nest, {
+      retention: "7-days",
+      now: after(30 * DAY),
+      retentionNow: async () => later.shift() ?? "7-days",
+    });
+
+    expect(result).toEqual({ deleted: 1, failed: 0 });
+    expect(await entryIds()).toHaveLength(2);
+  });
+
   test("an entry's folder that stays while another call's lock file is in it still goes", async () => {
     const entry = await trash("inbox/receipts");
     const folder = trashPath(entry.id);
