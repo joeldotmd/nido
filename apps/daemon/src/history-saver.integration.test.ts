@@ -17,6 +17,7 @@ import {
 import { nodeFileSystem } from "@nido/core/testing";
 import {
   HISTORY_BRANCH,
+  HISTORY_OFF_MODE,
   HISTORY_ON_MODE,
   nestHistoryPaths,
   openVersioningForReading,
@@ -24,6 +25,7 @@ import {
   VersioningError,
 } from "@nido/core/versioning";
 import {
+  readHistoryState,
   repairLookups,
   saveNestHistory,
   type SaveNestInput,
@@ -649,6 +651,82 @@ describe("when a save can't be made", () => {
     expect(saves).toEqual([]);
     await passAndSave(1);
     expect(await reasons()).toEqual(["startup"]);
+  });
+});
+
+describe("what the status and the state tell", () => {
+  test("how far the first version is, and nothing of that later", async () => {
+    const midway = { files: 1, totalFiles: 3, bytes: 5, totalBytes: 12 };
+    const first = gate();
+    beforeSave = async ({ onProgress }) => {
+      onProgress?.(midway);
+      await first.wait();
+    };
+    await pass(0);
+    await first.reached;
+    await pass(HISTORY_CHECK_MS);
+    expect(await status()).toMatchObject({ state: "saving", firstVersion: midway });
+    first.open();
+    await saver.idle();
+    expect(await status()).toMatchObject({ state: "saved", firstVersion: null });
+
+    const second = gate();
+    beforeSave = async ({ onProgress }) => {
+      onProgress?.(midway);
+      await second.wait();
+    };
+    await change("a.txt", "two");
+    await pass(2 * MINUTE);
+    await second.reached;
+    await pass(HISTORY_CHECK_MS);
+    expect(await status()).toMatchObject({ state: "saving", firstVersion: null });
+    second.open();
+  });
+
+  test("how much is left out, also after a restart, but never a name", async () => {
+    await write(".gitignore", "secret-plans/\n*.log\n");
+    await write("secret-plans/one.md", "1");
+    await write("secret-plans/two.md", "2");
+    await write("secret-plans/build.log", "3");
+    await write("inner-code/.git/HEAD", "ref: refs/heads/main\n");
+    await write("inner-code/readme.md", "4");
+    await passAndSave(0);
+    expect(await status()).toMatchObject({ excludedPages: 2, repositories: 1 });
+    const file = join(home, ".nido", "versioning", "status", `${nest().id}.json`);
+    expect(await readFile(file, "utf8")).not.toMatch(/secret|inner|\.md|\.log/);
+
+    await saver.stop(null);
+    saver = createSaver();
+    const held = gate();
+    beforeSave = held.wait;
+    await pass(0);
+    expect(await status()).toMatchObject({ excludedPages: 2, repositories: 1 });
+    held.open();
+  });
+
+  test("when it was turned on and off", async () => {
+    const turns = async () => (await readHistoryState(home, nest().id))?.turns;
+    await passAndSave(0);
+    const on = { to: "on" as const, at: "2026-11-10T09:00:00.000Z" };
+    expect(await turns()).toEqual([on]);
+
+    await useHistory({ mode: HISTORY_OFF_MODE });
+    await passAndSave(MINUTE);
+    const off = { to: "off" as const, at: "2026-11-10T09:01:00.000Z" };
+    await passAndSave(MINUTE);
+    expect(await turns()).toEqual([on, off]);
+
+    // A new monitor sees that it's still off.
+    await saver.stop(null);
+    saver = createSaver();
+    await passAndSave(MINUTE);
+    expect(await turns()).toEqual([on, off]);
+
+    await useHistory(NIDO_HISTORY);
+    await passAndSave(MINUTE);
+    await change("a.txt", "two");
+    await passAndSave(2 * MINUTE);
+    expect(await turns()).toEqual([on, off, { to: "on", at: "2026-11-10T09:04:00.000Z" }]);
   });
 });
 

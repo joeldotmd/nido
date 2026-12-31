@@ -7,7 +7,9 @@ import {
   type RegisteredNest,
 } from "@nido/core";
 import {
+  excludedPages,
   type FreeBytes,
+  isHistoryOn,
   nestHistoryPaths,
   parseVersionHistorySettings,
   readHistoryStatus,
@@ -150,6 +152,7 @@ export function createHistorySaver(options: HistorySaverOptions): HistorySaver {
     const { settings } = parseVersionHistorySettings(metadata.versionHistory);
     nest.settings = settings;
     if (!isOn(nest)) return turnOff(nest);
+    if (!before || !isHistoryOn(before)) nest.turnedOnAt = now().toISOString();
     if (before && saveRulesMark(before) !== saveRulesMark(settings)) {
       nest.unsaved = addChange(nest.unsaved, clock());
     }
@@ -165,6 +168,8 @@ export function createHistorySaver(options: HistorySaverOptions): HistorySaver {
     const last = await readHistoryStatus(homePath, id);
     nest.lastSavedAt = last?.lastSavedAt ?? null;
     nest.sizeBytes = last?.sizeBytes ?? null;
+    nest.excludedPages = last?.excludedPages ?? 0;
+    nest.repositories = last?.repositories ?? 0;
     nest.size = null;
     // Told until the user removes it.
     nest.setAside = (last?.notices ?? []).flatMap(({ code, place }) =>
@@ -175,6 +180,7 @@ export function createHistorySaver(options: HistorySaverOptions): HistorySaver {
     nest.whole = { reason: "startup", required: !nest.state?.log };
     nest.isLookupBehind = true;
     nest.isLoaded = true;
+    nest.isReadWhileOff = false;
   };
 
   const turnOff = (nest: NestHistory) => {
@@ -183,6 +189,19 @@ export function createHistorySaver(options: HistorySaverOptions): HistorySaver {
     nest.whole = null;
     nest.pause = null;
     refuseRequests(nest, "off");
+  };
+
+  /** Stores when version history was turned on or off, for a Nest that has versions. */
+  const noteTurn = async (nest: NestHistory) => {
+    if (nest.settings === null || nest.isBusy) return;
+    const to = isOn(nest) ? "on" : "off";
+    if (to === "off" && !nest.isReadWhileOff) {
+      nest.state = await readHistoryState(homePath, nest.nest.id);
+      nest.isReadWhileOff = true;
+    }
+    if (!nest.state || (nest.state.turns.at(-1)?.to ?? "on") === to) return;
+    const turns = [...nest.state.turns, { to, at: now().toISOString() } as const];
+    await keepState(nest, { ...nest.state, turns });
   };
 
   const runCheck = async () => {
@@ -195,7 +214,7 @@ export function createHistorySaver(options: HistorySaverOptions): HistorySaver {
     if (state.status === "not-ours") {
       ours = null;
       // The other monitor may save meanwhile.
-      for (const nest of on) nest.isLoaded = false;
+      for (const nest of nests.values()) nest.isLoaded = nest.isReadWhileOff = false;
       return;
     }
     for (const nest of on) await load(nest);
@@ -204,6 +223,7 @@ export function createHistorySaver(options: HistorySaverOptions): HistorySaver {
     ours = { context: didOpen ? state.context : null };
     if (state.status === "failed") for (const nest of on) nest.pause = state.code;
     if (didOpen) {
+      for (const nest of nests.values()) await noteTurn(nest).catch(() => undefined);
       for (const nest of on) {
         await checkHeldChanges(nest);
         checkUnreadFiles(nest);
@@ -296,6 +316,7 @@ export function createHistorySaver(options: HistorySaverOptions): HistorySaver {
         else if (request) nest.requests.unshift(request);
         nest.isBusy = false;
         nest.isSaving = false;
+        nest.firstVersion = null;
         jobs.delete(job);
         if (!isOn(nest)) turnOff(nest);
         else if (isStopping) refuseRequests(nest, "stopping");
@@ -400,6 +421,10 @@ export function createHistorySaver(options: HistorySaverOptions): HistorySaver {
       paths,
       overdueChanges: overdue,
       signal,
+      // The next check publishes it, so the file isn't written after every batch.
+      onProgress: (progress) => {
+        if (nest.state === null && nest.lastSavedAt === null) nest.firstVersion = progress;
+      },
       // The history's lock is held, so this only starts writing the status.
       onSetAside: (path) => {
         try {
@@ -455,7 +480,10 @@ export function createHistorySaver(options: HistorySaverOptions): HistorySaver {
         unread,
         packedAt: nest.state?.packedAt ?? now().toISOString(),
         cleanedAt: nest.state?.cleanedAt ?? now().toISOString(),
+        turns: nest.state?.turns ?? [{ to: "on", at: nest.turnedOnAt ?? now().toISOString() }],
       });
+      nest.excludedPages = excludedPages(result.skipped).length;
+      nest.repositories = result.repositories.filter(({ choice }) => choice === "own-git").length;
       nest.whole = null;
       nest.wasInterrupted = false;
       nest.lastWholeAt = clock();

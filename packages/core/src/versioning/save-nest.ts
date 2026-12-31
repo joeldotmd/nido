@@ -17,6 +17,7 @@ import {
 } from "./running-changes.js";
 import {
   buildSaveFileList,
+  countFiles,
   fileFacts,
   isKept,
   nodeSaveFileSystem,
@@ -49,6 +50,9 @@ import {
   type NestHistoryPaths,
 } from "./versioning-paths.js";
 
+/** How much of a save's files was read so far. A file for both histories counts twice. */
+export type SaveProgress = { files: number; totalFiles: number; bytes: number; totalBytes: number };
+
 export type SaveNestInput = SaveText & {
   nestRoot: string;
   /**
@@ -63,7 +67,7 @@ export type SaveNestInput = SaveText & {
   overdueChanges?: ReadonlySet<string> | undefined;
   /** Cancels the save, also for a time limit. Versions being written are still finished. */
   signal?: AbortSignal | undefined;
-  onProgress?: ((hashedFiles: number) => void) | undefined;
+  onProgress?: ((progress: SaveProgress) => void) | undefined;
   /**
    * Gets the new place of a damaged history right after it was moved. Tell the user from here: if
    * the save then fails, no result names the place, and the next save finds a fresh history.
@@ -221,6 +225,11 @@ async function trySave(
   });
   const wantedDeviceOnly = new Map([...list.deviceOnly, ...nowPublic]);
 
+  const total = countFiles(list.main, savesDeviceOnly ? wantedDeviceOnly : new Map());
+  const totals = { totalFiles: total.files, totalBytes: total.bytes };
+  input.onProgress?.({ files: 0, bytes: 0, ...totals });
+  const before = { main: { files: 0, bytes: 0 }, "device-only": countFiles(list.main) };
+
   const changedRecords = new Set<string>();
   const prepare = (history: HistoryPaths, kind: HistoryKind, wanted: Map<string, FileFacts>) =>
     prepareSnapshot({
@@ -234,7 +243,12 @@ async function trySave(
       now: context.now(),
       freeBytes: context.freeBytes,
       signal,
-      onProgress: input.onProgress,
+      onProgress: (files, bytes) =>
+        input.onProgress?.({
+          files: before[kind].files + files,
+          bytes: before[kind].bytes + bytes,
+          ...totals,
+        }),
     });
   const prepared: PreparedSnapshot[] = [];
   try {

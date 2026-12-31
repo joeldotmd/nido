@@ -36,6 +36,7 @@ export {
   saveNestHistory,
   type SaveNestInput,
   type SaveNestResult,
+  type SaveProgress,
 } from "./save-nest.js";
 export {
   addChange,

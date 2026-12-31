@@ -27,6 +27,9 @@ const status: Omit<HistoryStatus, "schema"> = {
   unsavedSince: null,
   nextSaveAt: null,
   sizeBytes: null,
+  firstVersion: null,
+  excludedPages: 0,
+  repositories: 0,
   pause: null,
   notices: [],
 };
@@ -58,11 +61,11 @@ test("a damaged status reads as none", async () => {
   expect(await readHistoryStatus(home, nestId)).toBeNull();
 });
 
-test("a status and a state without what housekeeping adds stay valid", async () => {
-  const { sizeBytes: _, ...older } = status;
-  const record = { schema: "nido.history-status.v1", ...older };
+test("a status and a state of an older monitor stay valid", async () => {
+  const { sizeBytes: _, firstVersion: _1, excludedPages: _2, repositories: _3, ...older } = status;
+  const record = { schema: "nido.history-status.v1" as const, ...older };
   await writeTestFile(home, `.nido/versioning/status/${nestId}.json`, JSON.stringify(record));
-  expect(await readHistoryStatus(home, nestId)).toMatchObject({ state: "saved", sizeBytes: null });
+  expect(await readHistoryStatus(home, nestId)).toEqual({ ...record, ...status });
 
   const state = { log: null, rules: "", lastWholeSaveAt: time, repositories: [] };
   const { stateDir } = nestHistoryPaths(home, nestId).lock;
@@ -73,5 +76,6 @@ test("a status and a state without what housekeeping adds stay valid", async () 
     unread: [],
     packedAt: null,
     cleanedAt: null,
+    turns: [],
   });
 });

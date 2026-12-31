@@ -62,6 +62,7 @@ async function saveWhole(to: VersioningContext) {
     unread: [],
     packedAt: null,
     cleanedAt: null,
+    turns: [],
   };
 }
 
