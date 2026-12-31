@@ -6,13 +6,11 @@ import {
   useRef,
   useState,
   type ChangeEvent,
-  type FocusEvent,
-  type HTMLInputTypeAttribute,
   type KeyboardEvent,
   type RefObject,
 } from "react";
 import { cn } from "@/lib/utils";
-import { InlineCodeText } from "../InlineCodeText";
+import { MessageLines } from "../MessageLines";
 import { Problem } from "../properties/Problem";
 
 const INPUT =
@@ -26,7 +24,6 @@ export function CellInput({
   label,
   value,
   error,
-  type = "text",
   icon,
   busy = false,
   focus = true,
@@ -37,19 +34,14 @@ export function CellInput({
   label: string;
   value: string;
   error: string | null;
-  type?: HTMLInputTypeAttribute;
   /** A property's kind, for its name in a column's header. */
   icon?: IconRoleId;
   busy?: boolean;
   /** Whether to take focus as it opens; not when a refused save opens it again. */
   focus?: boolean;
-  /**
-   * Set `unfinished` for a partial date. The browser reports an empty value for both partial and
-   * cleared dates.
-   */
-  onChange(value: string, unfinished: boolean): void;
-  /** Set `left` when focus leaves the input and `unfinished` when the date is incomplete. */
-  onSend(left: boolean, unfinished: boolean): void;
+  onChange(value: string): void;
+  /** Set `left` when focus leaves the input. */
+  onSend(left: boolean): void;
   onCancel(): void;
 }) {
   const input = useRef<HTMLInputElement & HTMLTextAreaElement>(null);
@@ -60,11 +52,6 @@ export function CellInput({
   useEffect(() => {
     if (takesFocus.current) input.current?.focus();
   }, []);
-  const unfinished = useRef(false);
-  const report = ({ value: typed, validity }: HTMLInputElement | HTMLTextAreaElement) => {
-    unfinished.current = validity.badInput;
-    onChange(typed, validity.badInput);
-  };
   const props = {
     ref: input,
     "aria-label": label,
@@ -74,26 +61,22 @@ export function CellInput({
     "aria-invalid": error !== null,
     "aria-describedby": error === null ? undefined : errorId,
     autoComplete: "off",
-    onChange: ({ target }: ChangeEvent<HTMLInputElement | HTMLTextAreaElement>) => report(target),
-    // Check validity on keyup. The browser reports an empty value for both partial and cleared
-    // dates, so switching between them may not fire a change event.
-    onKeyUp: ({ currentTarget }: KeyboardEvent<HTMLInputElement | HTMLTextAreaElement>) => {
-      if (currentTarget.validity.badInput !== unfinished.current) report(currentTarget);
-    },
+    onChange: ({ target }: ChangeEvent<HTMLInputElement | HTMLTextAreaElement>) =>
+      onChange(target.value),
     onKeyDown: (event: KeyboardEvent<HTMLInputElement | HTMLTextAreaElement>) => {
       event.stopPropagation();
       if (event.nativeEvent.isComposing) return;
       if (event.key === "Enter" && !(hasLines && event.shiftKey)) {
         event.preventDefault();
-        if (!busy) onSend(false, event.currentTarget.validity.badInput);
+        if (!busy) onSend(false);
       } else if (event.key === "Escape") {
         event.preventDefault();
         onCancel();
       }
     },
     // Switching windows leaves the edit open.
-    onBlur: ({ currentTarget }: FocusEvent<HTMLInputElement | HTMLTextAreaElement>) => {
-      if (!busy && document.hasFocus()) onSend(true, currentTarget.validity.badInput);
+    onBlur: () => {
+      if (!busy && document.hasFocus()) onSend(true);
     },
   };
   return (
@@ -107,7 +90,7 @@ export function CellInput({
       ) : (
         <input
           {...props}
-          type={type}
+          type="text"
           className={cn(
             INPUT,
             // Keeps "+" in view beside a new column.
@@ -161,7 +144,7 @@ function CellProblem({
           : "text-destructive-text border-destructive text-ui-sm rounded-notice max-w-72 border px-2.5 py-1.5"
       }
     >
-      {header ? <Problem message={message} /> : <InlineCodeText message={message} />}
+      {header ? <Problem message={message} /> : <MessageLines message={message} />}
     </Popover>
   );
 }

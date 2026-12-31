@@ -29,29 +29,21 @@ export function ValuePanel({
   className: string;
   /** `away` when the focus went elsewhere. */
   onClose(away: boolean): void;
-  /** Escape, when it isn't the same as a click outside. */
-  onEscape?(): void;
+  /** Use this when Escape should behave differently from clicking outside the panel. */
+  onEscape?: () => void;
   children: ReactNode;
 }) {
   const phone = useMediaQuery(PHONE);
   useImperativeHandle(leaving, () => onClose);
-  const content = onEscape ? (
-    <div
-      onKeyDown={(event) => {
-        if (event.key !== "Escape" || event.nativeEvent.isComposing) return;
-        event.preventDefault();
-        event.stopPropagation();
-        onEscape();
-      }}
-    >
-      {children}
-    </div>
-  ) : (
-    children
-  );
   return phone ? (
-    <PhonePanel title={label} onClose={onClose} initialFocus={initialFocus} returnFocus={anchor}>
-      <PhonePanelBody className="p-0.5">{content}</PhonePanelBody>
+    <PhonePanel
+      title={label}
+      onClose={onClose}
+      onEscape={onEscape}
+      initialFocus={initialFocus}
+      returnFocus={anchor}
+    >
+      <PhonePanelBody className="p-0.5">{children}</PhonePanelBody>
     </PhonePanel>
   ) : (
     <Popover
@@ -61,9 +53,10 @@ export function ValuePanel({
       initialFocus={initialFocus}
       className={className}
       onClose={onClose}
+      onEscape={onEscape}
     >
       {named ? <PanelName>{label}</PanelName> : null}
-      {content}
+      {children}
     </Popover>
   );
 }

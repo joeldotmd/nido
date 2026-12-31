@@ -61,7 +61,7 @@ test("changes a page's properties, also while its text is being saved", async ({
     await page.keyboard.type("Place");
     await page.keyboard.press("Enter");
     await expect(
-      page.getByRole("combobox", { name: "Find or add a choice for Place" }),
+      page.getByRole("combobox", { name: "Find or create a choice for Place" }),
     ).toBeFocused();
     await page.keyboard.type("Lisbon");
     await page.keyboard.press("Enter");

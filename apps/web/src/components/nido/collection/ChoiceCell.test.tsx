@@ -259,7 +259,16 @@ describe("A choice cell", () => {
     expect(
       await screen.findByRole("button", { name: "Tags: errands", hidden: true }),
     ).toBeInTheDocument();
-    expect(screen.queryByText(/wasn't saved/u)).toBeNull();
+    expect(screen.queryByText(/couldn't|may not/iu)).toBeNull();
+  });
+
+  it("names the new choice and the Collection when the Collection's file is read-only", async () => {
+    answerValues({ status: "read-only", paths: ["tasks/page.md"] }, 409);
+    show(AREA, one("Admin"));
+    const panel = await openPicker("Area: Admin");
+    await userEvent.type(within(panel).getByRole("combobox"), "Garden{Enter}");
+    expect(await screen.findByText("“Garden” couldn't be added.")).toBeVisible();
+    expect(screen.getByText("The file for “Tasks” is set to read-only.")).toBeVisible();
   });
 
   it("keeps a list's other choices when it has an empty item", async () => {
@@ -349,7 +358,7 @@ describe("A choice cell", () => {
     show(AREA, one("Admin"));
     const panel = await openPicker("Area: Admin");
     await userEvent.keyboard("he");
-    expect(optionsIn(panel)).toEqual(["Health", "Addhe"]);
+    expect(optionsIn(panel)).toEqual(["Health", "Createhe"]);
     await userEvent.keyboard("{Enter}");
     await waitFor(() => expect(sent).toMatchObject([{ value: "Health" }]));
   });
@@ -359,7 +368,7 @@ describe("A choice cell", () => {
     show(STATUS, one("To do"));
     const panel = await openPicker("Status: To do");
     await userEvent.keyboard("Someday");
-    expect(optionsIn(panel)).toEqual(["AddSomeday"]);
+    expect(optionsIn(panel)).toEqual(["CreateSomeday"]);
     expect(within(panel).getByText("New statuses go in To do.")).toBeVisible();
     await userEvent.keyboard("{Enter}");
     await waitFor(() => expect(sent).toMatchObject([{ value: "Someday" }]));
@@ -377,16 +386,14 @@ describe("A choice cell", () => {
     const sent = answerValues();
     show(STATUS, one("Waiting"));
     const panel = await openPicker("Status: Waiting");
-    await userEvent.click(
-      within(panel).getByRole("option", { name: "Add Waiting to the choices" }),
-    );
+    await userEvent.click(within(panel).getByRole("option", { name: "Create Waiting" }));
     await waitFor(() => expect(sent).toMatchObject([{ value: "Waiting" }]));
   });
 
   it("says when a property has no choices yet", async () => {
     show({ ...TAGS, choices: [] }, { kind: "empty" });
     const panel = await openPicker("Tags: Empty");
-    expect(within(panel).getByText("No choices yet. Type a name to add a choice.")).toBeVisible();
+    expect(within(panel).getByText("Type a name to create a choice.")).toBeVisible();
   });
 
   it("closes with Escape, saving nothing", async () => {
@@ -404,7 +411,9 @@ describe("A choice cell", () => {
     show(AREA, one("Admin"));
     const panel = await openPicker("Area: Admin");
     await userEvent.click(within(panel).getByRole("option", { name: "Home" }));
-    expect(await screen.findByText("This page is read-only.")).toBeVisible();
+    expect(
+      await screen.findByText("The file for “Renew passport” is set to read-only."),
+    ).toBeVisible();
     expect(screen.getByRole("button", { name: "Area: Admin" })).toBeVisible();
   });
 
@@ -483,7 +492,7 @@ describe("A choice cell", () => {
     await waitFor(() => expect(screen.queryByRole("dialog", { name: "Home" })).toBeNull());
     expect(within(panel).getByRole("combobox")).toHaveFocus();
     await userEvent.keyboard("he");
-    expect(optionsIn(panel)).toEqual(["Health", "Addhe"]);
+    expect(optionsIn(panel)).toEqual(["Health", "Createhe"]);
   });
 
   it("changes a choice again from a fresh read when the file changed in between", async () => {
@@ -518,7 +527,7 @@ describe("A choice cell", () => {
         },
       ]),
     );
-    expect(screen.queryByText(/weren't saved/u)).toBeNull();
+    expect(screen.queryByText(/couldn't|may not/iu)).toBeNull();
   });
 
   it("changes a choice where the Collection is now, when it moved since its view was read", async () => {
@@ -587,6 +596,6 @@ describe("A choice cell", () => {
     expect(within(panel).getByRole("listbox")).toBeVisible();
     // What was typed is still there.
     expect(within(panel).getByRole("combobox")).toHaveValue("ho");
-    expect(optionsIn(panel)).toEqual(["Home", "Addho"]);
+    expect(optionsIn(panel)).toEqual(["Home", "Createho"]);
   });
 });

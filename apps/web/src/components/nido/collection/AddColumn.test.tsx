@@ -256,8 +256,8 @@ describe("a table's Add property", () => {
     await userEvent.type(await nameField(), "Due{Enter}");
     await userEvent.keyboard("{Escape}");
     letGo();
-    expect(await screen.findByText("The change to “Due” wasn't saved.")).toBeVisible();
-    expect(screen.getByText("“Tasks” already has a property named “Due”.")).toBeVisible();
+    expect(await screen.findByText("“Due” couldn't be added.")).toBeVisible();
+    expect(screen.getByText("“Due” already exists.")).toBeVisible();
   });
 
   it("says a new property may not have been saved when the server fails", async () => {
@@ -266,7 +266,7 @@ describe("a table's Add property", () => {
     await pick("Number");
     await userEvent.type(await nameField(), "Fee{Enter}");
     expect(await screen.findByRole("alert")).toHaveTextContent(
-      "The change to “Fee” may not have been saved.",
+      "“Fee” may not have been added.The server didn't confirm the save.",
     );
   });
 
@@ -277,7 +277,7 @@ describe("a table's Add property", () => {
     await pick("Number");
     await userEvent.type(await nameField(), "Fee{Enter}");
     expect(await screen.findByText("“Fee” was added to the Collection.")).toBeVisible();
-    expect(screen.getByText("The new column may not appear in “All tasks”.")).toBeVisible();
+    expect(screen.getByText("The column may still be hidden in “All tasks”.")).toBeVisible();
   });
 
   it("says a hidden column may still be hidden when the server fails", async () => {
@@ -285,10 +285,27 @@ describe("a table's Add property", () => {
     serve(() => FAILS);
     show();
     await pick(/^Due/u);
-    expect(
-      await screen.findByText("The “Due” column may still be hidden in “All tasks”."),
-    ).toBeVisible();
-    expect(screen.queryByText(/n't show|try again/iu)).toBeNull();
+    expect(await screen.findByText("“Due” may still be hidden in “All tasks”.")).toBeVisible();
+    expect(screen.getByText("The server didn't confirm the save.")).toBeVisible();
+    expect(screen.queryByText(/couldn't|try again/iu)).toBeNull();
+  });
+
+  it("says why a hidden column isn't shown", async () => {
+    columns = ["Status"];
+    serve(() => ({ status: "changed-again" }));
+    show();
+    await pick(/^Due/u);
+    expect(await screen.findByText("“Due” couldn't be shown in “All tasks”.")).toBeVisible();
+    expect(screen.getByText("Try again.")).toBeVisible();
+  });
+
+  it("names the view when it changed meanwhile", async () => {
+    columns = ["Status"];
+    serve(() => ({ status: "field-changed" }));
+    show();
+    await pick(/^Due/u);
+    expect(await screen.findByText("“Due” couldn't be shown in “All tasks”.")).toBeVisible();
+    expect(screen.getByText("“All tasks” changed elsewhere.")).toBeVisible();
   });
 
   it("leaves a lost connection to its notice", async () => {
@@ -298,7 +315,7 @@ describe("a table's Add property", () => {
     await pick("Number");
     await userEvent.type(await nameField(), "Fee{Enter}");
     await waitFor(async () => expect(await nameField()).not.toHaveAttribute("readonly"));
-    expect(screen.queryByText(/saved/u)).toBeNull();
+    expect(screen.queryByText(/couldn't|may not/iu)).toBeNull();
   });
 
   it("doesn't open the menu while Enter is held on its button", async () => {
@@ -348,9 +365,7 @@ describe("a table's Add property", () => {
     show();
     await pick("Number");
     await userEvent.type(await nameField(), "Due{Enter}");
-    expect(await screen.findByRole("alert")).toHaveTextContent(
-      "“Tasks” already has a property named “Due”.",
-    );
+    expect(await screen.findByRole("alert")).toHaveTextContent("“Due” already exists");
     expect(await nameField()).toHaveValue("Due");
     // Leaving the field doesn't ask again.
     await userEvent.click(document.body);
@@ -362,7 +377,8 @@ describe("a table's Add property", () => {
     show();
     await pick("Number");
     await userEvent.type(await nameField(), "Fee{Enter}");
-    expect(await screen.findByText("“Fee” was added to the Collection.")).toBeVisible();
+    expect(await screen.findByText("“Fee” was added, but the column is hidden.")).toBeVisible();
+    expect(screen.getByText("The file for “Tasks” is set to read-only.")).toBeVisible();
     expect(screen.queryByRole("textbox", { name: "Property name" })).toBeNull();
     await userEvent.click(await plus());
     expect(await screen.findByRole("menuitem", { name: /^Fee/u })).toBeVisible();

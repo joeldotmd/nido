@@ -1,7 +1,7 @@
 import type { FieldDefinition } from "@nido/core/fields-contract";
 import type { Meta, StoryObj } from "@storybook/react-vite";
 import { http, HttpResponse } from "msw";
-import { expect, userEvent, waitFor, within } from "storybook/test";
+import { expect, screen, userEvent, waitFor, within } from "storybook/test";
 import { readNow } from "@/test/move-labels";
 import {
   choice,
@@ -172,7 +172,7 @@ export const ColumnNameTaken: Story = {
       "Due{Enter}",
     );
     const problem = await within(document.body).findByRole("alert");
-    await expect(problem).toHaveTextContent("“Tasks” already has a property named “Due”.");
+    await expect(problem).toHaveTextContent("“Due” already exists");
     await waitFor(() => expect(problem).toBeVisible());
   },
 };
@@ -280,12 +280,15 @@ export const TooLarge: Story = {
     ]),
   },
   play: async ({ canvasElement }) => {
-    const said = await within(canvasElement).findAllByText(
-      "This value can't be shown or edited here.",
-    );
+    const said = await within(canvasElement).findAllByText("Value unavailable.");
     await expect(said).toHaveLength(2);
     // The whole line fits its cell.
     for (const line of said) await expect(line.scrollWidth).toBeLessThanOrEqual(line.clientWidth);
+    // The keyboard reaches the rest of the message.
+    await expect(screen.queryByText("This value can't be edited here.")).toBeNull();
+    said[0]?.focus();
+    const rest = await screen.findByText("This value can't be edited here.");
+    await waitFor(() => expect(rest).toBeVisible());
   },
 };
 

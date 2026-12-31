@@ -4,15 +4,18 @@ import type { ReactNode } from "react";
 import { cn } from "@/lib/utils";
 import { ChoiceCell } from "../collection/ChoiceCell";
 import { ChoiceChip } from "../collection/ChoiceChip";
-import { choicesOf, readFieldText } from "../collection/field-text";
+import { choicesOf } from "../collection/field-text";
+import { readFieldText } from "../collection/read-typed";
 import { useItemSaves } from "../collection/use-item-saves";
 import type { PagePlace } from "../collection/use-page-turns";
 import type { PropertyOwner } from "../collection/use-property-changes";
+import { UnavailableValue } from "../collection/UnavailableValue";
 import { ValueTip } from "../collection/ValueTip";
 import { CheckboxMenu } from "./CheckboxMenu";
+import { isDateType } from "./date-fields";
 import { DateValue } from "./DateValue";
 import { LinkText } from "./LinkText";
-import { PROPERTY_KINDS } from "./property-kinds";
+import { hintFor, PROPERTY_KINDS } from "./property-kinds";
 import { isChoice, isNested, misfit, shownText } from "./shown-value";
 import { TextMenu } from "./TextMenu";
 
@@ -47,7 +50,7 @@ export function CompactValue({
   startOpen: boolean;
 }) {
   const { name, definition, value } = field;
-  const { saveValue } = useItemSaves(page);
+  const { saveValue } = useItemSaves(page, { owner });
   const type = definition?.type ?? null;
   const wrong = misfit(field);
   const property = { name, type, shown: value };
@@ -71,13 +74,16 @@ export function CompactValue({
 
   if (tooLarge) {
     return (
-      <ValueTip tip={name}>
-        <span className={cn(LAYOUT, "text-muted-foreground")}>
-          {icon}
-          <span className="sr-only">{name}: </span>
-          This value can't be shown or edited here.
-        </span>
-      </ValueTip>
+      <UnavailableValue
+        name={name}
+        className={LAYOUT}
+        before={
+          <>
+            {icon}
+            <span className="sr-only">{name}: </span>
+          </>
+        }
+      />
     );
   }
   if (!editable || isNested(field)) {
@@ -108,7 +114,6 @@ export function CompactValue({
     return (
       <CheckboxMenu
         label={name}
-        itemTitle={page.title}
         checked={value.kind === "checkbox" ? value.checked : null}
         tip={tip}
         className={BUTTON}
@@ -119,7 +124,6 @@ export function CompactValue({
   if (definition && isChoice(type)) {
     return (
       <ChoiceCell
-        item={page}
         definition={definition}
         value={value}
         owner={owner}
@@ -128,15 +132,15 @@ export function CompactValue({
         tip={tip}
         className={BUTTON}
         before={before}
-        onSave={(picked) => saveValue(property, picked)}
+        onSave={(picked, added) => saveValue({ ...property, added }, picked)}
       />
     );
   }
-  if (type === "date") {
+  if (isDateType(type)) {
     return (
       <DateValue
+        type={type}
         label={name}
-        itemTitle={page.title}
         value={value}
         startOpen={startOpen}
         named
@@ -145,18 +149,17 @@ export function CompactValue({
         before={before}
         after={null}
         mark={mark}
-        onSave={(day, shown) => saveValue({ ...property, shown }, day)}
+        onSave={(next, shown) => saveValue({ ...property, shown }, next)}
       />
     );
   }
   return (
     <TextMenu
       label={name}
-      itemTitle={page.title}
       type={type}
       value={value}
       startOpen={startOpen}
-      wrong={wrong}
+      hint={wrong === null ? null : hintFor(type)}
       tip={tip}
       className={BUTTON}
       textClassName={TEXT}

@@ -4,12 +4,18 @@ import type {
   PageFieldChange,
   PageFieldsAnswer,
 } from "@nido/core/fields-contract";
-import { toast } from "@nido/ui";
 import { useEffect, useRef, useState, type RefObject } from "react";
 import { seenWith } from "@/api/readings";
 import { isTooLarge } from "../collection/field-text";
-import { failedSave, propertyChangeProblem } from "../collection/field-sentences";
-import { sayNotSaved } from "../collection/say-not-saved";
+import {
+  changing,
+  couldnt,
+  failedSave,
+  propertyChangeProblem,
+  quoted,
+  type Place,
+} from "../collection/field-sentences";
+import { sayLines, sayNotSaved } from "../collection/say-not-saved";
 import { useItemSaves, type SaveResult } from "../collection/use-item-saves";
 import { usePropertyChanges, type PropertyOwner } from "../collection/use-property-changes";
 import type { PagePlace } from "../collection/use-page-turns";
@@ -60,12 +66,14 @@ export function PageProperties({
   const { fields, collection } = read;
   const pageOwner: PropertyOwner = {
     kind: "page",
+    title: page.title,
     id: page.id,
     path: page.path,
     seen: page.seen,
   };
   const collectionOwner: PropertyOwner | null = collection && {
     kind: "collection",
+    title: collection.title,
     id: null,
     ...seenWith(read, collection.path),
   };
@@ -147,35 +155,39 @@ export function PageProperties({
   const change = async (name: string, made: PageFieldChange): Promise<SaveResult> => {
     const shared =
       made.kind === "add" ? fields.every((field) => field.name !== name) : isShared(name);
-    const inCollection = shared && collection !== null;
+    const place: Place =
+      shared && collection !== null
+        ? { kind: "collection", title: collection.title }
+        : { kind: "page", title: null };
+    const attempt = changing(
+      name,
+      made,
+      fields.every((field) => field.name !== name),
+    );
     const to = made.kind === "rename" ? made.to : name;
     try {
-      const answer = await (inCollection ? changeShared : changeOwn)(() => made);
-      const problem = propertyChangeProblem(
-        answer,
-        name,
-        to,
-        inCollection ? collection.title : null,
-      );
+      const answer = await (place.kind === "collection" ? changeShared : changeOwn)(() => made);
+      const problem = propertyChangeProblem(answer, attempt, to, place);
       if (problem !== null) return { saved: false, problem };
       const skipped = answer?.status === "saved" && "skipped" in answer ? answer.skipped.length : 0;
       if (skipped > 0) {
-        toast.add({
-          title: `The change to “${name}” wasn't saved on ${skipped === 1 ? "one page" : `${skipped} pages`}.`,
-        });
+        sayLines(`The change to “${name}” was saved.`, [
+          skipped === 1 ? "One page skipped." : `${skipped} pages skipped.`,
+        ]);
       }
       return { saved: true };
     } catch (error) {
-      const place = inCollection ? "collection" : "page";
-      return failedSave(error, name, undefined, place);
+      return failedSave(error, attempt, place);
     }
   };
   /** Deletes a property with no kind, which is only its value. */
   const clear = async ({ name, value }: PageField) => {
-    sayNotSaved(name, await saveValue({ name, type: null, shown: value }, null));
+    const attempt = { what: quoted(name), done: "deleted" };
+    const result = await saveValue({ name, type: null, shown: value, attempt }, null);
+    sayNotSaved(couldnt(attempt), result);
   };
   const changeOrSay = async (name: string, made: PageFieldChange) => {
-    sayNotSaved(name, await change(name, made));
+    sayNotSaved(couldnt(changing(name, made, false)), await change(name, made));
   };
 
   const inFull = layout === "full" || shown.length === 0;
@@ -289,7 +301,7 @@ export function PageProperties({
                 else showRow(name);
                 setAdding((now) => (now?.id === adding.id ? null : now));
               } else if (!row?.isConnected) {
-                sayNotSaved(name, result);
+                sayNotSaved(couldnt({ what: quoted(name), done: "added" }), result);
               }
               return result;
             }}

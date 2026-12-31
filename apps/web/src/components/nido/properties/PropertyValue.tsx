@@ -4,21 +4,26 @@ import type { ReactNode } from "react";
 import { cn } from "@/lib/utils";
 import { ChoiceCell } from "../collection/ChoiceCell";
 import { ChoiceChip } from "../collection/ChoiceChip";
-import { choicesOf, typedText } from "../collection/field-text";
+import { choicesOf, fieldText } from "../collection/field-text";
+import { couldnt, saving } from "../collection/field-sentences";
 import { useItemSaves, type SaveResult } from "../collection/use-item-saves";
 import type { PagePlace } from "../collection/use-page-turns";
 import type { PropertyOwner } from "../collection/use-property-changes";
 import { useTextEdit } from "../collection/use-text-edit";
 import { useTypedSave } from "../collection/use-typed-save";
 import { CheckboxCell } from "../collection/ValueCell";
+import { MessageLines } from "../MessageLines";
+import { isDateType } from "./date-fields";
 import { DateValue } from "./DateValue";
 import { LinkText } from "./LinkText";
 import { Problem } from "./Problem";
+import { hintFor } from "./property-kinds";
 import { PropertyInput } from "./PropertyInput";
 import { INPUT_MODES, isChoice, isNested, linkText, misfit, shownText } from "./shown-value";
 
+/** A value lines up with the first line of the message beside it. */
 const LAYOUT =
-  "rounded-choice-preview flex min-h-8.5 w-full min-w-0 flex-wrap items-center gap-x-1.5 gap-y-1 px-2 py-1.5 leading-5 [overflow-wrap:anywhere] max-sm:min-h-10";
+  "rounded-choice-preview flex min-h-8.5 w-full min-w-0 flex-wrap items-center gap-x-1.5 gap-y-1 px-2 py-1.5 leading-5 [overflow-wrap:anywhere] has-data-problem:content-center has-data-problem:items-baseline max-sm:min-h-10";
 const LIT = "hover:bg-[color-mix(in_oklab,var(--accent)_45%,var(--canvas))]";
 const BUTTON = cn(
   LAYOUT,
@@ -48,7 +53,7 @@ export function PropertyValue({
   startOpen: boolean;
 }) {
   const { name, definition, value } = field;
-  const { saveValue } = useItemSaves(page);
+  const { saveValue } = useItemSaves(page, { owner });
   const type = definition?.type ?? null;
   const property = { name, type, shown: value };
   const typed = useTypedSave({ name, type, value }, saveValue);
@@ -63,7 +68,9 @@ export function PropertyValue({
   if (tooLarge) {
     return (
       <div className={cn(LAYOUT, "text-muted-foreground")}>
-        This value can't be shown or edited here.
+        <div>
+          <MessageLines message={"Value unavailable.\nThis value can't be edited here."} />
+        </div>
       </div>
     );
   }
@@ -89,7 +96,6 @@ export function PropertyValue({
     return (
       <CheckboxCell
         label={name}
-        itemTitle={page.title}
         checked={value.kind === "checkbox" && value.checked}
         className={cn(LAYOUT, LIT)}
         startFocused={startOpen}
@@ -100,34 +106,32 @@ export function PropertyValue({
   if (definition && isChoice(type)) {
     return (
       <ChoiceCell
-        item={page}
         definition={definition}
         value={value}
         owner={owner}
         startOpen={startOpen}
         className={BUTTON}
         after={after}
-        onSave={(picked) => saveValue(property, picked)}
+        onSave={(picked, added) => saveValue({ ...property, added }, picked)}
       />
     );
   }
-  if (type === "date") {
+  if (isDateType(type)) {
     return (
       <DateValue
+        type={type}
         label={name}
-        itemTitle={page.title}
         value={value}
         startOpen={startOpen}
         className={BUTTON}
         after={after}
-        onSave={(day, shown) => saveValue({ ...property, shown }, day)}
+        onSave={(next, shown) => saveValue({ ...property, shown }, next)}
       />
     );
   }
   return (
     <TextValue
       label={name}
-      itemTitle={page.title}
       type={type}
       value={value}
       startOpen={startOpen}
@@ -140,7 +144,6 @@ export function PropertyValue({
 /** Text, a number, a link or another value that's typed. A link has Open beside it. */
 function TextValue({
   label,
-  itemTitle,
   type,
   value,
   startOpen,
@@ -149,7 +152,6 @@ function TextValue({
   onSave,
 }: {
   label: string;
-  itemTitle: string;
   type: FieldType | null;
   value: FieldValue;
   startOpen: boolean;
@@ -157,14 +159,21 @@ function TextValue({
   onOpen(): void;
   onSave(typed: string): Promise<SaveResult> | { problem: string };
 }) {
-  const text = typedText(value);
-  const edit = useTextEdit({ text, itemTitle, startOpen, onOpen, onSave });
+  const text = fieldText(value);
+  const edit = useTextEdit({
+    text,
+    failed: couldnt(saving(label)),
+    startOpen,
+    onOpen,
+    onSave,
+  });
   if (edit.draft !== null) {
+    const hint = value.kind === "written" && edit.draft.typed === text ? hintFor(type) : null;
     return (
       <PropertyInput
         label={label}
         value={edit.draft.typed}
-        error={edit.problem}
+        error={edit.problem ?? hint}
         inputMode={type === null ? undefined : INPUT_MODES[type]}
         focus={!edit.draft.refused}
         onChange={edit.change}

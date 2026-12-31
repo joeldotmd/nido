@@ -40,9 +40,7 @@ test("adds a property from a table's header, in that view only", async ({ page, 
     await expect(table.getByRole("textbox", { name: "Property name" })).toBeFocused();
     await page.keyboard.type("Due");
     await page.keyboard.press("Enter");
-    await expect(page.getByRole("alert")).toHaveText(
-      "“Errands” already has a property named “Due”.",
-    );
+    await expect(page.getByRole("alert")).toHaveText("“Due” already exists");
     await page.keyboard.press("ControlOrMeta+a");
     await page.keyboard.type("Fee");
     await page.keyboard.press("Enter");

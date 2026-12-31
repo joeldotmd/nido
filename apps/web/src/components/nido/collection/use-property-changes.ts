@@ -18,8 +18,11 @@ import type { SeenPath } from "@/api/readings";
 import { useWorkspace } from "../workspace-context";
 import { usePageTurns, type PagePlace } from "./use-page-turns";
 
-/** The page whose file defines a property: its Collection, or the page itself. */
-export type PropertyOwner = { kind: "collection" | "page" } & PagePlace;
+/** Where a property is defined: its Collection's page, or the page itself. */
+type OwnerPlace = { kind: "collection" | "page" } & PagePlace;
+
+/** The page whose file defines a property, with its title. */
+export type PropertyOwner = OwnerPlace & { title: string };
 
 /** Core's answer to a property's change; null when `make` found nothing to change. */
 export type PropertyChangeAnswer = CollectionChangeOutcome | PageFieldChangeOutcome | null;
@@ -28,7 +31,7 @@ export type PropertyChangeAnswer = CollectionChangeOutcome | PageFieldChangeOutc
  * Read the current file before calling `make`. Send the resulting change unless `make` returns null.
  */
 function useFileChanges<Change, Answer extends { status: string }>(
-  owner: PropertyOwner,
+  owner: OwnerPlace,
   send: (start: PageStart, change: Change) => Promise<Answer>,
 ) {
   const { nest } = useWorkspace();
@@ -54,7 +57,7 @@ function useFileChanges<Change, Answer extends { status: string }>(
 }
 
 /** Changes the properties `owner`'s file defines (`useFileChanges`). */
-export function usePropertyChanges(owner: PropertyOwner) {
+export function usePropertyChanges(owner: OwnerPlace) {
   const { nest } = useWorkspace();
   const { mutateAsync: sendToCollection } = useChangeCollection(nest.id);
   const { mutateAsync: sendToPage } = useChangePageField(nest.id);
