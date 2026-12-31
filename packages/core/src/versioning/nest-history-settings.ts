@@ -11,7 +11,6 @@ import {
 import { isPlainObject } from "../settings/settings-evaluate.js";
 import { detectFormatting, modifyKeepingSiblings } from "../settings/settings-text-edit.js";
 import { NestMetadataSchema } from "../setup/execution/metadata.js";
-import { HISTORY_OFF_MODE, HISTORY_ON_MODE } from "./version-history-settings.js";
 
 export type NestSettingsErrorCode =
   /** `nest.json` or its `versionHistory` isn't what it should be. */
@@ -31,7 +30,7 @@ export class NestSettingsError extends Error {
 
 const ATTEMPTS = 3;
 
-/** Changes only `mode`. Everything else in the file stays as written, unknown keys included. */
+/** Changes only `enabled`. Everything else in the file stays as written, unknown keys included. */
 export async function turnNestHistory(
   nestRoot: string,
   to: "on" | "off",
@@ -43,7 +42,7 @@ export async function turnNestHistory(
       if ((await fs.describe(path))?.kind !== "file") throw new NestSettingsError("invalid");
       const read = await fs.readBytes(path);
       const text = decode(read);
-      const next = withMode(text, to === "on" ? HISTORY_ON_MODE : HISTORY_OFF_MODE);
+      const next = withEnabled(text, to === "on");
       // Its lock and its check keep a change that another program makes in between.
       if (next !== text) await replaceFileText(fs, path, next, read);
       return;
@@ -68,7 +67,7 @@ function decode(bytes: Uint8Array): string {
   }
 }
 
-function withMode(text: string, mode: string): string {
+function withEnabled(text: string, enabled: boolean): string {
   let value: unknown;
   try {
     value = JSON.parse(text);
@@ -81,10 +80,10 @@ function withMode(text: string, mode: string): string {
     throw new NestSettingsError("invalid");
   }
   const formattingOptions = detectFormatting(text);
-  const path = ["versionHistory", "mode"];
+  const path = ["versionHistory", "enabled"];
   if (history && Object.keys(history).length === 0) {
     // It has no neighbors to keep, and only this lays out its braces around the new entry.
-    return applyEdits(text, modify(text, path, mode, { formattingOptions }));
+    return applyEdits(text, modify(text, path, enabled, { formattingOptions }));
   }
-  return modifyKeepingSiblings(text, path, mode, formattingOptions);
+  return modifyKeepingSiblings(text, path, enabled, formattingOptions);
 }

@@ -37,9 +37,6 @@ export type { SavedFile, SavedVersion } from "./read/saved-version.js";
 export { type NestVersions, readNestVersions } from "./read/version-lookup.js";
 export { type SavePause, savePauseText } from "./save-pause.js";
 export {
-  HISTORY_OFF_MODE,
-  HISTORY_ON_MODE,
-  isHistoryOn,
   parseVersionHistorySettings,
   type VersionHistorySettings,
 } from "./version-history-settings.js";
