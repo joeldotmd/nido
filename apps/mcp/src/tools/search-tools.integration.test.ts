@@ -1,3 +1,4 @@
+import { Database } from "bun:sqlite";
 import { afterAll, afterEach, beforeAll, describe, expect, spyOn, test } from "bun:test";
 import {
   mkdir,
@@ -8,11 +9,12 @@ import {
   rename,
   rm,
   symlink,
+  utimes,
   writeFile,
 } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
-import { moveToTrash } from "@nido/core";
+import { loadRegisteredNests, moveToTrash, updateWordIndexes } from "@nido/core";
 import { buildSampleHome, writeGitRepository } from "@nido/core/testing";
 import type { z } from "zod";
 import { fetchTool, globTool, grepTool, searchTool } from "./index.js";
@@ -343,6 +345,37 @@ describe("search", () => {
     });
     expect(answer.results[2]).not.toHaveProperty("kind");
     expect(answer).not.toHaveProperty("notFinished");
+  });
+
+  test("uses a Nest's word index", async () => {
+    const indexedDir = await realpath(await mkdtemp(join(tmpdir(), "nido-mcp-index-")));
+    try {
+      const home = await buildSampleHome(indexedDir, { variant: "demo" });
+      const file = join(home.nests[0]!.path, "indexed.txt");
+      await writeFile(file, "beans\n");
+      // The indexer skips files changed in the last 2s.
+      const hourAgo = Date.now() / 1000 - 3600;
+      await utimes(file, hourAgo, hourAgo);
+      const nestIds = (await loadRegisteredNests(home.homePath)).map(({ id }) => id);
+      for await (const { result } of updateWordIndexes(home.homePath, new Set(nestIds))) {
+        expect(result).toBe("current");
+      }
+      const search = join(home.homePath, ".nido", "search");
+      const names = await readdir(search, { recursive: true });
+      // Only the index contains "walnut".
+      for (const name of names.filter((name) => name.endsWith(".sqlite"))) {
+        const db = new Database(join(search, name));
+        db.run(
+          "INSERT OR REPLACE INTO text (rowid, body) SELECT id, 'walnut' FROM files WHERE path = 'indexed.txt'",
+        );
+        db.run("INSERT INTO words VALUES ('walnut')");
+        db.close();
+      }
+      const context = contextWith({ folder: indexedDir, findHome: async () => home.homePath });
+      expect((await run(searchTool, { query: "walnut" }, context)).count).toBe(1);
+    } finally {
+      await rm(indexedDir, { recursive: true, force: true });
+    }
   });
 
   test("ranks titles first and omits results that match fewer words", async () => {

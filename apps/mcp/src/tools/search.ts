@@ -122,6 +122,8 @@ export const searchTool = defineTool({
       const kinds = only === undefined ? (["nest", "repository"] as const) : [all[0]?.kind];
       const roots = kinds.flatMap((kind) => all.filter((root) => root.kind === kind));
       const hidden = await hiddenRules(context);
+      // If we can't find the Home, search reads files directly.
+      const homePath = (await context.findHome().catch(() => null)) ?? undefined;
 
       const answered: { root: Root; search: RankedSearch }[] = [];
       const finished: Root[] = [];
@@ -140,6 +142,7 @@ export const searchTool = defineTool({
             { query, maxResults: MAX_RESULTS, maxTimeMs },
             {
               folder: root.path,
+              homePath,
               nestRoot: root.kind === "nest" ? root.path : undefined,
               hidden,
               signal: context.signal,
