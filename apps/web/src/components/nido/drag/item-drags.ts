@@ -35,6 +35,12 @@ export type ItemDrags = {
 export const ItemDragsContext = createContext<ItemDrags | null>(null);
 
 /**
+ * Keep the drag state separate from the drop target so every row menu doesn’t rerender as the
+ * pointer moves between folders.
+ */
+export const DraggingContext = createContext(false);
+
+/**
  * Registers the list and returns the paths to fade and highlight in this list. Both are `null` when
  * dragging is unavailable, including in the demo.
  */

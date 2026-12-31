@@ -23,7 +23,7 @@ const meta = {
     docs: {
       description: {
         component:
-          "Use a mouse or pen to drag an item in Explorer or Pages. Its icon and name follow the pointer as the original row fades. A folder that can accept the item lights up and opens after 500ms. A blocked cursor means you can’t drop the item there. Drop the item on a highlighted folder or on Trash.",
+          "In Explorer or Pages, drag an item with a mouse or pen. On a touch screen, hold the item until its menu opens, then drag without lifting your finger. The menu closes and the item’s icon and name follow your finger. A folder that can accept the item lights up and opens after 500ms. Drop the item on a highlighted folder or on Trash.",
       },
       story: { inline: false, height: "40rem" },
     },
@@ -100,6 +100,41 @@ export const OverTrash: Story = {
     const label = document.querySelector("[data-drag-label]")!;
     await expect(label).toHaveTextContent("quick-note.md");
     await expect(label.getBoundingClientRect().bottom).toBeLessThan(middle(trash).clientY);
+  },
+};
+
+/**
+ * Hold a folder until its menu opens, then drag it. The menu closes and the folder name appears
+ * above your finger.
+ */
+export const ByTouch: Story = {
+  name: "Drag a folder by touch",
+  play: async ({ canvasElement }) => {
+    const explorer = await within(canvasElement).findByRole(
+      "navigation",
+      { name: "Explorer" },
+      loaded,
+    );
+    const from = await within(explorer).findByRole("button", { name: "inbox" }, loaded);
+    const to = await within(explorer).findByRole("button", { name: "projects" }, loaded);
+    const finger = { ...mouse, pointerType: "touch", button: 0, buttons: 1 };
+    from.dispatchEvent(new PointerEvent("pointerdown", { ...finger, ...middle(from) }));
+    const page = within(document.body);
+    const menu = await page.findByRole("menu", undefined, loaded);
+    // Move over the part of the destination row hidden by the menu. The folder should light up as
+    // soon as the menu closes, even if the finger stays still.
+    const at = await waitFor(() => {
+      const point = { ...middle(to), clientX: menu.getBoundingClientRect().left + 10 };
+      const covering = document.elementFromPoint(point.clientX, point.clientY);
+      expect(menu.contains(covering)).toBe(true);
+      expect(menu.getAnimations()).toHaveLength(0);
+      return point;
+    });
+    document.body.dispatchEvent(new PointerEvent("pointermove", { ...finger, ...at }));
+    await waitFor(() => expect(explorer.querySelector(".nido-drop-target")).not.toBeNull());
+    await waitFor(() => expect(page.queryByRole("menu")).toBeNull());
+    const label = document.querySelector("[data-drag-label]")!;
+    await expect(label.getBoundingClientRect().bottom).toBeLessThan(at.clientY);
   },
 };
 

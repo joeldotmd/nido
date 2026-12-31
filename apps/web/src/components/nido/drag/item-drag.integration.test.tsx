@@ -207,6 +207,70 @@ describe("Sidebar dragging", () => {
     expect(drops).toEqual([]);
   });
 
+  it(
+    "closes the menu and starts dragging when the finger moves more than 10px after a long press",
+    firstPageTest,
+    async () => {
+      await openExplorer();
+      const touch = { pointerType: "touch" };
+      // An open menu hides the list from queries by role, so find its rows first.
+      const [inbox, resources] = [row("inbox"), rowBox("resources")];
+      const swipe = () => fireEvent.touchMove(inbox);
+      press(inbox, touch);
+      expect(swipe()).toBe(true);
+      const menu = await screen.findByRole("menu", undefined, { timeout: 5000 });
+      // Once the menu opens, small movements should neither scroll the list nor start a drag.
+      expect(swipe()).toBe(false);
+      fireEvent.pointerMove(inbox, { ...mouse, ...touch, clientX: 56, clientY: 300 });
+      expect(label()).toBeNull();
+      expect(menu).toBeVisible();
+
+      await moveTo(resources, touch);
+      await moveTo(resources, touch);
+      await waitFor(() => expect(screen.queryByRole("menu")).toBeNull());
+      expect(label()?.textContent).toBe("inbox");
+      expect(lit()).not.toBeNull();
+      await letGo(touch);
+      expect(drops.map(({ drop }) => [drop.item.path, drop.folder.path])).toEqual([
+        ["inbox", "resources"],
+      ]);
+      expect(swipe()).toBe(true);
+    },
+  );
+
+  it(
+    "keeps the menu open when the user lifts their finger without dragging",
+    firstPageTest,
+    async () => {
+      await openExplorer();
+      press(row("inbox"), { pointerType: "touch" });
+      await screen.findByRole("menu", undefined, { timeout: 5000 });
+      await letGo({ pointerType: "touch" });
+      expect(screen.getByRole("menu")).toBeVisible();
+      expect(label()).toBeNull();
+      expect(drops).toEqual([]);
+    },
+  );
+
+  it(
+    "keeps the Explorer menu open without dragging when a long press starts on the indent",
+    firstPageTest,
+    async () => {
+      await openExplorer();
+      await openFolder("inbox", "quick-note.md");
+      const [indent, resources] = [rowBox("quick-note.md"), rowBox("resources")];
+      const touch = { pointerType: "touch" };
+      press(indent, touch);
+      const menu = await screen.findByRole("menu", { name: "Explorer" }, { timeout: 5000 });
+      await moveTo(resources, touch);
+      await moveTo(resources, touch);
+      expect(label()).toBeNull();
+      expect(menu).toBeVisible();
+      await letGo(touch);
+      expect(drops).toEqual([]);
+    },
+  );
+
   it("opens a folder on hover and keeps the dragged folder closed", firstPageTest, async () => {
     await openExplorer();
     press(row("resources"));
@@ -308,7 +372,7 @@ describe("Sidebar dragging", () => {
   );
 
   it(
-    "doesn’t start a drag from a touch, a secondary click, or a row control",
+    "doesn’t start a drag from a swipe, a secondary click, or a row control",
     firstPageTest,
     async () => {
       await openExplorer();
@@ -346,6 +410,15 @@ describe("Sidebar dragging", () => {
       await moveTo(rowBox("resources"));
       expect(label()).toBeNull();
       await letGo();
+      // With dragging off, a long press should still open the menu and moving the finger should
+      // leave it open.
+      const [inbox, resources] = [row("inbox"), rowBox("resources")];
+      press(inbox, { pointerType: "touch" });
+      const menu = await screen.findByRole("menu", undefined, { timeout: 5000 });
+      await moveTo(resources, { pointerType: "touch" });
+      expect(label()).toBeNull();
+      expect(menu).toBeVisible();
+      await letGo({ pointerType: "touch" });
       expect(drops).toEqual([]);
     },
   );
