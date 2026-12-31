@@ -67,6 +67,8 @@ const BATCH_BYTES = 1024 ** 3;
 const WRITE_TIMEOUT_MS = 10 * 60_000;
 /** How often a file that changed during the save is read again. */
 const SETTLE_ROUNDS = 3;
+/** With more files than this, Git skips those that look the same as in the last version. */
+const ALWAYS_READ_MAX_FILES = 1000;
 const IDENTITY = { name: "Nido", email: "nido@nido.invalid" };
 
 const nulList = (paths: string[]) => (paths.length > 0 ? `${paths.join("\0")}\0` : "");
@@ -200,6 +202,26 @@ async function hashPaths(
 }
 
 /**
+ * Makes Git read these files even if they look the same as in the last version. Git compares sizes
+ * and whole seconds, and on Windows nothing else, so it can miss a file that replaced another.
+ *
+ * Git also needs the work tree here. When it writes the index, it marks other files that changed
+ * right after a save, so it reads those again too.
+ */
+async function forgetFileTimes(
+  git: GitRunner,
+  at: GitTarget,
+  paths: ReadonlyMap<string, unknown>,
+): Promise<void> {
+  // `<mode> <object> <stage>\t<path>`, which `--index-info` takes back without the file's times.
+  const entries = splitNul((await git.run(["ls-files", "-s", "-z"], at)).stdout).filter((entry) =>
+    paths.has(entry.slice(entry.indexOf("\t") + 1)),
+  );
+  if (entries.length === 0) return;
+  await git.run(["update-index", "-z", "--index-info"], { ...at, input: nulList(entries) });
+}
+
+/**
  * Return false if the index is missing. Preserve its modification time when copying it.
  * Git rechecks files as new as the index. A newer timestamp on the copy could hide a
  * same-size edit made just after the last save.
@@ -292,6 +314,9 @@ export async function prepareSnapshot(input: SnapshotInput): Promise<PreparedSna
         ready = false;
       }
       if (!ready) await git.run(["read-tree", last], bare);
+      else if (input.wanted.size <= ALWAYS_READ_MAX_FILES) {
+        await forgetFileTimes(git, at, input.wanted);
+      }
     }
 
     // Hash, then look at every file again. One that changed meanwhile is hashed again.
@@ -299,6 +324,7 @@ export async function prepareSnapshot(input: SnapshotInput): Promise<PreparedSna
     const gone = new Set<string>();
     let pending: [string, FileFacts | null][] = [...input.wanted];
     for (let round = 0; round < SETTLE_ROUNDS && pending.length > 0; round += 1) {
+      if (round > 0) await forgetFileTimes(git, at, new Map(pending));
       const failed = new Set(await hashPaths(git, at, pending, input.onProgress));
       const next: [string, FileFacts | null][] = [];
       for (const [path, facts] of pending) {
@@ -348,7 +374,7 @@ export async function prepareSnapshot(input: SnapshotInput): Promise<PreparedSna
       // All removals first, because a file can now be where the last version has a folder.
       const removals = now.map((path) => `0 ${ZERO_ID}\t${path}`);
       await git.run(["update-index", "-z", "--index-info"], {
-        ...bare,
+        ...at,
         input: nulList([...removals, ...saved]),
       });
     } catch (error) {
@@ -376,7 +402,7 @@ export async function prepareSnapshot(input: SnapshotInput): Promise<PreparedSna
         timeoutMs: WRITE_TIMEOUT_MS,
         syncWrites: true,
       });
-      await git.run(["update-index", "-z", "--index-info"], { ...bare, input: nulList(entries) });
+      await git.run(["update-index", "-z", "--index-info"], { ...at, input: nulList(entries) });
     } catch (error) {
       throw versioningFailure(error, storagePath);
     }
