@@ -21,6 +21,11 @@ export const PageEditSchema = z.strictObject({
   blocks: z.array(z.custom<EditBlock>((block) => typeof block === "object" && block !== null)),
 }) satisfies z.ZodType<PageEdit>;
 
+/** Nido treats files with a zero byte as binary. */
+export const FileTextSchema = z
+  .string()
+  .refine((text) => !text.includes("\0"), { error: "Remove the zero bytes from the text." });
+
 const RetakeSchema = z.strictObject({
   parent: z.string().nullable(),
   from: z.number(),

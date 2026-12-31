@@ -42,5 +42,6 @@ export {
   trashRestoreAction,
   trashShowAction,
 } from "./trash-actions.js";
+export { textReplaceAction } from "./text-replace-action.js";
 export { treeAction } from "./tree-action.js";
 export { uploadAction, uploadCheckAction } from "./upload-actions.js";

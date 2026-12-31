@@ -3,6 +3,7 @@ import {
   findItemById,
   findItemByPath,
   loadRegisteredNests,
+  MAX_EDITED_TEXT_BYTES,
   mdastParser,
   pageDocumentOfText,
   refreshNestCatalog,
@@ -40,7 +41,7 @@ import { askedBy } from "./change-sender.js";
  * The largest save this route reads. A save that merges carries the Page's whole start text, and
  * a big paste or a select-all delete carries many blocks; the API's usual 1 MiB is too little.
  */
-export const PAGE_SAVE_BODY_LIMIT = 64 * 1024 * 1024;
+export const PAGE_SAVE_BODY_LIMIT = MAX_EDITED_TEXT_BYTES;
 
 /**
  * How deep formatting may nest in a save: marks and links inside each other. The editor never
