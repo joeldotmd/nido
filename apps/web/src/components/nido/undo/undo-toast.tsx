@@ -96,12 +96,14 @@ export function showUndoMessage(
  * Use the saved messages in reverse order on success. The first step alone can be misleading
  * because Redo with Replace can start by moving an item to trash. Move the reversed change to the
  * opposite list. Remove a failed step unless the request never arrived or the user needs to sign
- * in. The original view can unmount before this finishes. Return whether the change was reversed.
+ * in. The original view can unmount before this finishes. `at` is the reversed change’s place in the
+ * opposite list, by default the newest. Return whether the change was reversed.
  */
 export async function undoChange(
   client: QueryClient,
   change: UndoableChange,
   label: UndoLabel,
+  at?: number,
 ): Promise<boolean> {
   const { nestId, toastId, original } = change;
   toast.close(toastId);
@@ -157,7 +159,7 @@ export async function undoChange(
         replaced: change.replaced,
         onDone: change.onDone,
       };
-      addStep(reversed, reverse);
+      addStep(reversed, reverse, at);
       return { end, reversed };
     },
     true,

@@ -22,8 +22,8 @@ import { readAgain } from "@/api/read-again";
 import { freshPath, seenPath, withFreshPaths } from "@/api/readings";
 import { useSettings } from "@/settings/settings-context";
 import { folderText } from "../name-taken-text";
-import { besideLine } from "../move/change-line";
-import { recordChange } from "../undo/undo-list";
+import { trackUpload } from "../move/change-line";
+import { nextMark, recordUpload } from "../undo/undo-list";
 import { showUndoable, type UndoableChange } from "../undo/undo-toast";
 import { useMediaQuery } from "../use-media-query";
 import { useWorkspace } from "../workspace-context";
@@ -87,7 +87,8 @@ export function UploadProvider({ children }: { children: ReactNode }) {
   const { snapshot } = useSettings();
   const duplicateNames = snapshot?.values["files.duplicateNames"];
   // Keep both and Replace need no answers: with none, the API follows the setting.
-  const asks = duplicateNames !== "keep-both" && duplicateNames !== "replace";
+  const replaces = duplicateNames === "replace";
+  const asks = duplicateNames !== "keep-both" && !replaces;
   const queryClient = useQueryClient();
   const filesInput = useRef<HTMLInputElement>(null);
   const folderInput = useRef<HTMLInputElement>(null);
@@ -170,13 +171,19 @@ export function UploadProvider({ children }: { children: ReactNode }) {
         });
 
       const choices: Record<string, UploadChoice> = {};
-      let clashes;
+      let clashes: readonly UploadClash[];
       try {
-        clashes = asks ? await send((now) => findUploadClashes(nest.id, now, picked.items)) : [];
+        clashes =
+          asks || replaces
+            ? await send((now) => findUploadClashes(nest.id, now, picked.items))
+            : [];
       } catch (error) {
         showUploadError(id, error, onlyFile(picked.items));
         return;
       }
+      // With the Replace setting, names already taken are replaced without a question.
+      const replacesTaken = replaces && clashes.length > 0;
+      if (replaces) clashes = [];
       for (;;) {
         // Cancel stops the whole upload, before anything is sent.
         if (!(await askAll(clashes, kinds, choices, folderText(folder.path, nest.displayName))))
@@ -185,6 +192,7 @@ export function UploadProvider({ children }: { children: ReactNode }) {
         if (sent.length === 0) return;
         const entries = picked.entries.filter((entry) => choices[topName(entry.path)] !== "cancel");
         showUploading(id, sent, folderName);
+        const startedAt = nextMark();
         try {
           const upload = async () => {
             const result = await send((now) => sendUpload(nest.id, now, choices, entries));
@@ -205,15 +213,23 @@ export function UploadProvider({ children }: { children: ReactNode }) {
                 nestName: nest.displayName,
               },
             };
-            recordChange(change);
+            recordUpload(change, startedAt);
             return { landed, change };
           };
           // Keyboard Undo waits for Replace and Merge because both can replace existing items. Other
           // uploads don’t add an undo step, so the shortcut can undo the previous change right away.
           const canReplace =
-            duplicateNames === "replace" ||
+            replacesTaken ||
             Object.values(choices).some((choice) => choice === "replace" || choice === "merge");
-          const { landed, change } = await (canReplace ? besideLine(nest.id, upload()) : upload());
+          const uploading = upload();
+          if (canReplace) {
+            const recorded = uploading.then(
+              ({ change }) => change !== null,
+              () => false,
+            );
+            trackUpload(nest.id, startedAt, recorded);
+          }
+          const { landed, change } = await uploading;
           if (change) showUndoable(queryClient, change);
           else {
             showUploaded(
@@ -267,7 +283,7 @@ export function UploadProvider({ children }: { children: ReactNode }) {
         }
       }
     },
-    [askAll, asks, duplicateNames, nest.displayName, nest.id, queryClient, revealInExplorer],
+    [askAll, asks, replaces, nest.displayName, nest.id, queryClient, revealInExplorer],
   );
 
   const uploads = useMemo<Uploads>(

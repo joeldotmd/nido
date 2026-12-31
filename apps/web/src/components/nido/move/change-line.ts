@@ -7,6 +7,11 @@ const last = new Map<string, Promise<void>>();
 // Track title saves, moves to trash, and restores that run outside the move queue in this window.
 const beside = new Map<string, Set<Promise<unknown>>>();
 
+// Track uploads that can replace items apart from the other changes. They can take minutes, so
+// they mustn’t hold up Undo for changes made after them.
+type Upload = { at: number; recorded: Promise<boolean> };
+const uploads = new Map<string, Set<Upload>>();
+
 // Count queued and running changes per Nest. Undo and Redo move existing steps between lists, so
 // they don’t count as new changes.
 const running = new Map<string, number>();
@@ -59,10 +64,25 @@ export function besideLine<T>(nestId: string, change: Promise<T>, isUndo = false
   return change;
 }
 
-/** Whether this Nest has queued changes or changes running outside the queue. */
+/**
+ * Track an upload that started at `at` (`nextMark`). `recorded` resolves to whether it added a step
+ * to the history, and never rejects.
+ */
+export function trackUpload(nestId: string, at: number, recorded: Promise<boolean>): void {
+  const running = uploads.get(nestId) ?? new Set();
+  const upload = { at, recorded };
+  uploads.set(nestId, running.add(upload));
+  void recorded.then(() => running.delete(upload));
+}
+
+/** The running upload that started last, leaving out uploads that started after `until`. */
+export const newestUpload = (nestId: string, until = Infinity): Upload | undefined =>
+  [...(uploads.get(nestId) ?? [])].filter(({ at }) => at <= until).sort((a, b) => b.at - a.at)[0];
+
+/** Whether this Nest has queued changes or changes running outside the queue, not counting uploads. */
 export const isChanging = (nestId: string) => last.has(nestId) || beside.has(nestId);
 
-/** Wait for all tracked changes in this Nest, including any that start while we wait. */
+/** Wait for all tracked changes in this Nest except uploads, including any that start while we wait. */
 export async function changesSettled(nestId: string): Promise<void> {
   while (isChanging(nestId)) {
     await Promise.allSettled([last.get(nestId), ...(beside.get(nestId) ?? [])]);
@@ -73,5 +93,6 @@ export async function changesSettled(nestId: string): Promise<void> {
 export function forgetLine(): void {
   last.clear();
   beside.clear();
+  uploads.clear();
   running.clear();
 }
