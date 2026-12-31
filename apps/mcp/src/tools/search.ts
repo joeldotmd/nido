@@ -1,5 +1,6 @@
 import { join } from "node:path";
 import {
+  hasWordIndex,
   RANKS,
   runAction,
   searchAction,
@@ -13,10 +14,12 @@ import { hiddenRules } from "./hidden.js";
 import { PAGES_TIME_MS, pagesAt, PageSchema } from "./page-details.js";
 import { errorMessage } from "./place.js";
 import { rootNamed, rootsIn } from "./roots.js";
-import { defineTool, type ToolContext } from "./tool.js";
+import { defineTool, timeLeft, type ToolContext } from "./tool.js";
 
 const MAX_RESULTS = 100;
 const MAX_TIME_MS = 15_000;
+/** How long unindexed searches can run after the last indexed search finishes. */
+const WITHOUT_INDEX_MS = 2_000;
 
 const ResultSchema = z.object({
   id: z.string(),
@@ -36,6 +39,7 @@ const OutputSchema = z.object({
   count: z.number(),
   searched: RootNamesSchema,
   notFinished: RootNamesSchema.optional(),
+  hint: z.string().optional(),
   truncated: z.boolean(),
   truncatedReason: z.enum(["time", "max-entries", "max-results"]).optional(),
   unreadableFolders: z.number().optional(),
@@ -125,38 +129,54 @@ export const searchTool = defineTool({
       // If we can't find the Home, search reads files directly.
       const homePath = (await context.findHome().catch(() => null)) ?? undefined;
 
+      const places = roots.map((root) => ({
+        folder: root.path,
+        homePath,
+        nestRoot: root.kind === "nest" ? root.path : undefined,
+        hidden,
+      }));
+      const indexed = await Promise.all(places.map((place) => hasWordIndex(place)));
+      let indexedLeft = indexed.filter(Boolean).length;
+      const stopOthers = new AbortController();
+      let timer: ReturnType<typeof setTimeout> | undefined;
+      const searchIn = async (place: (typeof places)[number], index: number) => {
+        const maxTimeMs = timeLeft(until - PAGES_TIME_MS);
+        const { signal } = context;
+        try {
+          return await runAction(
+            searchAction,
+            { query, maxResults: MAX_RESULTS, maxTimeMs },
+            {
+              ...place,
+              signal: indexed[index]
+                ? signal
+                : AbortSignal.any([stopOthers.signal, ...(signal ? [signal] : [])]),
+            },
+          );
+        } catch (error) {
+          // Keep searching other roots if one won't open. An invalid query fails everywhere.
+          if (only !== undefined || error instanceof TextQueryError) throw error;
+          return null;
+        } finally {
+          if (indexed[index] && --indexedLeft === 0) {
+            timer = setTimeout(() => stopOthers.abort(), WITHOUT_INDEX_MS);
+          }
+        }
+      };
+      const searches = await Promise.all(places.map(searchIn)).finally(() => clearTimeout(timer));
+
       const answered: { root: Root; search: RankedSearch }[] = [];
       const finished: Root[] = [];
       const notFinished: Root[] = [];
       const cuts = new Set<RankedSearch["cutBy"]>();
-      for (const root of roots) {
-        const maxTimeMs = Math.floor(until - PAGES_TIME_MS - performance.now());
-        if (maxTimeMs < 1) {
-          cuts.add("time");
-          notFinished.push(root);
-          continue;
-        }
-        try {
-          const search = await runAction(
-            searchAction,
-            { query, maxResults: MAX_RESULTS, maxTimeMs },
-            {
-              folder: root.path,
-              homePath,
-              nestRoot: root.kind === "nest" ? root.path : undefined,
-              hidden,
-              signal: context.signal,
-            },
-          );
+      for (const [index, root] of roots.entries()) {
+        const search = searches[index];
+        if (search) {
           answered.push({ root, search });
           cuts.add(search.cutBy);
-          const isFinished = search.cutBy === null || search.cutBy === "results";
-          (isFinished ? finished : notFinished).push(root);
-        } catch (error) {
-          // Keep searching other roots if one won't open. An invalid query fails everywhere.
-          if (only !== undefined || error instanceof TextQueryError) throw error;
-          notFinished.push(root);
         }
+        const isFinished = search?.cutBy === null || search?.cutBy === "results";
+        (isFinished ? finished : notFinished).push(root);
       }
 
       // Only count results that match as many query words as the best match across all roots.
@@ -171,13 +191,14 @@ export const searchTool = defineTool({
         until,
         context,
       );
-      const reason = cuts.has("time")
-        ? "time"
-        : cuts.has("entries")
-          ? "max-entries"
-          : count > results.length
-            ? "max-results"
-            : null;
+      const reason =
+        cuts.has("time") || cuts.has("signal")
+          ? "time"
+          : cuts.has("entries")
+            ? "max-entries"
+            : count > results.length
+              ? "max-results"
+              : null;
       const answer: z.output<typeof OutputSchema> = {
         results,
         count,
@@ -185,7 +206,13 @@ export const searchTool = defineTool({
         truncated: reason !== null,
       };
       if (reason) answer.truncatedReason = reason;
-      if (notFinished.length > 0) answer.notFinished = namesByKind(notFinished);
+      if (notFinished.length > 0) {
+        answer.notFinished = namesByKind(notFinished);
+        if (only === undefined) {
+          answer.hint =
+            "To give each place in `notFinished` more time, search it again with its name as `root`.";
+        }
+      }
       for (const name of ["unreadableFolders", "unreadableFiles", "tooLargeFiles"] as const) {
         const amount = total(answered, (search) => search[name]);
         if (amount > 0) answer[name] = amount;

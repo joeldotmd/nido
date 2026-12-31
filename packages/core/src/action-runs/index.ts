@@ -27,6 +27,6 @@ export { previewImageAction } from "./preview-image-action.js";
 export { readAction, type ReadAnswer } from "./read-action.js";
 export { renameAction } from "./rename-action.js";
 export { rootsAction } from "./roots-action.js";
-export { searchAction } from "./search-action.js";
+export { hasWordIndex, searchAction } from "./search-action.js";
 export { searchTextAction, TextQueryError, type TextSearchAnswer } from "./search-text-action.js";
 export { treeAction } from "./tree-action.js";

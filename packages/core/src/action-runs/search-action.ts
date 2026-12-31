@@ -3,6 +3,7 @@ import type { FileSearchCut } from "../content/file-search.js";
 import { findRegisteredNestAt } from "../content/catalog-home.js";
 import { FOLDER_HIDDEN_RULES } from "../content/item-search.js";
 import { RANKS, searchRanked, type RankedSearch } from "../content/ranked-search.js";
+import { openWordIndexForSearch } from "../content/word-index/open.js";
 import { wordIndexPath } from "../content/word-index/place.js";
 import type { ActionContext } from "./context.js";
 import { actionFacts, defineAction } from "./define-action.js";
@@ -15,6 +16,14 @@ async function indexPathFor(homePath?: string, nestRoot?: string): Promise<strin
   if (homePath === undefined || nestRoot === undefined) return undefined;
   const nest = await findRegisteredNestAt(homePath, nestRoot).catch(() => null);
   return nest ? wordIndexPath(homePath, nest.id) : undefined;
+}
+
+/** Whether `searchAction` can use a word index in this context. */
+export async function hasWordIndex({ homePath, nestRoot }: ActionContext): Promise<boolean> {
+  const path = await indexPathFor(homePath, nestRoot);
+  const index = path === undefined ? null : await openWordIndexForSearch(path);
+  index?.close();
+  return index !== null;
 }
 
 /** Searches the whole Nest, or the whole folder outside a Nest. */

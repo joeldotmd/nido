@@ -15,7 +15,7 @@ import {
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { loadRegisteredNests, moveToTrash, updateWordIndexes } from "@nido/core";
-import { buildSampleHome, writeGitRepository } from "@nido/core/testing";
+import { buildSampleHome, nodeFileSystem, writeGitRepository } from "@nido/core/testing";
 import type { z } from "zod";
 import { fetchTool, globTool, grepTool, searchTool } from "./index.js";
 import type { Tool, ToolContext } from "./tool.js";
@@ -347,35 +347,68 @@ describe("search", () => {
     expect(answer).not.toHaveProperty("notFinished");
   });
 
-  test("uses a Nest's word index", async () => {
-    const indexedDir = await realpath(await mkdtemp(join(tmpdir(), "nido-mcp-index-")));
-    try {
+  describe("with a word index", () => {
+    let indexedDir = "";
+    let indexedHome = "";
+    beforeAll(async () => {
+      indexedDir = await realpath(await mkdtemp(join(tmpdir(), "nido-mcp-index-")));
       const home = await buildSampleHome(indexedDir, { variant: "demo" });
+      indexedHome = home.homePath;
       const file = join(home.nests[0]!.path, "indexed.txt");
       await writeFile(file, "beans\n");
       // The indexer skips files changed in the last 2s.
       const hourAgo = Date.now() / 1000 - 3600;
       await utimes(file, hourAgo, hourAgo);
-      const nestIds = (await loadRegisteredNests(home.homePath)).map(({ id }) => id);
-      for await (const { result } of updateWordIndexes(home.homePath, new Set(nestIds))) {
+      const nestIds = (await loadRegisteredNests(indexedHome)).map(({ id }) => id);
+      for await (const { result } of updateWordIndexes(indexedHome, new Set(nestIds))) {
         expect(result).toBe("current");
       }
-      const search = join(home.homePath, ".nido", "search");
+    });
+    afterAll(() => rm(indexedDir, { recursive: true, force: true }));
+    const indexedContext = () =>
+      contextWith({ folder: indexedDir, findHome: async () => indexedHome });
+
+    test("uses a Nest's word index", async () => {
+      const search = join(indexedHome, ".nido", "search");
       const names = await readdir(search, { recursive: true });
       // Only the index contains "walnut".
       for (const name of names.filter((name) => name.endsWith(".sqlite"))) {
         const db = new Database(join(search, name));
         db.run(
-          "INSERT OR REPLACE INTO text (rowid, body) SELECT id, 'walnut' FROM files WHERE path = 'indexed.txt'",
+          "INSERT OR REPLACE INTO text (rowid, body) SELECT id, 'beans walnut' FROM files WHERE path = 'indexed.txt'",
         );
         db.run("INSERT INTO words VALUES ('walnut')");
         db.close();
       }
-      const context = contextWith({ folder: indexedDir, findHome: async () => home.homePath });
-      expect((await run(searchTool, { query: "walnut" }, context)).count).toBe(1);
-    } finally {
-      await rm(indexedDir, { recursive: true, force: true });
-    }
+      expect((await run(searchTool, { query: "walnut" }, indexedContext())).count).toBe(1);
+    });
+
+    test("stops searching a slow repository soon after indexed Nests finish", async () => {
+      const slow = join(indexedHome, "repos/slow");
+      await writeGitRepository(slow);
+      await write(slow, { "beans.txt": "beans\n" });
+      const stat = nodeFileSystem.stat;
+      const spy = spyOn(nodeFileSystem, "stat").mockImplementation((path) =>
+        path === join(slow, "beans.txt") ? new Promise(() => {}) : stat(path),
+      );
+      try {
+        const start = performance.now();
+        const answer = await run(searchTool, { query: "beans" }, indexedContext());
+        const seconds = (performance.now() - start) / 1000;
+        expect(answer).toMatchObject({
+          results: [{ title: "indexed.txt" }],
+          notFinished: { repositories: ["slow"] },
+          hint: expect.stringContaining("`root`"),
+          truncatedReason: "time",
+        });
+        // The slow repository would otherwise use the full 13s search budget.
+        expect(seconds).toBeGreaterThan(1.9);
+        expect(seconds).toBeLessThan(10);
+      } finally {
+        spy.mockRestore();
+        await rm(slow, { recursive: true });
+      }
+    }, 30_000);
   });
 
   test("ranks titles first and omits results that match fewer words", async () => {
