@@ -175,11 +175,14 @@ export async function removeGitLocks(gitDir: string): Promise<void> {
  * required parts are missing, or `HEAD` names no branch, move the original aside and start fresh.
  * Leave the history in place if Git rejects its config or can't read the newest commit or
  * any of its trees. Report damage unless a specific error, such as denied access, explains it.
+ *
+ * `onSetAside` gets the new place as soon as a history was moved, because a later step can fail.
  */
 export async function openHistory(
   git: GitRunner,
   gitDir: string,
   now: Date = new Date(),
+  onSetAside?: (path: string) => void,
 ): Promise<OpenedHistory> {
   try {
     const found = await fs.stat(gitDir);
@@ -197,6 +200,7 @@ export async function openHistory(
       }
     }
     const setAside = damaged ? await setHistoryAside(gitDir, now) : null;
+    if (setAside !== null) onSetAside?.(setAside);
     await createHistory(git, gitDir);
     return { status: "created", setAside };
   } catch (error) {

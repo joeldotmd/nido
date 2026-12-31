@@ -44,6 +44,15 @@ export type GitRunner = {
   run(args: string[], options?: GitRunOptions): Promise<GitRunResult>;
 };
 
+/** The same runner, with every command cancelled by `signal`. */
+export function withSignal(git: GitRunner, signal: AbortSignal | undefined): GitRunner {
+  if (!signal) return git;
+  return {
+    program: git.program,
+    run: (args, options) => git.run(args, { ...options, signal }),
+  };
+}
+
 /** Tests can simulate a Git process by implementing just these members. */
 export type GitChild = {
   /** Set when the process started. On Linux and macOS it's also the ID of its process group. */

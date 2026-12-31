@@ -3,12 +3,15 @@ import { nodeFileSystem } from "../filesystem/filesystem.js";
 import { readRecordText, type RecordFileSystem } from "../filesystem/regular-file.js";
 import { loadRegisteredNests } from "../content/catalog-home.js";
 import type { NestSummary } from "../content/content-contract.js";
-import { NestMetadataSchema } from "../setup/execution/metadata.js";
+import { NestMetadataSchema, type NestMetadata } from "../setup/execution/metadata.js";
 
 export type NestDetailsFileSystem = RecordFileSystem;
 
 /** The Nest's `nest.json`, or null when it's missing, invalid or not a regular file. */
-async function readNestMetadata(rootPath: string, fs: NestDetailsFileSystem) {
+export async function readNestMetadata(
+  rootPath: string,
+  fs: NestDetailsFileSystem = nodeFileSystem,
+): Promise<NestMetadata | null> {
   try {
     const text = await readRecordText(fs, join(rootPath, ".nido", "nest.json"));
     if (text === null) return null;
