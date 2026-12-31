@@ -1,5 +1,5 @@
 /** Apps pass these instructions to the agent on connection. Claude Code cuts longer instructions at 4,096 characters. */
-export const INSTRUCTIONS = `If a question in any language could be about something the user owns, looks after, or does, call \`search\` first. Do this even if the user doesn't say “my” or mention notes, and even if you could give a general answer. Skip the search for plainly general questions.
+export const INSTRUCTIONS = `If a question in any language could be about something the user owns, looks after, or does, call \`search\` first. Do this even if the user doesn't say “my” or mention notes, and even if you could give a general answer. For any other question, just answer as you normally would.
 
 Open the best few results before you answer. A title or snippet isn't enough.
 

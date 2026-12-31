@@ -5,7 +5,7 @@ description: Search the user's notes and code first when a question in any langu
 
 ## When to search
 
-If the user mentions something specific that could be their own, search first, even if you could give a general answer. This applies in any language. You can skip the search for general facts about the world or questions about how a language or tool works in general.
+If the user mentions something specific that could be their own, search first, even if you could give a general answer. This applies in any language. For any other question, just answer as you normally would.
 
 This connection only lets you read files, so you don't need confirmation to proceed. If the user asks you to create or change a file, explain that this connection is read-only.
 
