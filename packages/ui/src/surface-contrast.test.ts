@@ -189,11 +189,6 @@ describe("the glass message box", () => {
         const box = over(token("--message-glass-tall", rules), backdrop);
         expect(contrast(typed, box)).toBeGreaterThanOrEqual(4.5);
       });
-
-      it(`keeps file errors at or above 4.5:1 over ${name} in the ${theme} theme`, () => {
-        const patch = over(token("--message-glass-solid", rules), backdrop);
-        expect(contrast(token("--destructive-text", rules), patch)).toBeGreaterThanOrEqual(4.5);
-      });
     }
 
     for (const fill of ["--message-glass", "--message-glass-tall"]) {

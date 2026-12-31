@@ -66,14 +66,12 @@ const meta = {
     docs: {
       description: {
         component:
-          "Attachments appear in a row of squares above the text, from left to right. Pictures show a preview. PDFs show the top of the first page with “PDF” in the corner. Files without a preview show a file icon and the file type. Hover over a square, focus it, or press and hold it to see the file name, type, and size. Click the X to remove the file.",
+          "Attachments appear in a row of squares above the text, from left to right. Pictures show a preview. PDFs show the top of the first page with “PDF” in the corner. Files without a preview show a file icon and the file type. Hover over a square, focus it, or press and hold it to see the file name, type, and size. If a file can't be attached, the tooltip explains why. On a phone, tap the red square to see the reason. Click the X to remove the file.",
       },
     },
   },
   args: {
     files: [sketch, report, sales],
-    tooMany: false,
-    mostFiles: 10,
     mostBytes: 20 * 1_048_576,
     onRemove: fn(),
   },
@@ -140,16 +138,43 @@ export const HoverTheCorner: Story = {
   },
 };
 
-/** If a file can't be attached, its square has a red border and an error appears below the row. */
+/** If a file can't be attached, its square has a red border and icon. Its tooltip shows why. */
 export const NotAttached: Story = {
   args: {
     files: [sketch, { ...report, failure: "too-large" }],
     text: "Compare these two",
   },
   play: async ({ canvasElement }) => {
-    await expect(within(canvasElement).getByRole("alert").textContent).toBe(
-      "report.pdf is larger than 20 MB.",
+    const square = within(canvasElement).getByRole("group", { name: /^report\.pdf/ });
+    await userEvent.hover(square);
+    const tooltip = await screen.findByRole("tooltip");
+    await expect(tooltip.textContent).toBe("report.pdf is larger than 20 MB.");
+    await userEvent.unhover(square);
+    await waitFor(() => expect(screen.queryByRole("tooltip")).toBeNull());
+    square.focus();
+    await waitFor(() => expect(screen.getByRole("tooltip")).toBeVisible());
+  },
+};
+
+/** On a phone, tap the red square to see why the file couldn't be attached. Tap elsewhere to close the tooltip or tap the X to remove the file. */
+export const TapAFailedFile: Story = {
+  args: { files: [sketch, { ...sales, failure: "upload-failed" }] },
+  globals: { viewport: { value: "phone" } },
+  play: async ({ canvasElement, args }) => {
+    const canvas = within(canvasElement);
+    const tap = async (element: Element) => {
+      fireEvent.pointerDown(element, { pointerType: "touch" });
+      fireEvent.pointerUp(element, { pointerType: "touch" });
+      if (await fireEvent.touchEnd(element)) fireEvent.click(element, { detail: 1 });
+    };
+    await tap(canvas.getByRole("group", { name: /^sales\.csv/ }));
+    await expect((await screen.findByRole("tooltip")).textContent).toBe(
+      "sales.csv failed to upload.",
     );
+    await tap(document.body);
+    await waitFor(() => expect(screen.queryByRole("tooltip")).toBeNull());
+    await tap(canvas.getByRole("button", { name: "Remove sales.csv" }));
+    await expect(args.onRemove).toHaveBeenCalledWith("sales.csv");
   },
 };
 
@@ -158,16 +183,15 @@ const ten = Array.from({ length: 10 }, (_, place) => ({
   key: `file-${place}`,
 }));
 
-/** The row scrolls sideways inside the box. The box rejects the eleventh file. */
+/** The row scrolls sideways inside the box. */
 export const MoreThanFit: Story = {
-  args: { files: ten, tooMany: true },
+  args: { files: ten },
   globals: { viewport: { value: "phone" } },
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
     const row = canvas.getByRole("list", { name: "Attached files" });
     await waitFor(() => expect(row.scrollWidth).toBeGreaterThan(row.clientWidth));
     await expect(canvasElement.scrollWidth).toBe(canvasElement.clientWidth);
-    await expect(canvas.getByRole("alert").textContent).toBe("Only 10 files fit in one message.");
   },
 };
 

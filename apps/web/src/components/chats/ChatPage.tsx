@@ -28,7 +28,7 @@ import {
   WaitingMessages,
   type TimelineHandle,
 } from "@nido/chats/screens";
-import { useCallback, useEffect, useRef, type RefObject } from "react";
+import { useCallback, useEffect, useRef, useState, type RefObject } from "react";
 import { useAgentInstallActions, useInstallProgress } from "@/api/agent-installs";
 import { useFavorites } from "@/api/chat-favorites";
 import { useApiConnection } from "@/api/api-connection";
@@ -43,6 +43,7 @@ import { QuickSearch } from "../nido/QuickSearch";
 import { openSearch, shownViews } from "../nido/source-search";
 import { chatTabKey, useWorkspace } from "../nido/workspace-context";
 import { useMediaQuery } from "../nido/use-media-query";
+import { useToastClearance } from "../nido/use-toast-clearance";
 import { WorkspacePage } from "../nido/WorkspacePage";
 import { ConnectionNoticeSlot } from "../nido/connection-notice-slot";
 import { ChatMenu } from "./ChatFind";
@@ -83,6 +84,9 @@ export function ChatPage({ chatId }: { chatId: string }) {
   const host = useChatsHost(nest.id);
   const scrollRef = useRef<HTMLDivElement>(null);
   const footerRef = useRef<HTMLDivElement>(null);
+  // Measure the whole area so toasts also clear permission requests above the box.
+  const [boxArea, setBoxArea] = useState<HTMLElement | null>(null);
+  useToastClearance(boxArea, { top: false, gap: 8 });
   const boxRef = useRef<HTMLTextAreaElement>(null);
   const timelineRef = useRef<TimelineHandle>(null);
   const tabKey = chatTabKey(chatId);
@@ -257,7 +261,10 @@ export function ChatPage({ chatId }: { chatId: string }) {
               </div>
             ) : null}
             <div ref={footerRef}>
-              <div className="pointer-events-auto mx-auto w-full max-w-[768px] px-5 pt-1 pb-4 max-sm:px-4">
+              <div
+                ref={setBoxArea}
+                className="pointer-events-auto mx-auto w-full max-w-[768px] px-5 pt-1 pb-4 max-sm:px-4"
+              >
                 {liveList !== null ? (
                   <div className="mb-2">
                     {todoListPlacement === "above-message-box" ? (
@@ -332,10 +339,12 @@ export function ChatPage({ chatId }: { chatId: string }) {
                   dictation={dictation}
                   notice={risky && agentShortName ? bypassingWords(agentShortName) : null}
                   onSend={() =>
-                    draft.send(async (message) => {
-                      await saved();
-                      return outbox.send(message);
-                    })
+                    files.sendWithinLimit(() =>
+                      draft.send(async (message) => {
+                        await saved();
+                        return outbox.send(message);
+                      }),
+                    )
                   }
                   onStop={stop}
                 />
