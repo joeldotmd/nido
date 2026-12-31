@@ -7,12 +7,13 @@ const INSET = 8;
 const ACTIONS = {
   upload: { icon: "ui.action.upload-files", label: "Upload to" },
   move: { icon: "ui.action.move", label: "Move to" },
+  copy: { icon: "ui.action.copy", label: "Copy to" },
 } as const;
 
 /**
- * Show the move or upload destination at the bottom of the visible part of `area`. Set `highlight`
- * for a drop on the whole area. Otherwise the destination card or row highlights itself. Let
- * pointer events reach the items underneath.
+ * Show the move, copy, or upload destination at the bottom of the visible part of `area`. Set
+ * `highlight` for a drop on the whole area. Otherwise the destination card or row highlights itself.
+ * Let pointer events reach the items underneath.
  */
 export function UploadDropOverlay({
   area,
@@ -23,7 +24,7 @@ export function UploadDropOverlay({
   area: HTMLElement | null;
   folderName: string;
   highlight: boolean;
-  action?: "upload" | "move";
+  action?: keyof typeof ACTIONS;
 }) {
   if (!area) return null;
   const { top, left, width, height } = area.getBoundingClientRect();

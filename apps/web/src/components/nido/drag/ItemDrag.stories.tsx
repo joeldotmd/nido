@@ -25,7 +25,7 @@ const meta = {
     docs: {
       description: {
         component:
-          "Drag an item in Explorer, Pages, Projects, or Contents with a mouse or pen. On a touch screen, hold the item until its menu opens, then move your finger. The card or row fades and the item’s icon and name follow the pointer. In Explorer and Pages, hold the item over a closed folder for 500ms to open it. In Contents, the label at the bottom shows where the item will go. Drop it on a highlighted destination or on Trash. A blocked cursor means you can’t drop it there.",
+          "Drag an item in Explorer, Pages, Projects, or Contents with a mouse or pen. On a touch screen, hold the item until its menu opens, then move your finger. The card or row fades and the item’s icon and name follow the pointer. In Explorer and Pages, hold the item over a closed folder for 500ms to open it. In Contents, the label at the bottom shows where the item will go. With a mouse or pen, hold Alt (Option on a Mac) as you drop the item into a folder to copy it. Dropping it on Trash always moves it to trash. Drop it on a highlighted destination or on Trash. A blocked cursor means you can’t drop it there.",
       },
       story: { inline: false, height: "40rem" },
     },
@@ -61,13 +61,13 @@ async function dragOver(canvasElement: HTMLElement, from: string, to: string | H
 }
 
 /** Press on `start` and move the pointer to `end` without letting go. */
-async function dragRow(start: HTMLElement, end: HTMLElement) {
+async function dragRow(start: HTMLElement, end: HTMLElement, altKey = false) {
   start.dispatchEvent(
     new PointerEvent("pointerdown", { ...mouse, ...middle(start), button: 0, buttons: 1 }),
   );
   const move = () =>
     document.body.dispatchEvent(
-      new PointerEvent("pointermove", { ...mouse, ...middle(end), buttons: 1 }),
+      new PointerEvent("pointermove", { ...mouse, ...middle(end), buttons: 1, altKey }),
     );
   await waitFor(() => {
     move();
@@ -136,6 +136,24 @@ export const OverCard: Story = {
     await waitFor(() => expect(to.closest(".nido-drop-target")).not.toBeNull());
     await expect(within(document.body).getByText("Move to “samples”")).toBeVisible();
     await expect(from.closest("[data-drop-path]")).toHaveClass("opacity-50");
+  },
+};
+
+/**
+ * Drag the card over “samples” and hold Alt (Option on a Mac). The pointer shows a plus and the
+ * label reads **Copy to “samples”**.
+ */
+export const Copying: Story = {
+  name: "Copy a card into a folder in Contents",
+  args: OverCard.args,
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    const from = await canvas.findByRole("link", { name: "syntax-tour" }, loaded);
+    const to = canvas.getByRole("link", { name: "samples" });
+    await dragRow(from, to, true);
+    await waitFor(() => expect(to.closest(".nido-drop-target")).not.toBeNull());
+    await expect(within(document.body).getByText("Copy to “samples”")).toBeVisible();
+    await expect(getComputedStyle(document.body).cursor).toBe("copy");
   },
 };
 
