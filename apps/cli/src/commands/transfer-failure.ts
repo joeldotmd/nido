@@ -97,7 +97,7 @@ function reason(
       // Planning reports the parent folder. The final check reports the full destination path.
       return `the folder ${code(failedCheck ? parent : path)} doesn't exist`;
     case "target-parent-not-directory":
-      return `${shown} isn't a folder`;
+      return `${shown} is a file`;
     case "target-read-only":
       return `you don't have permission to change ${folder}`;
     case "target-not-in-nest":
