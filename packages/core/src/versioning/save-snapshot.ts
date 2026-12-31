@@ -70,8 +70,9 @@ const BATCH_BYTES = 1024 ** 3;
 const WRITE_TIMEOUT_MS = 10 * 60_000;
 /** How often a file that changed during the save is read again. */
 const SETTLE_ROUNDS = 3;
-/** With more files than this, Git skips those that look the same as in the last version. */
+/** With more than this to save, Git skips files that look the same as in the last version. */
 const ALWAYS_READ_MAX_FILES = 1000;
+const ALWAYS_READ_MAX_BYTES = 100 * 1024 ** 2;
 const IDENTITY = { name: "Nido", email: "nido@nido.invalid" };
 
 const nulList = (paths: string[]) => (paths.length > 0 ? `${paths.join("\0")}\0` : "");
@@ -202,6 +203,13 @@ async function hashPaths(
     runs.unshift(batch.slice(0, index), [...batch.slice(index + 1), ...rest]);
   }
   return failed;
+}
+
+function isQuickToRead(files: ReadonlyMap<string, FileFacts>): boolean {
+  if (files.size > ALWAYS_READ_MAX_FILES) return false;
+  let bytes = 0;
+  for (const { size } of files.values()) bytes += size;
+  return bytes <= ALWAYS_READ_MAX_BYTES;
 }
 
 /**
@@ -358,7 +366,7 @@ export async function prepareSnapshot(input: SnapshotInput): Promise<PreparedSna
         ready = false;
       }
       if (!ready) await git.run(["read-tree", last], bare);
-      else if (input.wanted.size <= ALWAYS_READ_MAX_FILES) {
+      else if (isQuickToRead(input.wanted)) {
         await forgetFileTimes(git, at, input.wanted);
       }
     }
