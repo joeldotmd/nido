@@ -30,6 +30,8 @@ function permissionReason(message: string, { typedPath, absolutePath }: AskedTra
   if (inside === "" || inside.startsWith("../") || inside === ".." || isAbsolute(inside)) {
     return "permission denied";
   }
+  // Core first looks for `.git` in the source. If even that fails, the source itself is closed.
+  if (inside === ".git" && message.includes(" lstat ")) return "permission denied";
   const shown = code(`${typedPath.replace(/[/\\]+$/u, "")}/${inside}`);
   return `you don't have permission to read ${shown}`;
 }

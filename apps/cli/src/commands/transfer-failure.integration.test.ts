@@ -122,9 +122,26 @@ describe("blocked moves and copies", () => {
       expect(await errors("copy", "trips", "journeys")).toEqual([
         "Unable to copy `trips`: you don't have permission to read `trips/rome`",
       ]);
+      expect(await errors("move", "trips/rome", "journeys")).toEqual([
+        "Unable to move `trips/rome`: permission denied",
+      ]);
     } finally {
       await chmod(folder, 0o755);
       await chmod(file, 0o644);
+    }
+  });
+
+  test.skipIf(!canLockFolders)("name a repository's `.git` that can't be read", async () => {
+    const git = join(nest, "trips/.git");
+    await mkdir(git);
+    await writeFile(join(git, "HEAD"), "ref: refs/heads/main\n");
+    await chmod(git, 0o000);
+    try {
+      expect(await errors("move", "trips", "journeys")).toEqual([
+        "Unable to move `trips`: you don't have permission to read `trips/.git`",
+      ]);
+    } finally {
+      await chmod(git, 0o755);
     }
   });
 });
