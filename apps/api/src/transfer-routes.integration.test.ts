@@ -623,3 +623,45 @@ test("recovery waits for an upload outside both the source and destination", asy
   expect((await settledList()).transfers).toEqual([]);
   await expectMoved();
 });
+
+test("lists a move as running until the API saves the kept paths", async () => {
+  const { id } = await stoppedMove((p) => p.stage === "copying" && p.entries.copied >= 2);
+  const [copied] = await readdir(join(nest.path, "archive/trip"));
+  await writeFile(join(nest.path, "trip", copied!), "edited\n");
+  await app.close();
+  app = createBareRoutesApp();
+  let release = () => {};
+  const released = new Promise<void>((resolve) => (release = resolve));
+  /** Pauses after recovery removes the record so the test can request the list. */
+  class SlowQueue extends NestQueue {
+    override async run<T>(
+      nestId: string,
+      task: () => Promise<T>,
+      paths?: Parameters<NestQueue["run"]>[2],
+    ): Promise<T> {
+      const value = await super.run(nestId, task, paths);
+      await released;
+      return value;
+    }
+  }
+  await registerTransferRoutes(app, {
+    homePath,
+    movingNests: new Set(),
+    idMaps: { forget() {} },
+    moves: new SlowQueue(),
+  });
+  try {
+    expect((await recover(id)).statusCode).toBe(202);
+    while ((await core.listUnfinishedTransfers(nest.path)).transfers.length > 0) {
+      await Bun.sleep(10);
+    }
+    expect((await listTransfers()).json<UnfinishedTransfers>()).toEqual({
+      transfers: [expect.objectContaining({ id, running: true, progress: null })],
+      unreadable: [],
+    });
+  } finally {
+    release();
+  }
+  const kept = [{ id, paths: [`archive/trip/${copied}`] }];
+  expect(await settledList()).toEqual({ transfers: [], unreadable: [], kept });
+});

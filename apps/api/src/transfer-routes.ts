@@ -7,7 +7,7 @@ import {
   recoverListAction,
   runAction,
 } from "@nido/core";
-import type { UnfinishedTransfers } from "@nido/core/move-review";
+import type { UnfinishedTransfer, UnfinishedTransfers } from "@nido/core/move-review";
 import type { FastifyInstance } from "fastify";
 import { takeTurn } from "./action-turn.js";
 import type { KeptIdMaps } from "./kept-id-maps.js";
@@ -39,7 +39,12 @@ const transferParamsSchema = {
 type Kept = { nestId: string; id: string; paths: string[]; at: number };
 
 /** A finish the API started: running until Core answers, then why it failed, if it did. */
-type Finish = { running: boolean; error?: UnfinishedTransfers["transfers"][number]["error"] };
+type Finish = {
+  running: boolean;
+  /** The transfer as it appeared before recovery began. */
+  transfer: UnfinishedTransfer;
+  error?: UnfinishedTransfers["transfers"][number]["error"];
+};
 
 /**
  * `GET /v1/nests/:nestId/transfers` and `POST /v1/nests/:nestId/transfers/:id/recover`: the Nest's
@@ -85,9 +90,10 @@ export async function registerTransferRoutes(
         const { transfers, unreadable } = await unfinished(nest.rootPath);
         const listed = new Set(transfers.map((transfer) => key(nest.id, transfer.id)));
         for (const [name, finish] of finishes) {
-          if (name.startsWith(`${nest.id}/`) && !finish.running && !listed.has(name)) {
-            finishes.delete(name);
-          }
+          if (!name.startsWith(`${nest.id}/`) || listed.has(name)) continue;
+          // Recovery removes the record before the API saves the kept paths.
+          if (finish.running) transfers.push(finish.transfer);
+          else finishes.delete(name);
         }
         kept = kept.filter(({ at }) => Date.now() - at < MOVE_PREVIEW_MAX_AGE_MS);
         const keptHere = kept.filter(({ nestId }) => nestId === nest.id);
@@ -141,7 +147,7 @@ export async function registerTransferRoutes(
         }
         // Taken before anything awaits, so two finishes sent at once can't both start.
         movingNests.add(nest.id);
-        const finish: Finish = { running: true };
+        const finish: Finish = { running: true, transfer };
         finishes.set(name, finish);
         // Recovery can complete or undo a move. Mark both paths as uncertain even if recovery
         // fails.
