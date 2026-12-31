@@ -83,8 +83,8 @@ export function openMenuUnder(item: HTMLElement) {
  * - History, which does nothing yet, and, in a Nest, View details.
  * - Move to trash and Delete, in red, except for the Nest's top and where items can't be moved.
  *   Delete asks first.
- * - In a list that supports selection, Select or Deselect at the top. On one of several selected
- *   items, the menu has only what works on all of them (`useSelectionRows`).
+ * - In lists that support selection, Select or Deselect comes first. If the user opens the menu on
+ *   one of several selected items, `useSelectionRows` supplies the group menu instead.
  *
  * It's shadcn's ContextMenu, so Base UI handles the keyboard and focus. The Menu key and Shift+F10
  * open it too; when the browser gives no position for that, it opens under the item. Focus goes

@@ -1,7 +1,7 @@
 import { Checkbox, Label } from "@nido/ui";
 import { useId } from "react";
 
-/** The box in a name question that gives the same answer to the other taken names. */
+/** Use the same choice for the remaining name conflicts. */
 export function ForOthersBox({
   label,
   checked,

@@ -1195,7 +1195,7 @@
     background-color: color-mix(in oklch, var(--primary) 26%, transparent) !important;
   }
 
-  /* A selected row, card or table row. Stronger than the open row's background, and shown over it. */
+  /* Show the selection over the open item’s background so selected rows and cards stand out. */
   .nido-selected:not(:has([data-rename-field])) {
     background-color: color-mix(in oklch, var(--primary) 18%, transparent) !important;
   }

@@ -9,6 +9,7 @@ import type { MoveIfTaken } from "@/api/move-queries";
 import { readAgain } from "@/api/read-again";
 import { seenField, seenPath, withFreshPaths, type SeenPath } from "@/api/readings";
 import { moveToEnd } from "@/api/run-move";
+import { unreachable } from "@/api/undo-queries";
 import { refreshAfterMove } from "@/api/title-queries";
 import { MessageLines } from "../MessageLines";
 import { inLine } from "../move/change-line";
@@ -22,7 +23,7 @@ import { joinChanges, severalToastId } from "../undo/join-changes";
 import { followShownNest } from "../undo/shown-nest";
 import { recordChange } from "../undo/undo-list";
 import { showUndoable, type UndoableChange } from "../undo/undo-toast";
-import { runningText, stoppedText, type SeveralKind } from "./several-sentences";
+import { runningText, stoppedText, unknownText, type SeveralKind } from "./several-sentences";
 import { askSeveral } from "./several-questions";
 
 /** Show progress only if the action is still running after this many milliseconds. */
@@ -31,16 +32,17 @@ export const SLOW_SEVERAL_MS = 1000;
 export type SeveralNest = { id: string; displayName: string };
 
 /**
- * How one item went. `reason` is null when the connection dropped. `after` runs once the group is
- * recorded, so anything it records is the first to undo.
+ * The result for one item. The page reports connection loss separately, so `reason` can be `null`.
+ * Run `after` once the group is recorded so Undo handles any later change first.
  */
 type ItemEnd =
   | { state: "done"; change: UndoableChange | null }
   | { state: "canceled" }
+  | { state: "unknown" }
   | { state: "stopped"; reason: string | null; after?(): void };
 
 type Progress = {
-  /** Hide the progress while a question is open, then start its delay again. */
+  /** Hide progress while the question is open. Restart the delay on resume. */
   pause(): void;
   resume(): void;
   stop(): void;
@@ -73,9 +75,9 @@ function showProgress(toastId: string, text: string, isShown: () => boolean): Pr
 }
 
 /**
- * Run `act` on each item in turn as one change in this Nest’s queue. The first item that fails or
- * is canceled stops the rest. Whatever was done gets one toast and one step in the history, recorded
- * even if the user has switched Nests.
+ * Queue the group as one change in this Nest. Run `act` in list order and stop on failure or
+ * cancellation. Show one toast for the group. Record completed changes as one Undo step even if the
+ * user switches Nests.
  */
 function runInTurn(
   client: QueryClient,
@@ -102,7 +104,7 @@ function runInTurn(
       if (end.state === "stopped") {
         why = stoppedText(kind, item.name, rest.length, end.reason);
         after = end.after;
-      }
+      } else if (end.state === "unknown") why = unknownText(kind, item.name, rest.length);
       break;
     }
     progress.stop();
@@ -116,7 +118,7 @@ function runInTurn(
           id: toastId,
           title: <MessageLines message={why} />,
           description: undefined,
-          // Nothing was done, so keep the reason until it’s dismissed.
+          // Keep the error visible until dismissed when there’s no change to undo.
           timeout: 0,
           actionProps: undefined,
         });
@@ -139,7 +141,10 @@ async function namesIn(client: QueryClient, nestId: string, folder: string): Pro
   }
 }
 
-/** How many of `rest` would find their name taken, counting those that share a name. */
+/**
+ * Count remaining items whose names conflict with the folder’s contents or an earlier item in this
+ * group.
+ */
 function countTaken(rest: readonly ItemSummary[], names: Set<string>): number {
   let count = 0;
   for (const { name } of rest) {
@@ -150,9 +155,8 @@ function countTaken(rest: readonly ItemSummary[], names: Set<string>): number {
 }
 
 /**
- * Move `items` into `folder` one after another, each under its own name. When a name is taken, ask
- * what to do with it, and offer the same answer for the others that are taken. Cancel leaves that
- * item and the rest where they are.
+ * Move items in order using their current names. If a name is taken, offer to reuse the choice for
+ * later conflicts. Cancel skips this item and all remaining items.
  */
 export function moveSeveral(
   client: QueryClient,
@@ -161,10 +165,10 @@ export function moveSeveral(
   folder: SeenPath,
   returnFocus: HTMLElement | null,
 ): Promise<void> {
-  // The answer given for all the taken names.
+  // Reuse this choice for later name conflicts in the same move.
   let forAll: MoveIfTaken | undefined;
   return runInTurn(client, nest, "move", items, async (item, rest, progress) => {
-    // A move can update links in any open page, so save their edits first.
+    // Save edits first because the move can update links in any open page.
     await saveOpenPages();
     const notes: (() => void)[] = [];
     const move = (ifTaken: MoveIfTaken | undefined) =>
@@ -194,6 +198,8 @@ export function moveSeveral(
       for (const forget of notes) forget();
       return { state: "stopped", reason: requestError(end.error, "move")?.message ?? null };
     }
+    // Keep the noted path, since the item may be there.
+    if (end.state === "unknown") return end;
     const { answer } = end;
     const replaced = "replaced" in answer ? answer.replaced : undefined;
     if (answer.state !== "complete") {
@@ -242,6 +248,7 @@ export function trashSeveral(
       );
       return { state: "done", change: trashedChange(nest.id, nest.displayName, entry) };
     } catch (error) {
+      if (unreachable(error)) return { state: "unknown" };
       const reason = trashError(error, item.path, { nestName: nest.displayName });
       return { state: "stopped", reason };
     }

@@ -50,7 +50,10 @@ export function usePlaceSearch({
   /** The place picked in the tree, or null for none. */
   chosen: PickedPlace | null;
   onChoose(place: PickedPlace): void;
-  /** Leaves out results the search itself can’t exclude, such as the other items of a group. */
+  /**
+   * Filter out destinations the search can’t exclude, including other selected folders and their
+   * contents.
+   */
   canPick?(path: string): boolean;
 }): { search: PlaceSearch; picked: PickedPlace | null } {
   const { nest } = useWorkspace();

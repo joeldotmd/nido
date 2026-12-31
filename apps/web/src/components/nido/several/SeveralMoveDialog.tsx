@@ -7,8 +7,8 @@ import { MoveDialogContent } from "../move/MoveDialogContent";
 import { usePlaceSearch } from "../move/use-place-search";
 
 /**
- * The Move dialog for several items: only the folder, since each item keeps its name. It opens at
- * the folder they share, or at the Nest’s top if they’re in different folders.
+ * Ask only for a destination. Start in the items’ shared folder, or at the top of the Nest if they
+ * come from different folders.
  */
 export function SeveralMoveDialog({
   items,

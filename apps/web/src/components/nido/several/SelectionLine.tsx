@@ -4,9 +4,8 @@ import type { ItemSelection } from "./item-selection";
 import { CLEAR_SELECTION, selectedText } from "./several-sentences";
 
 /**
- * Says how many items are selected above a sidebar list, with a button to clear them. With `hidden`,
- * as in Contents, only screen readers get the count. The status stays on the page while it’s empty
- * so screen readers announce the first selected item.
+ * Show the count and Clear selection above the sidebar list. In Contents, only screen readers get
+ * the count. Keep the empty status in the DOM so the first selection is announced.
  */
 export function SelectionLine({
   selection,
@@ -22,7 +21,7 @@ export function SelectionLine({
     <div
       className={cn(
         shown
-          ? "text-ui-sm mx-1.5 mb-1 flex min-h-7 shrink-0 items-center justify-between pr-1 pl-2.5"
+          ? "text-navigation mx-1.5 mb-1 flex min-h-7 shrink-0 items-center justify-between pr-1 pl-2.5"
           : "sr-only",
       )}
     >

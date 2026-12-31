@@ -2,13 +2,13 @@ import type { ItemSummary } from "@nido/core/content-contract";
 import { useSyncExternalStore } from "react";
 import type { MoveIfTaken } from "@/api/move-queries";
 
-/** A taken name in a group move, waiting for its answer. The rest of the group waits with it. */
+/** Pause the group move until the user decides what to do about this name conflict. */
 export type SeveralQuestion = {
   key: number;
   item: ItemSummary;
-  /** The path that’s taken. */
+  /** The destination path already in use. */
   to: string;
-  /** How many more items in the group have a taken name. */
+  /** The number of additional items whose names conflict. */
   others: number;
   returnFocus: HTMLElement | null;
   /** `null` cancels this item and the rest. */
@@ -17,8 +17,8 @@ export type SeveralQuestion = {
 
 export type SeveralAnswer = { choice: MoveIfTaken; forOthers: boolean };
 
-// Keep the question outside the Nest view so the user can answer it after switching back. Each Nest
-// runs one change at a time, so it has at most one.
+// Store the question outside the view so it survives a switch to another Nest. Each Nest runs one
+// change at a time, so only one question can be open per Nest.
 const questions = new Map<string, SeveralQuestion>();
 const listeners = new Set<() => void>();
 let nextKey = 0;

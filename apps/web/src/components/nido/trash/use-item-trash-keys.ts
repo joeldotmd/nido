@@ -22,10 +22,9 @@ const isFocusLost = () =>
   document.activeElement === null || document.activeElement === document.body;
 
 /**
- * Once `element`, the item at `path`, leaves the page, gives focus to the item after it in its
- * list, else the one before it, else the list itself where it can take focus. The other items that
- * go with it (`going`), and items inside any of them, are skipped. It acts only if focus fell to the page, waits while a question such as
- * Delete's is open, and stops when focus goes anywhere else.
+ * When `element` leaves the list and focus falls back to the page, try the next item, the previous
+ * item, then the list itself. Skip the paths in `going` and their descendants. Wait while a dialog
+ * is open and stop if focus moves elsewhere.
  */
 function keepFocusNear(element: HTMLElement, path: string, going: readonly string[] = [path]) {
   const list = element.closest<HTMLElement>(ITEM_LIST);
@@ -76,11 +75,10 @@ function keepFocusNear(element: HTMLElement, path: string, going: readonly strin
 }
 
 /**
- * Adds Move to trash and Delete, on their shortcuts, to `key`, the item element's own key
- * handlers. They run only while the element itself has focus, not a field inside it, and not in a
- * dialog such as the sidebar over the page; never for the Nest's top. Delete asks first and gives
- * focus back to the element. Once the item leaves its list, focus goes to the item next to it
- * (`keepFocusNear`). On one of several selected items, both keys act on all of them. `place` tells the element's list from the others on the page.
+ * Add Move to trash and Delete to the item’s existing key handlers. Ignore shortcuts inside
+ * dialogs, in fields within the item, and at the top of the Nest. When the focused item belongs to
+ * a selection, both shortcuts act on the whole selection. Delete asks first. Use `place` to keep
+ * focus in the same list after items disappear.
  */
 export function useItemTrashKeys(
   item: ItemSummary,

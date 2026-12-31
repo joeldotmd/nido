@@ -6,8 +6,8 @@ import { SelectionLine } from "./SelectionLine";
 const NONE: readonly ItemSummary[] = [];
 
 /**
- * Lets several of `items` be selected in the grid or table under it. The count is for screen readers
- * only, so selecting an item doesn’t shift the page.
+ * Allow selection in the grid or table. Announce the count to screen readers without shifting the
+ * page.
  */
 export function SelectableItems({
   items,

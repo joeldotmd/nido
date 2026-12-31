@@ -98,10 +98,9 @@ export const ITEM_ACTIONS = {
 export type ItemActionId = keyof typeof ITEM_ACTIONS;
 
 /**
- * The one order of an item's actions, in groups, wherever they show: in More actions and in the
- * right-click menu. Select comes first, in a list that supports selection, then the New group
- * (`NEW_ITEM_ROWS`), on items that can hold others;
- * then the Page bar's buttons, which head the menu only where the bar doesn't show them.
+ * Use the same group order in More actions and the right-click menu. Start with Select or Deselect
+ * where available. Show the New group (`NEW_ITEM_ROWS`) for items that can hold others, then any
+ * page toolbar actions that don’t fit on the bar.
  */
 export const ITEM_ACTION_GROUPS = [
   ["select"],
@@ -122,8 +121,8 @@ export const BAR_ACTION_IDS = [
 ] as const satisfies readonly ItemActionId[];
 
 /**
- * What picking an action does: run `onSelect`, or save the file at `download`. `label` replaces the
- * action’s own, such as Deselect for Select on a selected item.
+ * Run `onSelect` or download the file at `download`. Use `label` to override the default text, for
+ * example to show Deselect on a selected item.
  */
 export type ItemAction = { onSelect?(): void; download?: string; label?: string };
 

@@ -52,8 +52,8 @@ type Restore = (entry: RestoreEntry, label?: UndoLabel) => Promise<Restored | nu
 const restorers = new Map<string, Restore>();
 
 /**
- * The change a move to trash made. If its undo finds the name taken or the undo record missing, use
- * the current Nest’s registered restore handler.
+ * Record a move to trash. If Undo finds a name conflict or can’t find the original change, use the
+ * current Nest’s restore handler.
  */
 export const trashedChange = (
   nestId: string,

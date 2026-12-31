@@ -3,9 +3,15 @@ import { followMove } from "./followed-moves";
 import { MOVE_POLL_MS, readMove, runMove, startMove, type MoveRequest } from "./move-queries";
 import { FIRST_POLL_MS, unreachable, wait } from "./undo-queries";
 
-/** `answer` is Core's last word on the move. `error` means a request failed before the move ran. */
+/**
+ * `answer` is the result Core returned. `error` means a request failed before we could get that
+ * result.
+ */
 export type MoveEnd =
-  { state: "answered"; answer: MovePreview } | { state: "error"; error: unknown };
+  | { state: "answered"; answer: MovePreview }
+  | { state: "error"; error: unknown }
+  // The move may have run, but its result can’t be read.
+  | { state: "unknown" };
 
 /** Read the move until `isDone`. If the connection drops, keep trying until it’s back. */
 async function readUntil(nestId: string, id: string, isDone: (answer: MovePreview) => boolean) {
@@ -31,6 +37,7 @@ export async function moveToEnd(
   onRun: (to: string) => void,
 ): Promise<MoveEnd> {
   let stop = () => {};
+  let mayHaveRun = false;
   try {
     const { id } = await startMove(nestId, move);
     stop = followMove(nestId, id);
@@ -44,12 +51,13 @@ export async function moveToEnd(
       if (!unreachable(error)) throw error;
       lost = error;
     }
+    mayHaveRun = true;
     const answer = await readUntil(nestId, id, ({ state }) => state !== "running");
-    // Still ready after a lost request: it never arrived, so nothing moved.
+    // If the move is still `ready` after we reconnect, it never started.
     if (answer.state === "ready") return { state: "error", error: lost };
     return { state: "answered", answer };
   } catch (error) {
-    return { state: "error", error };
+    return mayHaveRun ? { state: "unknown" } : { state: "error", error };
   } finally {
     stop();
   }

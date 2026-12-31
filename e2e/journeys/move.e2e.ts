@@ -666,7 +666,7 @@ test("moves a file into a folder by touch in Contents", layout, async ({ page, n
   }
 });
 
-test("moves three selected items to a folder, then to trash, and Undo puts all three back", async ({
+test("undoes a move with Replace, then restores three files from trash with one keyboard shortcut", async ({
   page,
   nido,
 }) => {
@@ -698,7 +698,7 @@ test("moves three selected items to a folder, then to trash, and Undo puts all t
     const dialog = page.getByRole("dialog", { name: "Move", exact: true });
     await dialog.getByRole("button", { name: "into", exact: true }).click();
     await dialog.getByRole("button", { name: "Move", exact: true }).click();
-    // Only one name is taken, so there’s no box for the others.
+    // Only one name conflicts, so the dialog omits the checkbox.
     const question = page.getByRole("dialog", { name: "Name already taken" });
     await expect(question.getByRole("button", { name: "Replace" })).toBeVisible();
     await expect(question.getByRole("checkbox")).toHaveCount(0);

@@ -51,8 +51,8 @@ export type UndoableChange = {
    */
   onFailed?(error: UndoFailure): Promise<boolean> | null;
   /**
-   * The changes one step covers when an action changed several items, in the order the next press
-   * reverses them. `joinChanges` builds these steps.
+   * Changes in the order the next Undo or Redo will run them. `joinChanges` groups them into one
+   * step.
    */
   parts?: readonly UndoableChange[];
 };
@@ -65,7 +65,7 @@ const goes = ({ from, to }: Moved, label: UndoLabel): Moved =>
 const canTryAgain = (end: UndoEnd) =>
   end.state === "not-received" || (end.state === "failed" && end.error.code === "not-signed-in");
 
-/** Offers Undo or Redo for 10s. `why` explains, below the message, what stopped a group early. */
+/** Offer Undo or Redo for 10s. If the action stopped early, show `why` below the result. */
 export function showUndoable(
   client: QueryClient,
   change: UndoableChange,
@@ -100,7 +100,7 @@ export function showUndoMessage(
   });
 }
 
-/** The change that takes `change` back again, once the undo or redo `changeId` has finished. */
+/** Build the matching Redo or Undo step with the new change ID. */
 const reversedChange = (change: UndoableChange, changeId: string): UndoableChange => ({
   nestId: change.nestId,
   toastId: change.toastId,
@@ -221,9 +221,9 @@ export async function undoChange(
 }
 
 /**
- * Reverse a group’s changes one at a time, under one toast. If one fails, stop there: what was
- * reversed moves to the opposite list as one step, and what’s left stays as another. The error names
- * the item that stopped it. Return whether the whole group was reversed.
+ * Reverse each change in order and show one toast. If a failure stops the group, put completed
+ * changes on the opposite stack and keep any remaining eligible changes together on the original
+ * stack. Return whether the entire group finished.
  */
 async function undoParts(
   client: QueryClient,
@@ -276,7 +276,7 @@ async function undoParts(
           sayProgress();
         });
         if (end.state === "complete") {
-          // The opposite list goes the other way round: the last one reversed comes first.
+          // Undo and Redo each start with the last change the other one made.
           done.unshift(reversedChange(part, end.id));
           left = left.slice(1);
           part.onDone?.(label);

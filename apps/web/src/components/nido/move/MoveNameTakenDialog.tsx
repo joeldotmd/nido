@@ -22,14 +22,14 @@ export type MoveNameTaken = {
   item: ItemSummary;
   to: string;
   returnFocus?: HTMLElement | null;
-  /** In a group move, how many more items have a taken name. */
+  /** The number of additional items whose names are already in use. */
   others?: number;
 };
 
 /**
- * Asks what to do when a move's new place has an item with the same name: Keep both, Replace or
- * Cancel. `onAnswer` gets the choice, or null for Cancel, and whether it’s for the other taken
- * names too. The box for that shows only if there are any.
+ * When the name is taken, offer Keep both, Replace, and Cancel. Show the checkbox only if more
+ * names conflict. Pass the choice and checkbox state to `onAnswer`. Cancel passes `null` for the
+ * choice.
  */
 export function MoveNameTakenDialog({
   question,
@@ -41,7 +41,7 @@ export function MoveNameTakenDialog({
   return (
     <NameTakenDialog open={question !== null} onCancel={() => onAnswer(null, false)}>
       {question ? (
-        // A new question starts with the box clear.
+        // Reset the checkbox for each new question.
         <QuestionContent key={question.key} question={question} onAnswer={onAnswer} />
       ) : null}
     </NameTakenDialog>

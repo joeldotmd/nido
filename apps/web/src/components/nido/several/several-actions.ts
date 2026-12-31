@@ -2,8 +2,8 @@ import type { ItemSummary } from "@nido/core/content-contract";
 import { createContext, useContext } from "react";
 
 /**
- * Actions on several selected items. An item inside another selected folder goes along with it, and
- * if that leaves one item, the action is the same as from that item’s own menu.
+ * Act on each selected folder and its contents together. If only one item remains after excluding
+ * descendants, use that item’s usual action.
  */
 export type SeveralActions = {
   /** Ask for a folder, then move the items there. */
@@ -15,5 +15,5 @@ export type SeveralActions = {
 
 export const SeveralActionsContext = createContext<SeveralActions | null>(null);
 
-/** Null where items can’t be changed, such as in the demo: lists there have no selection. */
+/** Return `null` to turn off selection where items can’t be changed, including the demo. */
 export const useSeveralActions = () => useContext(SeveralActionsContext);

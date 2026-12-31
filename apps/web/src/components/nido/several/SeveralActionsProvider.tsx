@@ -14,7 +14,7 @@ import { SeveralActionsContext, type SeveralActions } from "./several-actions";
 import { useSeveralQuestion } from "./several-questions";
 import { SeveralMoveDialog } from "./SeveralMoveDialog";
 
-/** A Move dialog, from its menu’s press until it has finished closing. */
+/** Keep the selection and focus target until the Move dialog finishes closing. */
 type Moving = {
   key: number;
   items: readonly ItemSummary[];
@@ -22,7 +22,7 @@ type Moving = {
   open: boolean;
 };
 
-/** Gives the lists under it the actions for several items, with the Move dialog and its question. */
+/** Provide actions for selected items and handle both the Move dialog and any name conflicts. */
 export function SeveralActionsProvider({ children }: { children: ReactNode }) {
   const { nest } = useWorkspace();
   const client = useQueryClient();

@@ -27,7 +27,7 @@ import { useWorkspace } from "./workspace-context";
  * The sidebar shows the same projects as the Projects view. Filter them by title. On desktop, each
  * row has its own buttons (`RowButtons`). Drag a project to move it. Drop an item from the sidebar
  * or a file from the computer on a project to put it inside, or below the last row to put it at the
- * top of the Nest. Several can be selected (`useItemSelection`), counted above the list.
+ * top of the Nest. `useItemSelection` tracks selected projects. The count appears above the list.
  */
 export function SidebarProjects({
   activePath,

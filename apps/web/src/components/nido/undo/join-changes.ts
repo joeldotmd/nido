@@ -8,8 +8,8 @@ let nextId = 0;
 export const severalToastId = () => `several-${nextId++}`;
 
 /**
- * Make one step of `parts`, listed in the order the next press of `label` reverses them. A single
- * change stays as it is, with its own message.
+ * Group `parts` into one step in the order Undo or Redo will run them. A single change keeps its
+ * own message.
  */
 export function joinChanges(
   parts: readonly UndoableChange[],
@@ -21,7 +21,7 @@ export function joinChanges(
   const { done, undone } = severalTexts(parts.map((part) => part.original));
   return {
     nestId: first.nestId,
-    // `removeStep` finds the step by this ID. No other step has a change of this group.
+    // Use the first change’s ID for `removeStep` because each change belongs to only one step.
     changeId: first.changeId,
     toastId,
     text: label === "Undo" ? done : undone,

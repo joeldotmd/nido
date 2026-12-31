@@ -58,8 +58,9 @@ type TreeRowData = SidebarRow | { type: "new"; path: string; depth: number };
  * moment. Items dragged with a mouse or pen use the same drop targets as files dragged from the
  * computer. The dragged row and its visible descendants fade until the drag ends. On a computer
  * each row has its buttons (`RowButtons`): "+" on a folder or a Nido Page, whose items open the
- * row, and "⋯". Several items can be selected (`useItemSelection`), counted above the tree. With `pagesOnly` it is the Pages sidebar: only the Nido Pages and the folders with
- * one somewhere below, and no right-click menu on its empty space.
+ * row, and "⋯". `useItemSelection` tracks selected items. The count appears above the tree. With
+ * `pagesOnly` it is the Pages sidebar: only the Nido Pages and the folders with one somewhere
+ * below, and no right-click menu on its empty space.
  */
 export function SidebarTree({
   openPaths,
@@ -336,8 +337,8 @@ export function SidebarTree({
       {pagesOnly ? (
         tree
       ) : (
-        // Its empty space has Upload into the Nest's top level, and View hidden files, in its
-        // right-click menu.
+        // Right-click empty space in Explorer to upload to the top of the Nest or choose View
+        // hidden files.
         <EmptySpaceMenu folder={top} label="Explorer">
           {tree}
         </EmptySpaceMenu>

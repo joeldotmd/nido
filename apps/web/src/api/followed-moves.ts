@@ -1,6 +1,9 @@
 import { useSyncExternalStore } from "react";
 
-/** Track moves by Nest while the app follows them so they don’t appear as unfinished moves. */
+/**
+ * Track moves separately for each Nest so the app doesn’t offer to finish a move it’s already
+ * following.
+ */
 const moves = new Set<{ nestId: string; moveId: string }>();
 const listeners = new Set<() => void>();
 const changed = () => {
@@ -17,7 +20,10 @@ export function followMove(nestId: string, moveId: string): () => void {
   };
 }
 
-/** Returns one move ID per line for undos and group moves running in this Nest. */
+/**
+ * Return one move ID per line for moves this Nest is tracking during Undo, Redo, or a move of
+ * several items.
+ */
 export function useMovesFollowed(nestId: string): string {
   return useSyncExternalStore(
     (listener) => {

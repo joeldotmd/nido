@@ -12,14 +12,13 @@ import { useItemTrashKeys } from "./trash/use-item-trash-keys";
 import { useWorkspace } from "./workspace-context";
 
 /**
- * A link that opens `item`, as Contents mode's cards and rows do: in the current tab, or in a new
- * tab (not the browser's) on a middle-click, the right-click menu's "Open in new tab", or with
- * `editor.openInNewTab` on. Ctrl+click, ⌘+click and Shift+click select it where the list supports
- * selection, and otherwise the first two open a new tab. Its right-click menu also has the item's
- * other actions, in More actions' order, Copy link among them. Mark the link with `data-entry-main`
- * so a drag can start on the link itself. Where items can be moved, F2 and the menu's Rename turn
- * its name into a field, in its place, and its keys move it to trash and delete it
- * (`useItemTrashKeys()`).
+ * Open `item` in the current app tab. A middle-click or Open in new tab opens a new app tab, as
+ * does a plain click with `editor.openInNewTab` on. In selectable lists, Ctrl+click or ⌘+click
+ * toggles the item and Shift+click selects a range. Elsewhere, Ctrl+click or ⌘+click opens a new
+ * tab. Its right-click menu also has the item's other actions, in More actions' order, Copy link
+ * among them. Mark the link with `data-entry-main` so a drag can start on the link itself. Where
+ * items can be moved, F2 and the menu's Rename turn its name into a field, in its place, and its
+ * keys move it to trash and delete it (`useItemTrashKeys()`).
  */
 export function ItemLink({
   item,

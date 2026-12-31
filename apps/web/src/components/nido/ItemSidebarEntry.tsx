@@ -23,12 +23,12 @@ import { SELECTED } from "./several/several-sentences";
 import { useItemTrashKeys } from "./trash/use-item-trash-keys";
 
 /**
- * A sidebar row that opens `item`: in the current tab, or in a new one on a middle-click, the menu's
- * "Open in new tab", or every time with `editor.openInNewTab` on. Ctrl+click, ⌘+click and
- * Shift+click select it in a list that supports selection (`useItemSelection`). Elsewhere, such as
- * in search results, Ctrl+click and ⌘+click open a new tab. `onOpen` runs first on a plain click,
- * with that setting on too, such as closing the search the row came from. The clicks for a new tab
- * and the menu leave the search open to open more.
+ * A sidebar row that opens `item`: in the current tab, or in a new one on a middle-click, the
+ * menu's "Open in new tab", or every time with `editor.openInNewTab` on. In lists with
+ * `useItemSelection`, Ctrl+click or ⌘+click toggles the row and Shift+click selects a range.
+ * Elsewhere, such as in search results, Ctrl+click and ⌘+click open a new tab. `onOpen` runs first
+ * on a plain click, with that setting on too, such as closing the search the row came from. The
+ * clicks for a new tab and the menu leave the search open to open more.
  *
  * Where items can be moved, F2 renames it in `place`, as does a double-click or double-tap: the
  * first click opens it, the second turns its name into a field. Its keys also move it to trash and
@@ -60,7 +60,7 @@ export function ItemSidebarEntry({
   const keys = useItemTrashKeys(item, place, gestures.key);
   const focusRef = useFocusAfterRename(item.path, place);
   const selection = useSelection();
-  // While something is selected, taps select, so a double-tap doesn't rename.
+  // While a selection is active, each tap adds or removes an item. Ignore double-taps for renaming.
   const pointer = selection && selection.items.length > 0 ? {} : gestures.pointer;
   const handlers = openButtonHandlers((gesture) => {
     // Ctrl+click, ⌘+click and a middle-click leave this page as it is, search included.
@@ -89,7 +89,8 @@ export function ItemSidebarEntry({
         aria-description={selection?.has(item.path) ? SELECTED : undefined}
         onClick={(event) => {
           if (selection?.press(item, event)) {
-            // Safari doesn't focus a clicked button, and the item's keys need the focus.
+            // Focus the button explicitly in Safari so the item’s keyboard shortcuts work after a
+            // click.
             event.currentTarget.focus({ preventScroll: true });
             return;
           }

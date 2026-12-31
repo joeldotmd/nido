@@ -94,8 +94,8 @@ export const unreadableToastOptions = (record: UnfinishedTransfers["unreadable"]
 });
 
 /**
- * The IDs of the moves this page already follows, such as a rename it runs or a move that’s part of
- * an undo or a group.
+ * Skip moves the page already tracks, including renames, moves of several items, and moves started
+ * by Undo or Redo.
  */
 function useFollowedMoves(nestId: string): ReadonlySet<string> {
   const cache = useQueryClient().getQueryCache();

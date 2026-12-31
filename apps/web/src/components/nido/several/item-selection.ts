@@ -19,9 +19,9 @@ export type ItemSelection = {
   items: readonly ItemSummary[];
   has(path: string): boolean;
   /**
-   * Handle a click on an item. Return whether it changed the selection, so the item shouldn’t open.
-   * A plain click clears the selection and returns `false`, unless it’s a tap while something is
-   * selected.
+   * Return `true` when the press selects or deselects items so the caller skips opening the item. A
+   * plain mouse click clears the selection and returns `false`. With a selection active, a tap
+   * toggles the item.
    */
   press(item: ItemSummary, event: Pick<MouseEvent, "ctrlKey" | "metaKey" | "shiftKey">): boolean;
   toggle(item: ItemSummary): void;
@@ -36,14 +36,13 @@ export const useSelection = () => useContext(ItemSelectionContext);
 const NONE: ReadonlySet<string> = new Set();
 
 /**
- * The selection of a list that shows `listed`, in order. Items that leave the list, such as when
- * they move or their folder closes, leave the selection too, so an action never includes an item
- * the user can’t see. Null where several items can’t be changed.
+ * Keep selected items in list order. Remove items that leave the list, for example when their
+ * folder closes, so later actions skip them. Return `null` when group actions are unavailable.
  */
 export function useItemSelection(listed: readonly ItemSummary[]): ItemSelection | null {
   const enabled = useSeveralActions() !== null;
   const [paths, setPaths] = useState(NONE);
-  // The last item clicked, where a Shift+click starts its range.
+  // The start of the range for Shift+click. Extending the range keeps this anchor.
   const anchor = useRef<string | null>(null);
   const items = paths.size === 0 ? [] : listed.filter((item) => paths.has(item.path));
   if (items.length !== paths.size) setPaths(new Set(items.map((item) => item.path)));
@@ -84,14 +83,14 @@ export function useItemSelection(listed: readonly ItemSummary[]): ItemSelection 
   };
 }
 
-/** A list’s `onMouseDown`: Shift+click selects items, not the text between them. */
+/** Prevent the browser from selecting text during Shift+click. */
 export function stopTextSelection(event: MouseEvent) {
   if (event.shiftKey && event.button === 0) event.preventDefault();
 }
 
 /**
- * Whether the last press was a tap, while `active`. A click on a row’s padding reaches its button
- * as a copy without a pointer type, so read it from the press itself.
+ * Track touch while a selection is active. Read the pointer type on press because clicks forwarded
+ * from the row’s padding lose it.
  */
 function useTouched(active: boolean): RefObject<boolean> {
   const touched = useRef(false);
@@ -114,8 +113,8 @@ function useTouched(active: boolean): RefObject<boolean> {
 }
 
 /**
- * What the selection adds to `item`’s menu. `select` is its Select or Deselect row. `group` replaces
- * the whole menu when `item` is one of several selected items.
+ * Add Select or Deselect to the item’s menu. If this is one of several selected items, replace the
+ * entire menu with `group`.
  */
 export function useSelectionRows(
   item: ItemSummary | null | undefined,
@@ -148,6 +147,6 @@ export function useSelectionRows(
   };
 }
 
-/** A selected row’s classes. Rows selected next to each other join into one block. */
+/** Join adjacent selected rows by rounding only the outer corners. */
 export const selectedRowClass = (afterSelected: boolean, beforeSelected: boolean) =>
   cn("nido-selected", afterSelected && "rounded-t-none", beforeSelected && "rounded-b-none");

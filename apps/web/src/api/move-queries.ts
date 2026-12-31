@@ -31,12 +31,12 @@ export type MoveIfTaken = "keep-both" | "replace";
 /** The selected folder with its reading and the name the user entered. */
 export type MoveTo = { folder: SeenPath; name: string };
 
-/** The item to move, where it goes, and the answer to a taken name, if there is one. */
+/** The item, its destination, and what to do if the name is taken. */
 export type MoveRequest = { from: SeenPath; to: MoveTo; ifTaken?: MoveIfTaken };
 
 /**
- * Send the source and destination folder with their own readings. If the API rejects a path, refresh
- * both paths for the next attempt and keep the name the user entered.
+ * Send the item and destination folder with their own `seen` values. If a path is stale, refresh
+ * both paths and retry with the name the user entered.
  */
 export const startMove = (nestId: string, { from, to, ifTaken }: MoveRequest, copy = false) =>
   withFreshPaths(nestId, [from, to.folder], readAgain, ([source, folder]) =>

@@ -8,6 +8,7 @@ import { isDeleted, isDeletePreview, isTrashEmptied, trashedIn } from "@/api/api
 import { contentKeys, nestPath } from "@/api/content-queries";
 import { readAgain } from "@/api/read-again";
 import { freshPath, seenField, seenPath, withFreshPaths, type SeenPath } from "@/api/readings";
+import { unreachable } from "@/api/undo-queries";
 import { parentPath } from "@/lib/nest-path";
 import { InlineCodeText } from "../InlineCodeText";
 import { MessageLines } from "../MessageLines";
@@ -23,7 +24,9 @@ import {
   deletedSeveralText,
   deleteSeveralQuestion,
   runningText,
+  nothingDeletedText,
   stoppedText,
+  unknownText,
 } from "../several/several-sentences";
 import { severalToastId } from "../undo/join-changes";
 import { trashError } from "./trash-sentences";
@@ -38,7 +41,7 @@ export type DeleteEntry = Pick<TrashListItem, "id" | "name" | "path" | "kind">;
 export type DeleteActions = {
   /** Deletes a live item. */
   deleteItem(item: ItemSummary, returnFocus?: HTMLElement | null): void;
-  /** Deletes several live items, after one question. The first one refused stops the rest. */
+  /** Ask once before permanently deleting the selected items. Stop at the first failure. */
   deleteItems(items: readonly ItemSummary[], returnFocus?: HTMLElement | null): void;
   /** Deletes a trashed item, by its entry. */
   deleteEntry(entry: DeleteEntry, returnFocus?: HTMLElement | null): void;
@@ -58,7 +61,7 @@ export const DeleteActionsContext = createContext<DeleteActions | null>(null);
 /** Null where items can't be changed, such as in the demo: Delete and "Empty trash" are left out. */
 export const useDeleteActions = () => useContext(DeleteActionsContext);
 
-/** Show progress only if deleting several items is still running after 1s. */
+/** Show progress if deletion takes longer than 1s. */
 const SLOW_DELETE_MS = 1000;
 
 const deletedPathsText = (paths: readonly string[]) =>
@@ -170,7 +173,8 @@ export function DeleteProvider({ children }: { children: ReactNode }) {
     [showError],
   );
 
-  // Include the row’s reading in the preview and delete requests so the API can follow renames.
+  // Send the row’s `seen` value with both requests so the API can follow renames between preview
+  // and deletion.
   const readDeletePreview = useCallback(
     (item: ItemSummary) =>
       withFreshPaths(nest.id, [seenPath(item)], readAgain, ([now]) => {
@@ -183,7 +187,10 @@ export function DeleteProvider({ children }: { children: ReactNode }) {
     [nest.id],
   );
 
-  /** Deletes `item` from `at`, closes its tabs and returns the path it had. Throws a refusal. */
+  /**
+   * Delete `item` using the path in `at`. Close its tabs and return its previous path. Throw if the
+   * API refuses the request.
+   */
   const sendDelete = useCallback(
     async (item: ItemSummary, at: SeenPath) => {
       try {
@@ -240,12 +247,14 @@ export function DeleteProvider({ children }: { children: ReactNode }) {
       const toastId = severalToastId();
       const at = new Map(items.map((item) => [item, freshPath(nest.id, seenPath(item))]));
       const stopped = (item: ItemSummary, left: number, error: unknown) =>
-        stoppedText(
-          "delete",
-          item.name,
-          left,
-          trashError(error, item.path, { nestName: nest.displayName }),
-        );
+        unreachable(error)
+          ? unknownText("delete", item.name, left)
+          : stoppedText(
+              "delete",
+              item.name,
+              left,
+              trashError(error, item.path, { nestName: nest.displayName }),
+            );
       const showStopped = (done: readonly string[], why: string) =>
         toast.add({
           id: toastId,
@@ -259,11 +268,14 @@ export function DeleteProvider({ children }: { children: ReactNode }) {
           timeout: 0,
         });
       const previews: DeletePreview[] = [];
-      for (const [index, item] of items.entries()) {
+      for (const item of items) {
         try {
           previews.push(await readDeletePreview(item));
         } catch (error) {
-          showStopped([], stopped(item, items.length - index - 1, error));
+          showStopped(
+            [],
+            nothingDeletedText(trashError(error, item.path, { nestName: nest.displayName })),
+          );
           return;
         }
       }

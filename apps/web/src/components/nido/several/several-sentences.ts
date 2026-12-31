@@ -15,15 +15,16 @@ export const selectedText = (count: number) => `${count} selected`;
 
 export const CLEAR_SELECTION = "Clear selection";
 
-/** Added to a selected row, card or table row for screen readers. */
+/** Tell screen readers when a sidebar row, card, or table row is selected. */
 export const SELECTED = "Selected";
 
-/** The box in the name question: this name and the `others` that are taken too. */
-export const applyToAllText = (others: number) => `Apply to all ${others + 1}`;
+/** Count the current name conflict and the `others` covered by the same choice. */
+export const applyToAllText = (others: number) =>
+  others === 1 ? "Apply to both name conflicts" : `Apply to all ${others + 1} name conflicts`;
 
 export type SeveralKind = "move" | "trash" | "delete";
 
-/** The toast while an action on several items is still running after 1s. */
+/** Show progress if the action is still running after 1s. */
 export function runningText(kind: SeveralKind, count: number): string {
   switch (kind) {
     case "move":
@@ -35,14 +36,16 @@ export function runningText(kind: SeveralKind, count: number): string {
   }
 }
 
-/** The one folder all of `paths` are in, or null if they’re in different folders. */
+/** Return the shared parent folder, or `null` if the paths have different parents. */
 function sharedFolder(paths: readonly string[]): string | null {
   const folders = new Set(paths.map(parentPath));
   const [folder] = folders;
   return folders.size === 1 && folder !== undefined ? folder : null;
 }
 
-/** What several changes did, and what reversing them does. The changes are all of one kind. */
+/**
+ * Build the messages for moving several items to a folder or to trash and for undoing the action.
+ */
 export function severalTexts(changes: readonly OriginalChange[]): { done: string; undone: string } {
   const count = itemsText(changes.length);
   const moves = changes.flatMap((change) => ("path" in change ? [] : [change]));
@@ -60,6 +63,19 @@ export function severalTexts(changes: readonly OriginalChange[]): { done: string
   };
 }
 
+/** What happened to the items after the one that stopped the action. */
+function leftText(kind: SeveralKind, left: number): string {
+  if (left === 0) return "";
+  if (kind === "delete") {
+    return left === 1
+      ? " The last item wasn’t deleted either."
+      : ` The remaining ${left} items weren’t deleted.`;
+  }
+  return left === 1
+    ? " The last item stayed where it was."
+    : ` The remaining ${left} items stayed where they were.`;
+}
+
 const NOT_DONE = {
   move: "moved",
   trash: "moved to trash",
@@ -67,8 +83,8 @@ const NOT_DONE = {
 } as const satisfies Record<SeveralKind, string>;
 
 /**
- * Name the item that stopped the action, say whether others were left, and give the reason on its
- * own line. `reason` is null when the connection dropped, which the page already reports.
+ * Name the item that failed and count only the items after it. Put the reason on a separate line
+ * when available. The page reports connection loss separately.
  */
 export function stoppedText(
   kind: SeveralKind,
@@ -76,26 +92,51 @@ export function stoppedText(
   left: number,
   reason: string | null,
 ): string {
-  const done = NOT_DONE[kind];
-  const rest =
-    left === 0
-      ? ""
-      : `, so the ${left === 1 ? "last item wasn’t" : `other ${left} weren’t`} either`;
-  const first = `“${name}” couldn’t be ${done}${rest}.`;
+  const first = `“${name}” couldn’t be ${NOT_DONE[kind]}.${leftText(kind, left)}`;
   return reason === null ? first : `${first}\n${reason}`;
 }
 
-/** Say how many items go for good, whether folders take their contents along, and the history. */
+const CHECK = {
+  move: (name) => `Check whether “${name}” moved.`,
+  trash: (name) => `Check the trash for “${name}”.`,
+  delete: (name) => `Check whether “${name}” was deleted.`,
+} as const satisfies Record<SeveralKind, (name: string) => string>;
+
+/** The request’s reply was lost, so the item may or may not have changed. */
+export const unknownText = (kind: SeveralKind, name: string, left: number) =>
+  `The connection dropped. ${CHECK[kind](name)}${leftText(kind, left)}`;
+
+/** A preview was refused, so the question never opened. */
+export const nothingDeletedText = (reason: string) => `Nothing was deleted.\n${reason}`;
+
+/** Include the item count, any folder contents, and what happens to earlier versions. */
 export function deleteSeveralQuestion(
-  previews: readonly Pick<DeletePreview, "kind" | "items" | "versionHistory">[],
+  previews: readonly Pick<DeletePreview, "path" | "name" | "kind" | "items" | "versionHistory">[],
 ): string {
   const isFull = previews.some(({ kind, items }) => kind === "container" && (items ?? 0) > 0);
-  const inside = isFull ? ", including everything inside any folders" : "";
-  const history = new Set(previews.flatMap(({ versionHistory }) => versionHistory ?? []));
-  return [
-    `This will permanently delete ${itemsText(previews.length)}${inside}.`,
-    ...[...history].map((kind) => VERSION_HISTORY[kind]),
-  ].join(" ");
+  const inside = isFull ? " and everything in the folders you selected" : "";
+  const line = `This will permanently delete ${itemsText(previews.length)}${inside}.`;
+  const history = historyText(previews);
+  return history === null ? line : `${line} ${history}`;
 }
+
+/** Name the paths if any history is deleted, since the items can differ. */
+function historyText(
+  previews: readonly Pick<DeletePreview, "path" | "name" | "versionHistory">[],
+): string | null {
+  const paths = (history: DeletePreview["versionHistory"]) =>
+    previews
+      .filter(({ versionHistory }) => versionHistory === history)
+      .map(({ path, name }) => `\`${path ?? name}\``);
+  const deleted = paths("deleted-too");
+  const kept = paths("kept");
+  if (deleted.length === 0) return kept.length === 0 ? null : VERSION_HISTORY.kept;
+  const lost = `The version history for ${LIST.format(deleted)} will also be deleted.`;
+  return kept.length === 0
+    ? lost
+    : `${lost} You can still find earlier versions of ${LIST.format(kept)} in this Nest’s version history.`;
+}
+
+const LIST = new Intl.ListFormat("en");
 
 export const deletedSeveralText = (count: number) => `Deleted ${itemsText(count)}`;

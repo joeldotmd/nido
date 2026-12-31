@@ -23,7 +23,10 @@ export function MoveDialogContent({
   returnFocus,
   onClosed,
 }: {
-  /** Leave out the name and its handler when several items move: each keeps its own. */
+  /**
+   * Omit the name field and its handler when moving several items. Each move starts with the item’s
+   * current name.
+   */
   name?: string;
   onNameChange?(name: string): void;
   /** The picked folder, from the Nest's top. */
