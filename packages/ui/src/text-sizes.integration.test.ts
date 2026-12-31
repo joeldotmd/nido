@@ -42,6 +42,7 @@ const pageContent = [
   `${nido}/properties/PropertyValue.tsx`,
   `${nido}/trash/TrashTable.tsx`,
   `${nido}/trash/TrashView.tsx`,
+  `${settings}/GlassTransparencySetting.tsx`,
   `${settings}/IconPicker.tsx`,
   `${settings}/IconRoleSettings.tsx`,
   `${settings}/LayoutSetting.tsx`,

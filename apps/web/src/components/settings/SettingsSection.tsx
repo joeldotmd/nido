@@ -6,6 +6,7 @@ import { ConnectedAppRows } from "./connected-apps/ConnectedAppRows";
 import { DeviceRows } from "./devices/DeviceRows";
 import { DictationSettings } from "./DictationSettings";
 import { LayoutSetting } from "./LayoutSetting";
+import { GlassTransparencySetting } from "./GlassTransparencySetting";
 import { NumberSetting } from "./NumberSetting";
 import { OpeningZoomSetting } from "./OpeningZoomSetting";
 import { PatternListSetting } from "./PatternListSetting";
@@ -113,6 +114,8 @@ function SettingsBlocks({
         return <LayoutSetting key="panel-layout" />;
       case "style-template":
         return <StyleTemplateSetting key="style-template" />;
+      case "glass-transparency":
+        return <GlassTransparencySetting key="glass-transparency" />;
       case "devices":
         return <DeviceRows key="devices" />;
       case "connected-apps":

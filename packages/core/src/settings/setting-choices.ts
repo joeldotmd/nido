@@ -727,6 +727,10 @@ export const SETTING_TEXT = {
     description:
       "Choose a see-through or solid background for menus, floating buttons, and the message box.",
   },
+  "appearance.glassTransparency": {
+    title: "Transparency",
+    description: "Choose how much shows through menus, floating buttons, and the message box.",
+  },
   "appearance.iconOverrides": {
     title: "Icon overrides",
     description: "Choose a different icon for any part of Nido's interface.",
@@ -949,6 +953,7 @@ export const SETTING_TEXT = {
 export type TitledSettingKey =
   | SimpleSettingKey
   | "layout.views"
+  | "appearance.glassTransparency"
   | "appearance.iconOverrides"
   | "files.hideDotfiles"
   | "files.hideGitIgnored"

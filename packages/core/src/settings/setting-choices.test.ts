@@ -609,6 +609,13 @@ describe("setting choices", () => {
     });
   });
 
+  test("words Transparency as the owner approved", () => {
+    expect(SETTING_TEXT["appearance.glassTransparency"]).toEqual({
+      title: "Transparency",
+      description: "Choose how much shows through menus, floating buttons, and the message box.",
+    });
+  });
+
   test("words Size as the owner approved", () => {
     expect({
       ...SETTING_TEXT["appearance.size"],

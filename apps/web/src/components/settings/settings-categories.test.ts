@@ -117,13 +117,16 @@ describe("the Connected apps category", () => {
 });
 
 describe("the Appearance category", () => {
-  it("puts the Style template cards in Style after Theme, then Surface style in Surfaces", () => {
+  it("puts the Style template cards in Style after Theme, then Surface style and Transparency in Surfaces", () => {
     expect(
       settingsCategory("appearance").sections.map((section) => [section.label, section.blocks]),
     ).toEqual([
       ["Theme", [{ kind: "setting", setting: "appearance.theme" }]],
       ["Style", [{ kind: "style-template" }, { kind: "setting", setting: "appearance.size" }]],
-      ["Surfaces", [{ kind: "setting", setting: "appearance.surfaceStyle" }]],
+      [
+        "Surfaces",
+        [{ kind: "setting", setting: "appearance.surfaceStyle" }, { kind: "glass-transparency" }],
+      ],
       ["Icons", expect.any(Array)],
       ["Notifications", [{ kind: "setting", setting: "appearance.toastPosition" }]],
       ["Maximize", [{ kind: "setting", setting: "maximize.hide" }]],

@@ -87,6 +87,7 @@ function AppContent({ isDemo, startDemo }: { isDemo: boolean; startDemo: () => P
     <AppearanceProvider
       theme={theme}
       surfaceStyle={settings.snapshot?.values["appearance.surfaceStyle"]}
+      glassTransparency={settings.snapshot?.values["appearance.glassTransparency"]}
       // Without settings, keep the template this browser showed last, as index.html drew it.
       styleTemplate={chosenStyleTemplate ?? lastStyleTemplate}
       // And the size, as index.html drew it.
