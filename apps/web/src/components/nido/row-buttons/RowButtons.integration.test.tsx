@@ -136,14 +136,21 @@ describe("a sidebar row's buttons", () => {
 });
 
 describe("a row's ⋯", () => {
-  it("opens the row's right-click menu, Open in new tab first", async () => {
+  it("opens the row's right-click menu, Select first", async () => {
     renderNido(nest);
     const explorer = await list("Explorer", "inbox");
     const more = explorer.getByRole("button", { name: "More actions for inbox" });
     expect(more).toHaveAttribute("aria-haspopup", "menu");
     fireEvent.click(more);
     const menu = await screen.findByRole("menu", { name: "Actions for inbox" });
-    expect(rowsOf(menu).slice(0, 4)).toEqual(["Open in new tab", "Open in…", "—", "New page"]);
+    expect(rowsOf(menu).slice(0, 6)).toEqual([
+      "Select",
+      "—",
+      "Open in new tab",
+      "Open in…",
+      "—",
+      "New page",
+    ]);
   });
 });
 

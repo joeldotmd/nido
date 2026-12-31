@@ -72,9 +72,10 @@ test("makes a folder from a row's menu in the Explorer, and a file from a card's
       button: "right",
     });
     const menu = page.getByRole("menu");
-    await expect(menu.getByRole("menuitem").first()).toHaveText("Open in new tab");
-    await expect(menu.getByRole("menuitem").nth(1)).toHaveText("Open in…");
-    await expect(menu.getByRole("menuitem").nth(2)).toHaveText("New page");
+    await expect(menu.getByRole("menuitem").first()).toHaveText("Select");
+    await expect(menu.getByRole("menuitem").nth(1)).toHaveText("Open in new tab");
+    await expect(menu.getByRole("menuitem").nth(2)).toHaveText("Open in…");
+    await expect(menu.getByRole("menuitem").nth(3)).toHaveText("New page");
     await menu.getByRole("menuitem", { name: "New folder" }).click();
     const field = explorer.getByRole("textbox", { name: "Name" });
     await expect(field).toBeFocused();
@@ -83,13 +84,14 @@ test("makes a folder from a row's menu in the Explorer, and a file from a card's
     await expect(page).toHaveURL(/tickets/);
     expect((await stat(nido.at(folder, "tickets"))).isDirectory()).toBe(true);
 
-    // On a card in Contents, More actions starts with the New group; New file asks in a dialog.
+    // On a card in Contents, More actions has the New group after Select; New file asks in a dialog.
     await openInExplorer(page, "new-from-menus");
     await page
       .locator("#workspace-tabpanel")
       .getByRole("button", { name: "More actions for inner" })
       .click();
-    await expect(page.getByRole("menuitem").first()).toHaveText("New page");
+    await expect(page.getByRole("menuitem").first()).toHaveText("Select");
+    await expect(page.getByRole("menuitem").nth(1)).toHaveText("New page");
     await page.getByRole("menuitem", { name: "New file" }).click();
     const dialog = page.getByRole("dialog", { name: "New file" });
     await dialog.getByRole("textbox", { name: "Name" }).fill("todo.txt");
