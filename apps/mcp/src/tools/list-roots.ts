@@ -1,4 +1,4 @@
-import { fileErrorCode, rootsAction, runAction } from "@nido/core";
+import { fileErrorCode, HomeLocatorReadError, rootsAction, runAction } from "@nido/core";
 import { z } from "zod";
 import { toolError } from "./place.js";
 import { defineTool } from "./tool.js";
@@ -15,7 +15,13 @@ export const listRootsTool = defineTool({
       return { answer: await runAction(rootsAction, input, { folder, homePath }) };
     } catch (error) {
       // Core's errors about the Home already say how to fix it.
-      throw fileErrorCode(error) === undefined ? error : toolError("list the roots", error);
+      if (fileErrorCode(error) === undefined && !(error instanceof HomeLocatorReadError))
+        throw error;
+      const path = error instanceof Error && "path" in error ? error.path : undefined;
+      throw toolError(
+        typeof path === "string" ? `list the roots at \`${path}\`` : "list the roots",
+        error,
+      );
     }
   },
 });

@@ -6,6 +6,7 @@ import {
   fileErrorCode,
   findNidoNestRoot,
   FolderWithoutPageError,
+  HomeLocatorReadError,
   isPermissionError,
   LinePastEndError,
   plainFileErrorReason,
@@ -35,6 +36,11 @@ export function absolutePath({ folder }: Place, path: string): string {
 }
 
 export function toolError(operation: string, error: unknown): Error {
+  if (error instanceof HomeLocatorReadError) {
+    return new Error(
+      `Unable to read the saved Home location (\`${error.locatorPath}\`): ${error.reason}. Tell the user which path you couldn't read.`,
+    );
+  }
   return new Error(`Unable to ${operation}: ${errorReason(error)}.`);
 }
 

@@ -11,7 +11,12 @@ import {
 } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { ContentInspectError, ContentReadError, savedHomeMissingMessage } from "@nido/core";
+import {
+  ContentInspectError,
+  ContentReadError,
+  HomeLocatorReadError,
+  savedHomeMissingMessage,
+} from "@nido/core";
 import { buildSampleHome, canLockFolders, writeGitRepository } from "@nido/core/testing";
 import type { z } from "zod";
 import { listDirectoryTool, listRootsTool, readFilesTool, readFileTool } from "./index.js";
@@ -54,10 +59,11 @@ afterAll(() => rm(dir, { recursive: true, force: true }));
 async function run<Input extends z.ZodType, Output extends z.ZodType>(
   tool: Tool<Input, Output>,
   input: z.input<Input>,
+  findHome: () => Promise<string | null> = async () => homePath,
 ) {
   const result = await tool.run(tool.input.parse(input), {
     folder: dir,
-    findHome: async () => homePath,
+    findHome,
   });
   expect<unknown>(tool.output.parse(result.answer)).toEqual(result.answer);
   return result;
@@ -80,12 +86,15 @@ test("list_roots lists Nests and repositories", async () => {
 });
 
 test("list_roots says how to fix a missing Home or what to do about a locked one", async () => {
-  const listed = (error: Error) =>
-    failure(listRootsTool.run({}, { folder: dir, findHome: () => Promise.reject(error) }));
+  const listed = (error: Error) => failure(run(listRootsTool, {}, () => Promise.reject(error)));
   const missing = savedHomeMissingMessage(homePath);
   expect(await listed(new Error(missing))).toBe(missing);
-  expect(await listed(Object.assign(new Error("locked"), { code: "EACCES" }))).toBe(
-    "Unable to list the roots: permission denied. Tell the user which path you couldn't read.",
+  expect(await listed(new HomeLocatorReadError(homePath, "permission denied"))).toBe(
+    `Unable to read the saved Home location (\`${homePath}\`): permission denied. Tell the user which path you couldn't read.`,
+  );
+  const locked = Object.assign(new Error("locked"), { code: "EACCES", path: homePath });
+  expect(await listed(locked)).toBe(
+    `Unable to list the roots at \`${homePath}\`: permission denied. Tell the user which path you couldn't read.`,
   );
 });
 
