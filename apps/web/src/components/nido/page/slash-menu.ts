@@ -208,15 +208,6 @@ export function pickSlashRow(editor: Editor, range: Range, row: SlashBlockRow): 
   }
   if (row.id === "callout") return addCallout(editor, row.kind ?? "note");
   if (row.command === null) {
-    // From the block-type list, in a block with text, the divider goes under the block.
-    const { $from } = editor.state.selection;
-    if ($from.parent.content.size > 0) {
-      return editor
-        .chain()
-        .focus()
-        .insertContentAt($from.after(), { type: "horizontalRule" }, { updateSelection: false })
-        .run();
-    }
     return editor.chain().focus().setHorizontalRule().run();
   }
   if (rowAround(editor.state.selection.$from) !== row.id) runPageKey(editor, row.command);

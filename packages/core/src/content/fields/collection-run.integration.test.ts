@@ -60,6 +60,25 @@ const FILES: Record<string, string> = {
   "Trip/page.md": "---\ntitle: Trip\n---\n",
   "Trip/flights.md": "---\nbudget: 400\nbooked: true\n---\n",
   "Trip/hotel/page.md": "---\ntitle: Hotel\nbudget: 800\narea: Alfama\n---\n",
+  // A Collection whose items are a Collection, a project that's one too, and a page.
+  "Shelf/page.md": COLLECTION,
+  "Shelf/books/page.md": `---
+nido:
+  schema: nido.page.v1
+  collection:
+    views: [{name: Reading, layout: board}, {name: All, layout: table}]
+---
+`,
+  "Shelf/club/page.md": `---
+nido:
+  schema: nido.page.v1
+  id: 0194f1a2-6b10-7aa2-8c44-1f0e9d2b7c56
+  role: project
+  collection:
+    views: [{name: Reading, layout: board}]
+---
+`,
+  "Shelf/note.md": "A page.\n",
   "Plain/a.md": "A page in a folder that isn't a page.\n",
   // A Collection with items the hidden-file rules hide.
   "Hidden/page.md": COLLECTION,
@@ -156,6 +175,17 @@ describe("running a Collection's view", () => {
       ["In progress", ["Fix login"]],
       ["Done", ["Ship It"]],
     ]);
+  });
+
+  test("an item that's a Collection has its first view's layout, but a project doesn't", async () => {
+    const { run } = await runCollectionView(nest, "Shelf", { view: "Board" });
+    expect(run.items.map(({ path, collectionLayout }) => [path, collectionLayout])).toEqual(
+      expect.arrayContaining([
+        ["Shelf/books", "board"],
+        ["Shelf/club", undefined],
+        ["Shelf/note.md", undefined],
+      ]),
+    );
   });
 
   test("a file whose frontmatter can't be read is an item with no fields, and an issue", async () => {

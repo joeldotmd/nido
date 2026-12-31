@@ -123,6 +123,7 @@ export function ItemPage({
   const path = item?.path ?? null;
   const label = item && (item.path === "." ? nest.displayName : itemTitle(item));
   const kind = item && contentKind(item);
+  const collectionLayout = item?.collectionLayout;
   // A tab on a trash entry is the entry's, so two items trashed from one place never share one.
   const onEntry = trashed?.tab === "entry" ? trashed.place.entryId : null;
   const key = item && (onEntry !== null ? trashedTabKey(onEntry) : (item.id ?? item.path));
@@ -134,10 +135,17 @@ export function ItemPage({
 
   useEffect(() => {
     if (settled && key !== null && label !== null && kind !== null && path !== null) {
-      showTab({ key, label, kind, path: onEntry !== null ? null : path, canContain });
+      showTab({
+        key,
+        label,
+        kind,
+        layout: collectionLayout,
+        path: onEntry !== null ? null : path,
+        canContain,
+      });
     }
     // The tab keeps the address it was last at, mode included.
-  }, [showTab, settled, key, label, kind, path, href, onEntry, canContain]);
+  }, [showTab, settled, key, label, kind, collectionLayout, path, href, onEntry, canContain]);
 
   useEffect(() => {
     if (path !== null && !away) revealFolders(ancestorPaths(path));

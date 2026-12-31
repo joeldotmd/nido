@@ -1,3 +1,4 @@
+import type { ViewLayout } from "@nido/core/fields-contract";
 import type { IconRoleId, IconRoleSource } from "@nido/core/icon-roles";
 import { useAppearanceMode } from "@/appearance/appearance-mode";
 import { cn } from "@/lib/utils";
@@ -6,6 +7,7 @@ import type { ResolvedIcon } from "./icon-provider-types";
 import { getImageIconFrame } from "./image-icon-frame";
 import { useIconProviders } from "./IconProviders";
 import { resolveUiIconSize, UiIcon, type UiIconSize } from "@nido/ui";
+import { VIEW_LAYOUT_ICONS } from "./view-layout-icons";
 import type { NidoContentKind, ProviderObjectKind } from "./workspace-types";
 
 type ItemIconProps = {
@@ -15,6 +17,8 @@ type ItemIconProps = {
   path?: string | null;
   /** The icon the item's owner chose, such as a Nest's `nest.json` icon. It wins over its role's. */
   ownIcon?: IconRoleSource | null;
+  /** For a Collection, use the first view's layout icon in place of the page icon. */
+  layout?: ViewLayout;
   filesystemOptions?: FilesystemIconResolutionOptions;
   provider?: ProviderObjectKind;
   expanded?: boolean;
@@ -89,6 +93,7 @@ export function ItemIcon({
   name = "",
   path,
   ownIcon,
+  layout,
   filesystemOptions,
   provider,
   expanded = false,
@@ -135,7 +140,11 @@ export function ItemIcon({
     case "page":
       return (
         <ResolvedItemIcon
-          source={iconProviders.semantic.resolve(kind, { expanded })}
+          source={
+            layout
+              ? { type: "role", icon: VIEW_LAYOUT_ICONS[layout] }
+              : iconProviders.semantic.resolve(kind, { expanded })
+          }
           active={active}
           size={size}
           className={cn(semanticClass, "text-foreground/75")}
