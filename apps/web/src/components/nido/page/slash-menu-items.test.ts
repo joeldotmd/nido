@@ -28,7 +28,7 @@ describe('the "/" menu\'s rows', () => {
     ]);
   });
 
-  it("gives the phone bar's block-type list Callout last, in its own group, in every block but code, not inside a callout, and leaves Table out", () => {
+  it("gives Turn into Callout last, in its own group, in every block but code, not inside a callout, and leaves Table out", () => {
     const blockRow = (id: string) => {
       const row = SLASH_ROWS.flat().find((each) => each.id === id);
       if (row === undefined || !("command" in row)) throw new Error(`No row ${id}`);

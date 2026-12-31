@@ -36,6 +36,8 @@ import {
 } from "react";
 import { createPortal } from "react-dom";
 import { linkAtCursor, linkPlace } from "./page-link-popup";
+import type { WrittenAs } from "./page-edits";
+import type { Blocks } from "./block-actions";
 import { PhoneTableMenus } from "./PhoneTableMenus";
 import { deleteTable } from "./table-add-delete";
 import { pickRow } from "./table-cell-view";
@@ -282,13 +284,21 @@ const COLUMN_HANDLE: HandleKind<ColumnPlace> = {
  * selected cell. None shows on a touch screen or in a table Core can't save. Above a phone's
  * on-screen keyboard, the phone's own handles and menus show instead (`PhoneTableMenus`).
  */
-export function TableMenus({ editor }: { editor: Editor }) {
+export function TableMenus({
+  editor,
+  writtenAs,
+  onMoveTo,
+}: {
+  editor: Editor;
+  writtenAs?: WrittenAs;
+  onMoveTo?: (blocks: Blocks) => void;
+}) {
   return (
     <>
       <Handle editor={editor} kind={ROW_HANDLE} />
       <Handle editor={editor} kind={COLUMN_HANDLE} />
       <CellMenu editor={editor} />
-      <PhoneTableMenus editor={editor} />
+      <PhoneTableMenus editor={editor} writtenAs={writtenAs} onMoveTo={onMoveTo} />
     </>
   );
 }
@@ -611,7 +621,7 @@ function CellMenu({ editor }: { editor: Editor }) {
           }}
         >
           <UiIcon icon="ui.table.delete" />
-          Delete table
+          Delete
         </ContextMenuItem>
       </ContextMenuContent>
     </ContextMenu>

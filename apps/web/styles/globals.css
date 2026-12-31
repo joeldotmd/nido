@@ -1064,6 +1064,22 @@
     content-visibility: visible;
   }
 
+  /* On a touch screen, a tap near a divider selects it: its line is too thin for a finger. The
+     area ends 4px before the blocks around it. */
+  @media (pointer: coarse) {
+    .nido-page-content > .ProseMirror hr {
+      position: relative;
+      overflow: visible;
+      content-visibility: visible;
+    }
+    .nido-page-content > .ProseMirror hr::before {
+      content: "";
+      position: absolute;
+      inset-inline: 0;
+      inset-block: calc(4px - var(--content-block-gap));
+    }
+  }
+
   /* Inline code: commands in messages and `code` in Markdown text. The background tints the
      surrounding text color, so it reads on cards, alerts and pages in both themes. */
   /*
