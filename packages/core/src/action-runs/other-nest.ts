@@ -1,4 +1,5 @@
 import { realpath } from "node:fs/promises";
+import { resolve } from "node:path";
 import type { OtherNestTurn } from "./context.js";
 
 /**
@@ -10,7 +11,8 @@ export async function otherNestTurn(
   otherRoot: string | null | undefined,
   paths: readonly string[] | undefined,
 ): Promise<OtherNestTurn | null> {
-  if (!otherRoot) return null;
+  // A change within one Nest can request its turn without waiting for realpath.
+  if (!otherRoot || resolve(otherRoot) === resolve(nestRoot)) return null;
   const [own, other] = await Promise.all(
     [nestRoot, otherRoot].map((root) => realpath(root).catch(() => null)),
   );

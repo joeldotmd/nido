@@ -75,6 +75,19 @@ function unreadableReason(error: unknown): Pick<UnreadableTransfer, "reason"> {
 }
 
 /**
+ * Read the source Nest's root path from the unfinished transfer's record without changing anything.
+ * Return null if the item came from outside every Nest or no unfinished transfer has this ID.
+ */
+export async function readTransferSourceNest(
+  nestRootPath: string,
+  id: string,
+): Promise<string | null> {
+  if (!isValidUuidv7(id)) return null;
+  const tx = await peekTransferTransaction(nodeFileSystem, resolve(nestRootPath), id);
+  return tx?.sourceNestRootPath ?? null;
+}
+
+/**
  * The Nest's unfinished transfers, oldest first. A record that can't be read is listed apart, so
  * it neither hides the others nor goes unnoticed.
  */
