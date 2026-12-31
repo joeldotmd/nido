@@ -1111,7 +1111,7 @@ export function WorkspaceShell({
       <NewChatShortcut />
       <OutboxSender />
       <MaybeMoves moves={moves} onDropped={showDropped}>
-        <main className="bg-chrome text-foreground h-app flex min-h-[520px] overflow-hidden">
+        <main className="bg-chrome text-foreground h-app flex min-h-[520px] overflow-hidden max-sm:min-h-0 pointer-coarse:min-h-0">
           {sidePanel("left")}
 
           {/* Beside the side panels, it keeps as much room as they do, and they give way. */}

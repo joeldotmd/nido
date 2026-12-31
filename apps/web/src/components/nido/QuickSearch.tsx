@@ -1,4 +1,4 @@
-import { Button, useOnScreenKeyboardHeight } from "@nido/ui";
+import { Button, useOnScreenKeyboard, useOnScreenKeyboardHeight } from "@nido/ui";
 import {
   createContext,
   useContext,
@@ -261,14 +261,15 @@ export function useRoomForBar(
 /**
  * When the search field opens the keyboard, shrink only the scrolling area so the controls
  * below it stay in place. In chats, extend the gap at the end if the keyboard is taller than
- * the message box. Call `showMatch` only when the keyboard covers more content. Otherwise,
- * the chat would jump back to the match whenever the message box grows.
+ * the message box. Call `showMatch` only when the keyboard covers more content or makes the page
+ * shorter. Otherwise, the chat would jump back to the match whenever the message box grows.
  */
 export function useMatchAboveKeyboard(
   area: HTMLElement | null,
   fieldRef: RefObject<HTMLElement | null>,
   showMatch: () => void,
 ) {
+  const keyboard = useOnScreenKeyboard();
   const keyboardHeight = useOnScreenKeyboardHeight();
   // The message box and page editor handle their own keyboard spacing.
   const [searching, setSearching] = useState(false);
@@ -281,6 +282,17 @@ export function useMatchAboveKeyboard(
   }, [area, fieldRef]);
   const height = searching ? keyboardHeight : 0;
   const shrunk = useEffectEvent(showMatch);
+  // The browser already shortened the scroll area. Bring the match back into view after the resize.
+  const shorter = searching && keyboard && keyboardHeight === 0;
+  useLayoutEffect(() => {
+    if (!area || !shorter) return;
+    const observer = new ResizeObserver(() => {
+      observer.disconnect();
+      shrunk();
+    });
+    observer.observe(area);
+    return () => observer.disconnect();
+  }, [area, shorter]);
   useLayoutEffect(() => {
     if (!area || height === 0) return;
     const covered = area.getBoundingClientRect().bottom - (window.innerHeight - height);
