@@ -278,18 +278,20 @@ async function saverProblem(
   return (await noAccess(homePath, monitor, deps)) ?? [SAVE_FAILED_TEXT];
 }
 
-/** Null when the monitor's account owns the folder, unless `isDenied` says that a save was denied. */
+/** Null when the monitor's account owns the folder, unless a save was denied. */
 async function noAccess(
   homePath: string,
   { health }: Monitor,
   { accountOf }: VersionsCommandDeps,
-  isDenied = false,
+  /** The process whose save was denied. Without one, no monitor saves yet. */
+  deniedPid: number | null = null,
 ): Promise<readonly string[] | null> {
   const folder = join(homePath, ".nido", "versioning");
-  const account = health && (await accountOf(health.pid));
+  const pid = deniedPid ?? health?.pid;
+  const account = pid === undefined ? null : await accountOf(pid);
   if (!account) return [proposedPauseText("write-denied") ?? SAVE_FAILED_TEXT];
   const found = await stat(folder).catch(() => null);
-  if (!isDenied && found?.uid === account.id) return null;
+  if (deniedPid === null && found?.uid === account.id) return null;
   const change = found ? "chown -R" : "install -d -o";
   return noAccessText(`sudo ${change} ${account.name} ${shellWord(folder)}`);
 }
@@ -308,10 +310,12 @@ async function statusLines(
 ): Promise<string[]> {
   const now = deps.now();
   const { status, writer } = facts;
+  // Another account's monitor can be the one that saves here.
   const isDenied = ["write-denied", "wrong-owner"].includes(status?.pause?.code ?? "");
+  const deniedPid = isDenied && writer.status === "this-computer" ? writer.pid : null;
   const problem =
     (await saverProblem(homePath, facts, monitor, deps)) ??
-    (isDenied ? await noAccess(homePath, monitor, deps, isDenied) : null);
+    (deniedPid === null ? null : await noAccess(homePath, monitor, deps, deniedPid));
   if (problem) return problem.map(warning);
   // Until the monitor has the lock and has seen the settings, the status is an old one.
   const isOutdated =

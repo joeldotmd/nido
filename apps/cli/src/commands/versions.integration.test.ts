@@ -406,6 +406,11 @@ describe("nido versions status", () => {
   test("a save that was denied names the command that fixes it", async () => {
     await useStatus({ state: "paused", pause: { code: "wrong-owner" } });
     expect((await status())[1]).toStartWith("  sudo chown -R monitor ");
+
+    // The monitor that saves runs under another account than this one's.
+    deps.monitor = async () => ({ state: "running", health: health(process.pid + 1) });
+    deps.accountOf = async (pid) => ({ id: pid, name: pid === process.pid ? "alice" : "bob" });
+    expect((await status())[1]).toStartWith("  sudo chown -R alice ");
   });
 
   test("`--excluded` lists each page under the file that excludes it", async () => {

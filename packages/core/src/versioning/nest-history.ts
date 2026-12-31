@@ -15,7 +15,7 @@ import { type HistoryWriter, readHistoryWriter } from "./writer-lock.js";
 export type NestHistoryFacts = {
   nestId: string;
   nestName: string;
-  /** Check the mode first: a Nest that was turned off keeps its last `status`. */
+  /** Check `enabled` first: a Nest that was turned off keeps its last `status`. */
   settings: VersionHistorySettings;
   warnings: SettingWarning[];
   /** When `nest.json` last changed, in milliseconds. */
