@@ -27,8 +27,7 @@ function ContextMenu({
   /** Every context menu here lets the page work while it's open (`MenuPopup` sees to it). */
   modal?: false;
   /**
-   * Set `forceClosed` to close an open menu when a drag starts. Focus goes back as usual, but
-   * without scrolling to it.
+   * Set `forceClosed` when a drag starts to close the menu and restore focus without scrolling.
    */
   forceClosed?: boolean;
   onOpenChange?(open: boolean): void;
@@ -41,7 +40,7 @@ function ContextMenu({
   // Close the menu before the next paint so the drag can find the row underneath.
   React.useLayoutEffect(() => {
     if (!forceClosed || !isOpen.current) return;
-    // Scrolling to the focused row would put another folder under the pointer.
+    // Scrolling the focused row back into view can change which item is under the pointer.
     state.keepScrollRef.current = true;
     state.actionsRef.current?.close();
   }, [forceClosed, state]);

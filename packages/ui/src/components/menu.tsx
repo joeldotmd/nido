@@ -20,7 +20,7 @@ type MenuState = {
   triggerRef: React.RefObject<HTMLElement | null>;
   /** What had focus as the menu opened, where a context menu gives it back. */
   beforeRef: React.RefObject<Element | null>;
-  /** Whether focus goes back without scrolling to it, as when a drag closes the menu. */
+  /** Restore focus without scrolling when a drag closes the menu. */
   keepScrollRef: React.RefObject<boolean>;
   /** The open popup, and its `onCloseAutoFocus`. */
   popupRef: React.RefObject<HTMLElement | null>;

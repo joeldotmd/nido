@@ -253,7 +253,7 @@ describe("Sidebar dragging", () => {
   );
 
   it(
-    "leaves the list’s own menu open when a finger holds beside a name",
+    "keeps the Explorer menu open without dragging when a long press starts on the indent",
     firstPageTest,
     async () => {
       await openExplorer();

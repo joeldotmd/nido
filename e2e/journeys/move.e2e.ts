@@ -424,7 +424,8 @@ test(
       await openSidebar(page);
       await expandInExplorer(page, folder);
       await settled(page);
-      // Focus the folder, then scroll it just out of view, where its row stays in the page.
+      // Scroll the focused folder just out of view. Its row needs to stay in the DOM so it can
+      // regain focus when the menu closes.
       const opened = explorerItem(page, folder);
       await opened.focus();
       const top = (await explorer.boundingBox())!.y;

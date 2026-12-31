@@ -320,7 +320,8 @@ function Drags({ onDrop, onTrash, children }: DropHandlers & { children: ReactNo
     const onMenu = (event: Event) => {
       const press = pressed.current;
       if (!press) return;
-      // Holding the space beside a row’s name can open the list’s own menu, which isn’t the row’s.
+      // Allow a touch drag only if the pressed item’s menu opened. Holding the indent can open the
+      // list’s menu instead.
       const opened = event.target instanceof Element ? press.rows().itemAt(event.target) : null;
       if (press.touch && opened?.path === press.item.path) press.held = true;
       else pressed.current = null;
