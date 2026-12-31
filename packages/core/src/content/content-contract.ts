@@ -3,6 +3,7 @@
 // import nothing but other type-only contract files.
 
 import type { SettingsIconSource } from "../settings/settings-contract.js";
+import type { ViewLayout } from "./fields/collection-views.js";
 
 export type ItemKind =
   "page" | "container" | "file" | "reference" | "symlink" | "invalid-reference" | "unsupported";
@@ -33,6 +34,8 @@ export type ItemSummary = {
   /** The item's UUIDv7 if it already has one. Listing never creates one. */
   id: string | null;
   pageRepresentation?: "page-container" | "standalone-markdown";
+  /** For a Collection only: its first view's layout, which gives it its icon. */
+  collectionLayout?: ViewLayout;
   role: ItemRole | null;
   /** Bytes; null for folders. */
   size: number | null;
@@ -202,6 +205,8 @@ export type ApiErrorBody = {
       uploadRefusal?: UploadRefusal;
       /** The folder name derived from the page title. */
       folderName?: string;
+      /** IDs of unavailable uploads for `attachment-not-found`. */
+      attachments?: string[];
     };
 };
 

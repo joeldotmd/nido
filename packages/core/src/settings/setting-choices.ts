@@ -735,7 +735,7 @@ export const SETTING_TEXT = {
   },
   "files.dragAndDrop": {
     title: "Drag files and folders to move them",
-    description: "Drop a file on a folder to move it there.",
+    description: "Hold Alt (Option on a Mac) while dragging to copy instead.",
   },
   "files.duplicateNames": {
     title: "Duplicate names",

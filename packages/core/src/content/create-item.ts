@@ -177,7 +177,7 @@ export type CreateItemOptions = {
   warn?: (message: string) => void;
   /** Settings for naming page and project folders from their titles. */
   naming?: PageNaming;
-  /** Initial Markdown body of the new page. */
+  /** Initial Markdown body of the new page, or text of the new file. */
   body?: string;
   /** Allow any file, folder, or project name the file system accepts, such as `a\\b` on Linux. */
   anyName?: boolean;
@@ -311,7 +311,16 @@ export async function createItem(
 
   try {
     if (item.kind === "folder") await createContainer(rootPath, path, { fs });
-    else await createFile(rootPath, path, { fs });
+    else {
+      const recorded = recordCreatedPaths(fs);
+      try {
+        await createFile(rootPath, path, { fs: recorded.fs, text: options.body });
+      } catch (error) {
+        // A write that failed halfway, such as on a full disk, leaves part of the text.
+        await removeCreatedPaths(fs, recorded.created);
+        throw error;
+      }
+    }
   } catch (error) {
     // Something took the name between the check and the write.
     if (fileErrorCode(error) === "EEXIST") throw await taken();

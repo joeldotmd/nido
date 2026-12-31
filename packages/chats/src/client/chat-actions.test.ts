@@ -22,6 +22,9 @@ function postingHost(answer: unknown) {
     patch: () => Promise.reject(new Error("Not used here")),
     delete: () => Promise.reject(new Error("Not used here")),
     follow: () => ({ close() {} }),
+    fileUrl: (path) => path,
+    pdfPicture: async () => null,
+    openFile: () => {},
     post: async (path, body, guard) => {
       posted.push({ path, body });
       if (!guard(answer)) throw new Error(`Unexpected answer for ${path}`);
@@ -32,18 +35,18 @@ function postingHost(answer: unknown) {
 }
 
 describe("sending and stopping", () => {
-  test("sends the text under its key to the chat's messages", async () => {
+  const message = { key: "message-1-abc", text: "Hello", files: [turnId] };
+
+  test("posts the message key, text, and file IDs to the chat's messages endpoint", async () => {
     const { host, posted } = postingHost({ key: "message-1-abc", turnId, queued: false });
-    const answer = await sendMessage(host, thread, "message-1-abc", "Hello");
-    expect(posted).toEqual([
-      { path: `/chats/threads/${thread}/messages`, body: { key: "message-1-abc", text: "Hello" } },
-    ]);
+    const answer = await sendMessage(host, thread, message);
+    expect(posted).toEqual([{ path: `/chats/threads/${thread}/messages`, body: message }]);
     expect(answer.turnId).toBe(turnId);
   });
 
   test("an answer that isn't a send's fails the send", async () => {
     const { host } = postingHost({ turnId });
-    await expect(sendMessage(host, thread, "message-1-abc", "Hello")).rejects.toThrow();
+    await expect(sendMessage(host, thread, message)).rejects.toThrow();
   });
 
   test("stops the chat's turn", async () => {

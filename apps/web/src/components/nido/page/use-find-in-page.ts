@@ -11,6 +11,7 @@ import {
   useRoomForBar,
   type QuickSearchState,
 } from "../QuickSearch";
+import { afterPropertyEdit } from "../properties/after-property-edit";
 import { openSearch, shownViews } from "../source-search";
 import { caretUnread } from "./code-view";
 import {
@@ -34,6 +35,7 @@ export function useFindInPage(editor: Editor, enabled: boolean): QuickSearchStat
   const barRef = useRef<HTMLDivElement>(null);
   /** Return focus here when search closes on desktop. */
   const opener = useRef<Element | null>(null);
+  const inOpenersPlace = useRef<() => HTMLElement | null>(() => null);
   /** Showing a match when search opens isn’t enough to select it when search closes. */
   const atMatch = useRef(false);
   const inPanel = useInPanel();
@@ -58,6 +60,7 @@ export function useFindInPage(editor: Editor, enabled: boolean): QuickSearchStat
     const picked = view.hasFocus() ? pickedText(state) : "";
     if (!open) {
       opener.current = document.activeElement;
+      inOpenersPlace.current = afterPropertyEdit(opener.current);
       atMatch.current = false;
     }
     // Render the field now so we can focus it during the tap and open the phone keyboard.
@@ -173,7 +176,11 @@ export function useFindInPage(editor: Editor, enabled: boolean): QuickSearchStat
         view.dispatch(tr.setSelection(TextSelection.create(doc, match.from, match.to)));
         view.focus();
       } else if (back === view.dom) view.focus();
-      else if (back instanceof HTMLElement && back.isConnected) back.focus({ preventScroll: true });
+      else if (back instanceof HTMLElement) {
+        const target = back.isConnected ? back : inOpenersPlace.current();
+        if (target) target.focus({ preventScroll: true });
+        else view.focus();
+      }
     },
   };
 }

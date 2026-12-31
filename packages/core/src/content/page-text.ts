@@ -13,6 +13,8 @@ import { applyPageEdits } from "./page-edit/apply-page-edits.js";
 import { readDocument } from "./page-edit/start-document.js";
 import type { PageNaming } from "./page-names.js";
 
+export { pageNamingFromSettings } from "./page-names.js";
+
 /**
  * `text`, a Page's file after any BOM, with `edits` written in as a save would write them; null
  * when an edit can't be written. Keys and positions are those of the document read from `text`.

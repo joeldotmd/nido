@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, expect, test } from "bun:test";
 import { existsSync } from "node:fs";
-import { mkdir, mkdtemp, readFile, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, utimes, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { chatsStatePlaces, writeTranscript } from "@nido/core";
@@ -148,4 +148,42 @@ test("reopens an interrupted chat when a saved thread event lacks path and risky
   const { turns } = await threads.timeline(nestId, id, { limit: 50 });
   expect(turns.at(-1)).toMatchObject({ status: "interrupted", endedAt: expect.any(String) });
   expect(existsSync(places(chat).events)).toBe(false);
+});
+
+/** Simulates Nido stopping mid-reply and returns the time the reply started. */
+async function interruptLastReply(chat: LongChat): Promise<Date> {
+  const text = await readFile(fileOf(chat), "utf8");
+  await writeFile(fileOf(chat), text.slice(0, text.lastIndexOf("<!-- nido:end ")));
+  return new Date(chat.transcript.turns.at(-1)?.record.startedAt ?? "");
+}
+
+test("reopening a chat uses the last saved event as the reply end time and keeps the chat in place", async () => {
+  const chat = longChat({ turns: 3, image: "/photo.png" });
+  const newer = longChat({ seed: 2, turns: 6, image: "/photo.png" });
+  await save(chat);
+  await save(newer);
+  const started = await interruptLastReply(chat);
+  const stopped = new Date(started.getTime() + 90_000);
+  const { id } = chat.transcript.head;
+  const event = { thread: id, seq: 1, type: "text", itemId: "turn:1", append: "Almost" };
+  await writeFile(places(chat).events, `${JSON.stringify({ version: 1, event })}\n`);
+  await utimes(places(chat).events, stopped, stopped);
+  await restart();
+  const order = async () => (await threads.list(nestId)).map((head) => head.id);
+  expect(await order()).toEqual([newer.transcript.head.id, id]);
+
+  const { turns } = await threads.timeline(nestId, id, { limit: 50 });
+  expect(turns.at(-1)).toMatchObject({ status: "interrupted", endedAt: stopped.toISOString() });
+  expect((await threads.head(nestId, id)).lastActivityAt).toBe(stopped.toISOString());
+  expect(await order()).toEqual([newer.transcript.head.id, id]);
+});
+
+test("an interrupted reply with no saved events ends when it started", async () => {
+  const chat = longChat({ turns: 3, image: "/photo.png" });
+  await save(chat);
+  const started = await interruptLastReply(chat);
+  await restart();
+
+  const { turns } = await threads.timeline(nestId, chat.transcript.head.id, { limit: 50 });
+  expect(turns.at(-1)).toMatchObject({ status: "interrupted", endedAt: started.toISOString() });
 });

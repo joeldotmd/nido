@@ -105,9 +105,20 @@ export const Selected: Story = {
     );
     await waitFor(() => expect(within(toolbar()).getAllByRole("separator")).toHaveLength(1));
     await waitFor(() => expect(pressed("Bold")).toBe("false"));
+    await expect(getComputedStyle(toolbar()).backdropFilter).toBe("blur(12px)");
   },
 };
 export const SelectedDark: Story = { ...Selected, ...dark };
+
+/** With Surface style set to Solid, nothing shows through the toolbar. */
+export const Solid: Story = {
+  globals: { surface: "solid" },
+  play: async () => {
+    await waitFor(() => expect(toolbar()).toBeVisible());
+    // An opaque color has no alpha part.
+    await waitFor(() => expect(getComputedStyle(toolbar()).backgroundColor).not.toMatch(/rgba|\//));
+  },
+};
 
 /** Bold text: Bold has its gray circle. */
 export const BoldOn: Story = {

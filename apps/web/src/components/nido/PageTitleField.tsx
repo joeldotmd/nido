@@ -5,10 +5,12 @@ import { ApiError } from "@/api/api-client";
 import { useSavePageTitle } from "@/api/title-queries";
 import { InlineCodeText } from "./InlineCodeText";
 import { takeTitleWhenShown } from "./new-page-title";
+import { besideLine } from "./move/change-line";
 import { failedSaveToast } from "./page/page-save-alerts";
 import { pageSaveQueues } from "./page/use-page-saving";
 import { readAgain } from "@/api/read-again";
 import { queueTitleSave, seenPath, titleKey, withFreshPaths } from "@/api/readings";
+import { recordTitle } from "./undo/record-title";
 import { isRefused, titleError, titleNotSaved, TOAST_OFFLINE } from "./title-sentences";
 import { useWorkspace } from "./workspace-context";
 
@@ -71,6 +73,17 @@ export function PageTitleField({ item }: { item: ItemSummary & { title: string }
     }
   }, [nest.id, item.path]);
 
+  const record = (changeId: string, from: string, to: string) =>
+    recordTitle(nest, { changeId, from, to }, (now) => {
+      if (!mounted.current || pending.current !== null) return;
+      // A quick Undo can restore the old title before the page data ever shows the new one.
+      // Update the field directly without overwriting newer edits.
+      const before = saved.current;
+      saved.current = now;
+      shown.current = now;
+      setValue((typed) => (typed === before ? now : typed));
+    });
+
   /** Set `again` on Enter to retry a rejected title. Leaving the field skips that retry. */
   const send = (typed: string, again = false) => {
     const title = typed.trim();
@@ -97,7 +110,7 @@ export function PageTitleField({ item }: { item: ItemSummary & { title: string }
     // refresh the page for the next attempt, using its ID when available.
     const { id } = item;
     const at = seenPath(item);
-    void queueTitleSave(key, () =>
+    const saving = queueTitleSave(key, () =>
       withFreshPaths(nest.id, [at], readAgain, ([now]) => {
         const write = () => save.mutateAsync({ path: now!.path, seen: now!.seen, title });
         const queue =
@@ -105,7 +118,8 @@ export function PageTitleField({ item }: { item: ItemSummary & { title: string }
         return queue ? queue.between(write) : write();
       }),
     ).then(
-      () => {
+      ({ changeId }) => {
+        if (title !== saved.current) record(changeId, saved.current, title);
         saved.current = title;
         shown.current = title;
         if (pending.current === sent) pending.current = null;
@@ -136,6 +150,7 @@ export function PageTitleField({ item }: { item: ItemSummary & { title: string }
         setError(titleError(failure));
       },
     );
+    void besideLine(nest.id, saving);
   };
 
   // A keyboard shortcut can close or switch tabs without firing blur. Submit the latest edit on

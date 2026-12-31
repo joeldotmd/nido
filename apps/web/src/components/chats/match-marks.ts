@@ -2,6 +2,15 @@ import type { Piece, ShownRow, Span } from "./shown-matches";
 
 export type Box = { left: number; top: number; right: number; bottom: number };
 
+/**
+ * The language name and these syntax colors can fall below 4.5:1 on search highlights.
+ * Chat code blocks set syntax colors inline.
+ */
+const LOW_CONTRAST = [
+  '[data-streamdown="code-block-header"]',
+  ...["comment", "keyword", "operator", "link"].map((color) => `[style*="--syntax-${color})"]`),
+].join();
+
 /** Cache clipping ancestors for one draw. */
 type Cuts = Map<Element, Element | null>;
 
@@ -67,10 +76,15 @@ export function boxesOf(
   row: Element,
   { pieces }: ShownRow,
   span: Span,
-  { reveal = false, cuts = new Map() }: { reveal?: boolean; cuts?: Cuts } = {},
+  {
+    reveal = false,
+    cuts = new Map(),
+    texts,
+  }: { reveal?: boolean; cuts?: Cuts; texts?: Range[] } = {},
 ): Box[] {
   const lines: Box[] = [];
   for (const [node, range] of rangesOf(pieces, span)) {
+    if (texts && node.parentElement?.closest(LOW_CONTRAST)) texts.push(range);
     const cut = cutBy(node, row, cuts);
     if (cut && reveal) {
       const [word, view] = [range.getBoundingClientRect(), cut.getBoundingClientRect()];
@@ -122,6 +136,7 @@ export function markRow(
   found: ShownRow,
   current: Span | null,
   { top, bottom }: { top: number; bottom: number },
+  texts?: Range[],
 ): Mark[] {
   const { ordered } = found;
   const rectOf = (index: number) => {
@@ -146,7 +161,7 @@ export function markRow(
     let to = from + 1;
     while (to < kinds.length && kinds[to] === kind && !(ends.has(to) && kind === 1)) to += 1;
     for (const box of kind
-      ? boxesOf(row, found, { from: from + start, to: to + start }, { cuts })
+      ? boxesOf(row, found, { from: from + start, to: to + start }, { cuts, texts })
       : []) {
       marks.push({
         kind: kind === 2 ? "current" : "other",
@@ -163,8 +178,32 @@ export function markRow(
 
 const drawn = new WeakMap<Element, string>();
 
+/** Chats share one highlight registry, so each chat must remove only its own ranges. */
+const recolored = new WeakMap<Element, readonly Range[]>();
+
+/** Search marks sit above the reply. A custom highlight can recolor just the matched text. */
+function recolor(layer: Element, texts: readonly Range[]) {
+  if (typeof Highlight === "undefined") return;
+  const name = "nido-find-text";
+  const words = CSS.highlights.get(name) ?? new Highlight();
+  for (const range of recolored.get(layer) ?? []) words.delete(range);
+  for (const range of texts) words.add(range);
+  recolored.set(layer, texts);
+  CSS.highlights.set(name, words);
+}
+
+export function clearMarks(layer: Element) {
+  recolor(layer, []);
+  layer.replaceChildren();
+}
+
 /** Skip the redraw if all marks are unchanged as the reply grows. */
-export function drawMarks(layer: Element, marks: readonly Mark[]): void {
+export function drawMarks(
+  layer: Element,
+  marks: readonly Mark[],
+  texts: readonly Range[] = [],
+): void {
+  recolor(layer, texts);
   const now = JSON.stringify(marks);
   if (drawn.get(layer) === now && layer.childElementCount === marks.length) return;
   drawn.set(layer, now);
