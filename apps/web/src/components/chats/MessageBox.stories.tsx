@@ -742,23 +742,34 @@ export const DictationModelFactsLargeFont: Story = {
   },
   play: async ({ canvasElement }) => {
     const menu = within(document.body);
+    // The menu starts in the window’s corner, where the card would fit beside it.
+    // Focus opens the card there, before the menu moves into place.
+    const appears = new MutationObserver(() => {
+      const row = menu.queryByRole("menuitemradio", { name: "Parakeet", hidden: true });
+      if (!row) return;
+      appears.disconnect();
+      row.focus();
+    });
+    appears.observe(document.body, { childList: true, subtree: true });
     // A card of the usual width would fit to the left of the menu here.
     fireEvent.contextMenu(within(canvasElement).getByRole("button", { name: "Dictate" }), {
       clientX: 450,
       clientY: 700,
     });
-    const parakeet = await menu.findByRole("menuitemradio", { name: "Parakeet" });
-    // The menu starts in the window’s corner, where the card would fit beside it.
-    await waitFor(() =>
-      expect(menu.getByRole("menu").getBoundingClientRect().left).toBeGreaterThan(400),
-    );
-    await userEvent.hover(parakeet);
     const card = await menu.findByRole("tooltip");
+    // The card can pass through the right place on its way. Measure once both have stopped moving.
+    const list = menu.getByRole("menu");
+    await waitFor(() => {
+      expect(list.getBoundingClientRect().left).toBeGreaterThan(400);
+      for (const box of [list, card]) {
+        expect(box.getBoundingClientRect().width).toBeCloseTo(box.offsetWidth, 0);
+      }
+    });
     await waitFor(() => {
       const { left, right, bottom } = card.getBoundingClientRect();
       expect(left).toBeGreaterThanOrEqual(0);
       expect(right).toBeLessThanOrEqual(window.innerWidth);
-      expect(bottom).toBeLessThanOrEqual(menu.getByRole("menu").getBoundingClientRect().top);
+      expect(bottom).toBeLessThanOrEqual(list.getBoundingClientRect().top);
     });
   },
 };

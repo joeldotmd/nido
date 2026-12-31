@@ -153,6 +153,21 @@ export function SpeechModelCard({
       if (closeOpenCard === close) closeOpenCard = null;
     };
   }, [open]);
+  // Focus can open the card before the menu has moved into place and zoomed to its full size.
+  // Check again then, because the card may no longer fit beside it.
+  useEffect(() => {
+    if (!open || above) return;
+    let closed = false;
+    const frame = requestAnimationFrame(async () => {
+      const zooms = list.current?.getAnimations() ?? [];
+      await Promise.allSettled(zooms.map((zoom) => zoom.finished));
+      if (!closed && !fitsBeside(list.current)) setAbove(true);
+    });
+    return () => {
+      closed = true;
+      cancelAnimationFrame(frame);
+    };
+  }, [open, above, list]);
   // Capture Escape so it closes only the card and leaves the menu or Settings open.
   useEffect(() => {
     if (!open) return;
