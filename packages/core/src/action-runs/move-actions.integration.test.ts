@@ -6,9 +6,12 @@ import type {
   ContentTransferExecutionResult,
   ContentTransferPlan,
 } from "../content/transfer-types.js";
+import { nodeFileSystem } from "../filesystem/filesystem.js";
+import { executeContentTransfer } from "../content/transfer-execution.js";
 import type { ActionTurn } from "./context.js";
 import { ActionInputError, runAction } from "./define-action.js";
 import { copyAction, copyPreviewAction, moveAction, movePreviewAction } from "./move-actions.js";
+import { recoverAction, recoverListAction } from "./recover-actions.js";
 
 let nest = "";
 let turns: ActionTurn[] = [];
@@ -133,5 +136,46 @@ describe("previews and runs", () => {
       conflicts: expect.arrayContaining([expect.objectContaining({ reason: "source-changed" })]),
     });
     expect(await readFile(join(nest, "notes.md"), "utf8")).toBe("# Changed\n");
+  });
+});
+
+describe("recovery", () => {
+  test("asks the queue to wait for all uploads before finishing a stopped move", async () => {
+    const preview = await runAction(
+      movePreviewAction,
+      { from: "notes.md", to: "archive/notes.md" },
+      previewContext(),
+    );
+    const fs = {
+      ...nodeFileSystem,
+      removeFile: async (path: string) => {
+        if (path === join(nest, "notes.md")) throw new Error("stopped");
+        return nodeFileSystem.removeFile(path);
+      },
+    };
+    const stopped = await runAction(
+      moveAction,
+      { previewId: preview.id },
+      {
+        ...runContext(),
+        execute: (plan, approval) => executeContentTransfer(plan, approval, { fs }),
+      },
+    );
+    expect(moveAction.output.parse(stopped)).toEqual(stopped);
+    expect(stopped).toMatchObject({ status: "interrupted", recovery: "required" });
+
+    const context = { folder: nest, nestRoot: nest };
+    const list = await runAction(recoverListAction, {}, context);
+    expect(recoverListAction.output.parse(list)).toEqual(list);
+    expect(list.transfers.transfers).toEqual([
+      expect.objectContaining({ id: preview.id, recovery: "finish" }),
+    ]);
+
+    turns = [];
+    const result = await runAction(recoverAction, { id: preview.id }, runContext());
+    expect(recoverAction.output.parse(result)).toEqual(result);
+    expect(result).toMatchObject({ status: "complete", recovered: true });
+    expect(paths()).toEqual([undefined]);
+    expect(await readdir(join(nest, "archive"))).toEqual(["notes.md"]);
   });
 });
