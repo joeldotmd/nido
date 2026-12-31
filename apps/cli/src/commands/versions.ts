@@ -8,7 +8,9 @@ import {
   allSavedText,
   alreadyOffText,
   alreadyOnText,
+  excludedByText,
   excludedPagesText,
+  firstVersionNeedsYesText,
   firstVersionProgressText,
   firstVersionQuestion,
   firstVersionRoom,
@@ -30,7 +32,9 @@ import {
   type NestHistoryFacts,
   NestSettingsError,
   noRoomForFirstVersionText,
+  noExcludedPagesText,
   noRoomToPackText,
+  OTHER_ACCOUNT_SAVES_TEXT,
   otherWriterText,
   ownGitText,
   ownRepositoriesText,
@@ -189,7 +193,7 @@ async function hasRoom(
     freeBytes === null
       ? proposedText.questionWithoutFreeSpace(bytes)
       : firstVersionQuestion(bytes, freeBytes);
-  const refusal = proposedText.noTerminal(bytes, commandFor("nido versions on --yes", options));
+  const refusal = firstVersionNeedsYesText(bytes, commandFor("nido versions on --yes", options));
   return (await confirmInTerminal(question, refusal, deps)) === "yes";
 }
 
@@ -218,9 +222,9 @@ async function showStatus(
   }
   if (options.excluded) {
     const excluded = await listExcludedPages(nestRoot, facts.settings);
-    if (excluded.size === 0) deps.print(proposedText.noExcludedPages(facts.nestName));
+    if (excluded.size === 0) deps.print(noExcludedPagesText(facts.nestName));
     for (const [file, pages] of excluded) {
-      deps.print(proposedText.excludedBy(file));
+      deps.print(excludedByText(file));
       for (const page of pages) deps.print(`  ${page}`);
     }
     return true;
@@ -280,7 +284,7 @@ export function statusLines(
   if (repositories > 0) lines.push(ownRepositoriesText(repositories, facts.repositories !== null));
   for (const path of facts.repositories ?? []) lines.push(`  ${path}`);
   if (writer.status === "this-computer" && writer.pid !== monitor.health?.pid) {
-    lines.push(secondary(proposedText.otherAccountSaves));
+    lines.push(secondary(OTHER_ACCOUNT_SAVES_TEXT));
   }
   return lines;
 }
