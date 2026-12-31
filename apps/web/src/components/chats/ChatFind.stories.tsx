@@ -56,6 +56,7 @@ const host: ChatsHost = {
   postBytes: unused,
   follow: () => ({ close: () => {} }),
   fileUrl: (path) => path,
+  pdfPicture: async () => null,
   openFile: () => {},
 };
 

@@ -109,6 +109,7 @@ test("sends only the model and effort to the selected chat", async () => {
     },
     follow: () => ({ close() {} }),
     fileUrl: (path) => path,
+    pdfPicture: async () => null,
     openFile: () => {},
   };
   // A recent choice includes an agent, but the chat already has one.

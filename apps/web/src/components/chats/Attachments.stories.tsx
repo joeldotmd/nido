@@ -3,6 +3,10 @@ import type { TimelineItem } from "@nido/chats/contract";
 import type { Meta, StoryObj } from "@storybook/react-vite";
 import { useState, type ComponentProps } from "react";
 import { expect, fireEvent, fn, screen, userEvent, waitFor, within } from "storybook/test";
+import samplePdf from "@/demo/raw/sample.pdf?url";
+import threePagesPdf from "@/demo/raw/three-pages.pdf?url";
+import lockedPdf from "../../../.storybook/locked.pdf?url";
+import { pdfFirstPage } from "./pdf-first-page";
 
 const picture = `data:image/svg+xml,${encodeURIComponent(
   '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 96 64"><path fill="#9ec3e6" d="M0 0h96v64H0z"/><circle cx="72" cy="16" r="8" fill="#f7e08a"/><path fill="#5d8f63" d="m0 48 28-22 22 18 20-14 26 20v14H0z"/><path fill="#3e6647" d="m0 56 32-12 24 10 40-8v18H0z"/></svg>',
@@ -62,7 +66,7 @@ const meta = {
     docs: {
       description: {
         component:
-          "Attachments appear in a row of squares above the text, from left to right. Each square shows a picture preview or a file icon and type. Hover over a square, focus it, or press and hold it to see the file name, type, and size. Click the X to remove the file.",
+          "Attachments appear in a row of squares above the text, from left to right. Pictures show a preview. PDFs show the top of the first page with “PDF” in the corner. Files without a preview show a file icon and the file type. Hover over a square, focus it, or press and hold it to see the file name, type, and size. Click the X to remove the file.",
       },
     },
   },
@@ -194,6 +198,7 @@ const inNest = ({ name, kind, size }: BoxFile) => ({ name, kind, size, path: `fi
 const openFile = fn();
 const fileActions = {
   fileUrl: (path: string) => (path === "files/sketch.png" ? picture : "data:,"),
+  pdfPicture: async (): Promise<string | null> => null,
   openFile,
 };
 
@@ -245,4 +250,114 @@ export const InTheChatWithoutText: Story = {
     await expect(canvasElement.querySelector("[data-message-text]")).toBeNull();
     await expect(await within(canvasElement).findByText("PNG")).toBeVisible();
   },
+};
+
+const pdfs: Record<string, string> = {
+  "files/sample.pdf": samplePdf,
+  "files/three-pages.pdf": threePagesPdf,
+  "files/locked.pdf": lockedPdf,
+  "files/broken.pdf": "data:application/pdf,broken",
+};
+const sentPdfs = sent({
+  text: "Compare these",
+  files: Object.keys(pdfs).map((path) => ({
+    name: path.slice("files/".length),
+    kind: "pdf",
+    size: 48_200,
+    path,
+  })),
+});
+
+/**
+ * The one-page and three-page PDFs show the top of their first page.
+ * The password-protected and damaged PDFs show the file icon.
+ */
+export const PdfPages: Story = {
+  render: () => (
+    <ChatView
+      items={sentPdfs}
+      agentName={() => "Claude Agent"}
+      fileActions={{
+        ...fileActions,
+        pdfPicture: (path, signal) =>
+          pdfFirstPage(new URL(pdfs[path]!, location.href).href, signal),
+      }}
+    />
+  ),
+  play: async ({ canvasElement }) => {
+    const squares = within(canvasElement).getAllByRole("button", { name: /\.pdf, PDF/ });
+    await waitFor(() => expect(canvasElement.querySelector('[data-slot="skeleton"]')).toBeNull(), {
+      timeout: 15_000,
+    });
+    await expect(squares.map((square) => square.querySelector("img") !== null)).toEqual([
+      true,
+      true,
+      false,
+      false,
+    ]);
+    await expect(squares.map((square) => square.textContent)).toEqual(["PDF", "PDF", "PDF", "PDF"]);
+  },
+};
+
+const asked = fn();
+const givenUp = fn();
+
+/** The chat scrolls independently of the window. The message starts far below the visible area. */
+function ScrolledChat() {
+  const [open, setOpen] = useState(true);
+  return (
+    <>
+      <button type="button" onClick={() => setOpen(false)}>
+        Close
+      </button>
+      <div data-testid="chat" className="h-40 overflow-y-auto">
+        <div className="h-[1200px]" />
+        {open ? (
+          <ChatView
+            items={sentPdfs}
+            agentName={() => "Claude Agent"}
+            fileActions={{
+              ...fileActions,
+              pdfPicture: (path, signal) => {
+                asked(path);
+                signal.addEventListener("abort", () => givenUp(path));
+                return new Promise(() => {});
+              },
+            }}
+          />
+        ) : null}
+      </div>
+    </>
+  );
+}
+
+/**
+ * The chat requests the first page before the PDF square scrolls into view.
+ * Closing the message cancels the request.
+ */
+export const PdfNearTheScreen: Story = {
+  render: () => <ScrolledChat />,
+  play: async ({ canvasElement }) => {
+    asked.mockClear();
+    givenUp.mockClear();
+    const canvas = within(canvasElement);
+    const chat = canvas.getByTestId("chat");
+    const square = canvas.getAllByRole("button", { name: /\.pdf, PDF/ })[0]!;
+    await new Promise((resolve) => setTimeout(resolve, 200));
+    await expect(asked).not.toHaveBeenCalled();
+    chat.scrollTop = 800;
+    await waitFor(() => expect(asked).toHaveBeenCalledWith("files/sample.pdf"));
+    // The square is still below the chat's visible area.
+    await expect(square.getBoundingClientRect().top).toBeGreaterThan(
+      chat.getBoundingClientRect().bottom,
+    );
+    await expect(givenUp).not.toHaveBeenCalled();
+    await userEvent.click(canvas.getByRole("button", { name: "Close" }));
+    await waitFor(() => expect(givenUp).toHaveBeenCalledWith("files/sample.pdf"));
+  },
+};
+
+/** A gray placeholder fills the square until the PDF preview is ready. */
+export const PdfBeingDrawn: Story = {
+  args: { files: [sketch, { ...report, drawing: true }] },
 };

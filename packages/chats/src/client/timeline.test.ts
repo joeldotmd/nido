@@ -141,6 +141,7 @@ describe("following a chat", () => {
       patch: () => Promise.reject(new Error("Not used here")),
       delete: () => Promise.reject(new Error("Not used here")),
       fileUrl: (path) => path,
+      pdfPicture: async () => null,
       openFile: () => {},
       follow(at, events) {
         path = at;
@@ -238,6 +239,7 @@ describe("older items", () => {
     delete: () => Promise.reject(new Error("Nothing to delete.")),
     follow: () => ({ close() {} }),
     fileUrl: (path) => path,
+    pdfPicture: async () => null,
     openFile: () => {},
   });
   const { signal } = new AbortController();

@@ -1,4 +1,4 @@
-import { Button, cn, Tooltip, TooltipContent, TooltipTrigger, UiIcon } from "@nido/ui";
+import { Button, cn, Skeleton, Tooltip, TooltipContent, TooltipTrigger, UiIcon } from "@nido/ui";
 import { type ComponentProps, type ReactNode, useEffect, useRef, useState } from "react";
 import { sizeWords } from "../client";
 import type { ChatsHost } from "../client";
@@ -11,9 +11,11 @@ export type SquareFile = Pick<Attachment, "name" | "kind"> & {
   path?: string | null;
   /** URL for a preview available only in this window. */
   picture?: string;
+  /** True while a PDF's first page is being drawn. */
+  drawing?: boolean;
 };
 
-export type FileActions = Pick<ChatsHost, "fileUrl" | "openFile">;
+export type FileActions = Pick<ChatsHost, "fileUrl" | "pdfPicture" | "openFile">;
 
 /** A file in the message box. */
 export type BoxFile = SquareFile & {
@@ -82,28 +84,32 @@ function SquareFace({
   const [broken, setBroken] = useState<string | null>(null);
   // Fade only the picture or icon during uploads so the type and progress bar stay legible.
   const faded = typeof file.progress === "number" && "opacity-50";
-  const image = file.kind !== "file" && file.kind !== "pdf";
-  if (image && src !== undefined && src !== broken && !file.failure) {
-    return (
-      <img
-        src={src}
-        alt=""
-        loading="lazy"
-        draggable={false}
-        onError={() => setBroken(src)}
-        className={cn("pointer-events-none size-full object-cover", faded)}
-      />
-    );
-  }
+  const pictured = file.kind !== "file" && src !== undefined && src !== broken && !file.failure;
+  const picture = pictured && (
+    <img
+      src={src}
+      alt=""
+      loading="lazy"
+      draggable={false}
+      onError={() => setBroken(src)}
+      className={cn("pointer-events-none size-full object-cover", faded)}
+    />
+  );
+  if (picture && file.kind !== "pdf") return picture;
   return (
     <>
-      <span className={cn("flex size-full items-center justify-center pb-3", faded)}>
-        {file.failure ? (
-          <UiIcon icon="ui.status.error" size={22} className="text-status-error-foreground" />
+      {picture ||
+        (file.drawing && !file.failure ? (
+          <Skeleton className="size-full rounded-none" />
         ) : (
-          <UiIcon icon="nido.page" size={22} className="text-muted-foreground" />
-        )}
-      </span>
+          <span className={cn("flex size-full items-center justify-center pb-3", faded)}>
+            {file.failure ? (
+              <UiIcon icon="ui.status.error" size={22} className="text-status-error-foreground" />
+            ) : (
+              <UiIcon icon="nido.page" size={22} className="text-muted-foreground" />
+            )}
+          </span>
+        ))}
       <span className="bg-background/90 text-foreground rounded-corner-label absolute bottom-1 left-1 max-w-[calc(100%-0.5rem)] truncate px-1 text-[10px] leading-4 font-semibold">
         {typeLabel(file)}
       </span>
@@ -141,6 +147,54 @@ function StillSquare({ file, className, ...props }: { file: SquareFile } & Compo
   );
 }
 
+/** The nearest ancestor with vertical scrolling, or null for the window. */
+function scrollArea(element: Element): Element | null {
+  for (let area = element.parentElement; area; area = area.parentElement) {
+    if (/auto|scroll/.test(getComputedStyle(area).overflowY)) return area;
+  }
+  return null;
+}
+
+/** Requests a sent PDF's first page when its square nears the screen. */
+function PdfFace({
+  file,
+  path,
+  pdfPicture,
+}: {
+  file: SquareFile;
+  path: string;
+  pdfPicture: FileActions["pdfPicture"];
+}) {
+  const place = useRef<HTMLSpanElement>(null);
+  const [done, setDone] = useState<{ path: string; picture: string | null } | null>(null);
+  useEffect(() => {
+    if (!place.current) return;
+    const stop = new AbortController();
+    const observer = new IntersectionObserver(
+      (entries) => {
+        if (!entries.some((entry) => entry.isIntersecting)) return;
+        observer.disconnect();
+        void pdfPicture(path, stop.signal).then((picture) => {
+          if (!stop.signal.aborted) setDone({ path, picture });
+        });
+      },
+      // Measure the 400px margin from the chat's visible edges when it scrolls inside the window.
+      { root: scrollArea(place.current), rootMargin: "400px" },
+    );
+    observer.observe(place.current);
+    return () => {
+      observer.disconnect();
+      stop.abort();
+    };
+  }, [path, pdfPicture]);
+  const picture = done?.path === path ? done.picture : undefined;
+  return (
+    <span ref={place} className="block size-full">
+      <SquareFace file={{ ...file, drawing: picture === undefined }} src={picture ?? undefined} />
+    </span>
+  );
+}
+
 /** Click a file in a message to open it if it's saved in the Nest. */
 export function MessageFiles({
   files,
@@ -175,7 +229,11 @@ export function MessageFiles({
                 if (event.button === 1) event.preventDefault();
               }}
             >
-              <SquareFace file={file} src={actions.fileUrl(path)} />
+              {file.kind === "pdf" ? (
+                <PdfFace file={file} path={path} pdfPicture={actions.pdfPicture} />
+              ) : (
+                <SquareFace file={file} src={actions.fileUrl(path)} />
+              )}
             </button>
           </WithName>
         );

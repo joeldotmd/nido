@@ -7,6 +7,7 @@ import { rawUrl } from "@/api/raw-url";
 import { pathLink } from "@/routes/item-address";
 import { useOpenInWorkspace } from "../nido/open-item";
 import { useWorkspace } from "../nido/workspace-context";
+import { pdfFirstPage } from "./pdf-first-page";
 
 /**
  * The Web app's host for the Chats screens in the Nest `nestId`. Requests throw `ApiError`, which
@@ -42,6 +43,7 @@ export function useChatsHost(nestId: string): ChatsHost {
           ),
         }),
       fileUrl: (path) => rawUrl(nestId, path),
+      pdfPicture: (path, signal) => pdfFirstPage(rawUrl(nestId, path), signal),
       openFile: (path, click) => openFile.current(path, click),
     }),
     [nestId],
