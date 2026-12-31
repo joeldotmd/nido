@@ -3,7 +3,7 @@ import { runAction, searchTextAction, type TextSearchAnswer } from "@nido/core";
 import { z } from "zod";
 import { hiddenRules } from "./hidden.js";
 import { PAGES_TIME_MS, PageSchema, pagesAt } from "./page-details.js";
-import { errorMessage, PlaceError } from "./place.js";
+import { toolError, PlaceError } from "./place.js";
 import { folderToSearch, whereToLook } from "./roots.js";
 import { defineTool, timeLeft } from "./tool.js";
 
@@ -149,7 +149,7 @@ export const grepTool = defineTool({
       if (notLookedUp > 0) answer.pagesNotLookedUp = notLookedUp;
       return { answer };
     } catch (error) {
-      throw new Error(errorMessage("search the files", error));
+      throw toolError("search the files", error);
     }
   },
 });

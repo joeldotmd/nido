@@ -262,13 +262,18 @@ export function SelectionToolbar({ editor, hidden }: { editor: Editor; hidden: b
       ref={toolbarRef}
       role="toolbar"
       aria-label="Text styles"
-      className="bg-popover text-popover-foreground shadow-nido-floating rounded-menu fixed z-50 inline-flex items-center gap-0.5 border border-(--floating-edge) p-1"
+      className="nido-floating-surface rounded-menu fixed z-50 inline-flex items-center gap-0.5 border-(--floating-edge) p-1"
       style={{ left: 0, top: 0, visibility: "hidden" }}
       // The selection and the focus stay in the Page.
       onMouseDown={(event) => event.preventDefault()}
     >
       {STYLES.map(button)}
-      <span role="separator" aria-orientation="vertical" className="bg-divider mx-[3px] h-4 w-px" />
+      {/* The see-through divider stays visible on glass over any color. */}
+      <span
+        role="separator"
+        aria-orientation="vertical"
+        className="mx-[3px] h-4 w-px bg-(--soft-border-active)"
+      />
       {button(LINK)}
     </div>,
     container,

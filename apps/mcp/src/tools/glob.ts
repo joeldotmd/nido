@@ -3,7 +3,7 @@ import { findFilesAction, runAction } from "@nido/core";
 import { z } from "zod";
 import { hiddenRules } from "./hidden.js";
 import { PAGES_TIME_MS, PageSchema, pagesAt } from "./page-details.js";
-import { errorMessage } from "./place.js";
+import { toolError } from "./place.js";
 import { folderToSearch, whereToLook } from "./roots.js";
 import { defineTool, timeLeft } from "./tool.js";
 
@@ -85,7 +85,7 @@ export const globTool = defineTool({
       if (notLookedUp > 0) answer.pagesNotLookedUp = notLookedUp;
       return { answer };
     } catch (error) {
-      throw new Error(errorMessage("find files", error));
+      throw toolError("find files", error);
     }
   },
 });

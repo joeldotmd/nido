@@ -104,7 +104,7 @@ test("the monitor indexes Nests and repositories at startup and picks up new rep
     const search = join(home, ".nido", "search");
     const indexes = async () => {
       const names = existsSync(search) ? await readdir(search, { recursive: true }) : [];
-      return names.filter((name) => name.endsWith(".v1.sqlite"));
+      return names.filter((name) => name.endsWith(".v2.sqlite"));
     };
     const repositories = async () => (await indexes()).filter((name) => name.includes("repo-"));
     await waitFor(async () => (await indexes()).some((name) => name.includes(id)));

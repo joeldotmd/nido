@@ -7,7 +7,7 @@ import {
   TextFieldsSchema,
 } from "./file-read.js";
 import { PageWithChildrenSchema, pageWithChildrenAt } from "./page-details.js";
-import { errorReason, placeAt } from "./place.js";
+import { toolError, placeAt } from "./place.js";
 import { defineTool } from "./tool.js";
 
 const OutputSchema = z.object({
@@ -20,7 +20,7 @@ const OutputSchema = z.object({
 export const readFileTool = defineTool({
   name: "read_file",
   description:
-    "Read one file by absolute path. For a long file, pass startLine and endLine to read it in parts. Images come back as pictures. In a Nest, a page also has its kind, title, ID and the pages inside it.",
+    "Read a file by its absolute path. Use `startLine` and `endLine` to select lines, starting at 1. Omit both to view an image. For a Nest page, you can give the folder or its `page.md` path. The result includes the page kind, title, ID if available, and child pages.",
   input: LinesInputSchema,
   output: OutputSchema,
   run: async ({ path, startLine, endLine }) => {
@@ -36,7 +36,7 @@ export const readFileTool = defineTool({
       if (page) answer.page = page;
       return { answer };
     } catch (error) {
-      throw new Error(`Unable to read \`${path}\`: ${errorReason(error)}.`);
+      throw toolError(`read \`${path}\``, error);
     }
   },
 });

@@ -100,9 +100,24 @@ export const Hovered: Story = {
     await waitFor(() => expect(handle()).toBeVisible());
     await expect(columnHandle()).toBeVisible();
     await expect(screen.queryByRole("menu")).toBeNull();
+    await expect(getComputedStyle(handle()).backdropFilter).toBe("blur(12px)");
   },
 };
 export const HoveredDark: Story = { ...Hovered, ...dark };
+
+/** With Surface style set to Solid, nothing shows through the handles. */
+export const Solid: Story = {
+  globals: { surface: "solid" },
+  play: async ({ canvasElement }) => {
+    await userEvent.hover(cell(canvasElement, "Stove"));
+    // An opaque color has no alpha part.
+    await waitFor(() => {
+      for (const shown of [handle(), columnHandle()]) {
+        expect(getComputedStyle(shown).backgroundColor).not.toMatch(/rgba|\//);
+      }
+    });
+  },
+};
 
 /** A click on the handle: the row's actions, the row tinted. */
 export const RowMenu: Story = {

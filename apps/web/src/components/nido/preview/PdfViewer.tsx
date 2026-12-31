@@ -18,6 +18,8 @@ import {
   Button,
   bundledThemes,
   isRecord,
+  onScreenKeyboardHeight,
+  onScreenKeyboardOpen,
   UiIcon,
   DropdownMenuCheckboxItem,
   DropdownMenuItem,
@@ -484,8 +486,11 @@ function PdfReader({
   // Follows the fit mode as the area changes size, and keeps the frame's width for compact controls.
   const onResize = useEffectEvent(() => {
     if (root) setWidth(root.clientWidth);
-    // Refitting to the shorter area would change the zoom when the search field opens the keyboard.
-    if (session && fit && container?.style.marginBottom === "") fitTo(session, fit);
+    // Keep the current zoom when the keyboard reduces the space available for the PDF.
+    const shorter =
+      container?.style.marginBottom !== "" ||
+      (onScreenKeyboardOpen() && onScreenKeyboardHeight() === 0);
+    if (session && fit && !shorter) fitTo(session, fit);
   });
   useLayoutEffect(() => {
     if (!root || !container) return;

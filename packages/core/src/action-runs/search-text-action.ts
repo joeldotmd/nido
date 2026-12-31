@@ -15,6 +15,7 @@ import type { ActionContext } from "./context.js";
 import { actionFacts, defineAction } from "./define-action.js";
 import { ItemTypesSchema } from "./entry-schemas.js";
 import { nestLists } from "./nest-lists.js";
+import { wordIndexFor } from "./word-index-for.js";
 
 /** Clients use `problem` to explain why the query is invalid. */
 export class TextQueryError extends Error {
@@ -134,6 +135,7 @@ export const searchTextAction = defineAction(
       maxTimeMs,
       maxLineLength,
       signal,
+      index: regex ? undefined : await wordIndexFor(context),
     };
     let search;
     if (within) {

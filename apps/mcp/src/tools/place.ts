@@ -6,6 +6,7 @@ import {
   fileErrorCode,
   findNidoNestRoot,
   FolderWithoutPageError,
+  isPermissionError,
   LinePastEndError,
   PathPatternError,
   plainFileErrorReason,
@@ -16,12 +17,13 @@ import {
 /** Core resolves `path` relative to `folder`, the Nest root or the nearest directory. */
 export type Place = { folder: string; path: string; inNest: boolean; isFolder: boolean };
 
-/** Give only the reason. The caller adds the action and path. */
+/** Give the reason and next step. The caller adds the operation and path. */
 export class PlaceError extends Error {}
 
 /** Resolves symlinks before looking for the Nest. */
 export async function placeAt(path: string): Promise<Place> {
-  if (!isAbsolute(path)) throw new PlaceError("use an absolute path");
+  if (!isAbsolute(path))
+    throw new PlaceError("the path is relative. Use an absolute path from `list_roots`");
   const real = await realpath(path);
   const isFolder = (await stat(real)).isDirectory();
   const parent = isFolder ? real : dirname(real);
@@ -35,26 +37,33 @@ export function absolutePath({ folder }: Place, path: string): string {
   return join(folder, path);
 }
 
-export function errorReason(error: unknown): string {
-  if (error instanceof PlaceError) return error.message;
-  if (error instanceof FolderWithoutPageError) return "it's a folder. Use `list_directory`";
-  if (error instanceof ContentReadError) return error.reason;
-  if (error instanceof LinePastEndError)
-    return `\`startLine\` exceeds the line count (${error.totalLines})`;
-  if (error instanceof TextQueryError) {
-    return textQueryReason(error.problem) ?? "the regular expression isn't valid";
-  }
-  if (error instanceof ContentInspectError) {
-    if (error.code === "not-found") return "not found";
-    if (error.code === "not-traversable") return "choose a folder outside `.git` and `.nido`";
-  }
-  const code = fileErrorCode(error);
-  if (code === "ENOENT" || code === "ENOTDIR") return "not found";
-  return plainFileErrorReason(error);
+export function toolError(operation: string, error: unknown): Error {
+  // Core's pattern errors already include the action and the reason.
+  if (error instanceof PathPatternError) return new Error(error.message);
+  return new Error(`Unable to ${operation}: ${errorReason(error)}.`);
 }
 
-/** Core's pattern errors already include the action and the reason. */
-export function errorMessage(task: string, error: unknown): string {
-  if (error instanceof PathPatternError) return error.message;
-  return `Unable to ${task}: ${errorReason(error)}.`;
+function errorReason(error: unknown): string {
+  if (error instanceof PlaceError) return error.message;
+  if (error instanceof FolderWithoutPageError)
+    return "the folder has no page. Use `list_directory` to see what's inside";
+  if (error instanceof LinePastEndError) {
+    if (error.totalLines === 0) return "the file is empty. Tell the user it has no lines";
+    if (error.totalLines === 1) return "the file has only one line. Set `startLine` to 1";
+    return `\`startLine\` is past the end of the file. Choose a line from 1 to ${error.totalLines}`;
+  }
+  if (error instanceof TextQueryError)
+    return textQueryReason(error.problem) ?? "the regular expression isn't valid";
+  if (error instanceof ContentInspectError && error.code === "not-traversable")
+    return "choose a folder outside `.git` and `.nido`";
+  const code = fileErrorCode(error);
+  if (
+    code === "ENOENT" ||
+    code === "ENOTDIR" ||
+    (error instanceof ContentInspectError && error.code === "not-found")
+  )
+    return "the path wasn't found. Use `list_directory` to list the parent folder";
+  const reason = error instanceof ContentReadError ? error.reason : plainFileErrorReason(error);
+  if (isPermissionError(error)) return `${reason}. Tell the user which path you couldn't read`;
+  return `${reason}. Tell the user what failed and why`;
 }

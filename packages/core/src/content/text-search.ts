@@ -14,6 +14,11 @@ import {
 import { namedDotfiles, pathFilter, type PathFilter, type PatternProblem } from "./path-pattern.js";
 import { stopAfter } from "./search-stop.js";
 import { plainTextMatcher } from "./text-match.js";
+import {
+  filesWithoutText,
+  type FileWithoutText,
+  type WordIndexPlace,
+} from "./word-index/known-texts.js";
 import { readSearchedFile, type OpenSearchedFile, type SearchedFile } from "./text-search-read.js";
 
 export type TextQuery = {
@@ -42,6 +47,8 @@ export type TextSearchOptions = MatchingLinesOptions & {
   maxTimeMs?: number;
   signal?: AbortSignal;
   openFile?: OpenSearchedFile;
+  /** Plain text search skips unchanged files that this index rules out. */
+  index?: WordIndexPlace;
   /** Path to Bun for regular expression searches. Defaults to the current executable. */
   bunPath?: string;
 };
@@ -108,6 +115,13 @@ export type TextSearch =
   /** Use the engine's original message in `detail` for logging. */
   | { status: "invalid-text"; problem: TextQueryProblem; detail?: string }
   | { status: "invalid-pattern"; pattern: string; problem: PatternProblem };
+
+const NO_MATCH: Promise<MatchedText> = Promise.resolve({
+  lines: [],
+  matches: 0,
+  limit: null,
+  gaveUp: false,
+});
 
 /** Limit how much we read ahead because each file can contain up to 2 MB. */
 const FILES_AT_ONCE = 16;
@@ -245,10 +259,19 @@ async function* search(
     }
 
     const seen = new Set<string>();
-    const read = async (path: string): Promise<SearchedFile> =>
-      stop.signal.aborted
-        ? { kind: "left-out" }
-        : readSearchedFile(rootPath, path, { open: openFile, wanted: wantedPath });
+    const { index } = options;
+    const withoutText =
+      index && !query.regex
+        ? await stop.orStop(filesWithoutText(index, rootPath, query.text, stop.signal))
+        : null;
+    const read = async (path: string): Promise<SearchedFile | FileWithoutText> => {
+      if (stop.signal.aborted) return { kind: "left-out" };
+      const known = await withoutText?.(path);
+      if (known?.kind === "no-match" && wantedPath?.(known.path) === false) {
+        return { kind: "left-out" };
+      }
+      return known ?? readSearchedFile(rootPath, path, { open: openFile, wanted: wantedPath });
+    };
 
     const matching = matcherFor(query, options);
     matcher = matching;
@@ -276,6 +299,8 @@ async function* search(
           if (file.kind === "too-large") summary.tooLarge.push({ path, size: file.size });
           else if (file.kind === "unreadable")
             summary.unreadable.push({ path, reason: file.reason });
+          // Preserve the file order so an early stop doesn't inflate the file count.
+          else if (file.kind === "no-match") texts.push({ path, match: NO_MATCH });
           else {
             const match = matcher.match(file.text);
             // Handle rejections even if the search stops before we await this match.

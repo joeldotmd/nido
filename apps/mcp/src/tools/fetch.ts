@@ -11,7 +11,7 @@ import {
 import { z } from "zod";
 import { MAX_FILE_BYTES } from "./file-read.js";
 import { pageAt, PageWithChildrenSchema, pageWithChildrenAt } from "./page-details.js";
-import { absolutePath, errorMessage, PlaceError, placeAt, type Place } from "./place.js";
+import { absolutePath, toolError, PlaceError, placeAt, type Place } from "./place.js";
 import { rootsIn } from "./roots.js";
 import { defineTool, type ToolContext } from "./tool.js";
 
@@ -101,7 +101,7 @@ export const fetchTool = defineTool({
       if (page) answer.page = page;
       return { answer };
     } catch (error) {
-      throw new Error(errorMessage(`fetch \`${id}\``, error));
+      throw toolError(`fetch \`${id}\``, error);
     }
   },
 });

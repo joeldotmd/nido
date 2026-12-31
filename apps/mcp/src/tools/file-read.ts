@@ -46,7 +46,9 @@ export async function readFileAt(
 ): Promise<FileRead> {
   // Check each range separately so a reversed range fails only that file.
   if (endLine !== undefined && endLine < (startLine ?? 1)) {
-    throw new PlaceError("`endLine` must be greater than or equal to `startLine`");
+    throw new PlaceError(
+      "`endLine` comes before `startLine`. Set `endLine` to `startLine` or a later line",
+    );
   }
   const { folder } = place;
   if (!place.isFolder && startLine === undefined && endLine === undefined) {
@@ -55,7 +57,10 @@ export async function readFileAt(
       { path: place.path, maxBytes: MAX_IMAGE_BYTES },
       { folder },
     );
-    if (read.kind === "too-large") throw new PlaceError("the image exceeds the 4 MB limit");
+    if (read.kind === "too-large")
+      throw new PlaceError(
+        "the image exceeds the 4 MB limit. Tell the user the image is too large to view",
+      );
     if (read.kind === "image") {
       const { path, mediaType, size, data } = read;
       return { kind: "image", path, fields: { mediaType, size }, image: { mediaType, data } };
@@ -67,7 +72,10 @@ export async function readFileAt(
     { path: place.path, startLine, endLine, maxBytes, maxLineBytes: MAX_LINE_BYTES },
     { folder },
   );
-  if (lines.kind !== "text") throw new PlaceError("the file contains a NUL byte or invalid UTF-8");
+  if (lines.kind !== "text")
+    throw new PlaceError(
+      "the file contains a NUL byte or invalid UTF-8. Tell the user you can't read it as text",
+    );
   const cutLines = new Set(lines.cutLines);
   const content = lines.text
     .split(/(?<=\n)/)

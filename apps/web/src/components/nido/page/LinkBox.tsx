@@ -254,6 +254,7 @@ export function LinkBox({
       onClose={onClose}
       initialFocus={field}
       aria-label={withText ? undefined : "Link"}
+      data-on-keyboard={keyboard ? "chrome" : undefined}
       // On a phone, full width above the keyboard: the same box, so the focus stays in it.
       positionerClassName={
         keyboard

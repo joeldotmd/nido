@@ -11,9 +11,11 @@ import {
 } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { ContentInspectError, ContentReadError, savedHomeMissingMessage } from "@nido/core";
 import { buildSampleHome, canLockFolders, writeGitRepository } from "@nido/core/testing";
 import type { z } from "zod";
 import { listDirectoryTool, listRootsTool, readFilesTool, readFileTool } from "./index.js";
+import { toolError } from "./place.js";
 import type { Tool } from "./tool.js";
 
 const GARDEN_ID = "0199f3a2-0000-7000-8000-000000000001";
@@ -52,10 +54,11 @@ afterAll(() => rm(dir, { recursive: true, force: true }));
 async function run<Input extends z.ZodType, Output extends z.ZodType>(
   tool: Tool<Input, Output>,
   input: z.input<Input>,
+  findHome: () => Promise<string | null> = async () => homePath,
 ) {
   const result = await tool.run(tool.input.parse(input), {
     folder: dir,
-    findHome: async () => homePath,
+    findHome,
     idMaps: new Map(),
     foundPages: new Map(),
   });
@@ -77,6 +80,34 @@ test("list_roots lists Nests and repositories", async () => {
       { name: "seed-shop", kind: "repository", path: shop },
     ],
   });
+});
+
+test("list_roots says how to fix a missing Home or what to do about a locked one", async () => {
+  const listed = (error: Error) => failure(run(listRootsTool, {}, () => Promise.reject(error)));
+  const missing = savedHomeMissingMessage(homePath);
+  expect(await listed(new Error(missing))).toBe(missing);
+  expect(await listed(Object.assign(new Error("locked"), { code: "EACCES" }))).toBe(
+    "Unable to list the roots: permission denied. Tell the user which path you couldn't read.",
+  );
+});
+
+test("adds a next step to Core and system errors", () => {
+  const cases: [unknown, string][] = [
+    [
+      new ContentInspectError("not-found", "missing"),
+      "the path wasn't found. Use `list_directory` to list the parent folder",
+    ],
+    [
+      new ContentReadError("invalid", "it isn't a regular file"),
+      "it isn't a regular file. Tell the user what failed and why",
+    ],
+    [{ code: "EPERM" }, "permission denied. Tell the user which path you couldn't read"],
+    [{ code: "EIO" }, "the drive couldn't be read. Tell the user what failed and why"],
+    [{ code: "UNKNOWN" }, "an unexpected error (UNKNOWN). Tell the user what failed and why"],
+  ];
+  for (const [error, reason] of cases) {
+    expect(toolError("read `file`", error).message).toBe(`Unable to read \`file\`: ${reason}.`);
+  }
 });
 
 describe("list_directory", () => {
@@ -119,10 +150,10 @@ describe("list_directory", () => {
     expect(cut.answer.entries).toHaveLength(2);
     const file = join(shop, "README.md");
     expect(await failure(run(listDirectoryTool, { path: file }))).toBe(
-      `Unable to list \`${file}\`: the path doesn't point to a folder.`,
+      `Unable to list \`${file}\`: the path points to a file. Use \`read_file\` to read it.`,
     );
     expect(await failure(run(listDirectoryTool, { path: "src" }))).toBe(
-      "Unable to list `src`: use an absolute path.",
+      "Unable to list `src`: the path is relative. Use an absolute path from `list_roots`.",
     );
   });
 });
@@ -169,12 +200,12 @@ describe("read_file", () => {
     const large = join(dir, "large.png");
     await writeFile(large, Buffer.concat([data, Buffer.alloc(4 * 1024 * 1024)]));
     expect(await failure(run(readFileTool, { path: large }))).toBe(
-      `Unable to read \`${large}\`: the image exceeds the 4 MB limit.`,
+      `Unable to read \`${large}\`: the image exceeds the 4 MB limit. Tell the user the image is too large to view.`,
     );
     const broken = join(dir, "broken.png");
     await writeFile(broken, Buffer.from([0, 1, 2]));
     expect(await failure(run(readFileTool, { path: broken }))).toBe(
-      `Unable to read \`${broken}\`: the file contains a NUL byte or invalid UTF-8.`,
+      `Unable to read \`${broken}\`: the file contains a NUL byte or invalid UTF-8. Tell the user you can't read it as text.`,
     );
   });
 
@@ -196,9 +227,15 @@ describe("read_file", () => {
 
   test("says why a file can't be read", async () => {
     const reasons: [string, string][] = [
-      [join(shop, "src/tax.ts"), "not found"],
-      [join(shop, "README.md/inside"), "not found"],
-      [join(shop, "src"), "it's a folder. Use `list_directory`"],
+      [
+        join(shop, "src/tax.ts"),
+        "the path wasn't found. Use `list_directory` to list the parent folder",
+      ],
+      [
+        join(shop, "README.md/inside"),
+        "the path wasn't found. Use `list_directory` to list the parent folder",
+      ],
+      [join(shop, "src"), "the folder has no page. Use `list_directory` to see what's inside"],
     ];
     for (const [path, reason] of reasons) {
       expect(await failure(run(readFileTool, { path }))).toBe(
@@ -207,7 +244,18 @@ describe("read_file", () => {
     }
     const past = { path: join(shop, "src/cart.ts"), startLine: 9 };
     expect(await failure(run(readFileTool, past))).toBe(
-      `Unable to read \`${past.path}\`: \`startLine\` exceeds the line count (3).`,
+      `Unable to read \`${past.path}\`: \`startLine\` is past the end of the file. Choose a line from 1 to 3.`,
+    );
+  });
+
+  test("gives valid guidance for empty and one-line files", async () => {
+    const empty = join(shop, "debug.log");
+    expect(await failure(run(readFileTool, { path: empty, startLine: 1 }))).toBe(
+      `Unable to read \`${empty}\`: the file is empty. Tell the user it has no lines.`,
+    );
+    const single = join(shop, "README.md");
+    expect(await failure(run(readFileTool, { path: single, startLine: 2 }))).toBe(
+      `Unable to read \`${single}\`: the file has only one line. Set \`startLine\` to 1.`,
     );
   });
 
@@ -216,7 +264,7 @@ describe("read_file", () => {
     const path = join(dir, "locked.txt");
     await writeFile(path, "secret", { mode: 0o000 });
     expect(await failure(run(readFileTool, { path }))).toBe(
-      `Unable to read \`${path}\`: permission denied.`,
+      `Unable to read \`${path}\`: permission denied. Tell the user which path you couldn't read.`,
     );
   });
 });
@@ -241,10 +289,16 @@ describe("read_files", () => {
           content: "8\tPlant the beans in May.",
           page: { kind: "page", title: "Garden", id: GARDEN_ID },
         },
-        { path: files[1]!.path, error: "not found" },
+        {
+          path: files[1]!.path,
+          error: `Unable to read \`${files[1]!.path}\`: the path wasn't found. Use \`list_directory\` to list the parent folder.`,
+        },
         { path: files[2]!.path, content: "1\tone\n2\ttwo", nextStartLine: 3 },
         { path: files[3]!.path, mediaType: "image/png" },
-        { path: files[4]!.path, error: "`endLine` must be greater than or equal to `startLine`" },
+        {
+          path: files[4]!.path,
+          error: `Unable to read \`${files[4]!.path}\`: \`endLine\` comes before \`startLine\`. Set \`endLine\` to \`startLine\` or a later line.`,
+        },
       ],
       summary: { requested: 5, ok: 3, failed: 2 },
     });
@@ -252,12 +306,24 @@ describe("read_files", () => {
     expect(images).toHaveLength(1);
   });
 
+  test("suggests a separate read when the images together exceed 8 MB", async () => {
+    const path = join(dir, "batch.png");
+    const data = await readFile(join(shop, "photo.png"));
+    await writeFile(path, Buffer.concat([data, Buffer.alloc(3 * 1024 * 1024)]));
+    const { answer } = await run(readFilesTool, { files: [{ path }, { path }, { path }] });
+    expect(answer.files[2]?.error).toBe(
+      `Unable to read \`${path}\`: this image would put the total over 8 MB of images. Read it separately with \`read_file\`.`,
+    );
+  });
+
   test("limits each call to 1 MB of text and 20 files", async () => {
     const path = join(dir, "part.txt");
     await writeFile(path, `${"x".repeat(1_023)}\n`.repeat(256));
     const { answer } = await run(readFilesTool, { files: Array(5).fill({ path }) });
     expect(answer.summary).toEqual({ requested: 5, ok: 4, failed: 1 });
-    expect(answer.files[4]?.error).toContain("1 MB");
+    expect(answer.files[4]?.error).toBe(
+      `Unable to read \`${path}\`: this file would put the total over 1 MB of text. Read it separately with \`read_file\`.`,
+    );
     expect(readFilesTool.input.safeParse({ files: Array(21).fill({ path }) }).success).toBe(false);
   });
 });

@@ -12,7 +12,7 @@ import {
 import { z } from "zod";
 import { hiddenRules } from "./hidden.js";
 import { PAGES_TIME_MS, pagesAt, PageSchema } from "./page-details.js";
-import { errorMessage } from "./place.js";
+import { toolError } from "./place.js";
 import { rootNamed, rootsIn } from "./roots.js";
 import { defineTool, timeLeft, type ToolContext } from "./tool.js";
 
@@ -220,7 +220,7 @@ export const searchTool = defineTool({
       if (notLookedUp > 0) answer.pagesNotLookedUp = notLookedUp;
       return { answer };
     } catch (error) {
-      throw new Error(errorMessage("search", error));
+      throw toolError("search", error);
     }
   },
 });

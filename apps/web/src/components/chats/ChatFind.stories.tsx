@@ -306,6 +306,11 @@ export const PhoneKeyboard: Story = {
     await userEvent.click(canvas.getByRole("button", { name: "Find next" }));
     await userEvent.click(canvas.getByRole("textbox", { name: "Search text" }));
     keyboard.open();
+    // The match can already be in view before the keyboard makes the chat scroll.
+    // Wait for that scroll before recording the position.
+    const space = canvasElement.querySelector<HTMLElement>("[data-footer-space]")!;
+    await waitFor(() => expect(space.offsetHeight).toBe(300));
+    await new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done)));
     await waitFor(inView);
 
     // Simulate dictating a message and then sending it while the keyboard covers the box.
@@ -322,11 +327,7 @@ export const PhoneKeyboard: Story = {
     messageBox.style.height = "400px";
     keyboard.open();
     messageBox.style.height = "60px";
-    await waitFor(() =>
-      expect(canvasElement.querySelector<HTMLElement>("[data-footer-space]")!.offsetHeight).toBe(
-        300,
-      ),
-    );
+    await waitFor(() => expect(space.offsetHeight).toBe(300));
   },
 };
 

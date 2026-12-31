@@ -44,7 +44,7 @@ const TOP_LEVEL_COMMANDS = [
   ["items <path>", "List a Collection's items"],
   ["daemon, monitor", "Start Nido's background monitor"],
   ["web", "Run the API and the Web app here, until Ctrl+C"],
-  ["mcp", "Let connected apps read your files"],
+  ["mcp", "Allow connected apps to use your files"],
   ["settings <action> [...args]", "View and change Nido settings"],
   null,
   ["create <kind> [...args]", "Create content"],
@@ -292,7 +292,7 @@ const COMMAND_HELP: Record<
     arguments: [["<action>", "Web app action"]],
   },
   mcp: {
-    description: "Let apps like Claude Code and Codex read your files.",
+    description: "Allow apps like Claude Code and Codex to read your files.",
     usage: "nido mcp",
   },
   settings: {

@@ -9,6 +9,8 @@ import { server } from "@/test/msw-server";
 import { firstPage, firstPageTest, renderNido } from "@/test/render-nido";
 import { titleSavesSettled } from "@/api/readings";
 import { movesSoFar, titleMoved } from "@/test/move-labels";
+import { forgetSteps } from "./undo/undo-list";
+import { isMacPlatform } from "./use-show-hidden";
 
 const nest = `/n/Personal-${compactId(demoAnswers.nest.id)}`;
 const made = "resources/manual-page";
@@ -44,6 +46,7 @@ afterEach(async () => {
   cleanup();
   await titleSavesSettled();
   toast.close();
+  forgetSteps();
   localStorage.clear();
 });
 
@@ -181,6 +184,45 @@ describe("A page's title", () => {
     fireEvent.blur(field);
     await waitFor(() => expect(sent).toHaveLength(1));
   });
+
+  it(
+    "undoes a saved title outside the field even if the page data never showed the new title",
+    firstPageTest,
+    async () => {
+      const sent = answerTitles();
+      const undone: unknown[] = [];
+      server.use(
+        http.post("/v1/nests/:nestId/undos", async ({ request }) => {
+          undone.push(await request.json());
+          return HttpResponse.json({ id: "undo-1" }, { status: 202 });
+        }),
+        http.get("/v1/nests/:nestId/undos/:id", () =>
+          HttpResponse.json({ id: "undo-1", state: "complete", undid: "", steps: [] }),
+        ),
+      );
+      const undo = (target: Element) =>
+        fireEvent.keyDown(target, {
+          code: "KeyZ",
+          key: "z",
+          ...(isMacPlatform() ? { metaKey: true } : { ctrlKey: true }),
+        });
+      renderNido(manualPage);
+      const field = await titleField();
+      field.focus();
+      fireEvent.change(field, { target: { value: "Trip plan" } });
+      fireEvent.blur(field);
+      // Undo in the title field belongs to the field. It mustn’t send a request to undo the saved
+      // title.
+      undo(field);
+      await waitFor(() => expect(sent).toHaveLength(1));
+      expect(screen.queryByText(/^Renamed/)).toBeNull();
+      expect(undone).toHaveLength(0);
+      undo(document.body);
+      await waitFor(() => expect(undone).toMatchObject([{ changeId: "change-1" }]));
+      expect(await screen.findByText("Renamed “Trip plan” to “Manual Page”")).toBeInTheDocument();
+      expect(field.value).toBe("Manual Page");
+    },
+  );
 
   it("puts the saved title back on Escape, sending nothing", firstPageTest, async () => {
     const sent = answerTitles();
