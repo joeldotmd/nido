@@ -1,6 +1,6 @@
 import type { TrashListItem } from "@nido/core/content-contract";
 import { useQueryClient } from "@tanstack/react-query";
-import { useCallback, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { toast } from "@nido/ui";
 import { ApiError, apiSend } from "@/api/api-client";
 import { isTrashRestored, type TrashedItem } from "@/api/api-guards";
@@ -15,8 +15,10 @@ import {
   NameTakenContent,
   NameTakenDialog,
 } from "../NameTakenDialog";
+import { besideLine } from "../move/change-line";
+import { addStep, recordChange } from "../undo/undo-list";
 import type { UndoLabel } from "../undo/undo-sentences";
-import { showUndoable } from "../undo/undo-toast";
+import { showUndoable, type UndoableChange } from "../undo/undo-toast";
 import { showTrashed, trashedText, trashedToastId } from "./trash-toasts";
 import { useWorkspace } from "../workspace-context";
 import { trashError } from "./trash-sentences";
@@ -43,6 +45,22 @@ export function restoredText(path: string, beside: boolean): string {
 /** Where a restored item went, and whether its name was taken there. */
 export type Restored = { path: string; beside: boolean };
 
+type Restore = (entry: RestoreEntry, label?: UndoLabel) => Promise<Restored | null>;
+
+// The open Nest’s restore. An undo can outlast the view that moved the item to trash, so it looks
+// up the one that can still show the name question.
+const restorers = new Map<string, Restore>();
+
+/** Let undos in this Nest use `restore` while the calling view is mounted. */
+export function useRestoreForUndo(nestId: string, restore: Restore): void {
+  useEffect(() => {
+    restorers.set(nestId, restore);
+    return () => {
+      if (restorers.get(nestId) === restore) restorers.delete(nestId);
+    };
+  }, [nestId, restore]);
+}
+
 /**
  * `restore(entry)` puts it back where it was, or in the Nest's top for a damaged entry, and answers
  * where it went, or null when it didn't go. When the name is taken there, it asks: Keep both,
@@ -52,11 +70,11 @@ export type Restored = { path: string; beside: boolean };
  * `pending` holds the IDs being restored. Render `dialog`, the question, once.
  *
  * `offerUndo(entry)` shows Undo after a move to trash and checks the result after a disconnect. If
- * the original name is taken or the undo record is missing, use `restore` so the person can choose
- * Keep both or Replace if needed.
+ * the original name is taken or the undo record is missing, use the `restore` from
+ * `useRestoreForUndo` so the person can choose Keep both or Replace if needed.
  */
 export function useRestore(nestId: string): {
-  restore(entry: RestoreEntry, label?: UndoLabel): Promise<Restored | null>;
+  restore: Restore;
   offerUndo(entry: TrashedItem): void;
   pending: ReadonlySet<string>;
   dialog: ReactNode;
@@ -67,6 +85,17 @@ export function useRestore(nestId: string): {
   // Two restores can each find their name taken before the first is answered: they wait in turn.
   const [questions, setQuestions] = useState<readonly Question[]>([]);
   const question = questions[0] ?? null;
+  const unanswered = useRef(questions);
+  useEffect(() => {
+    unanswered.current = questions;
+  }, [questions]);
+  // Leaving cancels the questions. Otherwise, their restores never end and block the undo keys.
+  useEffect(
+    () => () => {
+      for (const { resolve } of unanswered.current) resolve(null);
+    },
+    [],
+  );
 
   const ask = useCallback(
     (entry: RestoreEntry) =>
@@ -81,8 +110,8 @@ export function useRestore(nestId: string): {
     setQuestions((waiting) => waiting.filter((one) => one !== question));
   };
 
-  const restore = useCallback(
-    async (entry: RestoreEntry, label: UndoLabel = "Undo"): Promise<Restored | null> => {
+  const runRestore = useCallback(
+    async (entry: RestoreEntry, label: UndoLabel): Promise<Restored | null> => {
       const mark = (on: boolean) =>
         setPending((current) => {
           const next = new Set(current);
@@ -125,30 +154,31 @@ export function useRestore(nestId: string): {
             actionProps: undefined,
           });
         } else {
-          showUndoable(
-            queryClient,
-            {
-              nestId,
-              changeId,
-              toastId: toastId(entry),
-              text,
-              undoneText: trashedText(restored.path),
-              // If the button says Redo, this restore undid a move to trash.
-              original: {
-                kind: label === "Redo" ? "trash" : "restore",
-                path: restored.path,
-                nestName,
-              },
-              replaced: replaced !== undefined && replaced !== null,
-              replacedToastId: replaced ? trashedToastId(replaced) : undefined,
+          const change: UndoableChange = {
+            nestId,
+            changeId,
+            toastId: toastId(entry),
+            text,
+            undoneText: trashedText(restored.path),
+            // If the button says Redo, this restore undid a move to trash.
+            original: {
+              kind: label === "Redo" ? "trash" : "restore",
+              path: restored.path,
+              nestName,
             },
-            label,
-          );
+            replaced: replaced !== undefined && replaced !== null,
+            replacedToastId: replaced ? trashedToastId(replaced) : undefined,
+          };
+          if (label === "Redo") addStep(change, "Redo");
+          else recordChange(change);
+          showUndoable(queryClient, change, label);
         }
         if (replaced) {
           showTrashed(
             replaced,
-            changeId === null ? () => void restore(replaced, "Redo") : undefined,
+            changeId === null
+              ? () => void besideLine(nestId, runRestore(replaced, "Redo"))
+              : undefined,
           );
         }
         void reloadTrash();
@@ -178,6 +208,10 @@ export function useRestore(nestId: string): {
     },
     [nestId, nestName, queryClient, ask],
   );
+  const restore = useCallback<Restore>(
+    (entry, label = "Undo") => besideLine(nestId, runRestore(entry, label)),
+    [nestId, runRestore],
+  );
 
   const dialog = (
     <NameTakenDialog open={question !== null} onCancel={() => reply(null)}>
@@ -199,8 +233,8 @@ export function useRestore(nestId: string): {
   );
 
   const offerUndo = useCallback(
-    (entry: TrashedItem) =>
-      showUndoable(queryClient, {
+    (entry: TrashedItem) => {
+      const change: UndoableChange = {
         nestId,
         changeId: entry.id,
         toastId: trashedToastId(entry),
@@ -208,12 +242,15 @@ export function useRestore(nestId: string): {
         undoneText: restoredText(entry.path, false),
         original: { kind: "trash", path: entry.path, nestName },
         onFailed: ({ code, cause }) => {
-          if (cause !== "name-taken" && code !== "not-found") return false;
-          void restore(entry, "Redo");
-          return true;
+          const restoreNow = restorers.get(nestId);
+          if (!restoreNow || (cause !== "name-taken" && code !== "not-found")) return null;
+          return restoreNow(entry, "Redo").then((restored) => restored !== null);
         },
-      }),
-    [nestId, nestName, queryClient, restore],
+      };
+      recordChange(change);
+      showUndoable(queryClient, change);
+    },
+    [nestId, nestName, queryClient],
   );
 
   return { restore, offerUndo, pending, dialog };

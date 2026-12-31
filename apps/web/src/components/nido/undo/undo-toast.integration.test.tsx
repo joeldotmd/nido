@@ -20,7 +20,7 @@ import { stubElementSize } from "@/test/element-size";
 import { server } from "@/test/msw-server";
 import { firstPage, firstPageTest, renderNido } from "@/test/render-nido";
 import { demoItem } from "../../../../.storybook/demo-items";
-import { forgetLine } from "../move/change-line";
+import { besideLine, forgetLine } from "../move/change-line";
 import { movedHere } from "../move/moves-here";
 import {
   showChecking,
@@ -30,7 +30,9 @@ import {
   showStopped,
 } from "../move/rename-toasts";
 import { useShownNest } from "./shown-nest";
-import { undoingText } from "./undo-sentences";
+import { forgetPresses, pressUndoKey } from "./undo-keys";
+import { forgetSteps, newestStep, recordChange, UNDO_STEPS } from "./undo-list";
+import { undoingText, type UndoLabel } from "./undo-sentences";
 import { showUndoable, type UndoableChange } from "./undo-toast";
 
 const nestId = "nest-1";
@@ -103,6 +105,8 @@ afterEach(() => {
   act(() => apiConnection.report("live"));
   cleanup();
   forgetLine();
+  forgetSteps();
+  forgetPresses();
   vi.restoreAllMocks();
 });
 
@@ -423,6 +427,149 @@ describe("Switching Nests", () => {
     expect(button(await findMessage(backward), "Redo")).toBeDefined();
     expect(url).toBe(`/v1/nests/${nestId}/undos`);
     server.events.removeAllListeners();
+  });
+});
+
+describe("Undo and Redo from the keyboard", () => {
+  const numbered = (index: number): UndoableChange => ({
+    ...change,
+    changeId: `move-${index}`,
+    toastId: `moved-${index}`,
+  });
+  const press = (label: UndoLabel, target: EventTarget = document.body) =>
+    pressUndoKey(client, nestId, label, target);
+  const newest = (label: UndoLabel) => newestStep(nestId, label)?.changeId;
+
+  it("undoes the latest change first, then redoes in the opposite order", async () => {
+    const sent = serveUndos();
+    recordChange(numbered(1));
+    recordChange(numbered(2));
+    // Quick presses should each find the result of the one before.
+    for (const label of ["Undo", "Undo", "Redo", "Redo"] as const) expect(press(label)).toBe(true);
+    await waitFor(() => expect(sent).toHaveLength(4), { timeout: 4000 });
+    const [second, first] = sent;
+    expect(sent.map(({ changeId }) => changeId)).toEqual([
+      "move-2",
+      "move-1",
+      first!.id,
+      second!.id,
+    ]);
+    await waitFor(() => expect(newest("Undo")).toBe(sent[3]!.id));
+    expect(newest("Redo")).toBeUndefined();
+  });
+
+  it("shows the result with Redo after the original message is gone", async () => {
+    serveUndos();
+    render(<Toaster />);
+    recordChange(change);
+    press("Undo");
+    expect(button(await findMessage(backward), "Redo")).toBeDefined();
+  });
+
+  it("clears Redo after a new change", async () => {
+    serveUndos();
+    recordChange(numbered(1));
+    press("Undo");
+    await waitFor(() => expect(newest("Redo")).toBeDefined());
+    recordChange(numbered(2));
+    expect(press("Redo")).toBe(false);
+    expect(newest("Undo")).toBe("move-2");
+  });
+
+  it("skips a change its toast already undid", async () => {
+    const sent = serveUndos();
+    recordChange(numbered(1));
+    recordChange(numbered(2));
+    // The toast of the older change is still open.
+    await pressUndo(numbered(1));
+    await findMessage(backward);
+    press("Undo");
+    await waitFor(() => expect(sent).toHaveLength(2), { timeout: 4000 });
+    expect(sent.map(({ changeId }) => changeId)).toEqual(["move-1", "move-2"]);
+    await waitFor(() => expect(newest("Undo")).toBeUndefined());
+  });
+
+  it(`keeps the last ${UNDO_STEPS} changes`, async () => {
+    const sent = serveUndos();
+    for (let index = 0; index <= UNDO_STEPS; index += 1) recordChange(numbered(index));
+    for (let index = 0; index <= UNDO_STEPS; index += 1) press("Undo");
+    await waitFor(() => expect(sent).toHaveLength(UNDO_STEPS), { timeout: 10_000 });
+    expect(sent.at(-1)?.changeId).toBe("move-1");
+  });
+
+  it("waits for a change that’s still running and undoes that one", async () => {
+    const sent = serveUndos();
+    recordChange(numbered(1));
+    let finish = () => {};
+    const trashing = new Promise<void>((resolve) => (finish = resolve));
+    void besideLine(
+      nestId,
+      trashing.then(() => recordChange(numbered(2))),
+    );
+    press("Undo");
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(sent).toHaveLength(0);
+    finish();
+    await waitFor(() => expect(sent.map(({ changeId }) => changeId)).toEqual(["move-2"]));
+  });
+
+  it("removes a refused change and drops the presses waiting behind it", async () => {
+    const sent = serveUndos(failed("changed"));
+    render(<Toaster />);
+    recordChange(numbered(1));
+    recordChange(numbered(2));
+    press("Undo");
+    press("Undo");
+    await findMessage("some files have changed since the move");
+    expect(newest("Undo")).toBe("move-1");
+    expect(sent).toHaveLength(1);
+    // The next press goes on with the change before it.
+    await waitFor(() => {
+      press("Undo");
+      expect(sent.map(({ changeId }) => changeId)).toEqual(["move-2", "move-1"]);
+    });
+  });
+
+  it("keeps a change that failed because the person is signed out", async () => {
+    serveUndos(failed("not-signed-in"));
+    render(<Toaster />);
+    recordChange(change);
+    press("Undo");
+    await findMessage("because you’re signed out");
+    expect(newest("Undo")).toBe("move-1");
+  });
+
+  it("drops a waiting press when the person leaves the Nest", async () => {
+    const sent = serveUndos();
+    const nest = renderHook(() => useShownNest(nestId));
+    recordChange(change);
+    let finish = () => {};
+    void besideLine(nestId, new Promise<void>((resolve) => (finish = resolve)));
+    press("Undo");
+    nest.unmount();
+    finish();
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(sent).toHaveLength(0);
+    expect(newest("Undo")).toBe("move-1");
+  });
+
+  it("leaves the key to text, menus, and the browser when there’s nothing to undo", async () => {
+    document.body.innerHTML = `
+      <input id="field" /><textarea id="area"></textarea>
+      <div contenteditable="true"><span contenteditable="false"><button id="in-page"></button></span></div>
+      <div class="cm-editor"><div id="source" tabindex="0"></div></div>
+      <div role="menu"><div id="item" role="menuitem"></div></div>
+      <input id="box" type="checkbox" /><button id="row"></button>`;
+    const at = (id: string) => document.getElementById(id)!;
+    expect(press("Undo", at("row"))).toBe(false);
+    recordChange(change);
+    for (const id of ["field", "area", "in-page", "source", "item"]) {
+      expect(press("Undo", at(id)), id).toBe(false);
+    }
+    serveUndos();
+    expect(press("Undo", at("box"))).toBe(true);
+    await waitFor(() => expect(newest("Redo")).toBeDefined());
+    document.body.innerHTML = "";
   });
 });
 

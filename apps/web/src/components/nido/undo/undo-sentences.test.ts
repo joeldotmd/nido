@@ -118,6 +118,28 @@ describe("An earlier undo in the way", () => {
   });
 });
 
+describe("A page’s title", () => {
+  const title: OriginalChange = { kind: "title", from: "Plans A/B", to: "Trips 1/2", nestName };
+
+  it("reads as a rename and keeps the whole title", () => {
+    expect(undoFailedText({ code: "changed" }, title, "Undo").description).toBe(
+      "“Trips 1/2” couldn’t be renamed back to “Plans A/B” because some files have changed since the rename.",
+    );
+    expect(undoFailedText({ code: "changed" }, title, "Redo").description).toBe(
+      "“Plans A/B” couldn’t be renamed to “Trips 1/2” because some files have changed since you changed the name back to “Plans A/B”.",
+    );
+  });
+
+  it("doesn’t take the folder’s place as proof of the title", () => {
+    const places = { item: inNest("work/plans") };
+    expect(undoFailedText({ code: "incomplete" }, title, "Undo", false, places)).toEqual({
+      title: "Undo didn’t finish",
+      description:
+        "Check whether the item is still called “Trips 1/2” or has its old name, “Plans A/B”.",
+    });
+  });
+});
+
 describe("Undo · move", () => {
   it.each<[keyof typeof CASES, string, string]>([
     [

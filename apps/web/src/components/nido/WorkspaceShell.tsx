@@ -50,6 +50,8 @@ import { hiddenRowClasses, MaximizedLayoutContext, useMaximize } from "./use-max
 import { useMediaQuery } from "./use-media-query";
 import { useOpenFolders } from "./use-open-folders";
 import { usePanelLayout } from "./use-panel-layout";
+import { pressUndoKey } from "./undo/undo-keys";
+import type { UndoLabel } from "./undo/undo-sentences";
 import { useSidePanels } from "./use-side-panels";
 import { useShowHiddenShortcut } from "./use-show-hidden";
 import { useSideSwipe } from "./use-side-swipe";
@@ -900,7 +902,11 @@ export function WorkspaceShell({
       },
       (shown) => setTabStatus(`Switched to ${tabNameInSentence(shown)}`),
     );
+  const undoShortcut = (label: UndoLabel, event: KeyboardEvent) =>
+    moves && pressUndoKey(queryClient, nest.id, label, event.target);
   useCommandShortcuts({
+    "changes.undo": (event) => undoShortcut("Undo", event),
+    "changes.redo": (event) => undoShortcut("Redo", event),
     "tabs.close": () => {
       // With no tab open, Ctrl+W in an app window goes on to close the window.
       if (tabs.length === 0) return false;

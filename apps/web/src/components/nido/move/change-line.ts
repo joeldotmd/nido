@@ -4,6 +4,9 @@
 
 const last = new Map<string, Promise<void>>();
 
+// Changes that run outside the queue, such as saving a title or moving an item to trash.
+const beside = new Map<string, Set<Promise<unknown>>>();
+
 /** Whether this window has a change running or queued in this Nest. */
 export const isLineBusy = (nestId: string) => last.has(nestId);
 
@@ -22,5 +25,30 @@ export function inLine<T>(nestId: string, change: () => Promise<T>): Promise<T> 
   return result;
 }
 
+/** Let the undo keys wait for a change that runs outside the queue. */
+export function besideLine<T>(nestId: string, change: Promise<T>): Promise<T> {
+  const running = beside.get(nestId) ?? new Set();
+  beside.set(nestId, running.add(change));
+  const forget = () => {
+    running.delete(change);
+    if (running.size === 0 && beside.get(nestId) === running) beside.delete(nestId);
+  };
+  change.then(forget, forget);
+  return change;
+}
+
+/** Whether any change in this Nest is still running, in the queue or outside it. */
+export const isChanging = (nestId: string) => last.has(nestId) || beside.has(nestId);
+
+/** Wait until no change is running in this Nest, including any that start meanwhile. */
+export async function changesSettled(nestId: string): Promise<void> {
+  while (isChanging(nestId)) {
+    await Promise.allSettled([last.get(nestId), ...(beside.get(nestId) ?? [])]);
+  }
+}
+
 /** Clear all queues between tests. */
-export const forgetLine = () => last.clear();
+export function forgetLine(): void {
+  last.clear();
+  beside.clear();
+}

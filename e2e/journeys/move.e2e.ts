@@ -250,6 +250,110 @@ test("drops a page on Trash and checks that Undo restores the file at its origin
   }
 });
 
+test("undoes and redoes a move with the keyboard", async ({ page, nido }) => {
+  const folder = "undo-move-keys";
+  const written = (path: string) => readFile(nido.at(folder, path), "utf8").catch(() => null);
+  await mkdir(nido.at(folder, "from"), { recursive: true });
+  await mkdir(nido.at(folder, "into"), { recursive: true });
+  await writeFile(nido.at(folder, "from/budget.txt"), "budget\n");
+  const row = explorerItem(page, "budget.txt");
+  const says = (name: string) => expect(page.getByRole("dialog", { name })).toBeVisible();
+  try {
+    await page.goto(nido.nestPath);
+    await expandInExplorer(page, folder, "from");
+    const from = await middleOf(row);
+    const into = await middleOf(explorerItem(page, "into"));
+    await page.mouse.move(from.x, from.y);
+    await page.mouse.down();
+    await page.mouse.move(into.x, into.y, { steps: 6 });
+    await expect(page.locator(".nido-drop-target")).toBeVisible();
+    await page.mouse.up();
+    await says(`Moved ${folder}/from/budget.txt to ${folder}/into/budget.txt`);
+
+    await page.keyboard.press("ControlOrMeta+z");
+    await says(`Moved ${folder}/into/budget.txt to ${folder}/from/budget.txt`);
+    expect(await written("from/budget.txt")).toBe("budget\n");
+    await page.keyboard.press("ControlOrMeta+Shift+z");
+    await says(`Moved ${folder}/from/budget.txt to ${folder}/into/budget.txt`);
+    expect(await written("into/budget.txt")).toBe("budget\n");
+  } finally {
+    await rm(nido.at(folder), { recursive: true, force: true });
+  }
+});
+
+test("undoes and redoes a title with the keyboard outside the page's text", async ({
+  page,
+  nido,
+}) => {
+  const folder = "undo-title-keys";
+  const written = (name: string) =>
+    readFile(nido.at(folder, name, "page.md"), "utf8").catch(() => null);
+  await mkdir(nido.at(folder, "draft-plan"), { recursive: true });
+  await writeFile(
+    nido.at(folder, "draft-plan/page.md"),
+    "---\ntitle: Draft plan\n---\n\nFirst line.\n",
+  );
+  const says = (name: string) => expect(page.getByRole("dialog", { name })).toBeVisible();
+  try {
+    await page.goto(nido.nestPath);
+    await openInExplorer(page, folder, "draft-plan");
+    const title = page.getByRole("textbox", { name: "Title" });
+    await expect(title).toHaveValue("Draft plan");
+    await title.fill("Trip to Porto");
+    await title.press("Enter");
+    await expect.poll(() => written("trip-to-porto")).toContain("title: Trip to Porto");
+
+    // In the text, the key belongs to the editor, and the title stays.
+    await expect(page.locator(".nido-page-content [contenteditable=true]")).toBeFocused();
+    await page.keyboard.press("ControlOrMeta+z");
+    await expect(title).toHaveValue("Trip to Porto");
+
+    await explorerItem(page, "trip-to-porto").focus();
+    await page.keyboard.press("ControlOrMeta+z");
+    await says("Renamed “Trip to Porto” to “Draft plan”");
+    await expect(title).toHaveValue("Draft plan");
+    expect(await written("draft-plan")).toContain("title: Draft plan");
+    await page.keyboard.press("ControlOrMeta+Shift+z");
+    await says("Renamed “Draft plan” to “Trip to Porto”");
+    await expect(title).toHaveValue("Trip to Porto");
+    expect(await written("trip-to-porto")).toContain("title: Trip to Porto");
+  } finally {
+    await rm(nido.at(folder), { recursive: true, force: true });
+  }
+});
+
+test("undoes and redoes a move to trash with the keyboard right after a toast button", async ({
+  page,
+  nido,
+}) => {
+  const folder = "undo-trash-keys";
+  const isThere = () =>
+    readFile(nido.at(folder, "receipt.md")).then(
+      () => true,
+      () => false,
+    );
+  await mkdir(nido.at(folder), { recursive: true });
+  await writeFile(nido.at(folder, "receipt.md"), "# Receipt\n");
+  try {
+    await page.goto(nido.nestPath);
+    await expandInExplorer(page, folder);
+    await explorerItem(page, "receipt.md").click({ button: "right" });
+    await page.getByRole("menuitem", { name: "Move to trash" }).click();
+    const trashed = page.getByRole("dialog", { name: `Moved ${folder}/receipt.md to trash` });
+    const restored = page.getByRole("dialog", { name: `Restored ${folder}/receipt.md` });
+    await trashed.getByRole("button", { name: "Undo" }).click();
+    await expect(restored).toBeVisible();
+    await page.keyboard.press("ControlOrMeta+Shift+z");
+    await expect(trashed).toBeVisible();
+    expect(await isThere()).toBe(false);
+    await page.keyboard.press("ControlOrMeta+z");
+    await expect(restored).toBeVisible();
+    expect(await isThere()).toBe(true);
+  } finally {
+    await rm(nido.at(folder), { recursive: true, force: true });
+  }
+});
+
 test("scrolls during a drag and opens nothing on cancellation or a drop on the source row", async ({
   page,
   nido,
