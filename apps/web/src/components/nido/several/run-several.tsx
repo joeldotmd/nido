@@ -198,7 +198,7 @@ export function moveSeveral(
       for (const forget of notes) forget();
       return { state: "stopped", reason: requestError(end.error, "move")?.message ?? null };
     }
-    // Keep the noted path, since the item may be there.
+    // Keep tracking the destination so an open page can follow the item if the move succeeded.
     if (end.state === "unknown") return end;
     const { answer } = end;
     const replaced = "replaced" in answer ? answer.replaced : undefined;

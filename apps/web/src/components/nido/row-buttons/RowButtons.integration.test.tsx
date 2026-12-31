@@ -136,7 +136,7 @@ describe("a sidebar row's buttons", () => {
 });
 
 describe("a row's ⋯", () => {
-  it("opens the row's right-click menu, Select first", async () => {
+  it("opens the row’s right-click menu with Select first", async () => {
     renderNido(nest);
     const explorer = await list("Explorer", "inbox");
     const more = explorer.getByRole("button", { name: "More actions for inbox" });

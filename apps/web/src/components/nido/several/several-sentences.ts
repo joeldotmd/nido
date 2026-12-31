@@ -63,7 +63,7 @@ export function severalTexts(changes: readonly OriginalChange[]): { done: string
   };
 }
 
-/** What happened to the items after the one that stopped the action. */
+/** Describe only the items skipped after the action stopped. */
 function leftText(kind: SeveralKind, left: number): string {
   if (left === 0) return "";
   if (kind === "delete") {
@@ -102,11 +102,11 @@ const CHECK = {
   delete: (name) => `Check whether “${name}” was deleted.`,
 } as const satisfies Record<SeveralKind, (name: string) => string>;
 
-/** The request’s reply was lost, so the item may or may not have changed. */
+/** When the result is unknown, tell the user what to check. */
 export const unknownText = (kind: SeveralKind, name: string, left: number) =>
   `The connection dropped. ${CHECK[kind](name)}${leftText(kind, left)}`;
 
-/** A preview was refused, so the question never opened. */
+/** If any preview fails, the confirmation dialog never opens and nothing is deleted. */
 export const nothingDeletedText = (reason: string) => `Nothing was deleted.\n${reason}`;
 
 /** Include the item count, any folder contents, and what happens to earlier versions. */
@@ -120,7 +120,10 @@ export function deleteSeveralQuestion(
   return history === null ? line : `${line} ${history}`;
 }
 
-/** Name the paths if any history is deleted, since the items can differ. */
+/**
+ * If any folder loses its version history, list the affected paths separately from those whose
+ * history is kept.
+ */
 function historyText(
   previews: readonly Pick<DeletePreview, "path" | "name" | "versionHistory">[],
 ): string | null {

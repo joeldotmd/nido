@@ -84,7 +84,8 @@ test("makes a folder from a row's menu in the Explorer, and a file from a card's
     await expect(page).toHaveURL(/tickets/);
     expect((await stat(nido.at(folder, "tickets"))).isDirectory()).toBe(true);
 
-    // On a card in Contents, More actions has the New group after Select; New file asks in a dialog.
+    // On a Contents card, the More actions menu lists Select before the New group. New file opens a
+    // dialog for the file name.
     await openInExplorer(page, "new-from-menus");
     await page
       .locator("#workspace-tabpanel")

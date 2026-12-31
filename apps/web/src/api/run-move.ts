@@ -10,7 +10,7 @@ import { FIRST_POLL_MS, unreachable, wait } from "./undo-queries";
 export type MoveEnd =
   | { state: "answered"; answer: MovePreview }
   | { state: "error"; error: unknown }
-  // The move may have run, but its result can’t be read.
+  // We sent the request to run the move but couldn’t confirm the result.
   | { state: "unknown" };
 
 /** Read the move until `isDone`. If the connection drops, keep trying until it’s back. */

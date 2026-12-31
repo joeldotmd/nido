@@ -253,7 +253,7 @@ describe("Changing several items", () => {
   );
 
   it(
-    "reports an unknown result when the reply to Move to trash is lost",
+    "asks the user to check the trash when the connection drops during Move to trash",
     firstPageTest,
     async () => {
       serve();
