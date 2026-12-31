@@ -16,6 +16,16 @@
   body {
     @apply bg-background text-foreground;
   }
+  /*
+   * Some browsers leave a strip above the keyboard where only the page background is visible. Match
+   * the background to the toolbar or panel above the strip.
+   */
+  html:has([data-on-keyboard="chrome"]) {
+    @apply bg-chrome;
+  }
+  html:has([data-on-keyboard="popover"]) {
+    @apply bg-popover;
+  }
 }
 
 /*
@@ -322,6 +332,19 @@
      solid, the token is initial, so the patch disappears. */
   .nido-message-glass .nido-message-lines {
     background: var(--message-glass-solid, transparent);
+  }
+
+  /* A button floating over a chat needs the stronger glass of a tall message box.
+     In the dark theme, the one-row glass leaves too little contrast for the text
+     over a white picture. When the glass tokens are initial, paint the field fill
+     over the page color so nothing shows through. */
+  .nido-button-glass {
+    background: var(
+      --message-glass-tall,
+      linear-gradient(var(--field-fill), var(--field-fill)) border-box,
+      var(--canvas)
+    );
+    backdrop-filter: blur(var(--message-glass-tall-blur));
   }
 
   /* Paint the page color over the content to fade it behind the floating footer.

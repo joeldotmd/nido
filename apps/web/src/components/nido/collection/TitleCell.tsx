@@ -1,5 +1,6 @@
 import type { CollectionItem } from "@nido/core/fields-contract";
 import { Link } from "@tanstack/react-router";
+import { useState } from "react";
 import { itemLink } from "@/routes/item-address";
 import { ItemIcon } from "../ItemIcon";
 import { useNewTabLink } from "../open-item";
@@ -15,6 +16,7 @@ import { placeOf } from "./use-page-turns";
 export function TitleCell({ item, opens }: { item: CollectionItem; opens: boolean }) {
   const { nestParam } = useWorkspace();
   const { saveTitle } = useItemSaves(placeOf(item));
+  const [undone, setUndone] = useState(0);
   const destination = itemLink(nestParam, { ...item, kind: "page" });
   const { handlers } = useNewTabLink({ id: item.id, path: item.path }, destination);
   return (
@@ -37,10 +39,13 @@ export function TitleCell({ item, opens }: { item: CollectionItem; opens: boolea
             itemTitle={item.title}
             text={item.title}
             show={(text) => text}
+            undone={undone}
             className="min-w-0 flex-1 px-1.5 font-medium"
             onSave={(typed) => {
               const title = typed.trim();
-              return title === "" ? null : saveTitle(title);
+              return title === ""
+                ? null
+                : saveTitle(title, item.title, () => setUndone((times) => times + 1));
             }}
           />
           <Link

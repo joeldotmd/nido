@@ -153,10 +153,11 @@ async function readFiles(
   batch: readonly IndexableFile[],
   now: () => number,
 ): Promise<ReadFile[]> {
-  const read = await readInOrder(rootPath, batch, async ({ path, stamp, mtimeMs }) => {
+  const read = await readInOrder(rootPath, batch, async ({ path, stamp, mtimeMs, isMedia }) => {
     if (!isStampTrusted(mtimeMs, now())) return null;
     const file = await readSearchedFile(rootPath, path, { open: openNestFile });
-    if (file.kind === "text") return { path, stamp, text: file.text };
+    // Word search skips media. If a media file contains text, plain text search reads it directly.
+    if (file.kind === "text") return { path, stamp, text: file.text, readDirectly: isMedia };
     return file.kind === "not-text" ? { path, stamp, text: null } : null;
   });
   return read.filter((file) => file !== null);

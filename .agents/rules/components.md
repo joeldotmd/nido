@@ -113,6 +113,8 @@ Controls that float over content, such as Preview controls and their menus, use 
 
 The message box in a chat uses its own thinner glass (`nido-message-glass`). Put a footer that floats over page content in the `footer` prop of `WorkspacePage`.
 
+Buttons that float over content follow Appearance → Surface style (glass or solid), except for the "New" pill below. Use `nido-button-glass` in a chat and `nido-floating-surface` elsewhere.
+
 Exception, decided 2026-12-12: the floating "New" pill over a list on a phone (`NewItemFloat`) uses the primary `Button` style instead.
 
 ## Dialogs and Sheets

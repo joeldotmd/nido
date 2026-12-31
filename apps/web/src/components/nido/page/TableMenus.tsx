@@ -423,7 +423,7 @@ function Handle<Place extends { table: number }>({
             aria-label={kind.label}
             data-on={on || undefined}
             className={cn(
-              "bg-popover text-muted-foreground rounded-menu flex items-center justify-center border-(length:--menu-border-width) border-(--menu-edge) shadow-(--menu-shadow)",
+              "nido-floating-surface rounded-menu flex items-center justify-center border-(length:--menu-border-width) border-(--menu-edge) shadow-(--menu-shadow)",
               on && "border-primary bg-primary text-primary-foreground",
             )}
             style={size}

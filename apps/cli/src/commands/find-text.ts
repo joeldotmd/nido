@@ -1,5 +1,6 @@
 import {
   findNidoNestRoot,
+  resolveHomePath,
   runAction,
   searchTextAction,
   TextQueryError,
@@ -42,7 +43,7 @@ const MAX_SKIPPED_ROWS = 10;
 export async function runFindTextCommand(
   name: string | undefined,
   { text, regex, matchCase }: TextOptions,
-  deps: FindCommandDeps & { signal?: AbortSignal },
+  deps: FindCommandDeps & { signal?: AbortSignal; homePath?: string },
 ): Promise<boolean> {
   const printError = (message: string) =>
     deps.printError(danger(iconValue(getCliIcons(deps.iconMode).warning, message)));
@@ -73,6 +74,7 @@ export async function runFindTextCommand(
       },
       {
         folder: deps.rootPath,
+        homePath: deps.homePath,
         nestRoot,
         hidden: view?.hidden,
         signal: deps.signal,
@@ -149,6 +151,9 @@ export async function findText(
   iconMode: CliIconMode,
   flags: ViewFlags,
 ): Promise<void> {
-  const success = await runFindTextCommand(name, text, processFindDeps(iconMode, flags));
+  // If we can't locate the Home, search the files without the word index.
+  const homePath = (await resolveHomePath({ env: process.env }).catch(() => null)) ?? undefined;
+  const deps = { ...processFindDeps(iconMode, flags), homePath };
+  const success = await runFindTextCommand(name, text, deps);
   if (!success) process.exitCode = 1;
 }

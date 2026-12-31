@@ -168,8 +168,10 @@ export function interruptedError({ from, to, recovery, message }: Interrupted): 
 }
 
 /** Show the old and new names without their parent folders. */
-export const renamed = (from: string, to: string) =>
-  `Renamed ${quoted(baseName(from))} to ${quoted(baseName(to))}`;
+export const renamed = (from: string, to: string) => retitled(baseName(from), baseName(to));
+
+/** Keep slashes in page titles. Only file paths need to be split. */
+export const retitled = (from: string, to: string) => `Renamed ${quoted(from)} to ${quoted(to)}`;
 
 /** "Moved `resources/notes.txt` to `archive/notes.txt`", paths from the Nest's top. */
 export const moved = (from: string, to: string) => `Moved ${code(from)} to ${code(to)}`;

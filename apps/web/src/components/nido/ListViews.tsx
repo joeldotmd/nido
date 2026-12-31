@@ -125,7 +125,11 @@ export function ListViews({
             onFilterChange={setFilter("projects")}
             folder={newItemFolder}
           >
-            <SidebarProjects activePath={activePath} filter={filters.projects} />
+            <SidebarProjects
+              activePath={activePath}
+              filter={filters.projects}
+              {...selectedIn("projects")}
+            />
           </ProjectsListHeader>
           <TrashSidebarEntry show="projects" />
         </>

@@ -2,6 +2,7 @@ import { act, renderHook, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   ariaShortcut,
+  COMMAND_SHORTCUTS,
   inDialog,
   isCommandShortcut,
   mediaCommand,
@@ -323,6 +324,21 @@ describe("useCommandShortcuts", () => {
     expect(close).not.toHaveBeenCalled();
   });
 
+  it("runs a shortcut from a toast unless another dialog is open", () => {
+    const close = vi.fn();
+    renderHook(() => useCommandShortcuts({ "tabs.close": close }));
+    const shown = document.body.appendChild(document.createElement("div"));
+    shown.setAttribute("role", "dialog");
+    shown.dataset.slot = "toast";
+    const button = shown.appendChild(document.createElement("button"));
+    pressOn(button, closeTab);
+    expect(close).toHaveBeenCalledTimes(1);
+    // An open dialog still blocks shortcuts when focus is in a toast.
+    document.body.appendChild(document.createElement("div")).setAttribute("role", "dialog");
+    pressOn(button, closeTab);
+    expect(close).toHaveBeenCalledTimes(1);
+  });
+
   it("runs the latest command it was given", () => {
     const first = vi.fn();
     const second = vi.fn();
@@ -495,4 +511,42 @@ it("detects a dialog even when the key event targets the document body", () => {
   dialog.close();
   expect(inDialog(document.body)).toBe(false);
   dialog.remove();
+});
+
+describe("Undo and Redo shortcuts", () => {
+  const press = (code: string, key: string, init: KeyboardEventInit = {}) =>
+    new KeyboardEvent("keydown", { code, key, ctrlKey: true, ...init });
+  const commands = ["changes.undo", "changes.redo", "tabs.close"] as const;
+  /**
+   * Return the first matching command in the order `useCommandShortcuts` checks them in an app
+   * window.
+   */
+  const runs = (event: KeyboardEvent, mac = false) =>
+    commands.find((command) => isCommandShortcut(event, command, mac, true));
+
+  it("uses Ctrl+Z, Ctrl+Shift+Z, and Ctrl+Y outside macOS and only ⌘Z and ⌘⇧Z on macOS", () => {
+    expect(runs(press("KeyZ", "z"))).toBe("changes.undo");
+    expect(runs(press("KeyZ", "Z", { shiftKey: true }))).toBe("changes.redo");
+    expect(runs(press("KeyY", "y"))).toBe("changes.redo");
+    const command = { ctrlKey: false, metaKey: true };
+    expect(runs(press("KeyZ", "z", command), true)).toBe("changes.undo");
+    expect(runs(press("KeyZ", "z", { ...command, shiftKey: true }), true)).toBe("changes.redo");
+    expect(runs(press("KeyY", "y", command), true)).toBeUndefined();
+  });
+
+  it.each([
+    ["German", "KeyY", "z", "changes.undo"],
+    ["German", "KeyZ", "y", "changes.redo"],
+    ["French", "KeyW", "z", "changes.undo"],
+    ["French", "KeyZ", "w", undefined],
+    ["Russian", "KeyZ", "я", "changes.undo"],
+    ["Russian", "KeyY", "н", "changes.redo"],
+  ])("matches Undo and Redo on a %s keyboard when %s produces %s", (_, code, key, command) => {
+    expect(runs(press(code, key))).toBe(command);
+  });
+
+  it("checks Undo before Close tab so Ctrl+Z works on French keyboards", () => {
+    const names = Object.keys(COMMAND_SHORTCUTS);
+    expect(names.indexOf("changes.undo")).toBeLessThan(names.indexOf("tabs.close"));
+  });
 });

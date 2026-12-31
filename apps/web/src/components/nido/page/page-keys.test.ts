@@ -231,7 +231,7 @@ describe("a Page's keys and the others", () => {
   type Key = { code: string; modifiers: readonly string[] };
   const named = (key: Key) => `${[...key.modifiers].sort().join("+")}+${key.code}`;
 
-  it("no two commands share a key, and none takes the editor's other keys", () => {
+  it("keeps command shortcuts unique and reserves the editor’s undo and redo shortcuts for Undo and Redo", () => {
     // ⌘ on macOS and Ctrl elsewhere: both stand for Ctrl, as on Windows and Linux.
     const onWindows = (key: Key) =>
       named({
@@ -251,6 +251,8 @@ describe("a Page's keys and the others", () => {
       expect(taken.filter((other) => other.key === key).map((other) => other.command)).toEqual([
         command,
       ]);
+      // `undo/undo-keys.ts` leaves these shortcuts to the editor while focus is in the text.
+      if (command === "changes.undo" || command === "changes.redo") continue;
       expect(editorKeys).not.toContain(key);
     }
   });
