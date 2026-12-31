@@ -60,6 +60,8 @@ export const uploadAction = defineManyTurnsAction(
           outcome: z.enum(["created", "merged", "replaced", "kept-both", "cancelled"]),
         }),
       ),
+      changeId: z.string().nullable(),
+      replaced: z.array(z.string()),
     }) satisfies z.ZodType<UploadResult>,
   },
   async (plan, context: UploadContext) => {
