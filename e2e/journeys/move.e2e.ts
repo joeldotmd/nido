@@ -371,6 +371,18 @@ test(
       await expect.poll(scrolled).toBeGreaterThan(before);
       await expect(label).toHaveCount(0);
       await expect(menu).toHaveCount(0);
+      // The list keeps scrolling after a swipe. Wait for it to stop before measuring rows.
+      let last = -1;
+      await expect
+        .poll(
+          async () => {
+            const previous = last;
+            last = await scrolled();
+            return last === previous;
+          },
+          { intervals: [250] },
+        )
+        .toBe(true);
       await explorer.evaluate((element, top) => (element.scrollTop = top), before);
 
       const from = await middleOf(row);
