@@ -145,12 +145,31 @@ describe("floating surfaces over pure black and white", () => {
         expect(contrast(token("--foreground", text), surface)).toBeGreaterThanOrEqual(4.5);
       });
 
+      // A button turns gray when it’s on or under the pointer.
+      // In the dark theme, the gray under the pointer is half transparent.
+      it(`${style} in the ${theme} theme over ${name} keeps icons at 4.5:1 on buttons that are on or hovered`, () => {
+        const accent = token("--accent", text);
+        const hovered = theme === "dark" ? over({ ...accent, a: 0.5 }, surface) : accent;
+        for (const fill of [accent, hovered]) {
+          expect(contrast(token("--foreground", text), fill)).toBeGreaterThanOrEqual(4.5);
+        }
+      });
+
       it(`${style} in the ${theme} theme keeps its edge at 3:1 over ${name}`, () => {
         const edge = over(token("--surface-floating-border", rules), surface);
         const seen = Math.max(contrast(surface, backdrop), contrast(edge, backdrop));
         expect(seen).toBeGreaterThanOrEqual(3);
       });
     }
+  }
+});
+
+describe("an open table handle", () => {
+  for (const [theme, rules] of Object.entries(themes)) {
+    it(`keeps its icon at 3:1 in the ${theme} theme`, () => {
+      const icon = token("--primary-foreground", rules);
+      expect(contrast(icon, token("--primary", rules))).toBeGreaterThanOrEqual(3);
+    });
   }
 });
 
@@ -166,7 +185,7 @@ describe("the glass message box", () => {
     const typed = token("--foreground", rules);
 
     for (const [name, backdrop] of Object.entries(backdrops)) {
-      it(`keeps a draft at 4.5:1 over ${name} in the ${theme} theme`, () => {
+      it(`keeps draft text, Latest message text and arrow at 4.5:1 or higher over ${name} in ${theme}`, () => {
         const box = over(token("--message-glass-tall", rules), backdrop);
         expect(contrast(typed, box)).toBeGreaterThanOrEqual(4.5);
       });
@@ -332,6 +351,15 @@ describe("search highlight contrast", () => {
     { color: "--muted-foreground", background: "--canvas" },
     { color: "--link", background: "--canvas" },
     { color: "--foreground", background: "--muted" },
+    { color: "--foreground", background: "--subtle" },
+    // Pages and code files use the foreground color tested above for these three syntax colors.
+    ...syntaxColors
+      .filter((name) => !["comment", "keyword", "operator"].includes(name))
+      .map((name) => ({ color: `--syntax-${name}`, background: "--canvas" })),
+    // Chat highlights blend with `--subtle`, so links also need the normal text color.
+    ...syntaxColors
+      .filter((name) => !["comment", "keyword", "operator", "link"].includes(name))
+      .map((name) => ({ color: `--syntax-${name}`, background: "--subtle" })),
   ];
 
   for (const [theme, rules] of Object.entries(themes)) {

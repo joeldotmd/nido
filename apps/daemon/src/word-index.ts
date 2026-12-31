@@ -14,8 +14,11 @@ const LONGEST_UPDATE_MS = 30 * 60_000;
 
 const KILLED_WAIT_MS = 1000;
 
+/** Use this in place of a Nest ID to update all repository indexes. */
+export const REPOSITORIES = "repositories";
+
 export type WordIndexLaunch = {
-  /** The monitor appends Nest IDs to this command. */
+  /** The monitor can append both Nest IDs and `REPOSITORIES` to this command. */
   command: string[];
   quietMs?: number;
   betweenUpdatesMs?: number;
@@ -26,7 +29,8 @@ export function wordIndexLaunch(homePath: string): WordIndexLaunch {
 }
 
 export type WordIndexKeeper = {
-  changed(nestId: string): void;
+  /** Queue one Nest by ID or all repositories with `REPOSITORIES`. */
+  changed(id: string): void;
   /** SQLite rolls back the unfinished batch if the monitor stops the update. */
   stop(): Promise<void>;
 };
@@ -52,13 +56,13 @@ export function keepWordIndexes({
   const update = () => {
     timer = undefined;
     startedAt = performance.now();
-    const nestIds = [...pending.keys()];
+    const ids = [...pending.keys()];
     // Keep recently changed Nests queued in case this update skips their newest files.
     for (const [id, changedAt] of pending) {
       if (startedAt - changedAt >= quietMs / 2) pending.delete(id);
     }
     const [program = "", ...args] = command;
-    const child = spawn(program, [...args, ...nestIds], {
+    const child = spawn(program, [...args, ...ids], {
       stdio: ["ignore", "ignore", "inherit"],
       windowsHide: true,
       timeout: LONGEST_UPDATE_MS,
@@ -75,8 +79,8 @@ export function keepWordIndexes({
   };
 
   return {
-    changed(nestId) {
-      pending.set(nestId, performance.now());
+    changed(id) {
+      pending.set(id, performance.now());
       schedule();
     },
     async stop() {

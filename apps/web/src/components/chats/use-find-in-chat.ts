@@ -18,7 +18,7 @@ import {
   type QuickSearchState,
 } from "../nido/QuickSearch";
 import { roomAboveFooter } from "../nido/use-floating-footer";
-import { boxesOf, drawMarks, markRow, placeOf, type Mark } from "./match-marks";
+import { boxesOf, clearMarks, drawMarks, markRow, placeOf, type Mark } from "./match-marks";
 import { shownMatches, wordsAround, type ShownRow } from "./shown-matches";
 
 /** Page size for search results and for requests to load older rows. */
@@ -147,23 +147,24 @@ export function useFindInChat({
     const now = shown.current;
     if (!layer || !scroller) return;
     const all: Mark[] = [];
+    const texts: Range[] = [];
     if (now) {
       const [origin, view] = [layer.getBoundingClientRect(), scroller.getBoundingClientRect()];
       const zone = { top: view.top - beyond(scroller), bottom: view.bottom + beyond(scroller) };
-      const texts = new Map(items.current.map((item) => [item.id, item]));
+      const itemsById = new Map(items.current.map((item) => [item.id, item]));
       for (const row of scroller.querySelectorAll("[data-row-id]")) {
         const area = row.getBoundingClientRect();
         if (area.bottom < zone.top || area.top > zone.bottom) continue;
-        const item = texts.get(row.getAttribute("data-row-id") ?? "");
+        const item = itemsById.get(row.getAttribute("data-row-id") ?? "");
         if (item?.kind !== "message" && item?.kind !== "reply-text") continue;
         if (!hasMatch(item, now.words)) continue;
         const found = placesIn(row, item, now.words);
         const current = now.match?.itemId === item.id ? found.spans[now.match.place] : null;
-        all.push(...markRow(origin, row, found, current ?? null, zone));
+        all.push(...markRow(origin, row, found, current ?? null, zone, texts));
       }
     }
     paintedAt.current = scroller.scrollTop;
-    drawMarks(layer, all);
+    drawMarks(layer, all, texts);
   });
   const shown = useRef<{ words: string; match: ChatMatch | null } | null>(null);
 
@@ -384,7 +385,7 @@ export function useFindInChat({
       placed.current = new WeakMap();
       sizes.disconnect();
       scroller.removeEventListener("scroll", onScroll, { capture: true });
-      layer.replaceChildren();
+      clearMarks(layer);
     };
   }, [open, scrollRef, forget]);
   useEffect(

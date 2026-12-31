@@ -556,12 +556,12 @@ export function useTrash(nestId: string) {
 }
 
 /**
- * Use `type: "page"` for pages alone, `pagesOnly` for pages and their ancestor folders, and
- * `canContain` for folders and pages stored as folders. `outside` leaves out the item at that path
- * and everything in it.
+ * Use `type: "page"` for pages alone, `"page,folder"` for pages and folders, `pagesOnly` for pages
+ * and their ancestor folders, and `canContain` for folders and pages stored as folders. `outside`
+ * leaves out the item at that path and everything in it.
  */
 type NameSearchOptions = Peek &
-  PagesOnly & { type?: "page"; canContain?: boolean; outside?: string };
+  PagesOnly & { type?: "page" | "page,folder"; canContain?: boolean; outside?: string };
 
 /**
  * Skip blank queries because the API rejects them. The API applies `type`, `canContain`, and

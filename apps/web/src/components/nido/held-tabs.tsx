@@ -66,7 +66,15 @@ export function heldTabIcons({
   return tabs.map((tab) => ({
     id: tab.id,
     label: tab.label,
-    icon: <ItemIcon kind={tab.kind} name={tab.label} path={tab.path} size="activity-bar" />,
+    icon: (
+      <ItemIcon
+        kind={tab.kind}
+        name={tab.label}
+        layout={tab.layout}
+        path={tab.path}
+        size="activity-bar"
+      />
+    ),
     wrap: (button) => (
       <TabContextMenu
         tab={tab}

@@ -32,11 +32,13 @@ import { chatLink, newChatLink } from "@/routes/chat-address";
 import { PHONE } from "../nido/new-item/NewItemButton";
 import { NidoLogo } from "../nido/NidoLogo";
 import { useMediaQuery } from "../nido/use-media-query";
+import { useToastClearance } from "../nido/use-toast-clearance";
 import { NEW_CHAT_TAB_KEY, useWorkspace } from "../nido/workspace-context";
 import { WorkspacePage } from "../nido/WorkspacePage";
 import { ConnectionNoticeSlot } from "../nido/connection-notice-slot";
 import { useShortcutHint } from "../nido/keyboard-shortcuts";
 import { useChatsHost } from "./screens-host";
+import { useBoxFiles } from "./use-box-files";
 import { useDictation } from "./use-dictation";
 import { newChatDraft, useDraft } from "./use-draft";
 import { useNextMode } from "./use-next-mode";
@@ -96,6 +98,9 @@ export function NewChat({
   const progress = useInstallProgress();
   const installs = useAgentInstallActions();
   const phone = useMediaQuery(PHONE);
+  // New chat puts the message box at the bottom only on phones.
+  const [boxArea, setBoxArea] = useState<HTMLElement | null>(null);
+  useToastClearance(phone ? boxArea : null, { top: false, gap: 8 });
   // The agent chosen in the card for adding agents: while one is, the card stays, to show its install.
   const [cardAgent, setCardAgent] = useState<string | null>(null);
   // A link can change either folder even when the agent and mode stay the same.
@@ -221,10 +226,11 @@ export function NewChat({
 
   const draft = useDraft(newChatDraft(nest.id));
   const dictation = useDictation(draft);
+  const files = useBoxFiles(host, draft, boxRef);
   const send = async () => {
     if (folder === null || choice === null) return;
     const { agent, model, effort } = choice;
-    const { thread } = await draft.send(
+    const started = await draft.send(
       (message) =>
         startChat(host, {
           folder,
@@ -234,6 +240,8 @@ export function NewChat({
         }),
       JSON.stringify([folder, agent, model, effort, ownMode?.id ?? null]),
     );
+    // Keep the draft open with the missing files marked.
+    if (started === null) return;
     allowedNewChats.delete(nest.id);
     // Don't carry edits made while the chat was starting into the next new chat.
     draft.clear();
@@ -243,7 +251,7 @@ export function NewChat({
     const newChat = router.buildLocation(newChatLink(nestParam, null)).pathname;
     if (router.state.location.pathname !== newChat) return;
     // The chat takes this tab's place, so Back doesn't return to an empty new chat.
-    void router.navigate({ ...chatLink(nestParam, thread.id), replace: true });
+    void router.navigate({ ...chatLink(nestParam, started.thread.id), replace: true });
   };
 
   const modeShortcut = useShortcutHint("chats.nextMode");
@@ -265,7 +273,10 @@ export function NewChat({
   };
 
   return (
-    <WorkspacePage crumbs={[{ label: nest.displayName, path: "." }, { label: "New chat" }]}>
+    <WorkspacePage
+      crumbs={[{ label: nest.displayName, path: "." }, { label: "New chat" }]}
+      handlers={files.handlers}
+    >
       <div className="flex min-h-full flex-col px-5 pt-6 pb-4 max-sm:px-4 sm:justify-center sm:pb-[12vh]">
         <div className="flex flex-col items-center gap-2 text-center max-sm:flex-1 max-sm:justify-center sm:mb-6">
           <NidoLogo size={96} />
@@ -296,13 +307,14 @@ export function NewChat({
             />
             {agents.length > 0 ? <AgentMenu {...menu} /> : null}
           </div>
-          <div>
+          <div ref={setBoxArea}>
             <ConnectionNoticeSlot />
             <MessageBox
               ref={boxRef}
               placeholder={agentReady && agentName !== null ? `Message ${agentName}` : "Message"}
               working={false}
-              canSend={folder !== null && agentReady}
+              canSend={folder !== null && agentReady && files.canSend}
+              {...files.box}
               picker={
                 agentReady ? (
                   <>
@@ -323,7 +335,7 @@ export function NewChat({
               notice={mode?.risky && agentShortName ? bypassingWords(agentShortName) : null}
               text={draft.text}
               onTextChange={draft.setText}
-              onSend={send}
+              onSend={() => files.sendWithinLimit(send)}
               onStop={() => {}}
             />
           </div>

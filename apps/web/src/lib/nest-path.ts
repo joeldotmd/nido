@@ -15,9 +15,9 @@ export function isAtOrInside(path: string, folder: string): boolean {
 }
 
 /**
- * Reject the item itself, its current folder, and its descendants as drop destinations. This check
- * controls drag feedback. Core validates the move.
+ * Reject the item itself and its descendants as drop destinations. Its current folder accepts only a
+ * copy. This check controls drag feedback. Core validates the move or copy.
  */
-export function canDropInto(item: string, folder: string): boolean {
-  return folder !== parentPath(item) && !isAtOrInside(folder, item);
+export function canDropInto(item: string, folder: string, copy = false): boolean {
+  return (copy || folder !== parentPath(item)) && !isAtOrInside(folder, item);
 }

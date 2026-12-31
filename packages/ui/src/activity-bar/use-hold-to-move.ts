@@ -1,11 +1,5 @@
 import { useCallback, useEffect, useRef, useState, type PointerEvent } from "react";
-
-/** How long a press has to stay still before the button lifts and follows the pointer. */
-export const HOLD_MS = 500;
-
-// A press that moves farther than this, in CSS pixels, before the hold is up is a scroll or a stray
-// drag, not a hold.
-const SLOP = 8;
+import { HOLD_MS, SLOP } from "../press-and-hold";
 
 type Held<Id> = {
   id: Id;

@@ -146,12 +146,13 @@ function fillsView(scroller: HTMLElement | null): boolean {
 export function keepPlace(scroller: HTMLElement | null, draw: () => void): void {
   if (!scroller) return draw();
   const place = readingPlace(scroller);
-  const fromEnd = scroller.scrollHeight - scroller.scrollTop;
+  const from = scroller.scrollTop;
+  const fromEnd = scroller.scrollHeight - from;
   // Disable browser anchoring to avoid scrolling twice.
   scroller.style.overflowAnchor = "none";
   place.hold();
   draw();
-  if (!place.keep()) {
+  if (!place.keep(from)) {
     scroller.scrollTop = scroller.scrollHeight - fromEnd;
     place.hold();
   }

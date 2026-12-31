@@ -15,7 +15,7 @@ export { searchChat } from "./chat-search";
 export { rowMatches, rowWords } from "./reply-words";
 export { textMatches } from "./text-match";
 export { followChat, loadChat, loadOlderWindow } from "./chat-stream";
-export type { ByteOptions, ChatsHost } from "./host";
+export type { ByteOptions, ChatsHost, OpenClick } from "./host";
 export { uploadAttachment } from "./attachments";
 export { createOutbox, isUnsentMessages, type Outbox, type UnsentMessage } from "./outbox";
 export {
@@ -44,6 +44,7 @@ export {
   chatsEventsQuery,
   fromRow,
   oldestRowId,
+  replyTexts,
   timelineFromWindow,
   withOlderItems,
   type ChatTimeline,

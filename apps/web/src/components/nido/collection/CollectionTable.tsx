@@ -142,7 +142,13 @@ export function CollectionTable({
             <ColumnHead key={name} name={name} icon={PROPERTY_KINDS[typeOf(name)].icon} />
           ))}
           {naming ? (
-            <TableHead key={naming.id} ref={nameHead} scope="col" className={cn(HEAD, "relative")}>
+            <TableHead
+              key={naming.id}
+              ref={nameHead}
+              scope="col"
+              data-property-area=""
+              className={cn(HEAD, "relative")}
+            >
               <NewColumnName
                 type={naming.type}
                 onSave={async (name, left) => {
@@ -166,7 +172,7 @@ export function CollectionTable({
             </TableHead>
           ) : null}
           {writable ? (
-            <TableHead scope="col" className={cn(HEAD, END)}>
+            <TableHead scope="col" data-property-area="" className={cn(HEAD, END)}>
               <AddPropertyMenu
                 known={{
                   heading: "Hidden",
@@ -210,7 +216,7 @@ export function CollectionTable({
                   value: { kind: "empty" },
                 };
                 return (
-                  <td key={name} className={CELL}>
+                  <td key={name} data-property-area="" className={CELL}>
                     <ValueCell item={item} field={field} owner={ownerOf(name, item)} />
                   </td>
                 );

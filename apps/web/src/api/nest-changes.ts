@@ -74,12 +74,12 @@ const PATH_ANSWERS: readonly unknown[] = [
 
 /**
  * Whether `event` may have changed the answer under `queryKey`, a key from `contentKeys`. A changed
- * folder touches its listing and what's directly inside it, `page.md` included; a moved or deleted
- * folder touches everything inside. Items by ID are read again after any change outside the trash,
- * because a move or delete may arrive only as folder changes, but a `missing` one only when the
- * change could bring it back or the trash changed. A Collection's view follows a change to its
- * folder or to a page folder in it. Lists across the Nest and pages-only listings follow any
- * change to its files.
+ * folder touches its listing, what's directly inside it, `page.md` included, and the listing its
+ * own row is in; a moved or deleted folder touches everything inside. Items by ID are read again
+ * after any change outside the trash, because a move or delete may arrive only as folder changes,
+ * but a `missing` one only when the change could bring it back or the trash changed. A Collection's
+ * view follows a change to its folder or to a page folder in it. Lists across the Nest and
+ * pages-only listings follow any change to its files.
  */
 export function isStaleAfter(
   nestId: string,
@@ -110,8 +110,10 @@ export function isStaleAfter(
   return (
     folders.includes(path) ||
     folders.includes(parentPath(path)) ||
-    // A Collection's view also reads the `page.md` of each page folder inside it.
-    (answer === "collection" && folders.some((folder) => parentPath(folder) === path)) ||
+    // A change to a child folder's `page.md` can affect both the parent listing and a Collection
+    // view.
+    ((answer === "folder" || answer === "collection") &&
+      folders.some((folder) => parentPath(folder) === path)) ||
     gone.some((goneFrom) => path.startsWith(`${goneFrom}/`))
   );
 }

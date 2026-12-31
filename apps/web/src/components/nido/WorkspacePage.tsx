@@ -1,5 +1,12 @@
 import type { ItemSummary } from "@nido/core/content-contract";
-import { useMemo, useRef, useState, type ReactNode, type RefObject } from "react";
+import {
+  useMemo,
+  useRef,
+  useState,
+  type DOMAttributes,
+  type ReactNode,
+  type RefObject,
+} from "react";
 import { cn } from "@/lib/utils";
 import { useBarWraps } from "./bar-wrap";
 import { type Breadcrumb, Breadcrumbs } from "./Breadcrumbs";
@@ -34,6 +41,7 @@ export function WorkspacePage({
   startAtEnd = false,
   notice = null,
   footer,
+  handlers,
   children,
 }: {
   crumbs: Breadcrumb[];
@@ -51,6 +59,8 @@ export function WorkspacePage({
    * space while the footer loads. Only parts with `pointer-events-auto` accept clicks.
    */
   footer?: ReactNode;
+  /** Page-wide event handlers, such as those for files dropped on a chat. */
+  handlers?: DOMAttributes<HTMLDivElement>;
   children: ReactNode;
 }) {
   const ownScrollRef = useRef<HTMLDivElement>(null);
@@ -70,7 +80,7 @@ export function WorkspacePage({
   const [over, setOver] = useState<HTMLElement | null>(null);
   const searchSlots = useMemo(() => ({ top, over }), [top, over]);
   return (
-    <div data-workspace-page="" className="flex h-full flex-col">
+    <div data-workspace-page="" className="flex h-full flex-col" {...handlers}>
       {/* The `bar` container has no padding, so its widths (512px, 768px) are the bar's own. */}
       <div
         data-maximize-row={barHidden || undefined}

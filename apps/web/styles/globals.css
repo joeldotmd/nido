@@ -16,6 +16,16 @@
   body {
     @apply bg-background text-foreground;
   }
+  /*
+   * Some browsers leave a strip above the keyboard where only the page background is visible. Match
+   * the background to the toolbar or panel above the strip.
+   */
+  html:has([data-on-keyboard="chrome"]) {
+    @apply bg-chrome;
+  }
+  html:has([data-on-keyboard="popover"]) {
+    @apply bg-popover;
+  }
 }
 
 /*
@@ -314,6 +324,19 @@
 
   .nido-message-glass[data-tall] {
     background: var(--message-glass-tall, var(--field-fill));
+    backdrop-filter: blur(var(--message-glass-tall-blur));
+  }
+
+  /* A button floating over a chat needs the stronger glass of a tall message box.
+     In the dark theme, the one-row glass leaves too little contrast for the text
+     over a white picture. When the glass tokens are initial, paint the field fill
+     over the page color so nothing shows through. */
+  .nido-button-glass {
+    background: var(
+      --message-glass-tall,
+      linear-gradient(var(--field-fill), var(--field-fill)) border-box,
+      var(--canvas)
+    );
     backdrop-filter: blur(var(--message-glass-tall-blur));
   }
 
@@ -1172,8 +1195,8 @@
     background-color: color-mix(in oklch, var(--primary) 26%, transparent) !important;
   }
 
-  /* Override local cursors during a drag. Show the arrow over valid destinations and the blocked
-     cursor everywhere else. */
+  /* Override local cursors during a drag. Show an arrow for a move, a plus for a copy, and the
+     blocked cursor for an invalid destination. */
   :root[data-item-drag],
   :root[data-item-drag] * {
     cursor: default !important;
@@ -1182,6 +1205,11 @@
   /* Hide the focus ring during a drag so it’s clear which folder will receive the item. */
   :root[data-item-drag] .nido-focus-row:has(:focus-visible) {
     box-shadow: none;
+  }
+
+  :root[data-item-drag="copies"],
+  :root[data-item-drag="copies"] * {
+    cursor: copy !important;
   }
 
   :root[data-item-drag="refuses"],

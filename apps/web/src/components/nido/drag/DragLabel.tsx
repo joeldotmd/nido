@@ -6,19 +6,35 @@ import { contentKind, itemTitle } from "../item-labels";
 
 /** Offset the label to keep the pointer and the drop destination visible. */
 const OFFSET = { x: 14, y: 16 };
+/** Offset the label above and to the left so the finger doesn’t cover it. */
+const TOUCH_OFFSET = { x: -48, y: 28 };
+/** Minimum gap in pixels between the touch label and the top or sides of the window. */
+const EDGE = 8;
 
-/** Place the label above the pointer if it won’t fit below, as can happen over Trash. */
-export function placeDragLabel(element: HTMLElement | null, { x, y }: { x: number; y: number }) {
+/** Pointer coordinates and whether the drag started by touch. */
+export type DragPoint = { x: number; y: number; touch: boolean };
+
+/**
+ * Place the label above the pointer if it won’t fit below, as can happen over Trash. For touch,
+ * place it above the finger and keep it within the top and side edges of the window.
+ */
+export function placeDragLabel(element: HTMLElement | null, { x, y, touch }: DragPoint) {
   if (!element) return;
-  const height = element.offsetHeight;
-  const below = y + OFFSET.y;
-  const top = below + height <= window.innerHeight ? below : y - OFFSET.y - height;
-  element.style.transform = `translate(${x + OFFSET.x}px, ${top}px)`;
+  const { offsetWidth: width, offsetHeight: height } = element;
+  let left = x + OFFSET.x;
+  let top = y + OFFSET.y;
+  if (touch) {
+    left = Math.max(EDGE, Math.min(x + TOUCH_OFFSET.x, window.innerWidth - width - EDGE));
+    top = Math.max(EDGE, y - TOUCH_OFFSET.y - height);
+  } else if (top + height > window.innerHeight) {
+    top = y - OFFSET.y - height;
+  }
+  element.style.transform = `translate(${left}px, ${top}px)`;
 }
 
 /**
- * Shows the row’s icon and name beside the pointer. In Pages, use the page title. Hide the
- * duplicate label from screen readers and let pointer events reach the list underneath.
+ * Show the item’s icon and name beside the pointer. Use the title in Pages and Projects. Hide this
+ * copy from screen readers and let pointer events reach the list underneath.
  */
 export function DragLabel({
   item,
@@ -36,7 +52,7 @@ export function DragLabel({
       data-drag-label=""
       className="nido-floating-surface text-navigation rounded-control pointer-events-none fixed top-0 left-0 z-60 flex w-max max-w-60 items-center gap-(--tree-row-gap) px-(--drop-label-padding-x) py-(--drop-label-padding-y)"
     >
-      <ItemIcon kind={contentKind(item)} name={item.name} />
+      <ItemIcon kind={contentKind(item)} name={item.name} layout={item.collectionLayout} />
       <span className="truncate">{titled ? itemTitle(item) : item.name}</span>
     </div>,
     document.body,

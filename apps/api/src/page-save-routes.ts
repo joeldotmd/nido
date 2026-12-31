@@ -2,17 +2,19 @@ import {
   ContentInspectError,
   findItemById,
   findItemByPath,
-  findTrashedForId,
   loadRegisteredNests,
+  MAX_EDITED_TEXT_BYTES,
   mdastParser,
   pageDocumentOfText,
   refreshNestCatalog,
   restoreFromTrash,
   resolveLink,
-  restorePageFile,
+  runAction,
   savePageFile,
-  textRevision,
-  type PageFileSaveRequest,
+  textEditAction,
+  textRestoreAction,
+  type PageDocument,
+  type PageFileSaveOutcome,
   type PageHeadCache,
   type RegisteredNest,
 } from "@nido/core";
@@ -25,9 +27,9 @@ import type {
 } from "@nido/core/content-contract";
 import { Ajv } from "ajv";
 import type { FastifyInstance, FastifyReply, FastifyRequest, FastifySchemaCompiler } from "fastify";
+import { takeTurn } from "./action-turn.js";
 import type { KeptIdMaps } from "./kept-id-maps.js";
 import { createLookupRefresh, type LookupRefresh } from "./lookup-refresh.js";
-import { posix } from "node:path";
 import { NestQueue } from "./nest-queue.js";
 import { createPageQueue, pageKey, type PageQueue } from "./page-queue.js";
 import { PathLog, PathLogError, seenProperty } from "./path-log.js";
@@ -39,7 +41,7 @@ import { askedBy } from "./change-sender.js";
  * The largest save this route reads. A save that merges carries the Page's whole start text, and
  * a big paste or a select-all delete carries many blocks; the API's usual 1 MiB is too little.
  */
-export const PAGE_SAVE_BODY_LIMIT = 64 * 1024 * 1024;
+export const PAGE_SAVE_BODY_LIMIT = MAX_EDITED_TEXT_BYTES;
 
 /**
  * How deep formatting may nest in a save: marks and links inside each other. The editor never
@@ -443,6 +445,10 @@ const ANSWER_STATUS: Record<PageSaveAnswer["status"] | PageRestoreAnswer["status
   "not-found": 404,
 };
 
+type SavedPage = Extract<PageSaveAnswer, { status: "saved" }>;
+/** The API adds the Nest ID and, when needed, the editor's document to Core's answer. */
+type SavedText = Omit<SavedPage, "nestId">;
+
 type PageSaveRoutesOptions = {
   homePath: string;
   headCache: PageHeadCache;
@@ -515,81 +521,86 @@ export async function registerPageSaveRoutes(
     return owner ? { nest: owner, path: found.summary.path } : null;
   }
 
-  /** Saves `request` to the Page at `place`. */
-  async function saveAt(
-    place: { nest: RegisteredNest; path: string },
-    request: PageFileSaveRequest,
-  ): Promise<Exclude<PageSaveAnswer, { status: "not-found" }>> {
-    // Also queue by path so document saves wait for field edits that use the path instead of the ID.
-    return queued(pageKey(place.nest, place.path), () => saveFileAt(place, request));
-  }
-
-  async function saveFileAt(
-    place: { nest: RegisteredNest; path: string },
-    request: PageFileSaveRequest,
-  ): Promise<Exclude<PageSaveAnswer, { status: "not-found" }>> {
-    const outcome = await saveFile(place.nest.rootPath, place.path, request, {
-      parser: mdastParser,
-      // The saving person's setting; the editor doesn't send it.
-      tableColumnPadding: await readWebTableColumnPadding(homePath),
-    });
-    if (outcome.status !== "saved") return outcome;
-    const { revision, change, retake, report, own } = outcome;
-    const saved: Extract<PageSaveAnswer, { status: "saved" }> = {
-      status: "saved",
-      nestId: place.nest.id,
-      path: place.path,
-      revision,
-      change,
-      retake,
-      report,
-    };
-    if (own === undefined) return saved;
-    const answered = { revision: own.revision, change: own.change, retake: own.retake };
-    if (own.retake.length === 0) return { ...saved, own: answered };
+  /**
+   * Build `own.document` only when Core read some of the editor's blocks differently.
+   * Return `undefined` if the document isn't needed. If building it fails, return `null`
+   * so the API leaves `own` out of the response.
+   */
+  async function ownDocument(
+    nest: RegisteredNest,
+    path: string,
+    outcome: PageFileSaveOutcome,
+  ): Promise<PageDocument | null | undefined> {
+    if (outcome.status !== "saved" || !outcome.own?.retake.length) return undefined;
     // The file already includes outside edits. Parse the editor’s version separately
     // and resolve its links just as a normal Page read would.
+    const { text, bom } = outcome.own;
     try {
-      const document = await pageDocumentOfText(
-        place.nest.rootPath,
-        place.path,
-        own.text,
-        own.bom,
-        {
-          parser: mdastParser,
-          resolveLink: async (pagePath, link) =>
-            resolveLink(place.nest.rootPath, pagePath, link, {
-              nestId: place.nest.id,
-              idMap: await idMaps.get(place.nest),
-            }),
-        },
-      );
-      return { ...saved, own: { ...answered, document } };
+      return await pageDocumentOfText(nest.rootPath, path, text, bom, {
+        parser: mdastParser,
+        resolveLink: async (pagePath, link) =>
+          resolveLink(nest.rootPath, pagePath, link, {
+            nestId: nest.id,
+            idMap: await idMaps.get(nest),
+          }),
+      });
     } catch (error) {
       // The write succeeded. Without `own`, the editor falls back to the merged file.
       app.log.warn(
-        { err: error, path: place.path },
+        { err: error, path },
         "Saved the page but couldn’t build the editor’s document. The response omits own.",
       );
-      return saved;
+      return null;
     }
   }
 
-  async function save(nest: RegisteredNest, body: PageSaveBody): Promise<PageSaveAnswer> {
-    const place = await locate(nest, body.path, body.id);
-    if (!place) return { status: "not-found" };
-    const request = {
-      revision: body.revision,
-      edits: body.edits,
-      writeAnyway: body.saveAnyway,
-      keptBefore: body.keptBefore,
+  /** Keep track of the Nest where we found the page so the response names the right Nest. */
+  function pageOf(asked: RegisteredNest) {
+    const page: { nest: RegisteredNest; document?: PageDocument | null } = { nest: asked };
+    return {
+      context: {
+        folder: asked.rootPath,
+        nestRoot: asked.rootPath,
+        parser: mdastParser,
+        // The editor doesn't send the user's Column padding setting.
+        tableColumnPadding: () => readWebTableColumnPadding(homePath),
+        findPage: async (path: string, id: string) => {
+          const place = await locate(asked, path, id);
+          if (!place) return null;
+          page.nest = place.nest;
+          return { nestRoot: place.nest.rootPath, path: place.path };
+        },
+        // Field edits queue by path. Use the same queue so text and field edits to the
+        // same page file wait for each other.
+        save: (...args: Parameters<typeof savePageFile>) =>
+          queued(pageKey(page.nest, args[1]), async () => {
+            const outcome = await saveFile(...args);
+            page.document = await ownDocument(page.nest, args[1], outcome);
+            return outcome;
+          }),
+      },
+      saved({ own, path, ...saved }: SavedText): SavedPage {
+        const answer: SavedPage = { ...saved, nestId: page.nest.id, path };
+        const { document } = page;
+        if (!own || document === null) return answer;
+        return { ...answer, own: document ? { ...own, document } : own };
+      },
     };
-    return saveAt(
-      place,
-      body.startText === undefined
-        ? request
-        : { ...request, startText: body.startText, startBom: body.startBom ?? false },
+  }
+
+  async function save(nest: RegisteredNest, body: PageSaveBody): Promise<PageSaveAnswer> {
+    const { edits, ...rest } = body;
+    const page = pageOf(nest);
+    const answer = await runAction(
+      textEditAction,
+      { ...rest, blockEdits: edits },
+      {
+        ...page.context,
+        // Keep lookup and writing together so the page can't move after we find it by ID.
+        inTurn: (turn, task) => queued(body.id, () => takeTurn(moves, nest.id, turn, task)),
+      },
     );
+    return answer.status === "saved" ? page.saved(answer) : answer;
   }
 
   async function restore(
@@ -597,74 +608,44 @@ export async function registerPageSaveRoutes(
     body: PageRestoreBody,
     asked: ReturnType<typeof askedBy>,
   ): Promise<PageRestoreAnswer> {
-    const { startText, startBom, edits } = body;
-    // A Page that's back already, here or elsewhere, is saved and merged: two files must never
-    // carry one ID.
-    const request = { revision: textRevision(startText, startBom), startText, startBom, edits };
-    const found = await moves.share(nest.id, async () => {
-      const place = await locate(nest, body.path, body.id);
-      return place ? saveAt(place, request) : null;
-    });
-    if (found) return found;
-    // A Page in this Nest's trash comes back from there, with its ID, its folder and its pictures,
-    // beside whatever has its name now, as a rebuilt Page does; then the edits are saved on top.
-    const trashed = await findTrashedForId(homePath, body.id, { nestId: nest.id });
-    if (trashed && "trash" in trashed) {
-      // Restore the page and apply its edits together so a move can't separate the two steps.
-      return moves.run(
-        nest.id,
-        async (): Promise<PageRestoreAnswer> => {
-          let back;
+    const { edits, seen, ...rest } = body;
+    const page = pageOf(nest);
+    const answer = await runAction(
+      textRestoreAction,
+      { ...rest, blockEdits: edits },
+      {
+        ...page.context,
+        ...asked,
+        homePath,
+        nestId: nest.id,
+        // If we can't locate the parent folder, we can safely use the folder
+        // in the request. “Keep both” prevents the restore from overwriting another item.
+        currentPath: (folder) => {
           try {
-            back = await restoreFromTrash(nest.rootPath, trashed.trash.entryId, {
-              ...asked,
-              ifTaken: "keep-both",
-            });
+            return counts.follow(nest.id, folder, seen);
+          } catch (error) {
+            if (!(error instanceof PathLogError)) throw error;
+            return folder;
+          }
+        },
+        restoreTrashed: async (...args) => {
+          try {
+            return await restoreFromTrash(...args);
           } finally {
             idMaps.forget(nest.id);
           }
-          const saved = await saveAt({ nest, path: back.path }, request);
-          const { path, beside } = back;
-          // The Page is back either way: the answer says where, with the save's failure.
-          if (saved.status !== "saved") return { ...saved, restored: { path, beside } };
-          const { revision, change, retake } = saved;
-          return { status: "restored", nestId: nest.id, path, beside, revision, change, retake };
         },
-        [],
-      );
-    }
-    return moves.share(nest.id, async (): Promise<PageRestoreAnswer> => {
-      // Restore the page under its original name in its parent’s current folder. If we can’t locate
-      // the parent, use the folder in the request. The “Keep both” option prevents the restore from
-      // overwriting another item.
-      const sent = posix.dirname(body.path);
-      let folder = sent;
-      try {
-        folder = counts.follow(nest.id, sent, body.seen);
-      } catch (error) {
-        if (!(error instanceof PathLogError)) throw error;
-      }
-      const outcome = await restorePageFile(
-        nest.rootPath,
-        posix.join(folder, posix.basename(body.path)),
-        { startText, startBom, edits },
-        { parser: mdastParser, tableColumnPadding: await readWebTableColumnPadding(homePath) },
-      );
-      if (outcome.status !== "restored") return outcome;
-      const { path, beside, revision, change, retake } = outcome;
-      // In Git repositories only Nido's records hold the ID. Tell the catalog this new file is
-      // the same item so it regains its ID. The file is already written. Reporting a busy catalog
-      // as a failed restore would make Web restore a second copy.
-      try {
-        await refreshCatalog(nest.rootPath, {
-          source: "nido-operation",
-          intents: [{ type: "restore", id: body.id, path }],
-        });
-      } catch (error) {
-        app.log.warn({ err: error, path }, "The catalog didn't take the restored item's ID back.");
-      }
-      return { status: "restored", nestId: nest.id, path, beside, revision, change, retake };
-    });
+        refreshCatalog,
+        onIdNotKept: (error, path) =>
+          app.log.warn(
+            { err: error, path },
+            "The catalog didn't take the restored item's ID back.",
+          ),
+        inTurn: (turn, task) => takeTurn(moves, nest.id, turn, task),
+      },
+    );
+    if (answer.status === "saved") return page.saved(answer);
+    return answer.status === "restored" ? { ...answer, nestId: nest.id } : answer;
   }
 
   app.post<{ Params: NestParams; Body: PageSaveBody }>(
@@ -678,10 +659,7 @@ export async function registerPageSaveRoutes(
     },
     async (request, reply) =>
       withRegisteredNest(homePath, request.params.nestId, reply, async (nest) => {
-        // Keep lookup and writing together so the page can't move after we find it by ID.
-        const answer = await queued(request.body.id, () =>
-          moves.share(nest.id, () => save(nest, request.body)),
-        );
+        const answer = await save(nest, request.body);
         return reply.code(ANSWER_STATUS[answer.status]).send(answer);
       }),
   );
