@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, setDefaultTimeout, test } from "bun:test";
+import { randomBytes } from "node:crypto";
 import { existsSync } from "node:fs";
 import { mkdir, mkdtemp, readdir, readFile, realpath, rm, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -652,6 +653,14 @@ describe("when a save can't be made", () => {
 
 describe("housekeeping", () => {
   const DAY = 24 * 60 * MINUTE;
+
+  // Git counts in KiB, and on Windows not in whole disk blocks, so tiny files would count as 0.
+  // The two are nearly the same, so packing them saves space.
+  beforeEach(async () => {
+    const text = randomBytes(20_000).toString("hex");
+    await write("long.txt", text);
+    await write("longer.txt", `${text}!`);
+  });
 
   /** Packing that runs until it's canceled. Don't wait for the saver to be idle meanwhile. */
   function holdPacking() {
