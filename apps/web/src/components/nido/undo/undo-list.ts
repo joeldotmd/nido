@@ -17,14 +17,14 @@ const lists = new Map<string, Steps>();
 const recorded = new Map<string, number>();
 let marks = 0;
 
-/** Mark this moment, to compare it with when other changes were made. */
+/** Return the next sequence number so we can order changes even when they finish out of order. */
 export const nextMark = () => ++marks;
 
 const stepsOf = (nestId: string) => lists.get(nestId) ?? NONE;
 
 /**
- * Add this change to the history for `label` without changing the opposite history. It goes first,
- * or below the steps made after `at`.
+ * Insert the change into the history for `label` and leave the other list alone. By default it goes
+ * first. If you supply `at`, newer steps stay ahead of it.
  */
 export function addStep(change: UndoableChange, label: UndoLabel, at = nextMark()): void {
   const steps = stepsOf(change.nestId);
@@ -44,8 +44,8 @@ export function recordChange(change: UndoableChange): void {
 }
 
 /**
- * Record an upload that started at `at`. It can take minutes, so changes made meanwhile stay above
- * it, and Redo keeps the steps undone meanwhile.
+ * Place the upload in the undo history according to when it started. Keep later changes ahead of it
+ * and preserve Redo only for steps undone since the upload began.
  */
 export function recordUpload(change: UndoableChange, at: number): void {
   const steps = stepsOf(change.nestId);
@@ -64,7 +64,7 @@ export function removeStep({ nestId, changeId }: UndoableChange): void {
   lists.set(nestId, { Undo: others(Undo), Redo: others(Redo) });
 }
 
-/** The newest step with its place in the history, leaving out steps made after `until`. */
+/** Return the newest step at or before `until`, including its position in the history. */
 export const newestStepUntil = (nestId: string, label: UndoLabel, until: number) =>
   stepsOf(nestId)[label].find((step) => step.at <= until);
 

@@ -181,7 +181,8 @@ export function UploadProvider({ children }: { children: ReactNode }) {
         showUploadError(id, error, onlyFile(picked.items));
         return;
       }
-      // With the Replace setting, names already taken are replaced without a question.
+      // With Replace selected, we still check for name conflicts so Undo waits only when a name is
+      // taken. No prompt is needed.
       const replacesTaken = replaces && clashes.length > 0;
       if (replaces) clashes = [];
       for (;;) {

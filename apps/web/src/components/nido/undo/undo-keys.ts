@@ -24,8 +24,9 @@ const isInText = (target: EventTarget | null) =>
 const last = new Map<string, Promise<boolean>>();
 
 /**
- * The most recent shortcut in each Nest that waits for an upload. It resolves like `last`, which
- * goes on meanwhile.
+ * Track the last shortcut waiting for an upload in each Nest separately so newer changes can still
+ * be undone. Like `last`, `end` resolves to `false` if later shortcuts waiting on this one should
+ * stop.
  */
 type Waiting = { at: number; end: Promise<boolean> };
 const waiting = new Map<string, Waiting>();
@@ -33,8 +34,8 @@ const waiting = new Map<string, Waiting>();
 /**
  * Return `false` in text fields, editors, and menus, or when there’s no pending work or matching
  * history. Otherwise, process one press at a time and wait for running changes before choosing the
- * latest step. Wait for an upload only if it started after that step. A failure or Nest switch
- * discards the remaining presses.
+ * latest step. Undo waits for a pending replacement only if it started after the newest eligible
+ * step or there’s no step yet. A failure or Nest switch discards the remaining presses.
  */
 export function pressUndoKey(
   client: QueryClient,
@@ -55,7 +56,10 @@ export function pressUndoKey(
   let left = false;
   const nest = followShownNest(() => (left = true));
 
-  /** Reverse the newest step up to `at`, after any upload that started later than that step. */
+  /**
+   * Reverse the newest step at or before `at`. If an upload is next to undo, wait for it to add a
+   * step. Stop if it doesn’t.
+   */
   const takeNewest = async (at: number): Promise<boolean> => {
     if (left) return false;
     const step = newestStepUntil(nestId, label, at);
@@ -85,7 +89,7 @@ export function pressUndoKey(
         : takeNewest(at)
     ).finally(nest.stop);
     if (waitsFor === 0 || (step && step.at > waitsFor)) return result;
-    // Let later presses go on, since they can belong to changes made during the upload.
+    // Let later shortcuts undo changes made while this one waits for the upload.
     const wait = { at, end: result };
     waiting.set(nestId, wait);
     void result.finally(() => {

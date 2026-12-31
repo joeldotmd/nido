@@ -470,7 +470,7 @@ describe("Upload", () => {
       expect(newestStep(nestId, "Undo")?.changeId).toBe("move-1");
     });
 
-    /** Upload `a.txt` over the one there and wait until it’s sending. */
+    /** Choose Replace for `a.txt` and wait for the upload request to reach the test server. */
     async function replaceFile() {
       const held = holdUploads([clash], replaced);
       await uploadFiles(file("a.txt"));
@@ -484,7 +484,7 @@ describe("Upload", () => {
       recordMove("move-2");
       pressUndo();
       await waitFor(() => expect(undone).toEqual(["move-2"]));
-      // The next press belongs to the upload, so it waits.
+      // With the newer move undone, the next Ctrl+Z waits for the replacement to finish.
       pressUndo();
       await waitFor(() => expect(newestStep(nestId, "Redo")).toBeDefined());
       finish();
@@ -493,7 +493,7 @@ describe("Upload", () => {
     });
 
     it(
-      "undoes a later move while an earlier press waits for the replacement",
+      "lets a second Ctrl+Z undo a newer move while the first waits for the upload",
       firstPageTest,
       async () => {
         const { undone, finish } = await replaceFile();
@@ -509,19 +509,23 @@ describe("Upload", () => {
       },
     );
 
-    it("keeps a later move above a replacement that finishes after it", firstPageTest, async () => {
-      const { undone, finish } = await replaceFile();
-      recordMove("move-2");
-      finish();
-      await screen.findByText("Replaced “a.txt” in “samples”");
-      expect(newestStep(nestId, "Undo")?.changeId).toBe("move-2");
-      pressUndo();
-      pressUndo();
-      await waitFor(() => expect(undone).toEqual(["move-2", "upload-1"]));
-    });
+    it(
+      "undoes the move before the replacement even when the upload finishes last",
+      firstPageTest,
+      async () => {
+        const { undone, finish } = await replaceFile();
+        recordMove("move-2");
+        finish();
+        await screen.findByText("Replaced “a.txt” in “samples”");
+        expect(newestStep(nestId, "Undo")?.changeId).toBe("move-2");
+        pressUndo();
+        pressUndo();
+        await waitFor(() => expect(undone).toEqual(["move-2", "upload-1"]));
+      },
+    );
 
     it(
-      "doesn’t wait for a new file when the Duplicate names setting is Replace",
+      "undoes the previous move while a new file uploads with Duplicate names set to Replace",
       firstPageTest,
       async () => {
         const { undone, finish, sending } = holdUploads([], () => landed("b.txt"));

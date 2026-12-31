@@ -7,8 +7,8 @@ const last = new Map<string, Promise<void>>();
 // Track title saves, moves to trash, and restores that run outside the move queue in this window.
 const beside = new Map<string, Set<Promise<unknown>>>();
 
-// Track uploads that can replace items apart from the other changes. They can take minutes, so
-// they mustn’t hold up Undo for changes made after them.
+// Track uploads that can replace items separately so a long upload won’t delay Undo for newer
+// changes.
 type Upload = { at: number; recorded: Promise<boolean> };
 const uploads = new Map<string, Set<Upload>>();
 
@@ -65,8 +65,8 @@ export function besideLine<T>(nestId: string, change: Promise<T>, isUndo = false
 }
 
 /**
- * Track an upload that started at `at` (`nextMark`). `recorded` resolves to whether it added a step
- * to the history, and never rejects.
+ * Use the upload’s start mark from `nextMark`. The caller must ensure `recorded` resolves to `true`
+ * if the upload added an undo step and `false` otherwise, even on failure.
  */
 export function trackUpload(nestId: string, at: number, recorded: Promise<boolean>): void {
   const running = uploads.get(nestId) ?? new Set();
@@ -75,14 +75,17 @@ export function trackUpload(nestId: string, at: number, recorded: Promise<boolea
   void recorded.then(() => running.delete(upload));
 }
 
-/** The running upload that started last, leaving out uploads that started after `until`. */
+/** Among uploads still running, return the one with the latest start mark at or before `until`. */
 export const newestUpload = (nestId: string, until = Infinity): Upload | undefined =>
   [...(uploads.get(nestId) ?? [])].filter(({ at }) => at <= until).sort((a, b) => b.at - a.at)[0];
 
 /** Whether this Nest has queued changes or changes running outside the queue, not counting uploads. */
 export const isChanging = (nestId: string) => last.has(nestId) || beside.has(nestId);
 
-/** Wait for all tracked changes in this Nest except uploads, including any that start while we wait. */
+/**
+ * Wait for this Nest’s changes to finish, including any that start while we wait. Handle uploads
+ * separately.
+ */
 export async function changesSettled(nestId: string): Promise<void> {
   while (isChanging(nestId)) {
     await Promise.allSettled([last.get(nestId), ...(beside.get(nestId) ?? [])]);
