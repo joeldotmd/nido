@@ -1,11 +1,18 @@
 import type { FieldDefinition, FieldValue, FrontmatterValue } from "@nido/core/fields-contract";
 import { useRef, useState, type ReactNode } from "react";
 import { cn } from "@/lib/utils";
+import { DeleteDialog } from "../trash/DeleteDialog";
 import { ChoiceChip } from "./ChoiceChip";
 import { ChoicePicker } from "./ChoicePicker";
+import {
+  changingChoice,
+  couldnt,
+  deleteChoiceText,
+  saving,
+  type ChoiceAction,
+} from "./field-sentences";
 import { choicesOf, fieldText } from "./field-text";
 import { ignoreHeldEnter } from "./held-enter";
-import { changingChoice, couldnt, saving } from "./field-sentences";
 import { useChoiceChanges } from "./use-choice-changes";
 import { sayNotSaved } from "./say-not-saved";
 import type { SaveResult } from "./use-item-saves";
@@ -45,7 +52,12 @@ export function ChoiceCell({
   onSave(value: FrontmatterValue | null, added?: string): Promise<SaveResult>;
 }) {
   const { name, type } = definition;
-  const changeChoice = useChoiceChanges(owner);
+  const choices = useChoiceChanges(owner);
+  // Keep the choice and page count until the confirmation dialog finishes fading out.
+  const [asking, setAsking] = useState<{ choice: string; pages: number; open: boolean } | null>(
+    null,
+  );
+  const closeQuestion = () => setAsking((last) => last && { ...last, open: false });
   const [open, setOpen] = useState(startOpen);
   // What was picked, until its save and the read after it are done.
   const [sent, setSent] = useState<string[] | null>(null);
@@ -76,6 +88,15 @@ export function ChoiceCell({
       if (turn === sends.current) setSent(null);
       sayNotSaved(failed, result);
     });
+  };
+
+  const notDone = (choice: string, done: ChoiceAction) =>
+    couldnt(changingChoice(choice, owner, done));
+  const remove = async (choice: string, fromPages = false) => {
+    const result = await choices.remove(definition, choice, { fromPages });
+    if ("saved" in result) return sayNotSaved(notDone(choice, "deleted"), result);
+    setOpen(false);
+    setAsking({ choice: result.choice, pages: result.asks, open: true });
   };
 
   return (
@@ -111,12 +132,39 @@ export function ChoiceCell({
           named={named}
           picked={picked}
           onPick={pick}
-          onChangeChoice={(choice, change) =>
-            void changeChoice(definition, choice, change).then((result) =>
-              sayNotSaved(couldnt(changingChoice(choice, owner)), result),
-            )
-          }
+          choiceActions={{
+            onChange: (choice, change) =>
+              void choices
+                .change(definition, choice, change)
+                .then((result) => sayNotSaved(notDone(choice, "changed"), result)),
+            onRename: async (choice, to, left) => {
+              const result = await choices.rename(definition, choice, to);
+              // Its menu may be gone by now.
+              if (left) sayNotSaved(notDone(choice, "renamed"), result);
+              return result;
+            },
+            onDelete: (choice) => void remove(choice),
+          }}
           onClose={close}
+        />
+      ) : null}
+      {asking && owner.kind === "collection" ? (
+        <DeleteDialog
+          question={
+            asking.open
+              ? {
+                  title: "Delete choice",
+                  action: "Delete",
+                  text: deleteChoiceText(asking.choice, asking.pages, owner.title),
+                  returnFocus: button.current,
+                }
+              : null
+          }
+          onConfirm={() => {
+            void remove(asking.choice, true);
+            closeQuestion();
+          }}
+          onCancel={closeQuestion}
         />
       ) : null}
     </>

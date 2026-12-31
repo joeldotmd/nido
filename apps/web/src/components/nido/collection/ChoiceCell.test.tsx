@@ -5,7 +5,7 @@ import type {
   FieldValue,
 } from "@nido/core/fields-contract";
 import { QueryClientProvider } from "@tanstack/react-query";
-import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { http, HttpResponse } from "msw";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -115,6 +115,49 @@ function answerValues(answer: object = SAVED, status = 200) {
     }),
   );
   return sent;
+}
+const CHANGED = {
+  status: "saved",
+  text: "",
+  revision: "r2",
+  issues: [],
+  view: null,
+  skipped: [],
+  blocks: null,
+};
+/** Record each request to change a choice and return the simulated response. */
+function answerChoices(answer: (body: Record<string, unknown>) => object = () => CHANGED) {
+  const sent: Record<string, unknown>[] = [];
+  server.use(
+    http.post("*/v1/nests/:nestId/items/collection/change", async ({ request }) => {
+      const body: unknown = await request.json();
+      if (!isRecord(body) || !isRecord(body.change) || !isRecord(body.change.change)) {
+        throw new Error("Not a change to a property.");
+      }
+      sent.push(body);
+      const given = answer(body);
+      const { kind, choice, to } = body.change.change;
+      if ("text" in given && kind !== "choices") {
+        const choices = definition.choices.flatMap((known) =>
+          known.name !== choice
+            ? [known]
+            : kind === "rename-choice"
+              ? [{ ...known, name: String(to) }]
+              : [],
+        );
+        definition = { ...definition, choices };
+        if (value.kind === "choice" && value.choice === choice) {
+          value = kind === "rename-choice" ? one(String(to)) : { kind: "empty" };
+        }
+      }
+      return HttpResponse.json(given, { status: "text" in given ? 200 : 409 });
+    }),
+  );
+  return sent;
+}
+async function openChoice(panel: HTMLElement, name: string) {
+  await userEvent.click(within(panel).getByRole("button", { name: `Change ${name}` }));
+  return within(await screen.findByRole("dialog", { name }));
 }
 const answerChanges = () => {
   const sent: unknown[] = [];
@@ -621,6 +664,143 @@ describe("A choice cell", () => {
     );
   });
 
+  it("renames the choice and returns to the picker", async () => {
+    const sent = answerChoices();
+    show(AREA, one("Home"));
+    const panel = await openPicker("Area: Home");
+    const menu = await openChoice(panel, "Home");
+    const name = menu.getByRole("textbox", { name: "Choice name" });
+    expect(name).toHaveFocus();
+    await userEvent.clear(name);
+    await userEvent.type(name, "House{Enter}");
+    expect(await within(panel).findByRole("option", { name: "House" })).toBeVisible();
+    expect(sent).toMatchObject([
+      {
+        path: "tasks",
+        change: {
+          kind: "field",
+          change: { kind: "rename-choice", name: "Area", choice: "Home", to: "House" },
+        },
+      },
+    ]);
+    expect(screen.queryByRole("textbox", { name: "Choice name" })).toBeNull();
+    expect(within(panel).getByRole("combobox")).toHaveFocus();
+    expect(screen.getByRole("button", { name: "Area: House", hidden: true })).toBeInTheDocument();
+  });
+
+  it("keeps the duplicate name in the field and shows the error below it", async () => {
+    answerChoices(() => ({ status: "refused", reason: "name-taken" }));
+    show(AREA, one("Home"));
+    const menu = await openChoice(await openPicker("Area: Home"), "Home");
+    const name = menu.getByRole("textbox", { name: "Choice name" });
+    await userEvent.clear(name);
+    await userEvent.type(name, "Admin{Enter}");
+    expect(await menu.findByText("A choice named “Admin” already exists in “Area”.")).toBeVisible();
+    expect(name).toHaveValue("Admin");
+  });
+
+  it("applies the selected color to the newly renamed choice", async () => {
+    const sent = answerChoices();
+    show(AREA, one("Admin"));
+    const menu = await openChoice(await openPicker("Area: Admin"), "Home");
+    await userEvent.type(menu.getByRole("textbox", { name: "Choice name" }), "s");
+    await userEvent.click(menu.getByRole("button", { name: "Red" }));
+    await waitFor(() => expect(sent).toHaveLength(2));
+    expect(sent).toMatchObject([
+      { change: { change: { kind: "rename-choice", choice: "Home", to: "Homes" } } },
+      { change: { change: { choices: [{ name: "Homes", color: "red" }, {}, {}] } } },
+    ]);
+  });
+
+  it("deletes an unused choice without asking", async () => {
+    const sent = answerChoices();
+    show(AREA, one("Admin"));
+    const panel = await openPicker("Area: Admin");
+    await userEvent.click(
+      (await openChoice(panel, "Home")).getByRole("button", { name: "Delete choice" }),
+    );
+    await waitFor(() => expect(within(panel).queryByRole("option", { name: "Home" })).toBeNull());
+    expect(sent).toMatchObject([
+      { change: { change: { kind: "remove-choice", name: "Area", choice: "Home" } } },
+    ]);
+    expect(within(panel).getByRole("combobox")).toHaveFocus();
+  });
+
+  it("asks before deleting a choice in use and keeps it on Cancel", async () => {
+    const sent = answerChoices((body) =>
+      body.removeFromItems
+        ? CHANGED
+        : { status: "items-have-choice", paths: ["tasks/a.md", "tasks/renew-passport"] },
+    );
+    show(AREA, one("Home"));
+    const askToDelete = async () => {
+      const menu = await openChoice(await openPicker("Area: Home"), "Home");
+      await userEvent.click(menu.getByRole("button", { name: "Delete choice" }));
+      return within(await screen.findByRole("dialog", { name: "Delete choice" }));
+    };
+    const question = await askToDelete();
+    expect(question.getByText("This will remove “Home” from 2 pages in “Tasks”.")).toBeVisible();
+    await userEvent.click(question.getByRole("button", { name: "Cancel" }));
+    expect(await screen.findByRole("button", { name: "Area: Home" })).toHaveFocus();
+    expect(sent).toHaveLength(1);
+
+    await userEvent.click((await askToDelete()).getByRole("button", { name: "Delete" }));
+    expect(await screen.findByRole("button", { name: "Area: Empty" })).toBeVisible();
+    expect(sent.at(-1)).toMatchObject({ removeFromItems: true });
+  });
+
+  it("reports how many pages deletion skipped", async () => {
+    answerChoices(() => ({ ...CHANGED, skipped: [{ path: "tasks/a.md", reason: "unreadable" }] }));
+    show(AREA, one("Admin"));
+    const menu = await openChoice(await openPicker("Area: Admin"), "Home");
+    await userEvent.click(menu.getByRole("button", { name: "Delete choice" }));
+    expect(await screen.findByText("The choice “Home” was deleted.")).toBeVisible();
+    expect(screen.getByText("One page skipped.")).toBeVisible();
+    expect(screen.queryByText(/was saved/u)).toBeNull();
+  });
+
+  it("shows rename errors below the name and deletion errors in a notice", async () => {
+    answerChoices(() => ({ status: "changed-again" }));
+    show(AREA, one("Admin"));
+    const menu = await openChoice(await openPicker("Area: Admin"), "Home");
+    await userEvent.type(menu.getByRole("textbox", { name: "Choice name" }), "s{Enter}");
+    expect(await menu.findByText("“Home” couldn't be renamed.")).toBeVisible();
+    await userEvent.click(menu.getByRole("button", { name: "Delete choice" }));
+    await waitFor(() => expect(screen.queryByRole("textbox", { name: "Choice name" })).toBeNull());
+    expect(await screen.findByText("“Home” couldn't be deleted.")).toBeVisible();
+    expect(screen.getByText("Try again.")).toBeVisible();
+  });
+
+  it.each(["rename", "delete"])(
+    "shows one warning when the server doesn't confirm a %s",
+    async (change) => {
+      server.use(
+        http.post("*/v1/nests/:nestId/items/collection/change", () =>
+          HttpResponse.json({}, { status: 500 }),
+        ),
+      );
+      show(AREA, one("Admin"));
+      const menu = await openChoice(await openPicker("Area: Admin"), "Home");
+      if (change === "rename") {
+        await userEvent.type(menu.getByRole("textbox", { name: "Choice name" }), "s{Enter}");
+      } else {
+        await userEvent.click(menu.getByRole("button", { name: "Delete choice" }));
+      }
+      expect(await screen.findByText(`“Home” may not have been ${change}d.`)).toBeVisible();
+      expect(screen.getByText("The server didn't confirm the save.")).toBeVisible();
+      expect(screen.queryByText(/couldn't|try again/iu)).toBeNull();
+    },
+  );
+
+  it("explains why the choice couldn't be deleted", async () => {
+    answerChoices(() => ({ status: "refused", reason: "choices" }));
+    show({ ...STATUS, choices: STATUS.choices.slice(0, 1) }, one("To do"));
+    const menu = await openChoice(await openPicker("Status: To do"), "To do");
+    await userEvent.click(menu.getByRole("button", { name: "Delete choice" }));
+    expect(await screen.findByText("“To do” couldn't be deleted.")).toBeVisible();
+    expect(screen.getByText("Keep at least one choice for “Status”.")).toBeVisible();
+  });
+
   it("opens a choice's menu in the same panel on a phone, and goes back", async () => {
     phone = true;
     show(AREA, one("Admin"));
@@ -630,10 +810,28 @@ describe("A choice cell", () => {
     await userEvent.click(within(panel).getByRole("button", { name: "Change Home" }));
     expect(within(panel).queryByRole("listbox")).toBeNull();
     expect(within(panel).getByRole("group", { name: "Color" })).toBeVisible();
-    await userEvent.click(within(panel).getByRole("button", { name: /^Back to Area/u }));
+    await userEvent.click(within(panel).getByRole("button", { name: "Back to Area, from Home" }));
     expect(within(panel).getByRole("listbox")).toBeVisible();
     // What was typed is still there.
     expect(within(panel).getByRole("combobox")).toHaveValue("ho");
     expect(optionsIn(panel)).toEqual(["Home", "Createho"]);
+  });
+
+  it("returns to the picker on Escape without renaming the choice on a phone", async () => {
+    phone = true;
+    const sent = answerChoices();
+    show(AREA, one("Admin"));
+    const panel = await openPicker("Area: Admin");
+    await userEvent.click(within(panel).getByRole("button", { name: "Change Home" }));
+    await userEvent.type(within(panel).getByRole("textbox", { name: "Choice name" }), "s{Escape}");
+    expect(within(panel).getByRole("listbox")).toBeVisible();
+    await userEvent.click(within(panel).getByRole("button", { name: "Change Home" }));
+    await userEvent.click(within(panel).getByRole("textbox", { name: "Choice name" }));
+    act(() => within(panel).getByRole("textbox", { name: "Choice name" }).blur());
+    await userEvent.keyboard("{Escape}");
+    expect(within(panel).getByRole("listbox")).toBeVisible();
+    await userEvent.keyboard("{Escape}");
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    expect(sent).toEqual([]);
   });
 });

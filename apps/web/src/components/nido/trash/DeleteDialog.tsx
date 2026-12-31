@@ -9,9 +9,10 @@ import {
   DialogTitle,
 } from "@nido/ui";
 
-/** A permanent delete's question. Its title is its red button's label too. */
+/** The delete button uses the dialog title unless `action` supplies a different label. */
 export type DeleteDialogQuestion = {
   title: string;
+  action?: string;
   text: ReactNode;
   /** An element, or a function that finds it as the question closes. */
   returnFocus?: HTMLElement | null | (() => HTMLElement | null | undefined);
@@ -57,7 +58,7 @@ export function DeleteDialog({
         </DialogHeader>
         <DialogFooter>
           <Button variant="destructive" onClick={onConfirm}>
-            {shown?.title}
+            {shown?.action ?? shown?.title}
           </Button>
         </DialogFooter>
       </DialogContent>

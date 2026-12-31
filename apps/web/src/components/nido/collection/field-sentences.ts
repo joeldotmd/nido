@@ -1,9 +1,4 @@
-import type {
-  CollectionChangeOutcome,
-  FieldType,
-  PageFieldChange,
-  PageFieldSaveOutcome,
-} from "@nido/core/fields-contract";
+import type { FieldType, PageFieldChange, PageFieldSaveOutcome } from "@nido/core/fields-contract";
 import { ApiError } from "@/api/api-client";
 import { ResultUnknownError } from "@/api/page-field-queries";
 import { hintFor } from "../properties/property-kinds";
@@ -51,6 +46,11 @@ const notPermitted = ({ title }: Place) =>
 const unreadable = ({ title }: Place) =>
   `Some properties ${title === null ? "on this page" : `in ${quoted(title)}`} couldn't be read.`;
 const PROPERTY_CHANGED = "The property changed elsewhere.";
+const CHOICE_CHANGED = "The choice changed elsewhere.";
+const readOnlyPages = ({ length }: readonly string[]) =>
+  length === 1
+    ? "The file for one page is set to read-only."
+    : `The files for ${length} pages are set to read-only.`;
 const TRY_AGAIN = "Try again.";
 
 /**
@@ -105,35 +105,54 @@ export function fieldAnswerProblem(
   }
 }
 
-/** A change to a choice's color or group. */
-export const changingChoice = (choice: string, place: Place): Attempt => ({
+export type ChoiceAction = "changed" | "renamed" | "deleted";
+export const changingChoice = (choice: string, place: Place, done: ChoiceAction): Attempt => ({
   what: quoted(choice),
-  done: "changed",
+  done,
   page: place.kind === "page" ? place.title : null,
 });
 
-/** Return null on success. A null status means the choice is gone. */
+/**
+ * Return null on success. A null answer means the choice is gone. `to` is the proposed name in a
+ * rename. `place` identifies where the property is defined.
+ */
 export function choiceChangeProblem(
-  status: CollectionChangeOutcome["status"] | null,
-  choice: string,
+  answer: PropertyChangeAnswer,
+  attempt: Attempt,
+  { property, to }: { property: string; to: string },
   place: Place,
 ): string | null {
-  const attempt = changingChoice(choice, place);
-  switch (status) {
+  switch (answer?.status) {
     case "saved":
       return null;
-    case null:
-      return because(attempt, "The choice changed elsewhere.");
+    case undefined:
+      return because(attempt, CHOICE_CHANGED);
     case "read-only":
       return becauseOfPage(attempt, readOnlyReason(place));
     case "not-permitted":
       return becauseOfPage(attempt, notPermitted(place));
+    case "items-read-only":
+      return because(attempt, readOnlyPages(answer.paths));
     case "refused":
-      return becauseOfPage(attempt, unreadable(place));
+      switch (answer.reason) {
+        case "name-taken":
+          return `A choice named ${quoted(to)} already exists in ${quoted(property)}.`;
+        case "no-such-choice":
+        case "no-such-field":
+          return because(attempt, CHOICE_CHANGED);
+        case "choices":
+          return because(attempt, `Keep at least one choice for ${quoted(property)}.`);
+        default:
+          return becauseOfPage(attempt, unreadable(place));
+      }
     default:
       return because(attempt, TRY_AGAIN);
   }
 }
+
+/** Say what deleting `choice` does to the pages in `collection` that use it. */
+export const deleteChoiceText = (choice: string, pages: number, collection: string): string =>
+  `This will remove ${quoted(choice)} from ${pages === 1 ? "1 page" : `${pages} pages`} in ${quoted(collection)}.`;
 
 /**
  * Describe the attempted change. Adding a type to an existing property changes its type.
@@ -175,15 +194,8 @@ export function propertyChangeProblem(
       return because(attempt, readOnlyReason(place));
     case "not-permitted":
       return because(attempt, notPermitted(place));
-    case "items-read-only": {
-      const { length } = answer.paths;
-      return because(
-        attempt,
-        length === 1
-          ? "The file for one page is set to read-only."
-          : `The files for ${length} pages are set to read-only.`,
-      );
-    }
+    case "items-read-only":
+      return because(attempt, readOnlyPages(answer.paths));
     case "refused":
       switch (answer.reason) {
         case "name-taken":

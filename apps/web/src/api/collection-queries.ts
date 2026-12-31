@@ -245,6 +245,7 @@ export function isCollectionChangeOutcome(value: unknown): value is CollectionCh
     case "refused":
       return value.reason === "bad-view" ? isArrayOf(value.issues, isFieldIssue) : isRefusal(value);
     case "items-read-only":
+    case "items-have-choice":
       return isArrayOf(value.paths, isString);
     case "send-start-text":
     case "start-text-mismatch":
@@ -304,16 +305,26 @@ export function collectionViewQuery(
 /**
  * Changes the Collection at `start.path`: its views, or its fields, which a rename or removal
  * writes into each item too. Answers Core's answer, a refusal included; `items-read-only` lists the
- * items to ask about before the same change with `saveAnyway`.
+ * items to ask about before the same change with `saveAnyway`. On `items-have-choice`, show the
+ * affected page count. Retry with `removeFromItems: true` only after confirmation.
  */
 export function useChangeCollection(nestId: string) {
   const client = useQueryClient();
   return useMutation({
-    mutationFn: ({ start, change }: { start: PageStart; change: CollectionChange }) =>
+    mutationFn: ({
+      start,
+      change,
+      removeFromItems,
+    }: {
+      start: PageStart;
+      change: CollectionChange;
+      /** Remove the choice from pages that use it only after confirmation. */
+      removeFromItems?: boolean;
+    }) =>
       sendFromStart(
         nestPath(nestId, "/items/collection/change"),
         start,
-        { change },
+        { change, removeFromItems },
         isCollectionChangeOutcome,
       ),
     // Its views, and the fields of its page and its items, which a field's change rewrites.

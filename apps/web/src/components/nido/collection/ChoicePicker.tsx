@@ -15,7 +15,7 @@ import { useMediaQuery } from "../use-media-query";
 import { PanelName } from "../properties/ValuePanel";
 import { choiceSections, rowName, type ChoiceRow } from "./choice-rows";
 import { ChoiceChip } from "./ChoiceChip";
-import { ChoiceMenu, type ChoiceChange } from "./ChoiceMenu";
+import { ChoiceMenu, type ChoiceActions } from "./ChoiceMenu";
 
 const PHONE = "(max-width: 639px)";
 
@@ -26,15 +26,15 @@ type PickerProps = {
   /** The new value, a choice to add to the property included. */
   onPick(picked: string[]): void;
   /** Changes a choice wherever it's used; without it, choices have no "…". */
-  onChangeChoice?: (choice: string, change: ChoiceChange) => void;
+  choiceActions?: ChoiceActions;
   /** `away` when the focus goes elsewhere, so it stays there. */
   onClose(away: boolean): void;
 };
 
 /**
  * Picks a property's choices: one, which closes it, or several, each with a checkbox. Typing finds
- * a choice, or offers to add what was typed. "…" on a choice changes its color, and a status's
- * group. It opens at `anchor`, and on a phone as a panel at the bottom of the screen.
+ * a choice, or offers to add what was typed. "…" on a choice renames it, changes its color and a
+ * status's group, or deletes it. It opens at `anchor`, and on a phone as a panel at the bottom of the screen.
  */
 export function ChoicePicker({
   anchor,
@@ -77,7 +77,7 @@ function PhonePicker({
   returnFocus,
   ...props
 }: PickerProps & Search & { returnFocus: RefObject<HTMLElement | null> }) {
-  const { field, definition, onChangeChoice, onClose } = props;
+  const { field, definition, choiceActions, onClose } = props;
   const [open, setOpen] = useState<string | null>(null);
   const choice = definition.choices.find(({ name }) => name === open);
   const back = choice && (
@@ -91,15 +91,17 @@ function PhonePicker({
     <PhonePanel
       title={back ?? definition.name}
       onClose={onClose}
+      onEscape={() => (choice ? setOpen(null) : onClose(false))}
       initialFocus={field}
       returnFocus={returnFocus}
     >
-      {choice && onChangeChoice ? (
+      {choice && choiceActions ? (
         <PhonePanelBody>
           <ChoiceMenu
             choice={choice}
             type={definition.type}
-            onChange={(change) => onChangeChoice(choice.name, change)}
+            actions={choiceActions}
+            onClose={() => setOpen(null)}
           />
         </PhonePanelBody>
       ) : (
@@ -117,7 +119,7 @@ function Choices({
   definition,
   picked,
   onPick,
-  onChangeChoice,
+  choiceActions,
   onOpenChoice,
   onClose,
 }: PickerProps &
@@ -242,7 +244,7 @@ function Choices({
             </>
           )}
         </div>
-        {row.kind === "choice" && onChangeChoice ? (
+        {row.kind === "choice" && choiceActions ? (
           <Button
             variant="ghost"
             size="icon-sm"
@@ -327,7 +329,7 @@ function Choices({
         <Note>New statuses go in To do.</Note>
       ) : null}
       {rows.length === 0 ? <Note>Type a name to create a choice.</Note> : null}
-      {menu && menuChoice && onChangeChoice ? (
+      {menu && menuChoice && choiceActions ? (
         <Popover
           anchor={menu.button}
           side="right"
@@ -339,7 +341,9 @@ function Choices({
           <ChoiceMenu
             choice={menuChoice}
             type={definition.type}
-            onChange={(change) => onChangeChoice(menuChoice.name, change)}
+            focusName
+            actions={choiceActions}
+            onClose={() => closeMenu(false)}
           />
         </Popover>
       ) : null}
