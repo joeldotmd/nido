@@ -66,7 +66,7 @@ describe("keepWordIndexes", () => {
   });
 });
 
-test("the monitor builds word indexes for Nests and repositories at startup", async () => {
+test("the monitor indexes Nests and repositories at startup and picks up new repositories on later checks", async () => {
   const home = join(base, "home");
   const nest = join(home, "nests", "sample");
   const id = createId();
@@ -84,25 +84,34 @@ test("the monitor builds word indexes for Nests and repositories at startup", as
   const written = new Date(Date.now() - 60_000);
   await utimes(join(nest, "beans.txt"), written, written);
 
-  await mkdir(join(home, "repos", "shop"), { recursive: true });
-  execFileSync("git", ["init", "-q"], { cwd: join(home, "repos", "shop") });
+  const addRepository = async (name: string) => {
+    const folder = join(home, "repos", name);
+    await mkdir(folder, { recursive: true });
+    execFileSync("git", ["init", "-q"], { cwd: folder });
+  };
+  await addRepository("shop");
 
   let stop = false;
   const monitoring = monitorHome({
     homePath: home,
     stateFolder: join(base, "state"),
     releaseLock: async () => undefined,
+    integrityIntervalMs: 200,
     wordIndex: { ...wordIndexLaunch(home), quietMs: 0, betweenUpdatesMs: 50 },
     yieldWhen: async () => (stop ? "paused" : null),
   });
   try {
     const search = join(home, ".nido", "search");
-    await waitFor(async () => {
+    const indexes = async () => {
       const names = existsSync(search) ? await readdir(search, { recursive: true }) : [];
-      return [`${id}.v1.sqlite`, "repo-"].every((part) =>
-        names.some((name) => name.includes(part)),
-      );
-    });
+      return names.filter((name) => name.endsWith(".v1.sqlite"));
+    };
+    const repositories = async () => (await indexes()).filter((name) => name.includes("repo-"));
+    await waitFor(async () => (await indexes()).some((name) => name.includes(id)));
+    await waitFor(async () => (await repositories()).length === 1);
+    // The monitor doesn't watch repositories. Only a periodic check can find one added now.
+    await addRepository("tools");
+    await waitFor(async () => (await repositories()).length === 2);
   } finally {
     stop = true;
     await monitoring;

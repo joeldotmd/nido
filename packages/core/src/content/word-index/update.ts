@@ -6,6 +6,7 @@ import { listRoots } from "../../nests/roots.js";
 import { loadRegisteredNests } from "../catalog-home.js";
 import { readInOrder } from "../entry-reads.js";
 import { openNestFile } from "../file-bytes.js";
+import { canonicalGitPath } from "../git-repository.js";
 import { readSearchedFile } from "../text-search-read.js";
 import { isPathInside } from "../transfer-path.js";
 import { nestAccess } from "./access.js";
@@ -175,11 +176,12 @@ async function repositoriesIn(homePath: string) {
     ({ kind, path }) => kind === "repository" && isPathInside(repos, path),
   );
   return Promise.all(
-    inRepos.map(async ({ name, path }) => ({
-      kind: "repository" as const,
-      name,
-      source: { id: await repositoryIndexId(path), rootPath: path, inNest: false },
-    })),
+    inRepos.map(async ({ name, path }) => {
+      // Resolve `repos` first if it's a symlink. We can't list files through a symlink.
+      const rootPath = await canonicalGitPath(path);
+      const source = { id: await repositoryIndexId(rootPath), rootPath, inNest: false };
+      return { kind: "repository" as const, name, source };
+    }),
   );
 }
 

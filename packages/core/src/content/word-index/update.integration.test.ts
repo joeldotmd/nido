@@ -312,6 +312,16 @@ describe("updateWordIndexes", () => {
     expect(await updated(true)).toEqual(["repository shop: current"]);
     expect(existsSync(toolsIndex)).toBe(false);
   });
+
+  test("indexes repositories when the Home's repos folder is a symlink", async () => {
+    await writeFile(join(home, ".nido", "home.json"), JSON.stringify({ version: 1, nests: [] }));
+    const shop = join(home, "code", "shop");
+    await mkdir(shop, { recursive: true });
+    git(shop, "init", "-q");
+    await symlink(join(home, "code"), join(home, "repos"), "junction");
+    expect(await updated(true)).toEqual(["repository shop: current"]);
+    expect(existsSync(wordIndexPath(home, await repositoryIndexId(shop)))).toBe(true);
+  });
 });
 
 describe("removeOldWordIndexes", () => {
