@@ -155,10 +155,11 @@ export function errorReply(error: unknown): ErrorReply {
     );
   }
   if (error instanceof UploadIncompleteError) {
-    const { items, failed } = error;
+    const { items, failed, changeId } = error;
+    const upload = { items, failed, ...(changeId !== null && { changeId }) };
     return {
       status: 500,
-      body: { error: { code: error.code, message: error.message, upload: { items, failed } } },
+      body: { error: { code: error.code, message: error.message, upload } },
     };
   }
   if (error instanceof TrashError) {

@@ -8,6 +8,7 @@ import {
   incomplete,
   nameList,
   uploaded,
+  uploadedReplacing,
   uploadError,
   uploading,
 } from "./upload-sentences";
@@ -27,6 +28,40 @@ describe("upload sentences", () => {
   it("names one item and counts several", () => {
     expect(uploading(["report.pdf"], "Docs")).toBe("Uploading “report.pdf” to “Docs”…");
     expect(uploaded(["a", "b", "c"], "Docs")).toBe("Uploaded 3 items to “Docs”");
+  });
+
+  it("counts replacements separately from uploaded items and describes what Undo restores", () => {
+    const replacedOne = {
+      name: "budget.xlsx",
+      path: "inbox/budget.xlsx",
+      outcome: "replaced",
+    } as const;
+    const created = { name: "new.txt", path: "inbox/new.txt", outcome: "created" } as const;
+    const merged = { name: "photos", path: "inbox/photos", outcome: "merged" } as const;
+    expect(uploadedReplacing([replacedOne], ["inbox/budget.xlsx"], "inbox")).toEqual({
+      text: "Replaced “budget.xlsx” in “inbox”",
+      undoneText: "Restored `inbox/budget.xlsx`",
+    });
+    expect(uploadedReplacing([replacedOne, created], ["inbox/budget.xlsx"], "inbox")).toEqual({
+      text: "Uploaded 2 items to “inbox”, replacing 1 existing item",
+      undoneText: "Restored `inbox/budget.xlsx`. Everything from this upload is in the trash.",
+    });
+    expect(
+      uploadedReplacing([merged], ["inbox/photos/a.png", "inbox/photos/b.png"], "inbox"),
+    ).toEqual({
+      text: "Merged “photos” in “inbox”, replacing 2 items",
+      undoneText: "Restored 2 items in “inbox”. Everything from this upload is in the trash.",
+    });
+    const says = (...args: Parameters<typeof uploadedReplacing>) => uploadedReplacing(...args).text;
+    expect(says([merged], ["inbox/photos/a.png"], "inbox")).toBe(
+      "Merged “photos” in “inbox”, replacing 1 item",
+    );
+    const two = ["inbox/budget.xlsx", "inbox/photos/a.png"];
+    expect(says([replacedOne, replacedOne], two, "inbox")).toBe("Replaced 2 items in “inbox”");
+    // As many replaced as uploaded, but the folder was merged.
+    expect(says([replacedOne, merged], two, "inbox")).toBe(
+      "Uploaded 2 items to “inbox”, replacing 2 existing items",
+    );
   });
 
   it("says what didn't land and why, one sentence per reason", () => {
