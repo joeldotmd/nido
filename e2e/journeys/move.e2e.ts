@@ -451,6 +451,8 @@ test("moves files within Contents and between Contents and Explorer in both dire
     await expandInExplorer(page, folder);
     await item(folder).click();
     await expect(page.getByRole("heading", { name: folder })).toBeVisible();
+    // The heading can appear while the folder still has a temporary address.
+    await expect(page).toHaveURL(new RegExp(`${nido.nestPath}/d/${folder}-`));
     const address = page.url();
 
     // A drop back on its own card neither moves nor opens the item.
