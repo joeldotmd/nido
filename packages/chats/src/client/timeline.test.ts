@@ -7,6 +7,7 @@ import {
   chatsEventsQuery,
   fromRow,
   oldestRowId,
+  replyTexts,
   timelineFromWindow,
   withOlderItems,
 } from "./timeline";
@@ -122,6 +123,27 @@ test("the stream continues each chat after its last number", () => {
   expect(chatsEventsQuery(new Map([[thread, 12]]), start)).toBe(
     `threads=${thread}&after=${thread}:12&start=${start}`,
   );
+});
+
+test("joins each reply's text in order and skips messages and empty text", () => {
+  const retry = "00000000-0000-7000-8000-000000000002";
+  const text = (id: string, turn: string, words: string): TimelineItem => ({
+    id: `${turn}:${id}`,
+    turnId: turn,
+    kind: "reply-text",
+    text: words,
+  });
+  const texts = replyTexts([
+    message,
+    text("1", turnId, "First"),
+    text("2", turnId, ""),
+    text("3", turnId, "Second"),
+    text("0", retry, "Again"),
+  ]);
+  expect([...texts]).toEqual([
+    [turnId, "First\n\nSecond"],
+    [retry, "Again"],
+  ]);
 });
 
 describe("following a chat", () => {

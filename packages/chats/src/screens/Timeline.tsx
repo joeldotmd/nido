@@ -20,6 +20,7 @@ import {
   summaryWords,
 } from "../client/reply-folds";
 import type { ChatStatus } from "../client/status-words";
+import { replyTexts } from "../client/timeline";
 import { type TodoListLength, type TodoListPlacement, placeTodoLists } from "../client/todo-list";
 import type { TimelineItem, TurnRecord } from "../contract";
 import { type FileActions, MessageFiles, type SquareFile } from "./Attachments";
@@ -528,11 +529,7 @@ function repliesByPlace(
   // Without a message row we can't tell where the oldest reply began. If the whole reply
   // is already here, treating it as incomplete costs just one more load.
   const cutTurn = hasMore && oldest?.kind !== "message" ? oldest?.turnId : undefined;
-  const texts = new Map<string | null, string[]>();
-  for (const item of items) {
-    if (item.kind !== "reply-text" || item.text === "") continue;
-    texts.set(item.turnId, [...(texts.get(item.turnId) ?? []), item.text]);
-  }
+  const texts = replyTexts(items);
   const lastPlaces = new Map(
     parts.map((part, index) => ["whole" in part ? part.summary.turnId : part.turnId, index]),
   );
@@ -542,7 +539,7 @@ function repliesByPlace(
     place = Math.max(place, lastPlaces.get(turn.id) ?? -1);
     const reply = {
       turn,
-      text: (texts.get(turn.id) ?? []).join("\n\n"),
+      text: texts.get(turn.id) ?? "",
       last: turn === turns.at(-1),
       complete: turn.id !== cutTurn,
     };
