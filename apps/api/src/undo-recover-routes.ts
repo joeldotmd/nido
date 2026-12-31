@@ -57,7 +57,7 @@ export function registerUndoRecoverRoute(
         if (unfinished === "unreadable") {
           const { status, body } = errorReply(new EarlierUndoInterrupted(id, nest.rootPath, true));
           const damaged: ApiErrorBody = {
-            error: { ...body.error, damagedFile: journalRelativePath(id) },
+            error: { ...body.error, cause: "earlier-undo", damagedFile: journalRelativePath(id) },
           };
           return reply.code(status).send(damaged);
         }

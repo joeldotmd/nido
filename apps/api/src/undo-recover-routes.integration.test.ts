@@ -171,7 +171,7 @@ describe("refusing to finish an undo", () => {
 
     expect(await recover(one, id)).toMatchObject({
       status: 409,
-      body: { error: { code: "unfinished", damagedFile } },
+      body: { error: { code: "unfinished", cause: "earlier-undo", damagedFile } },
     });
   });
 });
