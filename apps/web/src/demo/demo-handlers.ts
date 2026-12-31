@@ -540,6 +540,8 @@ export const demoHandlers = [
       kind: attachmentKind(bytes),
       size: bytes.length,
     };
+    const picture = await globalThis.createImageBitmap?.(new Blob([bytes])).catch(() => null);
+    if (picture) answer.dimensions = { width: picture.width, height: picture.height };
     addDemoUpload(answer, bytes);
     return HttpResponse.json(answer);
   }),

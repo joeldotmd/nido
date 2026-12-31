@@ -20,7 +20,7 @@ import { FakeEventSource } from "@/test/fake-event-source";
 import { server } from "@/test/msw-server";
 import { firstPage, renderNido } from "@/test/render-nido";
 import { resetKeptChats } from "./kept-chats";
-import { pdfFirstPage } from "./pdf-first-page";
+import { type FirstPage, pdfFirstPage } from "./pdf-first-page";
 import { useBoxFiles } from "./use-box-files";
 import { resetDrafts, useDraft } from "./use-draft";
 import { resetOutboxes } from "./use-outbox";
@@ -432,8 +432,8 @@ describe("files in the message box", () => {
   });
 
   it("shows the first page when ready or the file icon if the PDF preview fails", async () => {
-    routes();
-    const drawn = Promise.withResolvers<string | null>();
+    const { messages } = routes();
+    const drawn = Promise.withResolvers<FirstPage | null>();
     vi.mocked(pdfFirstPage).mockReturnValueOnce(drawn.promise);
     await openChat();
     pick(named("report.pdf", "application/pdf"), named("locked.pdf", "application/pdf"));
@@ -444,11 +444,18 @@ describe("files in the message box", () => {
     expect(placeholder(/^report/)).not.toBeNull();
     await waitFor(() => expect(placeholder(/^locked/)).toBeNull());
     expect(square(/^locked/).querySelector("img")).toBeNull();
-    drawn.resolve("blob:page");
+    drawn.resolve({ url: "blob:page", dimensions: { width: 842, height: 595 } });
     await waitFor(() =>
       expect(square(/^report/).querySelector("img")).toHaveAttribute("src", "blob:page"),
     );
     expect(square(/^report/)).toHaveTextContent("PDF");
+    // Only the PDF with a finished preview has a page size to send.
+    fireEvent.click(send());
+    await waitFor(() =>
+      expect(messages).toMatchObject([
+        { pageSizes: [{ id: uploadId(1), width: 842, height: 595 }] },
+      ]),
+    );
   });
 
   it("attaches pasted images but lets copied cells paste as text", async () => {

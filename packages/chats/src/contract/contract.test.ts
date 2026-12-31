@@ -861,3 +861,14 @@ describe("a message that is only files", () => {
     expect([schema.safeParse(bad).success, guard(bad)]).toEqual([false, false]);
   });
 });
+
+test("an attachment can omit dimensions or include both width and height", () => {
+  const file = { id: uploadId, name: "photo.png", kind: "png", size: 3 };
+  const checks = (dimensions: object) => {
+    const value = { ...file, dimensions };
+    return [AttachmentSchema.safeParse(value).success, isAttachment(value)];
+  };
+  expect(isAttachment(file)).toBe(true);
+  expect(checks({ width: 640, height: 480 })).toEqual([true, true]);
+  expect(checks({ width: 640 })).toEqual([false, false]);
+});
