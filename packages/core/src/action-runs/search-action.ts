@@ -3,16 +3,24 @@ import type { FileSearchCut } from "../content/file-search.js";
 import { findRegisteredNestAt } from "../content/catalog-home.js";
 import { FOLDER_HIDDEN_RULES } from "../content/item-search.js";
 import { RANKS, searchRanked, type RankedSearch } from "../content/ranked-search.js";
-import { wordIndexPath } from "../content/word-index/place.js";
+import { repositoryIndexId, wordIndexPath } from "../content/word-index/place.js";
 import type { ActionContext } from "./context.js";
 import { actionFacts, defineAction } from "./define-action.js";
 import { TextQueryError } from "./search-text-action.js";
 
 const DEFAULT_MAX_RESULTS = 100;
 
-/** If the Home's list of Nests is unreadable, search can still read the files directly. */
-async function indexPathFor(homePath?: string, nestRoot?: string): Promise<string | undefined> {
-  if (homePath === undefined || nestRoot === undefined) return undefined;
+/**
+ * Outside a Nest, only repository roots under the Home's `repos` folder can have an index.
+ * Search reads files directly if the index is missing or it can't read the Home's list of Nests.
+ */
+async function indexPathFor({
+  homePath,
+  nestRoot,
+  folder,
+}: Pick<ActionContext, "homePath" | "nestRoot" | "folder">): Promise<string | undefined> {
+  if (homePath === undefined) return undefined;
+  if (nestRoot === undefined) return wordIndexPath(homePath, await repositoryIndexId(folder));
   const nest = await findRegisteredNestAt(homePath, nestRoot).catch(() => null);
   return nest ? wordIndexPath(homePath, nest.id) : undefined;
 }
@@ -49,9 +57,9 @@ export const searchAction = defineAction(
     }) satisfies z.ZodType<RankedSearch>,
   },
   async ({ query, maxResults = DEFAULT_MAX_RESULTS, maxTimeMs }, context: ActionContext) => {
-    const { folder, homePath, nestRoot, hidden = FOLDER_HIDDEN_RULES, signal } = context;
+    const { folder, nestRoot, hidden = FOLDER_HIDDEN_RULES, signal } = context;
     const inNest = nestRoot !== undefined;
-    const indexPath = await indexPathFor(homePath, nestRoot);
+    const indexPath = await indexPathFor(context);
     const options = { inNest, indexPath, hidden, signal, maxResults, maxTimeMs };
     const search = await searchRanked(nestRoot ?? folder, query, options);
     if (!search) throw new TextQueryError("empty");

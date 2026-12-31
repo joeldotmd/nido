@@ -23,6 +23,7 @@ import {
   withLabels,
   type Definition,
 } from "./definitions.js";
+import { withPlainReferences } from "./plain-references.js";
 import type { TakenRun } from "./taken-run.js";
 
 /**
@@ -30,24 +31,35 @@ import type { TakenRun } from "./taken-run.js";
  * To check how the new blocks should read, parse them with the definitions they
  * reuse from the destination too. Without those definitions, links can read as text.
  */
-function textFor(target: StartDocument, run: TakenRun, parser: MarkdownSourceParser) {
-  const blocks = readDocument(run.text, parser);
+function textFor(target: StartDocument, taken: TakenRun, parser: MarkdownSourceParser) {
+  const defined = definitionsIn(target);
+  const before = readDocument(taken.text, parser);
+  const own = new Set([
+    ...taken.definitions.map(({ label }) => label),
+    ...definitionsIn(before).keys(),
+  ]);
+  const written = new Set([
+    ...labelsWritten(before, []),
+    ...taken.definitions.flatMap(labelsInNote),
+  ]);
+  const onlyThere = [...written].filter((label) => defined.has(label) && !own.has(label));
+  const run = withPlainReferences(taken, new Set(onlyThere), parser);
+
   // A definition inside a moved block, such as a callout's own footnote, can conflict too.
-  const inside = [...definitionsIn(blocks).values()].filter(
+  const inside = [...definitionsIn(readDocument(run.text, parser)).values()].filter(
     ({ label }) => !run.definitions.some((definition) => definition.label === label),
   );
-  const defined = definitionsIn(target);
   // Keep existing `[label]` text on the destination page from becoming a link unless the definition
   // moves on its own.
-  const used = new Set([
-    ...labelsWritten(blocks, []),
-    ...run.definitions.flatMap(labelsInNote),
-    ...inside.map(({ label }) => label),
-  ]);
+  const used = new Set([...written, ...inside.map(({ label }) => label)]);
+  const writtenThere = labelsWritten(target, []);
   const plainThere = new Set(
-    [...labelsWritten(target, [])].filter((label) => !defined.has(label) && used.has(label)),
+    [...writtenThere].filter((label) => !defined.has(label) && used.has(label)),
   );
-  const { renamed, repeated } = labelsFor([...run.definitions, ...inside], defined, plainThere);
+  const { renamed, repeated } = labelsFor([...run.definitions, ...inside], defined, plainThere, [
+    ...written,
+    ...writtenThere,
+  ]);
   const added = run.definitions.filter(({ label }) => !repeated.has(label));
   const there = run.definitions.filter(({ label }) => repeated.has(label));
   const write = (definitions: Definition[]) => {

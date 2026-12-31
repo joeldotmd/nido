@@ -152,7 +152,7 @@ describe("definitions when blocks move", () => {
     );
   });
 
-  test("leaves everything a remaining footnote uses on the source page", async () => {
+  test("keeps all definitions used by a footnote that stays on the source page", async () => {
     const note = "[^1]: See [docs][^2]";
     const docs = "[docs]: https://docs.example";
     const two = "[^2]: Two";
@@ -174,14 +174,14 @@ describe("definitions when blocks move", () => {
     }
   });
 
-  test("keeps the order of definitions that move on their own", async () => {
+  test("preserves definition order when only definitions move", async () => {
     const definitions = "[^b]: One\n\n[^a]: Two\n\n[m]: https://m.example\n";
     await write("trip/page.md", `Stay\n\n${definitions}`);
     await move(top(1, 4));
     expect(await read("lisbon/page.md")).toBe(`Plan\n\n${definitions}`);
   });
 
-  test("copies a footnote back above another definition of its label", async () => {
+  test("restores a footnote before the next definition with the same label", async () => {
     await write(
       "trip/page.md",
       "Stay[^1]\n\n> Move[^1]\n>\n> [^1]: First\n\nEnd\n\n[^1]: Second\n",

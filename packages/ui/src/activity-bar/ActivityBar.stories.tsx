@@ -15,7 +15,7 @@ import {
   ContextMenuTrigger,
 } from "../components/context-menu";
 import { UiIcon } from "../icons/UiIcon";
-import { HOLD_MS } from "./use-hold-to-move";
+import { HOLD_MS } from "../press-and-hold";
 
 type Context = "projects" | "explorer" | "pages";
 

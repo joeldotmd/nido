@@ -25,6 +25,13 @@ const groupNames: Record<BrowserTestGroup, string> = {
  */
 export const storyCoreFiles = [
   "packages/core/src/addresses/item-address.ts",
+  "packages/core/src/content/block-move/definitions.ts",
+  "packages/core/src/content/block-move/leave-page.ts",
+  "packages/core/src/content/block-move/new-pages.ts",
+  "packages/core/src/content/block-move/selected-run.ts",
+  "packages/core/src/content/block-move/taken-run.ts",
+  "packages/core/src/content/page-names.ts",
+  "packages/core/src/filesystem/nest-exclusions.ts",
   "packages/core/src/icons/icon-roles.ts",
   "packages/core/src/settings/setting-choices.ts",
   "packages/core/src/settings/settings-contract.ts",
@@ -52,6 +59,7 @@ export const storyCoreFiles = [
   "packages/core/src/content/fields/spelling.ts",
   "packages/core/src/content/fields/view-run.ts",
   "packages/core/src/settings/settings-evaluate.ts",
+  "packages/core/src/utils/control-characters.ts",
   "packages/core/src/utils/frontmatter.ts",
   // Core's Markdown reader, which Web uses to read pasted Markdown.
   "packages/core/src/content/markdown-reader.ts",

@@ -10,6 +10,8 @@ type InfoTooltipProps = {
   open?: boolean;
   onOpenChange?(open: boolean): void;
   wrapTrigger?: boolean;
+  /** Set to false when pressing and holding already has another action. */
+  pressAndHold?: boolean;
   /** Which side of the trigger it shows on: below by default, above for controls at the bottom. */
   side?: "top" | "bottom";
 };
@@ -30,6 +32,7 @@ export function InfoTooltip({
   open,
   onOpenChange,
   wrapTrigger = false,
+  pressAndHold = true,
   side = "bottom",
 }: InfoTooltipProps) {
   const trigger = wrapTrigger ? <span className="inline-flex">{children}</span> : children;
@@ -37,7 +40,9 @@ export function InfoTooltip({
   return (
     // Remount the tooltip when the wrapper changes. Otherwise it listens to the old trigger.
     <Tooltip key={wrapTrigger ? "wrapped" : "plain"} open={open} onOpenChange={onOpenChange}>
-      <TooltipTrigger asChild>{trigger}</TooltipTrigger>
+      <TooltipTrigger asChild pressAndHold={pressAndHold}>
+        {trigger}
+      </TooltipTrigger>
       <TooltipContent side={side} sideOffset={7} className="max-w-64">
         {description || shortcut ? (
           <span className="flex flex-col gap-0.5">

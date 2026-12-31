@@ -1,6 +1,6 @@
 import { timelineFromWindow } from "@nido/chats/client";
 import { isTimelineWindow } from "@nido/chats/contract/guards";
-import { ChatView, MessageBox } from "@nido/chats/screens";
+import { BoxFiles, ChatView, MessageBox, type BoxFile } from "@nido/chats/screens";
 import type { Meta, StoryObj } from "@storybook/react-vite";
 import { useRef, useState } from "react";
 import { expect, userEvent, waitFor, within } from "storybook/test";
@@ -13,7 +13,15 @@ if (!isTimelineWindow(window007)) throw new Error("Unable to read the demo chats
 const { items } = timelineFromWindow(window007);
 
 /** A chat page with a glass message box over a demo conversation. */
-function ChatWithBox({ draft = "", notice }: { draft?: string; notice?: string }) {
+function ChatWithBox({
+  draft = "",
+  notice,
+  files = [],
+}: {
+  draft?: string;
+  notice?: string;
+  files?: BoxFile[];
+}) {
   const [text, setText] = useState(draft);
   const scrollRef = useRef<HTMLDivElement>(null);
   return (
@@ -29,6 +37,18 @@ function ChatWithBox({ draft = "", notice }: { draft?: string; notice?: string }
             placeholder="Message Fake agent"
             working={false}
             notice={notice}
+            hasFiles={files.length > 0}
+            above={
+              files.length > 0 ? (
+                <BoxFiles
+                  files={files}
+                  tooMany={false}
+                  mostFiles={10}
+                  mostBytes={20 * 1_048_576}
+                  onRemove={() => {}}
+                />
+              ) : undefined
+            }
             onSend={async () => setText("")}
             onStop={() => {}}
           />
@@ -124,5 +144,52 @@ export const Solid: Story = {
     await waitFor(() => expect(getComputedStyle(box).backdropFilter).toBe("blur(0px)"));
     const canvas = getComputedStyle(canvasElement.querySelector(".bg-canvas")!).backgroundColor;
     await expect(getComputedStyle(area).backgroundColor).toBe(canvas);
+  },
+};
+
+/** The red error message for a refused file stays readable as a reply scrolls behind the glass. */
+export const RefusedFile: Story = {
+  args: {
+    draft: "Which one is newer?",
+    files: [
+      {
+        key: "holiday",
+        name: "holiday.mov",
+        kind: "file",
+        size: 21 * 1_048_576,
+        progress: null,
+        failure: "too-large",
+      },
+    ],
+  },
+  play: async ({ canvasElement }) => {
+    const { box } = parts(canvasElement);
+    await waitFor(() => expect(getComputedStyle(box).backdropFilter).toBe("blur(10px)"));
+    const patch = within(box).getByRole("alert").parentElement!;
+    // The browser reports an opaque patch as rgb(…) and a translucent one as rgba(…).
+    await expect(getComputedStyle(patch).backgroundColor).toMatch(/^rgb\(/);
+  },
+};
+
+/** On phones, the error stays inside the message box even when a long file name has no spaces. */
+export const RefusedLongName: Story = {
+  args: {
+    files: [
+      {
+        ...RefusedFile.args!.files![0]!,
+        key: "report",
+        name: "Quarterly_report_2026_final_version_with_all_comments_and_changes_from_the_team_meeting.pdf",
+        kind: "pdf",
+      },
+    ],
+  },
+  globals: { viewport: { value: "phone" } },
+  play: async ({ canvasElement }) => {
+    const { box } = parts(canvasElement);
+    const patch = within(box).getByRole("alert").parentElement!;
+    await waitFor(() =>
+      expect(patch.getBoundingClientRect().right).toBeLessThan(box.getBoundingClientRect().right),
+    );
+    await expect(patch.scrollWidth).toBeLessThanOrEqual(patch.clientWidth);
   },
 };

@@ -1,8 +1,17 @@
 import type { FieldDefinition, FieldValue, PageField } from "@nido/core/fields-contract";
 import { Toaster } from "@nido/ui";
 import { QueryClientProvider } from "@tanstack/react-query";
-import { act, render, renderHook, screen, waitFor, within } from "@testing-library/react";
+import {
+  act,
+  render,
+  renderHook,
+  screen,
+  waitFor,
+  within,
+  fireEvent,
+} from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { useState } from "react";
 import { delay, http, HttpResponse } from "msw";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createNidoQueryClient } from "@/api/query-client";
@@ -15,6 +24,7 @@ import { StoryRouter, storyWorkspace } from "../../../../.storybook/story-router
 import { WorkspaceContext } from "../workspace-context";
 import { PageProperties } from "./PageProperties";
 import { usePageProperties } from "./use-page-properties";
+import type { PropertyLayout } from "./use-property-layout";
 
 const PAGE = { id: null, path: "tasks/renew-passport", title: "Renew passport" };
 const EMPTY: FieldValue = { kind: "empty" };
@@ -33,11 +43,27 @@ const LEAVE = property("Leave", "date", { kind: "date", date: "2027-03-12" });
 const ROOMS = property("Rooms", "url", { kind: "url", url: "https://example.com/rooms" });
 const NOTES = property("Notes", "text");
 
-function Area({ editable, seen }: { editable: boolean; seen: SeenPath["seen"] }) {
+function Area({
+  editable,
+  seen,
+  start,
+}: {
+  editable: boolean;
+  seen: SeenPath["seen"];
+  start: PropertyLayout;
+}) {
   const { data } = usePageProperties(storyWorkspace.nest.id, PAGE.id, PAGE.path);
-  return data ? (
+  const [layout, setLayout] = useState(start);
+  return data && layout !== "hidden" ? (
     <>
-      <PageProperties page={{ ...PAGE, seen }} read={data} editable={editable} />
+      <PageProperties
+        page={{ ...PAGE, seen }}
+        read={data}
+        editable={editable}
+        layout={layout}
+        onLayout={setLayout}
+        onToggle={() => setLayout(layout === "full" ? "compact" : "full")}
+      />
       <textarea aria-label="Page text" />
     </>
   ) : null;
@@ -51,7 +77,14 @@ async function show(
     editable = true,
     cut = false,
     strict = false,
-  }: { shared?: string[]; editable?: boolean; cut?: boolean; strict?: boolean } = {},
+    layout = "full",
+  }: {
+    shared?: string[];
+    editable?: boolean;
+    cut?: boolean;
+    strict?: boolean;
+    layout?: PropertyLayout;
+  } = {},
 ) {
   const collection = shared.length > 0 ? { path: "tasks", title: "Tasks", fields: shared } : null;
   const { handlers, sent } = propertyAnswers({ fields, collection, cut });
@@ -62,7 +95,7 @@ async function show(
     <QueryClientProvider client={client}>
       <StoryRouter address="/">
         <WorkspaceContext value={storyWorkspace}>
-          <Area editable={editable} seen={seen} />
+          <Area editable={editable} seen={seen} start={layout} />
           <Toaster />
         </WorkspaceContext>
       </StoryRouter>
@@ -123,15 +156,19 @@ describe("PageProperties", () => {
     expect(screen.getByRole("button", { name: "Add property" })).toBeVisible();
   });
 
-  it("doesn't let a value be changed that was too large to come in full", async () => {
-    const lost: PageField = { name: "Plan", definition: null, value: BUDGET.value };
-    await show([BUDGET, { ...ROOMS, value: { kind: "written", written: null } }, lost], {
-      cut: true,
-    });
-    expect(screen.getByRole("button", { name: "Budget: 1200" })).toBeVisible();
-    expect(screen.getAllByText("This value can't be shown or edited here.")).toHaveLength(2);
-    expect(screen.queryByRole("button", { name: /^(Rooms|Plan)/u })).toBeNull();
-  });
+  it.each<PropertyLayout>(["full", "compact"])(
+    "doesn't let a value be changed that was too large to come in full, in %s",
+    async (layout) => {
+      const lost: PageField = { name: "Plan", definition: null, value: BUDGET.value };
+      await show([BUDGET, { ...ROOMS, value: { kind: "written", written: null } }, lost], {
+        cut: true,
+        layout,
+      });
+      expect(screen.getByRole("button", { name: "Budget: 1200" })).toBeVisible();
+      expect(screen.getAllByText("This value can't be shown or edited here.")).toHaveLength(2);
+      expect(screen.queryByRole("button", { name: /^(Rooms|Plan)/u })).toBeNull();
+    },
+  );
 
   it("saves typed text with Enter, and keeps the old value with Escape", async () => {
     const sent = await show([BUDGET]);
@@ -329,14 +366,21 @@ describe("PageProperties", () => {
     expect(screen.queryByRole("button", { name: /^aliases:/u })).toBeNull();
   });
 
-  it("only shows choices when picking one would lose part of the value", async () => {
-    await show([
-      property("Tags", "multi-choice", { kind: "written", written: ["travel", 7, null] }),
-      property("Topics", "multi-choice", { kind: "written", written: ["travel", null] }),
-    ]);
-    expect(await value('Topics: ["travel",null]')).toBeVisible();
-    expect(screen.queryByRole("button", { name: /^Tags: /u })).toBeNull();
-  });
+  it.each<PropertyLayout>(["full", "compact"])(
+    "only shows choices when picking one would lose part of the value, in %s",
+    async (layout) => {
+      const tags: FieldValue = { kind: "written", written: ["travel", 7, null] };
+      const topics: FieldValue = { kind: "written", written: ["travel", null] };
+      await show(
+        [property("Tags", "multi-choice", tags), property("Topics", "multi-choice", topics)],
+        {
+          layout,
+        },
+      );
+      expect(await value('Topics: ["travel",null]')).toBeVisible();
+      expect(screen.queryByRole("button", { name: /^Tags: /u })).toBeNull();
+    },
+  );
 
   it("brings back an empty property with its editor open", async () => {
     const sent = await show([BUDGET, NOTES], { shared: ["Budget", "Notes"] });
@@ -692,7 +736,11 @@ describe("PageProperties", () => {
     expect(screen.getByText("1200")).toBeVisible();
     expect(screen.getByRole("checkbox", { name: "Booked" })).toBeDisabled();
     expect(screen.getByRole("link", { name: "example.com/rooms" })).toBeVisible();
-    expect(screen.queryByRole("button")).toBeNull();
+    expect(
+      screen
+        .getAllByRole("button")
+        .map((button) => button.getAttribute("aria-label") ?? button.textContent),
+    ).toEqual(["Properties", "Property layout"]);
   });
 
   it("goes back to what opened a panel on a phone when it closes", async () => {
@@ -737,6 +785,281 @@ describe("PageProperties", () => {
     await waitFor(() =>
       expect(screen.getByRole("textbox", { name: "Property name" })).toHaveFocus(),
     );
+  });
+
+  it("goes between Full and the closed layout with the arrow, and picks one from the menu", async () => {
+    await show([BUDGET]);
+    const arrow = screen.getByRole("button", { name: "Properties" });
+    expect(arrow).toHaveAttribute("aria-expanded", "true");
+    await userEvent.click(arrow);
+    expect(arrow).toHaveAttribute("aria-expanded", "false");
+    expect(screen.queryByRole("button", { name: "Add property" })).toBeNull();
+    expect(await value("Budget: 1200")).toBeVisible();
+    await userEvent.click(screen.getByRole("button", { name: "Property layout" }));
+    const menu = within(await screen.findByRole("menu"));
+    expect(menu.getAllByRole("menuitem").map((row) => row.textContent)).toEqual([
+      "Full",
+      "Compact",
+      "Minimized",
+      "Hidden",
+    ]);
+    await userEvent.click(menu.getByRole("menuitem", { name: "Minimized" }));
+    await waitFor(() => expect(labels()).toEqual([]));
+    expect(arrow).toHaveTextContent("Properties");
+    await userEvent.click(arrow);
+    expect(labels()).toEqual(["Budget"]);
+  });
+
+  it("shows only Add property on a page with none, whatever its layout", async () => {
+    await show([NOTES], { layout: "minimized" });
+    expect(screen.queryByRole("button", { name: "Properties" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Property layout" })).toBeNull();
+    await userEvent.click(screen.getByRole("button", { name: "Add property" }));
+    await userEvent.click(await screen.findByRole("menuitem", { name: /Notes/u }));
+    // Asked for, it shows with its field open.
+    await waitFor(() => expect(screen.getByRole("textbox", { name: "Notes" })).toHaveFocus());
+    expect(screen.getByRole("button", { name: "Properties" })).toHaveAttribute(
+      "aria-expanded",
+      "true",
+    );
+  });
+
+  describe("in Compact", () => {
+    const compact = { layout: "compact" } satisfies { layout: PropertyLayout };
+    const menuOf = (name: string) => screen.findByRole("dialog", { name });
+
+    it("puts each property's icon beside its value, and its name in a tooltip", async () => {
+      await show(
+        [property("Status", "status", { kind: "choice", choice: "To do" }), LEAVE, BUDGET, BOOKED],
+        compact,
+      );
+      const row = await value("Status: To do");
+      for (const button of [row, await value("Leave: Mar 12, 2027")]) {
+        expect(button.querySelector("svg")).toBeInTheDocument();
+      }
+      // A number and a checkbox say nothing without their name.
+      expect(await value("Budget: 1200")).toHaveTextContent("Budget1200");
+      const booked = await value("Booked: Checked");
+      expect(booked).toHaveTextContent("Booked");
+      // Its box is enough, with no icon beside it.
+      expect(booked.firstElementChild).toHaveAttribute("role", "checkbox");
+      expect(row).not.toHaveTextContent("Status");
+      await userEvent.hover(row);
+      expect(await screen.findByRole("tooltip")).toHaveTextContent("Status");
+    });
+
+    it("changes text and numbers in a menu, saved with Save, Enter or a click outside", async () => {
+      const sent = await show([BUDGET], compact);
+      await userEvent.click(await value("Budget: 1200"));
+      let menu = within(await menuOf("Budget"));
+      expect(menu.getByText("Budget")).toBeVisible();
+      const field = menu.getByRole("textbox", { name: "Budget" });
+      await waitFor(() => expect(field).toHaveFocus());
+      await userEvent.clear(field);
+      await userEvent.type(field, "1300");
+      await userEvent.click(menu.getByRole("button", { name: "Save" }));
+      const changed = await value("Budget: 1300");
+      expect(changed).toHaveFocus();
+      expect(screen.queryByRole("dialog")).toBeNull();
+      await userEvent.click(changed);
+      await menuOf("Budget");
+      await userEvent.keyboard("0{Enter}");
+      await userEvent.click(await value("Budget: 13000"));
+      menu = within(await menuOf("Budget"));
+      await userEvent.type(menu.getByRole("textbox"), "1");
+      await userEvent.click(document.body);
+      expect(await value("Budget: 130001")).toBeVisible();
+      await waitFor(() =>
+        expect(sent).toMatchObject([
+          { body: { value: 1300 } },
+          { body: { value: 13000 } },
+          { body: { value: 130001 } },
+        ]),
+      );
+    });
+
+    it("doesn't save over a value changed elsewhere since its menu was opened", async () => {
+      const count: FieldValue = { kind: "written", written: 5 };
+      const untyped = { name: "count", definition: null, value: count };
+      await show([BUDGET, untyped], compact);
+      await userEvent.click(await value("Budget: 1200"));
+      await userEvent.type(within(await menuOf("Budget")).getByRole("textbox"), "0");
+      const budget = property("Budget", "number", { kind: "number", number: 900 });
+      const sent = await changedElsewhere(budget, untyped);
+      await userEvent.keyboard("{Enter}");
+      expect(await screen.findByText("“Budget” was changed elsewhere.")).toBeVisible();
+      expect(await value("Budget: 900")).toBeVisible();
+      expect(sent).toEqual([]);
+
+      // One with no kind keeps the kind it has.
+      await userEvent.click(await value("count: 5"));
+      await userEvent.type(within(await menuOf("count")).getByRole("textbox"), "0{Enter}");
+      await waitFor(() => expect(sent).toMatchObject([{ body: { name: "count", value: 50 } }]));
+    });
+
+    it("leaves the focus in the page's text when it's clicked with a menu open", async () => {
+      const sent = await show([BUDGET, BOOKED, LEAVE], compact);
+      const text = screen.getByRole("textbox", { name: "Page text" });
+      let typed = "";
+      const typeAway = async () => {
+        await userEvent.click(text);
+        await userEvent.keyboard("hello ");
+        typed += "hello ";
+        expect(text).toHaveValue(typed);
+        expect(screen.queryByRole("dialog")).toBeNull();
+      };
+      for (const name of ["Budget: 1200", "Booked: Checked", "Leave: Mar 12, 2027"]) {
+        await userEvent.click(await value(name));
+        await screen.findByRole("dialog");
+        await typeAway();
+      }
+      expect(sent).toEqual([]);
+
+      await userEvent.click(await value("Budget: 1200"));
+      await userEvent.type(within(await menuOf("Budget")).getByRole("textbox"), "0");
+      await typeAway();
+      await waitFor(() => expect(sent).toMatchObject([{ body: { value: 12000 } }]));
+    });
+
+    it("closes a menu with a second click on its value, saving what was typed", async () => {
+      const sent = await show([BUDGET, BOOKED, LEAVE], compact);
+      for (const name of ["Budget: 1200", "Booked: Checked", "Leave: Mar 12, 2027"]) {
+        const button = await value(name);
+        await userEvent.click(button);
+        await screen.findByRole("dialog");
+        await userEvent.click(button);
+        await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+        expect(button).toHaveFocus();
+      }
+      expect(sent).toEqual([]);
+
+      const budget = await value("Budget: 1200");
+      await userEvent.click(budget);
+      await userEvent.type(within(await menuOf("Budget")).getByRole("textbox"), "0");
+      await userEvent.click(budget);
+      expect(await value("Budget: 12000")).toHaveFocus();
+      expect(screen.queryByRole("dialog")).toBeNull();
+      await waitFor(() => expect(sent).toMatchObject([{ body: { value: 12000 } }]));
+    });
+
+    it("keeps the old value with Escape, and clears it with Clear", async () => {
+      const sent = await show([BUDGET, BOOKED], compact);
+      await userEvent.click(await value("Budget: 1200"));
+      await userEvent.type(await screen.findByRole("textbox", { name: "Budget" }), "5{Escape}");
+      await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+      expect(await value("Budget: 1200")).toHaveFocus();
+      expect(sent).toEqual([]);
+      await userEvent.click(await value("Budget: 1200"));
+      await userEvent.click(await screen.findByRole("button", { name: "Clear" }));
+      await waitFor(() => expect(labels()).toEqual(["Booked"]));
+      expect(sent).toMatchObject([{ body: { name: "Budget", value: null } }]);
+      expect(screen.getByRole("button", { name: "Properties" })).toHaveFocus();
+    });
+
+    it("says in the menu what's wrong with a number, and leaves it on a second click outside", async () => {
+      const sent = await show([BUDGET], compact);
+      await userEvent.click(await value("Budget: 1200"));
+      const menu = within(await menuOf("Budget"));
+      await userEvent.type(menu.getByRole("textbox"), " or so");
+      await userEvent.click(document.body);
+      expect(menu.getByRole("alert")).toHaveTextContent("Enter a number, such as 1200.");
+      await userEvent.click(document.body);
+      await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+      expect(await value("Budget: 1200")).toBeVisible();
+      expect(sent).toEqual([]);
+    });
+
+    it("opens a link from its menu", async () => {
+      await show([ROOMS], compact);
+      await userEvent.click(await value("Rooms: https://example.com/rooms"));
+      const menu = within(await menuOf("Rooms"));
+      expect(menu.getByRole("textbox")).toHaveValue("https://example.com/rooms");
+      expect(menu.getByRole("link", { name: "Open link" })).toHaveAttribute(
+        "href",
+        "https://example.com/rooms",
+      );
+    });
+
+    it("picks Checked or Not checked", async () => {
+      const sent = await show([BOOKED], compact);
+      await userEvent.click(await value("Booked: Checked"));
+      const menu = within(await menuOf("Booked"));
+      expect(menu.queryByRole("button", { name: "Save" })).toBeNull();
+      await userEvent.click(menu.getByRole("button", { name: "Not checked" }));
+      expect(await value("Booked: Not checked")).toHaveFocus();
+      await waitFor(() => expect(sent).toMatchObject([{ body: { value: false } }]));
+    });
+
+    it("opens and closes a menu once while Enter is held", async () => {
+      const sent = await show([BUDGET, BOOKED], compact);
+      const hold = (element: Element) => {
+        for (let repeats = 0; repeats < 3; repeats += 1) {
+          fireEvent.keyDown(element, { key: "Enter", repeat: true });
+        }
+      };
+      (await value("Budget: 1200")).focus();
+      await userEvent.keyboard("{Enter>}");
+      const field = within(await menuOf("Budget")).getByRole("textbox", { name: "Budget" });
+      await waitFor(() => expect(field).toHaveFocus());
+      hold(field);
+      expect(field).toBeInTheDocument();
+      await userEvent.keyboard("{/Enter}{Backspace}5{Enter>4/}");
+      expect(screen.queryByRole("dialog")).toBeNull();
+      expect(await value("Budget: 1205")).toHaveFocus();
+
+      (await value("Booked: Checked")).focus();
+      await userEvent.keyboard("{Enter>4/}");
+      const menu = within(await menuOf("Booked"));
+      await waitFor(() => expect(menu.getByRole("button", { name: "Checked" })).toHaveFocus());
+      menu.getByRole("button", { name: "Not checked" }).focus();
+      await userEvent.keyboard("{Enter>4/}");
+      expect(screen.queryByRole("dialog")).toBeNull();
+      expect(await value("Booked: Not checked")).toHaveFocus();
+      await waitFor(() =>
+        expect(sent).toMatchObject([{ body: { value: 1205 } }, { body: { value: false } }]),
+      );
+    });
+
+    it("keeps the date menu open while the Enter that opened it is held", async () => {
+      await show([LEAVE], compact);
+      (await value("Leave: Mar 12, 2027")).focus();
+      await userEvent.keyboard("{Enter>}");
+      const field = within(await menuOf("Leave")).getByRole("textbox", { name: "Leave" });
+      await waitFor(() => expect(field).toHaveFocus());
+      fireEvent.keyDown(field, { key: "Enter", repeat: true });
+      expect(field).toBeInTheDocument();
+      await userEvent.keyboard("{/Enter}{Enter}");
+      expect(screen.queryByRole("dialog")).toBeNull();
+    });
+
+    it("saves a typed date with Save", async () => {
+      const sent = await show([LEAVE], compact);
+      await userEvent.click(await value("Leave: Mar 12, 2027"));
+      const menu = within(await menuOf("Leave"));
+      expect(menu.getByText("Leave")).toBeVisible();
+      const field = menu.getByRole("textbox", { name: "Leave" });
+      await userEvent.clear(field);
+      await userEvent.type(field, "Apr 2, 2027");
+      await userEvent.click(menu.getByRole("button", { name: "Save" }));
+      await waitFor(() => expect(sent).toMatchObject([{ body: { value: "2027-04-02" } }]));
+    });
+
+    it("only shows the values of a page Nido can't write", async () => {
+      await show([BUDGET, ROOMS], { ...compact, editable: false });
+      expect(screen.getByText("1200")).toBeVisible();
+      expect(screen.getByRole("link", { name: "example.com/rooms" })).toBeVisible();
+      expect(screen.queryByRole("button", { name: "Budget: 1200" })).toBeNull();
+    });
+
+    it("counts the values that don't fit, and opens them all in full", async () => {
+      vi.spyOn(HTMLElement.prototype, "clientWidth", "get").mockReturnValue(300);
+      vi.spyOn(HTMLElement.prototype, "offsetWidth", "get").mockReturnValue(80);
+      // 300 less the arrow and the menu leaves 128: one value and the count.
+      await show([BUDGET, BOOKED, LEAVE, ROOMS], compact);
+      await userEvent.click(screen.getByRole("button", { name: "3 more properties" }));
+      expect(screen.getByRole("button", { name: "Properties" })).toHaveFocus();
+      expect(screen.getByRole("button", { name: "Add property" })).toBeVisible();
+    });
   });
 });
 

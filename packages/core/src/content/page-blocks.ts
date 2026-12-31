@@ -52,25 +52,34 @@ export function linkReferenceOf(item: ParsedInline): LinkReference | null {
 export type ParsedLink = Extract<ParsedInline, { type: "link" | "image" | "wiki-link" }>;
 
 /**
- * Every link, image and wiki link in the blocks `pageBlocks` shows as content, in source order.
- * `source` is the text the blocks were parsed from.
+ * Visit inline content in source order, skipping opaque blocks. Pass the original Markdown as
+ * `source`.
  */
-export function parsedLinks(blocks: ParsedBlock[], source: string): ParsedLink[] {
-  const links: ParsedLink[] = [];
+export function eachInline(
+  blocks: ParsedBlock[],
+  source: string,
+  visit: (item: ParsedInline) => void,
+): void {
   const visitInline = (items: ParsedInline[]) => {
     for (const item of items) {
-      if (item.type === "link" || item.type === "image" || item.type === "wiki-link") {
-        links.push(item);
-      }
+      visit(item);
       if ("children" in item) visitInline(item.children);
     }
   };
-  const visit = (block: ParsedBlock) => {
-    if (isOpaque(block)) return;
+  for (const block of blocks) {
+    if (isOpaque(block)) continue;
     visitInline(block.inline ?? []);
-    shownChildren(block, source).forEach(visit);
-  };
-  blocks.forEach(visit);
+    eachInline(shownChildren(block, source), source, visit);
+  }
+}
+
+/** Return links, images, and wiki links in source order. */
+export function parsedLinks(blocks: ParsedBlock[], source: string): ParsedLink[] {
+  const links: ParsedLink[] = [];
+  eachInline(blocks, source, (item) => {
+    if (item.type === "link" || item.type === "image" || item.type === "wiki-link")
+      links.push(item);
+  });
   return links;
 }
 

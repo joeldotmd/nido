@@ -109,7 +109,7 @@ describe("the definitions a moved block uses", () => {
     expect(moved(`See [map] now\n\n${defined}`, run(0), defined)).toBe(
       `${defined}\nSee [map] now\n`,
     );
-    expect(moved("See [map] now\n", run(0), defined)).toBe(`${defined}\nSee [map] now\n`);
+    expect(moved("See [map] now\n", run(0), defined)).toBe(`${defined}\nSee \\[map] now\n`);
   });
 
   test("reuses the destination's definition when the link text contains formatting", () => {
@@ -173,7 +173,41 @@ describe("the definitions a moved block uses", () => {
     expect(moved("[m]: a\n", run(0), "Plain [m]\n")).toBe("Plain [m]\n\n[m]: a\n");
   });
 
-  test("renames footnotes with the same text when a label in them differs", () => {
+  test.each([
+    ["Text [m] and [m][].", "Text \\[m] and \\[m][]."],
+    ["Text [map][m] and ![a][m].", "Text \\[map]\\[m] and !\\[a]\\[m]."],
+    ["Text [**map**][m].", "Text \\[**map**]\\[m]."],
+    ["Text[^1] and [m][^1].", "Text\\[^1] and \\[m]\\[^1]."],
+    ["Text [x [m] y][m].", "Text [x \\[m] y]\\[m]."],
+    // Inline links, code, and escaped brackets need no extra escaping.
+    ["Text [m](a) `[m]` \\[m].", "Text [m](a) `[m]` \\[m]."],
+    // Preserve existing links even when the destination defines a matching footnote or link label.
+    ["Text [^1](a) and [map][m](a).", "Text [\\^1](a) and \\[map][m](a)."],
+    ["Text [^1](a(b)) and ![^1](a).", "Text [\\^1](a(b)) and ![^1](a)."],
+    ["Text [see [m]](a) and [[m]].", "Text [see \\[m]](a) and [[m]]."],
+    ["- [x] Text [m]", "- [x] Text \\[m]"],
+    ["> Text [m]", "> Text \\[m]"],
+    ["| A |\n| --- |\n| [m] |", "| A |\n| --- |\n| \\[m] |"],
+  ])("preserves the meaning of %s when the destination defines extra labels", (text, expected) => {
+    const theirs = "See [m][^1]\n\n[m]: b\n\n[^1]: Theirs\n";
+    expect(moved(`${text}\n`, run(0), theirs)).toBe(`${theirs}\n${expected}\n`);
+  });
+
+  test("keeps undefined references as plain text when moving a footnote", () => {
+    const theirs = "See[^2]\n\n[^2]: See [m]\n\n[m]: b\n";
+    expect(moved("Text[^2]\n\n[^2]: See [m]\n", run(0), theirs)).toBe(
+      `${theirs}\nText[^2-2]\n\n[^2-2]: See \\[m]\n`,
+    );
+  });
+
+  test("skips labels already used as plain text on either page", () => {
+    const theirs = "See [m] and [m-3]\n\n[m]: b\n";
+    expect(moved("Text [m] and [m-2]\n\n[m]: a\n", run(0), theirs)).toBe(
+      `${theirs}\nText [m][m-4] and [m-2]\n\n[m-4]: a\n`,
+    );
+  });
+
+  test("renames matching footnotes when their nested references point to different URLs", () => {
     const page = (url: string) => `Text[^1]\n\n[^1]: See[^2]\n\n[^2]: See [m]\n\n[m]: ${url}\n`;
     expect(moved(page("a"), run(0), page("b"))).toBe(
       `${page("b")}\nText[^1-2]\n\n[^1-2]: See[^2-2]\n\n[^2-2]: See [m][m-2]\n\n[m-2]: a\n`,

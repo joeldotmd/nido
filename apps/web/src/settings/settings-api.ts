@@ -37,6 +37,14 @@ export async function saveFolderLayout(
   await sendEdit({ folderLayout: { id, layout } });
 }
 
+/** The same for one page's property layout, by the page's item ID. */
+export async function savePropertyLayout(
+  id: string,
+  layout: NidoSettings["pages.propertyLayout"] | null,
+): Promise<void> {
+  await sendEdit({ propertyLayout: { id, layout } });
+}
+
 /** One interface icon for one icon theme; `icon: null` resets the role to its default. */
 export type IconOverrideChange = { theme: string; role: IconRoleId; icon: IconRoleSource | null };
 

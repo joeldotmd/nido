@@ -1,6 +1,6 @@
 import { chatsStatePlaces } from "@nido/core";
 import type { ChatIndex } from "../index/chat-index";
-import { readEvents } from "../thread-state/events";
+import { eventsSavedAt, readEvents } from "../thread-state/events";
 import { readThreadState } from "../thread-state/state";
 import type { Transcript } from "../transcript/format";
 import { TranscriptFile } from "../transcript/transcript-file";
@@ -70,6 +70,8 @@ export class ChatsEngine {
     if (!state) throw new Error(`Chat ${id} has no thread state.`);
     // Events a crash left behind keep their numbers; the chat's next event comes after them.
     const saved = await readEvents(places);
+    // Recovery saves new events and changes the file's modification time.
+    const savedAt = await eventsSavedAt(places);
     const lastSeq = saved.at(-1)?.seq ?? 0;
     const opened = new Chat(this.options, {
       nestId,
@@ -80,7 +82,7 @@ export class ChatsEngine {
       folderItemId,
       processes: this.#processes,
     });
-    await opened.recover(saved);
+    await opened.recover(saved, savedAt);
     await opened.restoreQueue();
     return opened;
   }

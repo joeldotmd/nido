@@ -31,7 +31,7 @@ describe("defineWritingAction", () => {
   );
 
   test("rechecks paths while waiting and freezes the list when the task starts", async () => {
-    const seen: (readonly string[])[] = [];
+    const seen: (readonly string[] | undefined)[] = [];
     await runAction(
       moving,
       { path: "a.md" },

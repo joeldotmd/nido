@@ -1,9 +1,11 @@
 import { compactId } from "@nido/core/addresses";
 import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
+import { http, HttpResponse } from "msw";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { seenPath } from "@/api/readings";
 import { demoAnswers } from "@/demo/demo-answers";
 import { stubElementSize } from "@/test/element-size";
+import { server } from "@/test/msw-server";
 import { firstPage, firstPageTest, renderNido } from "@/test/render-nido";
 import { DEFAULT_SETTING_SOURCES, DEFAULT_SETTING_VALUES } from "@/test/settings-defaults";
 import type { SettingsStreamState } from "@/settings/settings-stream";
@@ -220,6 +222,37 @@ describe("Sidebar dragging", () => {
     expect(drops.map(({ drop }) => [drop.item.path, drop.folder.path])).toEqual([
       ["resources", "inbox"],
     ]);
+  });
+
+  it("highlights Trash on hover and sends a request only on drop", firstPageTest, async () => {
+    const sent: unknown[] = [];
+    server.use(
+      http.post("/v1/nests/:nestId/trash", async ({ request, params }) => {
+        sent.push(await request.json());
+        const entry = { id: "trashed-1", name: "inbox", path: "inbox", kind: "container" };
+        return HttpResponse.json({ status: "trashed", nestId: params.nestId, entry });
+      }),
+    );
+    await openExplorer();
+    const trash = screen.getByRole("button", { name: "Trash" });
+    press(row("inbox"));
+    await moveTo(rowBox("resources"));
+    expect(lit()?.contains(trash)).toBe(false);
+    await moveTo(trash);
+    expect(lit()?.contains(trash)).toBe(true);
+    expect(document.documentElement.dataset.itemDrag).toBe("takes");
+    // Pressing Escape should cancel the drag without sending a request.
+    fireEvent.keyDown(window, { key: "Escape" });
+    await letGo();
+    expect(lit()).toBeNull();
+    expect(sent).toEqual([]);
+
+    press(row("inbox"));
+    await moveTo(trash);
+    await letGo();
+    await waitFor(() => expect(sent).toEqual([{ path: "inbox", seen: "demo.0" }]));
+    expect(drops).toEqual([]);
+    expect(lit()).toBeNull();
   });
 
   it(

@@ -75,9 +75,10 @@ export async function listenChatsServer(
   app.get("/v1/health", async () => health());
   app.setErrorHandler((error, _request, reply) => {
     if (error instanceof ChatsRequestError) {
+      const { code, message, attachments } = error;
       return reply
-        .code(errorStatus[error.code])
-        .send({ error: { code: error.code, message: error.message } });
+        .code(errorStatus[code])
+        .send({ error: { code, message, ...(attachments ? { attachments } : {}) } });
     }
     const status = Reflect.get(Object(error), "statusCode");
     if (typeof status === "number" && status >= 400 && status < 500) {
