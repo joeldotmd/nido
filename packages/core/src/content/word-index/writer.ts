@@ -2,7 +2,7 @@ import type { Database } from "bun:sqlite";
 import type { IndexableFile } from "./indexable-files.js";
 import { folded } from "../name-search.js";
 import { textParts } from "../text-parts.js";
-import { FOLDED_FURTHER, listWords, wordsAreListed } from "./schema.js";
+import { FOLDED_FURTHER, listWords, TOO_LONG_WORD, wordsAreListed } from "./schema.js";
 
 /** Keep every stamp so we can skip unchanged files on the next update. */
 export type ReadFile = {
@@ -87,7 +87,9 @@ export class WordIndexWriter {
             : { ...NO_PROPERTIES, body: text ?? "" };
         const length = text === null ? null : properties.length + body.length;
         const words = [properties, body, leftOut].map(indexed);
-        const isDirect = readDirectly || words.some((part) => FOLDED_FURTHER.test(part));
+        const isDirect =
+          readDirectly ||
+          words.some((part) => FOLDED_FURTHER.test(part) || TOO_LONG_WORD.test(part));
         const row = addFile.get(path, stamp, title, length, isDirect);
         if (row && text !== null && !isDirect) addText.run(row.id, ...words);
       }

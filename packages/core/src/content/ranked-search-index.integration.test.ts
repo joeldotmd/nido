@@ -453,3 +453,20 @@ test("text search still reports unreadable files after indexing", async () => {
   const input = { files: { folder: "." } };
   expect(await textAnswer("beans", input, home)).toEqual(await textAnswer("beans", input));
 });
+
+test("text and word searches find matches past SQLite's 32,768-byte limit per word", async () => {
+  await registerNest();
+  await write("contract.json", `{"code": "${"60a0".repeat(10_000)}deadbeefcafe"}\n`);
+  await write("long.txt", `${"漢字".repeat(5500)}京都駅前\n`);
+  await write("short.txt", "deadbeefcafe\n");
+  await update();
+  await expectSameResults(["beefcafe", "京都駅前"]);
+  for (const [text, found] of [
+    ["beefcafe", ["contract.json", "short.txt"]],
+    ["京都駅前", ["long.txt"]],
+  ] as const) {
+    const { files } = await textAnswer(text, { files: { folder: "." } }, home);
+    expect(files.map(({ path }) => path)).toEqual([...found]);
+    expect(await paths(text)).toEqual([...found]);
+  }
+});

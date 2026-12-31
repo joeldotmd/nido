@@ -37,6 +37,13 @@ export function createTables(db: Database): void {
  */
 export const FOLDED_FURTHER = /[µſςϐϑϕϖϰϱϵ]/u;
 
+/**
+ * SQLite indexes only the first 32,768 bytes of each word. Each letter or digit takes up to
+ * 4 bytes, so words of up to 8,192 characters always fit. Read files with longer words
+ * directly so we don't miss matches near the end.
+ */
+export const TOO_LONG_WORD = /(?<![\p{L}\p{N}])[\p{L}\p{N}]{8193}/u;
+
 /** An empty database reports version 0. */
 export function storedVersion(db: Database): number {
   return db.query<{ user_version: number }, []>("PRAGMA user_version").get()?.user_version ?? 0;
