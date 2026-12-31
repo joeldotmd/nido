@@ -8,7 +8,7 @@ import {
   findFileAt,
   findItemVersions,
   findVersions,
-  folderOwnerName,
+  ownerName,
   type FoundVersion,
   listDeletedItems,
   listDifferentFiles,
@@ -104,7 +104,7 @@ async function failureText(error: unknown): Promise<string> {
     return error instanceof Error ? error.message : String(error);
   }
   if (error.code !== "versions-private") return lookBackText.unreadable(error.code);
-  return lookBackText.private(error.path === undefined ? null : await folderOwnerName(error.path));
+  return lookBackText.private(error.path === undefined ? null : await ownerName(error.path));
 }
 
 /** The Nest path, or undefined for the Nest itself. */

@@ -20,6 +20,15 @@ import {
   freeBytesAt,
   type FreeBytes,
   historyLargeText,
+  filesUnreadableText,
+  nestFileBusyText,
+  nestFileDeniedText,
+  nestUnreadableText,
+  noAccessToFolderText,
+  ownerName,
+  unknownWriterText,
+  unregisteredNestText,
+  versionsDamagedText,
   historyNoticeText,
   historyOffText,
   historyOnText,
@@ -43,9 +52,6 @@ import {
   ownGitText,
   ownRepositoriesText,
   pauseForSettings,
-  proposedNoticeText,
-  proposedPauseText,
-  proposedText,
   readNestFileMistake,
   readNestHistory,
   SAVE_FAILED_TEXT,
@@ -59,6 +65,7 @@ import {
 import { getDaemonStatus } from "@nido/daemon";
 import { existsSync } from "node:fs";
 import { stat } from "node:fs/promises";
+import { userInfo } from "node:os";
 import { join } from "node:path";
 import { danger, secondary, warning } from "../ui/style.js";
 import { durationWords } from "./daemon-status.js";
@@ -114,7 +121,7 @@ export async function requireHistoryNest(
   const homePath = await requireHomePath({ env: { ...env } });
   // The monitor only saves the Nests on this list.
   if (!(await findRegisteredNestAt(homePath, nestRoot))) {
-    throw new Refusal(proposedText.unregisteredNest(what));
+    throw new Refusal(unregisteredNestText(what));
   }
   const facts = await readNestHistory(homePath, nestRoot);
   if (!facts) throw await nestFileRefusal(what, nestRoot);
@@ -123,8 +130,19 @@ export async function requireHistoryNest(
 
 async function nestFileRefusal(what: string, nestRoot: string): Promise<Refusal> {
   const mistake = await readNestFileMistake(nestRoot);
+  return mistake
+    ? new Refusal(nestFileMistakeText(what, mistake))
+    : await deniedRefusal(what, "read", nestRoot);
+}
+
+async function deniedRefusal(
+  what: string,
+  action: "read" | "change",
+  nestRoot: string,
+): Promise<Refusal> {
+  const owner = await ownerName(join(nestRoot, ".nido", "nest.json"));
   return new Refusal(
-    mistake ? nestFileMistakeText(what, mistake) : proposedText.nestUnreadable(what),
+    nestFileDeniedText(what, action, owner === userInfo().username ? null : owner),
   );
 }
 
@@ -151,7 +169,8 @@ async function turn(to: "on" | "off", nestRoot: string): Promise<void> {
   } catch (error) {
     if (!(error instanceof NestSettingsError)) throw error;
     if (error.code === "invalid") throw await nestFileRefusal(WHAT[to], nestRoot);
-    throw new Refusal(proposedText.settingsRefused(WHAT[to], error.code));
+    if (error.code === "busy") throw new Refusal(nestFileBusyText(WHAT[to]));
+    throw await deniedRefusal(WHAT[to], "change", nestRoot);
   }
 }
 
@@ -210,10 +229,7 @@ async function hasRoom(
     throw new Refusal(noRoomForFirstVersionText(neededBytes - (freeBytes ?? 0)));
   }
   if (answer === "fits" || options.yes) return true;
-  const question =
-    freeBytes === null
-      ? proposedText.questionWithoutFreeSpace(bytes)
-      : firstVersionQuestion(bytes, freeBytes);
+  const question = firstVersionQuestion(bytes, freeBytes);
   const refusal = firstVersionNeedsYesText(bytes, commandFor("nido versions on --yes", options));
   return (await confirmInTerminal(question, refusal, deps)) === "yes";
 }
@@ -264,12 +280,13 @@ async function saverProblem(
 ): Promise<readonly string[] | null> {
   const { state, health } = monitor;
   if (writer.status === "this-computer") return null;
-  if (writer.status === "unknown") return [proposedText.unreadableWriter];
+  if (writer.status === "unknown") {
+    return [unknownWriterText(join(homePath, ".nido", "versioning", "writer.lock"))];
+  }
   if (writer.status === "other-computer") {
     const { deviceName } = writer;
-    return deviceName === null
-      ? [proposedText.namelessWriter]
-      : [otherWriterText(deviceName), forgottenWriterText(deviceName)];
+    const text = otherWriterText(deviceName);
+    return deviceName === null ? [text] : [text, forgottenWriterText(deviceName)];
   }
   if (state === "not-installed") return [MONITOR_NOT_INSTALLED_TEXT];
   if (state !== "running") return [MONITOR_STOPPED_TEXT];
@@ -290,7 +307,7 @@ async function noAccess(
   const folder = join(homePath, ".nido", "versioning");
   const pid = deniedPid ?? health?.pid;
   const account = pid === undefined ? null : await accountOf(pid);
-  if (!account) return [proposedPauseText("write-denied") ?? SAVE_FAILED_TEXT];
+  if (!account) return [noAccessToFolderText(folder)];
   const found = await stat(folder).catch(() => null);
   if (deniedPid === null && found?.uid === account.id) return null;
   const change = found ? "chown -R" : "install -d -o";
@@ -326,7 +343,13 @@ async function statusLines(
   if (!status || writer.status === "none" || isOutdated) {
     return [status?.lastSavedAt ? SAVING_NOW_TEXT : startingText(facts.nestName)];
   }
-  const lines = [stateLine(facts, status, now), ...noticeLines(facts, status).map(warning)];
+  // Two texts name the account that saves.
+  const account = writer.status === "this-computer" ? await deps.accountOf(writer.pid) : null;
+  const saver = account?.name ?? null;
+  const lines = [
+    stateLine(facts, status, saver, now),
+    ...noticeLines(homePath, facts, status, saver).map(warning),
+  ];
   if (status.excludedPages > 0) {
     const command = commandFor("nido versions status --excluded", options);
     lines.push(excludedPagesText(status.excludedPages, command));
@@ -340,13 +363,17 @@ async function statusLines(
   return lines;
 }
 
-function stateLine(facts: NestHistoryFacts, status: HistoryStatus, now: Date): string {
+function stateLine(
+  facts: NestHistoryFacts,
+  status: HistoryStatus,
+  saver: string | null,
+  now: Date,
+): string {
   const { state, pause, firstVersion, lastSavedAt, nextSaveAt } = status;
   if (state === "paused" && pause) {
+    if (pause.code === "read-denied") return warning(nestUnreadableText(facts.nestName, saver));
     if (pause.code !== "private-folder-missing") {
-      return warning(
-        historyPauseText(pause.code) ?? proposedPauseText(pause.code) ?? SAVE_FAILED_TEXT,
-      );
+      return warning(historyPauseText(pause.code) ?? SAVE_FAILED_TEXT);
     }
     // It may be back since. The next save then goes on.
     const folder = facts.missingPrivateFolder;
@@ -364,16 +391,31 @@ function stateLine(facts: NestHistoryFacts, status: HistoryStatus, now: Date): s
   return wait > 0 ? unsavedText(Math.max(1, Math.round(wait / 60_000))) : SAVING_NOW_TEXT;
 }
 
-function noticeLines({ nestName }: NestHistoryFacts, { notices }: HistoryStatus): string[] {
-  return notices.flatMap(({ code, place, sizeBytes, limitBytes, neededBytes, freeBytes }) => {
+function noticeLines(
+  homePath: string,
+  { nestName, unreadFiles }: NestHistoryFacts,
+  { notices }: HistoryStatus,
+  saver: string | null,
+): string[] {
+  const damaged = notices.flatMap(({ code, place }) =>
+    code === "history-set-aside" && place !== undefined
+      ? [join(homePath, ".nido", "versioning", ...place.split("/"))]
+      : [],
+  );
+  const lines = notices.flatMap(({ code, sizeBytes, limitBytes, neededBytes, freeBytes }) => {
     if (code === "history-large" && sizeBytes !== undefined && limitBytes !== undefined) {
       return [historyLargeText(nestName, sizeBytes, limitBytes)];
     }
     if (code === "no-room-to-pack" && neededBytes !== undefined && freeBytes !== undefined) {
       return [noRoomToPackText(nestName, neededBytes - freeBytes)];
     }
-    return historyNoticeText(code) ?? proposedNoticeText(code, place) ?? [];
+    if (code === "files-unreadable" && unreadFiles?.length !== 0) {
+      const files = (unreadFiles ?? []).map((path) => `  ${path}`);
+      return [filesUnreadableText(unreadFiles?.length ?? null, saver), ...files];
+    }
+    return historyNoticeText(code) ?? [];
   });
+  return damaged.length === 0 ? lines : [...lines, ...versionsDamagedText(nestName, damaged)];
 }
 
 /** Runs `nido versions <action>` in this process's folder, setting the exit code when it fails. */

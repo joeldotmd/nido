@@ -20,6 +20,14 @@ export {
   firstVersionText,
   forgottenWriterText,
   historyLargeText,
+  versionsDamagedText,
+  unregisteredNestText,
+  unknownWriterText,
+  noAccessToFolderText,
+  nestUnreadableText,
+  nestFileDeniedText,
+  nestFileBusyText,
+  filesUnreadableText,
   historyNoticeText,
   historyOffText,
   historyOnText,
@@ -43,8 +51,7 @@ export {
   unsavedText,
 } from "./history-texts.js";
 export { lookBackText } from "./look-back-texts-proposed.js";
-export { proposedNoticeText, proposedPauseText, proposedText } from "./history-texts-proposed.js";
-export { folderOwnerName } from "./history-owner.js";
+export { ownerName } from "./history-owner.js";
 export { readNestFileMistake } from "./nest-file-mistake.js";
 export { type NestHistoryFacts, readNestHistory } from "./nest-history.js";
 export { NestSettingsError, turnNestHistory } from "./nest-history-settings.js";

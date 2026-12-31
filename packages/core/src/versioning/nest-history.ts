@@ -30,6 +30,8 @@ export type NestHistoryFacts = {
    * histories, or before the first version. The status then still has their number.
    */
   repositories: string[] | null;
+  /** Files the monitor can't read. Null when this account can't open the histories. */
+  unreadFiles: string[] | null;
 };
 
 /** Null when `nest.json` can't be read. */
@@ -57,5 +59,6 @@ export async function readNestHistory(
     repositories:
       state?.repositories.filter((path) => settings.repositories.get(path) !== "save-files") ??
       null,
+    unreadFiles: state?.unread ?? null,
   };
 }

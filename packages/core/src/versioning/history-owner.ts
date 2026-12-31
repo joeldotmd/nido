@@ -3,10 +3,10 @@ import { lstat } from "node:fs/promises";
 import { promisify } from "node:util";
 
 /**
- * The name of the system account that owns a folder, or null when the system can't tell. Node only
+ * The name of the system account that owns a file or folder, or null when the system can't tell. Node only
  * knows the number.
  */
-export async function folderOwnerName(path: string): Promise<string | null> {
+export async function ownerName(path: string): Promise<string | null> {
   if (process.platform === "win32") return null;
   try {
     const { uid } = await lstat(path);
