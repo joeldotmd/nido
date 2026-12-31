@@ -105,6 +105,75 @@ describe("item creation", () => {
   });
 });
 
+describe("creation with text", () => {
+  const read = (path: string) => readFile(join(folder, path), "utf8");
+  const refusal = (run: Promise<unknown>) => run.catch((error: unknown) => error);
+
+  test("writes the new page's text below its frontmatter", async () => {
+    const text = "Sow in April.\n\n---\n\n- Beans";
+    const { result } = await answer(createPageAction, { folder: ".", title: "Seeds", text });
+    const saved = await read(result.pagePath);
+    expect(saved).toContain(result.id);
+    expect(saved).toEndWith(`\n---\n${text}\n`);
+
+    await writeFile(join(folder, "orchard.md"), "Plan\n");
+    const child = await answer(pageFromFileAction, { path: "orchard.md", title: "Beds", text });
+    expect(child.result).toMatchObject({ path: "orchard/beds", parentPath: "orchard" });
+    expect(await read("orchard/beds/page.md")).toEndWith(`\n---\n${text}\n`);
+    expect(await read("orchard/page.md")).toBe("Plan\n");
+  });
+
+  test("writes text exactly as given without overwriting an existing file", async () => {
+    const text = "\uFEFFa\r\nb";
+    const input = { folder: ".", name: "beans.txt", text };
+    expect((await answer(createFileAction, input)).result).toEqual({ path: "beans.txt" });
+    expect(await read("beans.txt")).toBe(text);
+    expect(await refusal(answer(createFileAction, { ...input, text: "new" }))).toMatchObject({
+      code: "name-taken",
+    });
+    expect(await read("beans.txt")).toBe(text);
+  });
+
+  test("refuses frontmatter in a page's text before creating or converting anything", async () => {
+    await writeFile(join(folder, "shed.md"), "Tools\n");
+    const before = await readdir(folder);
+    for (const text of ["---\ntags: [a]\n---\nHi\n", "\uFEFF---\r\n---\r\nHi"]) {
+      for (const run of [
+        answer(createPageAction, { folder: ".", title: "Copy", text }),
+        answer(pageFromFileAction, { path: "shed.md", title: "Copy", text }),
+      ]) {
+        expect(await refusal(run)).toMatchObject({ code: "has-frontmatter" });
+      }
+    }
+    expect(await readdir(folder)).toEqual(before);
+  });
+
+  test("refuses a page ID in a Markdown file's text but accepts other frontmatter", async () => {
+    const id = "0197a3c4-7d2e-7c1a-9b3f-1234567890ab";
+    const nido = `nido:\n  schema: nido.page.v1\n  id: ${id}\n`;
+    for (const text of [
+      `---\n${nido}---\nHi\n`,
+      `---\n${nido}`,
+      `---\ntitle: a: b\n${nido}---\n`,
+      "---\nnido:\n  id: mine\n---\n",
+    ]) {
+      const run = answer(createFileAction, { folder: ".", name: "copy.MD", text });
+      expect(await refusal(run)).toMatchObject({ code: "has-page-id" });
+    }
+    expect(await readdir(folder)).not.toContain("copy.MD");
+    const text = "---\ntags: [a]\n---\nHi\n";
+    await answer(createFileAction, { folder: ".", name: "tagged.md", text });
+    expect(await read("tagged.md")).toBe(text);
+    await answer(createFileAction, { folder: ".", name: "sample.txt", text: `---\n${nido}---\n` });
+    expect(await read("sample.txt")).toContain(id);
+  });
+
+  test("refuses text with a zero byte", async () => {
+    const run = answer(createFileAction, { folder: ".", name: "zero.txt", text: "a\0b" });
+    expect(await refusal(run)).toBeInstanceOf(ActionInputError);
+  });
+});
+
 describe("renaming", () => {
   test("requests an exclusive turn for the current folder and its numbered destination", async () => {
     await answer(createPageAction, { folder: ".", title: "Draft" });

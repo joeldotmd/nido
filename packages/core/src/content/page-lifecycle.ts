@@ -1,6 +1,7 @@
 import { basename, dirname, extname, join, posix } from "node:path";
 import { nodeFileSystem, type FileSystem } from "../filesystem/filesystem.js";
 import { createId } from "../utils/id.js";
+import { recordCreatedPaths, removeCreatedPaths } from "./created-paths.js";
 import { inspectContent } from "./inspect.js";
 import { resolveSafeContentMutationTarget } from "./mutation-safety.js";
 import { createNidoPageDocument, type NidoPageMetadataInput } from "./page-metadata.js";
@@ -92,13 +93,13 @@ export async function createPage(
   const id = (options.idFactory ?? createId)();
   const document = createNidoPageDocument(id, options.body ?? "", options.metadata, options.title);
   await resolveSafeContentMutationTarget(fs, rootPath, inputPath);
-  await makeNewDirectory(fs, resolved.absolutePath);
-
+  const recorded = recordCreatedPaths(fs);
   try {
-    await writeNewText(fs, join(resolved.absolutePath, "page.md"), document);
+    await makeNewDirectory(recorded.fs, resolved.absolutePath);
+    await writeNewText(recorded.fs, join(resolved.absolutePath, "page.md"), document);
   } catch (error) {
-    const entries = await fs.readdir(resolved.absolutePath);
-    if (entries.length === 0) await fs.remove(resolved.absolutePath);
+    // A write that failed halfway, such as on a full disk, leaves part of the page.
+    await removeCreatedPaths(fs, recorded.created);
     throw error;
   }
 

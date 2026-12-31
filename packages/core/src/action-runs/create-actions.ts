@@ -4,13 +4,16 @@ import {
   createItem,
   createPageItem,
   NEW_PROJECT_TEMPLATES,
+  UNTITLED_PAGE_TITLE,
   type CreatedPageItem,
 } from "../content/create-item.js";
 import { normalizeMarkdownPath } from "../content/filesystem-creation.js";
+import { checkNewFileText, checkNewPageText } from "../content/new-text.js";
 import { createChildPage } from "../content/page-lifecycle.js";
 import { currentPath, type WritingContext } from "./context.js";
 import { actionFacts } from "./define-action.js";
 import { defineWritingAction } from "./define-writing-action.js";
+import { FileTextSchema } from "./text-schemas.js";
 
 type CreateContext<Answer> = WritingContext<Answer> & {
   /** Commands allow any name the file system accepts. Omit this flag to use the app's rules. */
@@ -38,10 +41,11 @@ function createNamed(
   kind: "folder" | "file",
   { folder, name }: z.output<typeof NamedItemSchema>,
   context: CreateContext<CreatedItem>,
+  text?: string,
 ): Promise<CreatedItem> {
   const { anyName } = context;
   const item = { kind, folder: currentPath(context, folder), name };
-  return createItem(context.folder, item, { anyName });
+  return createItem(context.folder, item, { anyName, body: text });
 }
 
 export const createFolderAction = defineWritingAction(
@@ -52,8 +56,14 @@ export const createFolderAction = defineWritingAction(
 
 export const createFileAction = defineWritingAction(
   actionFacts("create file"),
-  { input: NamedItemSchema, output: CreatedItemSchema },
-  async (input, context: CreateContext<CreatedItem>) => createNamed("file", input, context),
+  {
+    input: NamedItemSchema.extend({ text: FileTextSchema.optional() }),
+    output: CreatedItemSchema,
+  },
+  async ({ text, ...item }, context: CreateContext<CreatedItem>) => {
+    if (text !== undefined) checkNewFileText(item.name, text);
+    return createNamed("file", item, context, text);
+  },
 );
 
 /** Adds `.md` to a name without an extension. */
@@ -73,13 +83,16 @@ export const createPageAction = defineWritingAction(
       title: z.string().optional(),
       /** Create a Collection, which starts with one table view. */
       collection: z.boolean().optional(),
+      /** The page's Markdown, without frontmatter. */
+      text: FileTextSchema.optional(),
     }),
     output: CreatedPageSchema,
   },
-  async ({ folder, title, collection }, context: CreateContext<CreatedPage>) => {
+  async ({ folder, title, collection, text }, context: CreateContext<CreatedPage>) => {
+    if (text !== undefined) checkNewPageText(title ?? UNTITLED_PAGE_TITLE, text);
     const kind = collection ? "collection" : "page";
     const item = { kind, folder: currentPath(context, folder), name: title } as const;
-    return createPageItem(context.folder, item, { naming: context.naming });
+    return createPageItem(context.folder, item, { naming: context.naming, body: text });
   },
 );
 
@@ -114,13 +127,20 @@ export const pageFromFileAction = defineWritingAction(
       path: z.string(),
       /** The child page's title. */
       title: z.string(),
+      /** The child page's Markdown, without frontmatter. */
+      text: FileTextSchema.optional(),
     }),
     output: PageFromFileSchema,
   },
-  async ({ path, title }, context: WritingContext<z.output<typeof PageFromFileSchema>>) => {
+  async ({ path, title, text }, context: WritingContext<z.output<typeof PageFromFileSchema>>) => {
+    // Check before the file becomes a folder.
+    if (text !== undefined) checkNewPageText(title, text);
     const { naming } = context;
     const file = currentPath(context, path);
-    const { id, page, parentPath } = await createChildPage(context.folder, file, title, { naming });
+    const { id, page, parentPath } = await createChildPage(context.folder, file, title, {
+      naming,
+      body: text,
+    });
     return { path: page.path, id, pagePath: page.pagePath, parentPath };
   },
   ({ path }, context) => {
