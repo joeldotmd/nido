@@ -53,7 +53,7 @@ export function useSideSwipe(direction: SwipeDirection, onSwipe: (() => void) | 
       const from = start.current;
       const touch = event.touches[0];
       if (!from) return;
-      // Something else follows the finger now, such as a drag of a sidebar row.
+      // Stop tracking the swipe if another gesture, such as a row drag, has claimed this touch.
       if (event.defaultPrevented) {
         start.current = null;
         return;

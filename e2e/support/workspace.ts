@@ -149,14 +149,14 @@ export const editorScroller = (page: Page) =>
 export const editorScroll = (page: Page) =>
   editorScroller(page).evaluate((element) => element.scrollTop);
 
-/** One finger on the screen, moved and lifted by the caller. */
+/** A simulated touch that the test can move and release. */
 export type Finger = {
-  /** Moves in small steps, as a finger does. */
+  /** Send six touch moves along a straight line to the destination. */
   moveTo(point: { x: number; y: number }): Promise<void>;
   lift(): Promise<void>;
 };
 
-/** Puts one finger down at `point`. */
+/** Start a single touch at `point`. Call `lift` to end it and detach the session. */
 export async function touchDown(page: Page, point: { x: number; y: number }): Promise<Finger> {
   const cdp = await page.context().newCDPSession(page);
   const send = (

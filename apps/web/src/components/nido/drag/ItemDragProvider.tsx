@@ -37,20 +37,23 @@ import type { ItemDrop } from "./use-move-dropped";
 
 /** The distance in pixels the mouse or pen must move before a drag starts. */
 const DRAG_DISTANCE = 5;
-/** A held finger is less steady, so its menu stays open for a longer distance in pixels. */
+/**
+ * Allow a little more movement on touch screens so a slight shift of the finger keeps the menu
+ * open.
+ */
 const TOUCH_DRAG_DISTANCE = 10;
 
 type ListData = {
   /** Checks whether a drag can start where the user pressed. */
   press(event: PointerEvent): boolean;
-  /** Whether the finger on the list has held a row until its menu opened. */
+  /** Whether the current touch has opened the row’s menu. */
   held(): boolean;
 };
 
-/** `DraggedList` gives every list its `ListData`. */
+/** Every drag source gets its `ListData` from `DraggedList`. */
 const listData = (source: { data: unknown }) => source.data as ListData;
 
-/** Starts a touch drag only after a hold has opened the row’s menu. Until then, a finger scrolls. */
+/** Ignore touch movement until the row’s menu opens so a swipe can scroll the list. */
 class HeldDistance extends PointerActivationConstraints.Distance {
   constructor(private readonly held: () => boolean) {
     super({ value: TOUCH_DRAG_DISTANCE });
@@ -77,9 +80,9 @@ const PLUGINS = [PreventSelection];
 
 /**
  * Track mouse, pen, and touch drags across Explorer and Pages even when the source row scrolls out
- * of view. A finger must hold a row until its menu opens. If the finger then moves, the menu closes
- * and the drag starts. Call `onDrop` for a valid folder or `onTrash` for a Trash row. Escape, loss
- * of window focus, or removing a list or Trash row cancels the drag. Turning off
+ * of view. A touch drag starts only after the row’s menu opens and the finger moves more than 10px.
+ * Starting the drag closes the menu. Call `onDrop` for a valid folder or `onTrash` for a Trash row.
+ * Escape, loss of window focus, or removing a list or Trash row cancels the drag. Turning off
  * `files.dragAndDrop` cancels the drag and prevents new ones.
  */
 export function ItemDragProvider({
@@ -103,8 +106,8 @@ type AddedList = { list: DragList; element: HTMLElement; rows(): ListRows };
 /** The source item, its list, and whether its row had focus when the drag started. */
 type Dragging = { item: ItemSummary; list: DragList; focused: boolean };
 
-/** A press that can become a drag. A finger’s must be `held` first: its row’s menu has opened. */
-type Pressed = Dragging & { touch: boolean; held: boolean };
+/** For touch, set `held` when the row’s menu opens. Only then can this press start a drag. */
+type Pressed = Dragging & { rows: AddedList["rows"]; touch: boolean; held: boolean };
 
 function Drags({ onDrop, onTrash, children }: DropHandlers & { children: ReactNode }) {
   const { nest } = useWorkspace();
@@ -233,7 +236,8 @@ function Drags({ onDrop, onTrash, children }: DropHandlers & { children: ReactNo
   useLayoutEffect(() => {
     if (!dragged) return;
     placeDragLabel(label.current, pointer.current);
-    // The menu a finger opened can cover the folder under it. Check again once the menu closes.
+    // The menu can hide the destination when a touch drag starts. Check again on the next frame in
+    // case the finger hasn’t moved.
     if (pointer.current.touch) drawn.current = requestAnimationFrame(look);
   }, [dragged, look]);
 
@@ -304,16 +308,21 @@ function Drags({ onDrop, onTrash, children }: DropHandlers & { children: ReactNo
     const active = document.activeElement;
     const focused =
       active !== null && element.contains(active) && rows().itemAt(active)?.path === item.path;
-    pressed.current = { item, list, focused, touch: event.pointerType === "touch", held: false };
+    const touch = event.pointerType === "touch";
+    pressed.current = { item, list, focused, rows, touch, held: false };
     return true;
   }, []);
   const held = useCallback(() => pressed.current?.held ?? false, []);
 
-  // When the menu opens, a finger still down can move to drag. Clear any other press, so moving the
-  // pen afterward can’t start a drag.
+  // Keep a touch press active so the user can drag without lifting their finger. Clear mouse and
+  // pen presses when the menu opens.
   useEffect(() => {
-    const onMenu = () => {
-      if (pressed.current?.touch) pressed.current.held = true;
+    const onMenu = (event: Event) => {
+      const press = pressed.current;
+      if (!press) return;
+      // Holding the space beside a row’s name can open the list’s own menu, which isn’t the row’s.
+      const opened = event.target instanceof Element ? press.rows().itemAt(event.target) : null;
+      if (press.touch && opened?.path === press.item.path) press.held = true;
       else pressed.current = null;
     };
     document.addEventListener("contextmenu", onMenu, { capture: true });
@@ -373,10 +382,10 @@ function DraggedList({
 }
 
 /**
- * Browser scrolling can interrupt a drag. Disable it while a pen is over this list. Some pens only
- * register on contact, so also prevent scrolling on `touchmove` after a pen press that can start a
- * drag. A finger can still scroll until it has held a row and its menu opened. The cleanup function
- * removes the listeners and resets `touch-action`.
+ * Browser scrolling can interrupt a drag. Disable it while a pen is over the list. Some pens
+ * register only on contact, so also prevent scrolling on `touchmove` after a pen press that can
+ * start a drag. For touch, allow scrolling until the row’s menu opens. Cleanup removes the
+ * listeners and resets `touch-action`.
  */
 function keepFromScrolling(list: HTMLElement, { press, held }: ListData): () => void {
   let penPressed = false;

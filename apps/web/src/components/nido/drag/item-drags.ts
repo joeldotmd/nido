@@ -35,8 +35,8 @@ export type ItemDrags = {
 export const ItemDragsContext = createContext<ItemDrags | null>(null);
 
 /**
- * Whether an item is being dragged. Separate from `ItemDragsContext`, which also changes with the
- * drop target, so the menu of every row doesn’t render again as the pointer moves.
+ * Keep the drag state separate from the drop target so every row menu doesn’t rerender as the
+ * pointer moves between folders.
  */
 export const DraggingContext = createContext(false);
 

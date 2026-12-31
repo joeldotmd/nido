@@ -6,17 +6,17 @@ import { contentKind, itemTitle } from "../item-labels";
 
 /** Offset the label to keep the pointer and the drop destination visible. */
 const OFFSET = { x: 14, y: 16 };
-/** A finger covers more: the label starts left of it and ends above it. */
+/** Offset the label above and to the left so the finger doesn’t cover it. */
 const TOUCH_OFFSET = { x: -48, y: 28 };
-/** The gap in pixels between a finger’s label and the sides of the window. */
+/** Minimum gap in pixels between the touch label and the top or sides of the window. */
 const EDGE = 8;
 
-/** Where the pointer is, and whether it’s a finger. */
+/** Pointer coordinates and whether the drag started by touch. */
 export type DragPoint = { x: number; y: number; touch: boolean };
 
 /**
- * Place the label above the pointer if it won’t fit below, as can happen over Trash. For a finger,
- * always place it above, where the finger doesn’t cover it, and keep it between the window’s sides.
+ * Place the label above the pointer if it won’t fit below, as can happen over Trash. For touch,
+ * place it above the finger and keep it within the top and side edges of the window.
  */
 export function placeDragLabel(element: HTMLElement | null, { x, y, touch }: DragPoint) {
   if (!element) return;

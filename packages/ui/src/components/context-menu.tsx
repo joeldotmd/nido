@@ -26,7 +26,10 @@ function ContextMenu({
 }: Omit<ContextMenuPrimitive.Root.Props, "onOpenChange" | "actionsRef"> & {
   /** Every context menu here lets the page work while it's open (`MenuPopup` sees to it). */
   modal?: false;
-  /** Closes the menu when it turns true, such as when a drag starts. Focus goes back as usual. */
+  /**
+   * Set `forceClosed` to close an open menu when a drag starts. Focus goes back as usual, but
+   * without scrolling to it.
+   */
   forceClosed?: boolean;
   onOpenChange?(open: boolean): void;
 }) {
@@ -35,9 +38,12 @@ function ContextMenu({
     isOpen.current = open;
     onOpenChange?.(open);
   });
-  // Before the next paint, so the menu no longer takes the pointer from what’s under it.
+  // Close the menu before the next paint so the drag can find the row underneath.
   React.useLayoutEffect(() => {
-    if (forceClosed && isOpen.current) state.actionsRef.current?.close();
+    if (!forceClosed || !isOpen.current) return;
+    // Scrolling to the focused row would put another folder under the pointer.
+    state.keepScrollRef.current = true;
+    state.actionsRef.current?.close();
   }, [forceClosed, state]);
   return (
     <MenuContext value={state}>

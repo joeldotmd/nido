@@ -341,13 +341,13 @@ test("scrolls during a drag and opens nothing on cancellation or a drop on the s
 });
 
 test(
-  "scrolls on a swipe, opens the menu on a hold, and moves the page when the held finger drags it",
+  "scrolls on a swipe, opens the menu on a long press, and moves a page on drop",
   layout,
   async ({ page, nido }) => {
     const folder = "touch-drag-journey";
     await mkdir(nido.at(folder, "into"), { recursive: true });
     await writeFile(nido.at(folder, "dropped.md"), "# Dropped\n");
-    // Enough rows for the list to scroll at every size.
+    // Add enough rows to make the list scroll at every screen size.
     for (let index = 0; index < 40; index += 1) {
       await writeFile(nido.at(folder, `row-${String(index).padStart(2, "0")}.txt`), "");
     }
@@ -381,12 +381,12 @@ test(
       await page.keyboard.press("Escape");
       await expect(menu).toHaveCount(0);
 
-      // An open menu hides the list from queries by role, so measure it first.
+      // Measure the destination before the menu hides the list from queries by role.
       const held = await scrolled();
       const into = await middleOf(explorerItem(page, "into"));
       const finger = await touchDown(page, from);
       await expect(menu).toBeVisible();
-      // Far enough left to close the panel, if this were a swipe.
+      // An ordinary swipe this far left would close the sidebar. A drag should leave it open.
       await finger.moveTo({ x: from.x - 70, y: into.y });
       await expect(menu).toHaveCount(0);
       await expect(label).toHaveText("dropped.md");
@@ -401,6 +401,48 @@ test(
       ).toBeVisible();
       await expect(explorer).toBeVisible();
       expect(await readFile(nido.at(folder, "into/dropped.md"), "utf8")).toContain("# Dropped");
+    } finally {
+      await rm(nido.at(folder), { recursive: true, force: true });
+    }
+  },
+);
+
+test(
+  "keeps the list in place when a touch drag closes the menu",
+  layout,
+  async ({ page, nido }) => {
+    const folder = "touch-scroll-journey";
+    await mkdir(nido.at(folder), { recursive: true });
+    for (let index = 0; index < 60; index += 1) {
+      await writeFile(nido.at(folder, `row-${String(index).padStart(2, "0")}.txt`), "");
+    }
+    const explorer = page.getByRole("navigation", { name: "Explorer" });
+    const list = page.locator('nav[aria-label="Explorer"]');
+    const scrolled = () => list.evaluate((element) => element.scrollTop);
+    try {
+      await page.goto(nido.nestPath);
+      await openSidebar(page);
+      await expandInExplorer(page, folder);
+      await settled(page);
+      // Focus the folder, then scroll it just out of view, where its row stays in the page.
+      const opened = explorerItem(page, folder);
+      await opened.focus();
+      const top = (await explorer.boundingBox())!.y;
+      const past = (await opened.boundingBox())!.y - top + 120;
+      await list.evaluate((element, by) => (element.scrollTop += by), past);
+      await expect(opened).toBeFocused();
+      await settled(page);
+
+      const held = await scrolled();
+      const from = await middleOf(explorerItem(page, "row-10.txt"));
+      const finger = await touchDown(page, from);
+      await expect(page.getByRole("menu", { name: "Actions for row-10.txt" })).toBeVisible();
+      await finger.moveTo({ x: from.x, y: from.y - 40 });
+      await expect(page.locator("[data-drag-label]")).toHaveText("row-10.txt");
+      await expect(page.getByRole("menu")).toHaveCount(0);
+      await expect(opened).toBeFocused();
+      expect(await scrolled()).toBe(held);
+      await finger.lift();
     } finally {
       await rm(nido.at(folder), { recursive: true, force: true });
     }
