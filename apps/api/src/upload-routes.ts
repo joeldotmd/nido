@@ -205,7 +205,10 @@ export async function registerUploadRoutes(
                 const placed = await counts.during(nest.id, task, {
                   after: () => {},
                   changes: gone,
-                  failed: (error) => [...gone(), ...uploadUnsure(error, folder, turn.paths())],
+                  failed: (error) => [
+                    ...gone(),
+                    ...uploadUnsure(error, folder, turn.paths() ?? []),
+                  ],
                 });
                 label = placed.label;
                 return placed.value;

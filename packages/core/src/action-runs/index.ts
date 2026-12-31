@@ -15,6 +15,12 @@ export {
   pageFromFileAction,
 } from "./create-actions.js";
 export {
+  deleteAction,
+  deletePreviewAction,
+  trashDeleteAction,
+  trashEmptyAction,
+} from "./delete-actions.js";
+export {
   ActionInputError,
   runAction,
   type Action,
@@ -30,5 +36,11 @@ export { rootsAction } from "./roots-action.js";
 export { searchAction } from "./search-action.js";
 export { searchTextAction, TextQueryError, type TextSearchAnswer } from "./search-text-action.js";
 export { textEditAction, textRestoreAction, type FoundPage } from "./text-actions.js";
+export {
+  trashAddAction,
+  trashListAction,
+  trashRestoreAction,
+  trashShowAction,
+} from "./trash-actions.js";
 export { treeAction } from "./tree-action.js";
 export { uploadAction, uploadCheckAction } from "./upload-actions.js";

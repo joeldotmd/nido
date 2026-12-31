@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
-import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { z } from "zod";
@@ -19,8 +19,10 @@ import {
   pageFromFileAction,
 } from "./create-actions.js";
 import { ActionInputError, runAction, type Action } from "./define-action.js";
+import { deleteAction, trashDeleteAction, trashEmptyAction } from "./delete-actions.js";
 import { renameAction } from "./rename-action.js";
 import { textEditAction, textRestoreAction } from "./text-actions.js";
+import { trashAddAction, trashRestoreAction } from "./trash-actions.js";
 import { uploadAction, uploadCheckAction } from "./upload-actions.js";
 
 let folder = "";
@@ -247,5 +249,96 @@ describe("page text", () => {
     expect(written.result).toMatchObject({ status: "restored", path, beside: false });
     expect(kinds(written.turns)).toEqual(["together", "together"]);
     expect(await readFile(file, "utf8")).toBe(startText);
+  });
+});
+
+const pathsOf = (turn: ActionTurn) => turn.kind === "alone" && turn.paths();
+
+describe("moving items to trash and restoring them", () => {
+  test("takes an exclusive turn to trash an item and restores it without waiting for uploads", async () => {
+    await mkdir(join(folder, "box"));
+    await writeFile(join(folder, "box/a.txt"), "first");
+    const { result: entry, turn } = await answer(trashAddAction, { path: "box/a.txt" });
+    expect(entry).toMatchObject({ path: "box/a.txt", authority: "local-cli" });
+    expect(pathsOf(turn)).toEqual(["box/a.txt"]);
+
+    const back = await answer(trashRestoreAction, { entryId: entry.id });
+    expect(back.result).toMatchObject({ path: "box/a.txt", beside: false, replaced: null });
+    expect(pathsOf(back.turn)).toEqual([]);
+  });
+
+  test("waits for all uploads before restoring an item with Replace", async () => {
+    await answer(trashAddAction, { path: "box/a.txt" });
+    await writeFile(join(folder, "box/a.txt"), "second");
+    const { result, turn } = await answer(trashRestoreAction, {
+      path: "box/a.txt",
+      ifTaken: "replace",
+    });
+    expect(result.replaced).toMatchObject({ path: "box/a.txt" });
+    expect(await readFile(join(folder, "box/a.txt"), "utf8")).toBe("first");
+    expect(turn.kind).toBe("alone");
+    expect(pathsOf(turn)).toBeUndefined();
+  });
+
+  test("rejects a restore with both an entry ID and a path or with neither", async () => {
+    const before = await readdir(join(folder, "box"));
+    for (const input of [{}, { entryId: "e", path: "box/a.txt" }]) {
+      const refused = await answer(trashRestoreAction, input).catch((error: unknown) => error);
+      expect(refused).toBeInstanceOf(ActionInputError);
+    }
+    expect(await readdir(join(folder, "box"))).toEqual(before);
+  });
+});
+
+describe("deleting items permanently", () => {
+  const yes = { confirmed: true };
+  async function trashed(name: string) {
+    await writeFile(join(folder, name), name);
+    return (await answer(trashAddAction, { path: name })).result.id;
+  }
+  const entries = async () => (await readdir(join(folder, ".nido/trash"))).length;
+
+  test("takes one exclusive turn to delete an item or a trash entry", async () => {
+    await writeFile(join(folder, "old.txt"), "old");
+    const item = await answers(deleteAction, { path: "old.txt" }, yes);
+    expect(item.result).toEqual({ path: "old.txt", kind: "file", items: null });
+    expect(item.turns.map(pathsOf)).toEqual([["old.txt"]]);
+
+    const entryId = await trashed("old.txt");
+    const entry = await answers(trashDeleteAction, { entryId }, yes);
+    expect(entry.result).toMatchObject({ entryId, path: "old.txt" });
+    expect(entry.turns.map(pathsOf)).toEqual([[]]);
+  });
+
+  test("takes one exclusive turn per selected trash entry and one for cleanup", async () => {
+    const entryIds = [await trashed("one.txt"), await trashed("two.txt")];
+    const kept = await trashed("three.txt");
+    const { result, turns } = await answers(trashEmptyAction, { entryIds }, yes);
+    expect(result).toEqual({ deleted: 2, stopped: null });
+    expect(turns.map(pathsOf)).toEqual([[], [], []]);
+    await answers(trashDeleteAction, { entryId: kept }, yes);
+  });
+
+  test("requires confirmation in the context and rejects it in the input", async () => {
+    await writeFile(join(folder, "keep.txt"), "keep");
+    const entryId = await trashed("kept.txt");
+    const before = await entries();
+    const no = { confirmed: undefined };
+    const attempts = [
+      (input: object, more: { confirmed: boolean | undefined }) =>
+        answers(deleteAction, { path: "keep.txt", ...input }, more),
+      (input: object, more: { confirmed: boolean | undefined }) =>
+        answers(trashDeleteAction, { entryId, ...input }, more),
+      (input: object, more: { confirmed: boolean | undefined }) =>
+        answers(trashEmptyAction, { entryIds: [entryId], ...input }, more),
+    ];
+    for (const attempt of attempts) {
+      const inInput = await attempt({ confirmed: true }, yes).catch((error: unknown) => error);
+      expect(inInput).toBeInstanceOf(ActionInputError);
+      const without = await attempt({}, no).catch((error: unknown) => error);
+      expect(without).toMatchObject({ code: "not-confirmed" });
+    }
+    expect(await readFile(join(folder, "keep.txt"), "utf8")).toBe("keep");
+    expect(await entries()).toBe(before);
   });
 });

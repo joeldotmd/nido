@@ -414,20 +414,6 @@ export async function sendFollowed<T>(
   return reply.header(MOVE_COUNT_HEADER, label).send(value);
 }
 
-/**
- * Give the queue the current path on each scan. If the log rejects the reading, return no paths and
- * let the task report the error.
- */
-export function hintFor(log: PathLog, nestId: string, path: string, seen: string | undefined) {
-  return (): readonly string[] => {
-    try {
-      return [log.follow(nestId, path, seen)];
-    } catch {
-      return [];
-    }
-  };
-}
-
 /** Send the result with the label captured by `log.read`. */
 export async function sendLabelled<T>(
   reply: FastifyReply,

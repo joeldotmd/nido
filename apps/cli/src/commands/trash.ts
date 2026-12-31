@@ -2,20 +2,21 @@ import { resolve } from "node:path";
 import * as prompt from "@clack/prompts";
 import {
   describeEmptyTrash,
-  emptyTrash,
   emptyTrashText,
   findNidoNestRoot,
-  ifNameTaken,
-  listTrash,
-  moveToTrash,
-  restoreFromTrashAt,
   restoreNameTakenText,
+  runAction,
+  trashAddAction,
+  trashEmptyAction,
   TrashError,
   trashEmptyText,
+  trashListAction,
+  trashRestoreAction,
   trashTimeLeft,
   type TrashListItem,
   type TrashShow,
 } from "@nido/core";
+import { inTurn } from "../nest-turn.js";
 import { TRASH_SHOW_TYPES } from "../type-option.js";
 import { choiceAnswer } from "../prompts/prompt-answers.js";
 import { askToConfirm, confirmInTerminal, type DeleteCommandDeps } from "./delete.js";
@@ -35,7 +36,7 @@ import {
   padName,
   type CliPlatform,
 } from "./content-format.js";
-import { cliSettings } from "./content-view.js";
+import { cliSettings, pathInNest } from "./content-view.js";
 import { undoLine } from "./undo.js";
 
 export type TrashCommandDeps = {
@@ -73,10 +74,11 @@ export async function runTrashAdd(path: string, deps: TrashCommandDeps): Promise
       deps,
     );
     if (!nestRoot) return false;
-    const entry = await moveToTrash(nestRoot, resolve(deps.cwd, path), {
-      authority: "local-cli",
-      typedPath: path,
-    });
+    const entry = await runAction(
+      trashAddAction,
+      { path: pathInNest(nestRoot, resolve(deps.cwd, path)) },
+      { folder: nestRoot, nestRoot, authority: "local-cli", typedPath: path, inTurn },
+    );
     deps.print(`Moved \`${path}\` to trash`);
     deps.print(undoLine(entry.id));
     return true;
@@ -218,7 +220,11 @@ export async function runTrashList(
     );
     if (!nestRoot) return false;
     const retention = (await cliSettings(deps.env ?? process.env))["trash.retention"];
-    const rows = await listTrash(nestRoot, { retention, show });
+    const { entries: rows } = await runAction(
+      trashListAction,
+      { show },
+      { folder: nestRoot, nestRoot, trashRetention: retention },
+    );
     if (rows.length === 0) {
       deps.print(trashEmptyText(show).title);
       return true;
@@ -278,16 +284,23 @@ export async function runTrashRestore(
       deps,
     );
     if (!nestRoot) return false;
-    const restore = (choice: TrashRestoreChoice | undefined) =>
-      restoreFromTrashAt(nestRoot, resolve(deps.cwd, path), {
-        authority: "local-cli",
-        ifTaken: choice,
-        typedPath: path,
-      });
     const duplicateNames = (await cliSettings(deps.env ?? process.env))["files.duplicateNames"];
+    const restore = (choice: TrashRestoreChoice | undefined) =>
+      runAction(
+        trashRestoreAction,
+        { path: pathInNest(nestRoot, resolve(deps.cwd, path)), ifTaken: choice },
+        {
+          folder: nestRoot,
+          nestRoot,
+          authority: "local-cli",
+          typedPath: path,
+          duplicateNames,
+          inTurn,
+        },
+      );
     let result;
     try {
-      result = await restore(ifNameTaken(ifTaken, duplicateNames));
+      result = await restore(ifTaken);
     } catch (error) {
       if (!(error instanceof TrashError) || error.code !== "name-taken" || !error.place) {
         throw error;
@@ -342,12 +355,11 @@ export async function runTrashEmpty(
       deps,
     );
     if (answer !== "yes") return answer === "no";
-    const { deleted, stopped } = await emptyTrash(nestRoot, {
-      authority: "local-interactive",
-      confirmed: true,
-      entryIds,
-      show,
-    });
+    const { deleted, stopped } = await runAction(
+      trashEmptyAction,
+      { entryIds, show },
+      { folder: nestRoot, nestRoot, authority: "local-interactive", confirmed: true, inTurn },
+    );
     if (stopped) return printFailure(stopped, deps);
     if (deleted === 0) deps.print(trashEmptyText(show).title);
     else deps.print(`Deleted ${deleted} ${deleted === 1 ? "item" : "items"} from the trash`);
