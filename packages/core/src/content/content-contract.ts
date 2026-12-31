@@ -188,6 +188,8 @@ export type ApiErrorBody = {
        * `changeId`.
        */
       places?: UndoPlaces;
+      /** For `unfinished`, the path to the unreadable undo journal relative to the Nest root. */
+      damagedFile?: string;
       retryAfterSeconds?: number;
       /** Details of the trash action that failed. */
       refusal?: TrashRefusal;

@@ -50,6 +50,7 @@ import {
   type UndoRecord,
   type UndoResult,
   type UnfinishedUndo,
+  type UnfinishedUndoState,
   type UndoStep,
   type UnreadableUndo,
 } from "./undo-types.js";
@@ -480,9 +481,16 @@ async function journalNests(
 export async function readUnfinishedUndo(
   nestRoot: string,
   id: string,
-): Promise<{ otherNestId: string | null } | null> {
+): Promise<UnfinishedUndoState | null> {
   const journal = await readJournal(nestRoot, id);
-  return journal && { otherNestId: journal.nests?.other.id ?? null };
+  if (!journal) return null;
+  const next = journal.actions[journal.done.length];
+  return {
+    undoes: journal.undoes,
+    running: await isChangeRunning(journal),
+    otherNestId: journal.nests?.other.id ?? null,
+    pendingMove: journal.pendingTransferId !== null && next?.action === "move" ? next : null,
+  };
 }
 
 /**

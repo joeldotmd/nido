@@ -173,6 +173,7 @@ export {
   type UndoResult,
   type UndoStep,
   type UnfinishedUndo,
+  type UnfinishedUndoState,
   type UnreadableUndo,
 } from "./undo/undo-types.js";
 export {

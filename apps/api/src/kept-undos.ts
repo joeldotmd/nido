@@ -67,6 +67,8 @@ export function createKeptUndos(now: () => number = Date.now): KeptUndos {
   return {
     start(nestId, id) {
       const undo: KeptUndo = { id, nestId, moveId: null };
+      // Recovery reuses the undo ID. Don’t return the old result while it runs.
+      ended.delete(id);
       running.set(id, undo);
       remember(arrivedIds, id);
       return undo;

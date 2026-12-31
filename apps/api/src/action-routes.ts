@@ -79,6 +79,7 @@ export const ROUTE_ACTIONS: Readonly<Record<string, RouteAction | readonly Route
 
   "POST /v1/nests/:nestId/undos": "undo",
   "GET /v1/nests/:nestId/undos/:id": "undo status",
+  "POST /v1/nests/:nestId/undos/:id/recover": "undo recover",
 
   "GET /v1/devices": "devices",
   "DELETE /v1/devices/:id": "device sign out",
