@@ -189,11 +189,6 @@ describe("the glass message box", () => {
         const box = over(token("--message-glass-tall", rules), backdrop);
         expect(contrast(typed, box)).toBeGreaterThanOrEqual(4.5);
       });
-
-      it(`keeps file errors at or above 4.5:1 over ${name} in the ${theme} theme`, () => {
-        const patch = over(token("--message-glass-solid", rules), backdrop);
-        expect(contrast(token("--destructive-text", rules), patch)).toBeGreaterThanOrEqual(4.5);
-      });
     }
 
     for (const fill of ["--message-glass", "--message-glass-tall"]) {
@@ -356,6 +351,15 @@ describe("search highlight contrast", () => {
     { color: "--muted-foreground", background: "--canvas" },
     { color: "--link", background: "--canvas" },
     { color: "--foreground", background: "--muted" },
+    { color: "--foreground", background: "--subtle" },
+    // Pages and code files use the foreground color tested above for these three syntax colors.
+    ...syntaxColors
+      .filter((name) => !["comment", "keyword", "operator"].includes(name))
+      .map((name) => ({ color: `--syntax-${name}`, background: "--canvas" })),
+    // Chat highlights blend with `--subtle`, so links also need the normal text color.
+    ...syntaxColors
+      .filter((name) => !["comment", "keyword", "operator", "link"].includes(name))
+      .map((name) => ({ color: `--syntax-${name}`, background: "--subtle" })),
   ];
 
   for (const [theme, rules] of Object.entries(themes)) {

@@ -33,7 +33,7 @@ export function LinkedItemIcon({ path }: { path: string }) {
   const { nest } = useWorkspace();
   const { data: item } = useItemByPath(nest.id, path);
   if (!item) return <ItemIconSkeleton kind={null} name={null} />;
-  return <ItemIcon kind={contentKind(item)} name={item.name} />;
+  return <ItemIcon kind={contentKind(item)} name={item.name} layout={item.collectionLayout} />;
 }
 
 /** The popup's top line: where the link goes, or why it goes nowhere. It isn't a button. */

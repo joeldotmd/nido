@@ -3,8 +3,15 @@ import type { Attrs, Node as ProseMirrorNode } from "@tiptap/pm/model";
 import { Selection, TextSelection, type EditorState, type Transaction } from "@tiptap/pm/state";
 import type { ChainedCommands, Editor } from "@tiptap/react";
 import { inPair, WHOLE_BLOCKS, type Blocks } from "./block-actions";
-import { turnIntoBlocks, turnIntoCallout } from "./callout-kinds";
+import {
+  calloutLines,
+  linesOutside,
+  turnIntoBlocks,
+  turnIntoCallout,
+  turnIntoQuote,
+} from "./callout-kinds";
 import { itemsWithId } from "./list-joins";
+import type { WrittenAs } from "./page-edits";
 import { hasId, keepKeys, setBlocks } from "./page-keys";
 import { HEADING_ROWS, SLASH_ROWS, type SlashBlockRow } from "./slash-menu-items";
 import { isList, isListItem, itemRowId } from "./tiptap-to-page-blocks";
@@ -29,23 +36,38 @@ export function blockTypeOf({ doc }: EditorState, { from, to }: Blocks): SlashBl
       return ROWS.get("quote") ?? null;
     case "nidoCode":
       return ROWS.get("codeBlock") ?? null;
+    case "callout":
+      return ROWS.get("callout") ?? null;
     default:
       return null;
   }
 }
 
-/** Types that need no text in a quote's first block: each keeps every block in the quote as is. */
-const KEEPS_BLOCKS = new Set(["text", "quote", "callout", "divider"]);
+const isCallout = ({ type }: ProseMirrorNode) => type.name === "callout";
 
 /**
- * Check whether `block` can become the type in `row`. A quote's first block takes the new type, so
- * it must be text or a heading. A quote that holds only a list can become another kind of list.
+ * Return the blocks inside a quote or callout, including any callout title as the first paragraph.
+ * Return null for other blocks.
+ */
+function linesIn(block: ProseMirrorNode): readonly ProseMirrorNode[] | null {
+  if (isCallout(block)) return linesOutside(block);
+  return block.type.name === "blockquote" ? block.children : null;
+}
+
+/** These types preserve the contents of a quote or callout even when the first block isn't text. */
+const KEEPS_BLOCKS = new Set(["text", "quote", "callout"]);
+
+/**
+ * Most conversions change the first paragraph or heading. Text, Quote and Callout keep the blocks
+ * intact. A quote or callout containing only a list can change list types. Code block accepts the
+ * entire callout regardless of its first block.
  */
 export function canTurnInto(block: ProseMirrorNode, row: SlashBlockRow): boolean {
-  const first = block.firstChild;
-  if (block.type.name !== "blockquote" || first === null) return true;
-  if (isWords(first) || KEEPS_BLOCKS.has(row.id)) return true;
-  return row.look === "list" && isList(first) && block.childCount === 1;
+  const lines = linesIn(block);
+  const first = lines?.[0];
+  if (!lines || !first || isWords(first) || KEEPS_BLOCKS.has(row.id)) return true;
+  if (row.id === "codeBlock") return isCallout(block);
+  return row.look === "list" && isList(first) && lines.length === 1;
 }
 
 const isWords = ({ type }: ProseMirrorNode) => type.name === "paragraph" || type.name === "heading";
@@ -150,16 +172,16 @@ function joinedWith(
 }
 
 /**
- * Change the text, heading, code, or quote at `from` to a list of type `id`, in its place. A quote's
- * first block becomes the item, with the others nested under it. If the quote holds only a list, use
- * that list's items. The list takes the key and ID of the block, or of a quote's first block if that
- * has an ID, since a list's first item can't.
+ * Replace the block at `from` with a list of type `id`. For a quote or callout, nest the remaining
+ * blocks under the first item. If the only block is a list, reuse its items. The new list takes the
+ * outer block's key and ID unless the first line has its own ID. In that case, use the first line's
+ * key and ID because the first item can't have a separate ID.
  */
 function blockToList(state: EditorState, from: number, id: string): Transaction {
   const { nodes } = state.schema;
   const block = state.doc.nodeAt(from);
   const listName = LIST_NODES[id];
-  const [first, ...rest] = block?.isTextblock ? [block] : (block?.children ?? []);
+  const [first, ...rest] = block === null ? [] : (linesIn(block) ?? [block]);
   if (block === null || listName === undefined || first === undefined) return state.tr;
   const { key, blockId } = hasId(first.attrs.blockId) ? first.attrs : block.attrs;
   const attrs = { key, blockId };
@@ -195,13 +217,17 @@ function textStarts(doc: ProseMirrorNode): number[] {
 }
 
 /**
- * Select the same text in `transaction` as in `state`, or put the cursor in the first of `blocks`
- * if the selection was elsewhere. Changing a block's type keeps every text block, in order.
+ * Keep the same text selected after conversion. Skip an empty callout title when matching text
+ * blocks. If the selection was elsewhere, place the cursor in the first converted block.
  */
 function selectSame(transaction: Transaction, state: EditorState, { from, to }: Blocks): void {
   const { selection } = state;
   const inside = selection instanceof TextSelection && selection.from >= from && selection.to <= to;
-  const [old, now] = [textStarts(state.doc), textStarts(transaction.doc)];
+  const block = state.doc.nodeAt(from);
+  const untitled = block !== null && isCallout(block) && block.firstChild?.content.size === 0;
+  const title = untitled && block.childCount > 1 ? from + 2 : null;
+  const old = textStarts(state.doc).filter((start) => start !== title);
+  const now = textStarts(transaction.doc);
   // A quote with only a divider has no text.
   if (!old.some((start) => start > from && start < to)) {
     transaction.setSelection(Selection.near(transaction.doc.resolve(from)));
@@ -214,37 +240,43 @@ function selectSame(transaction: Transaction, state: EditorState, { from, to }: 
     return start + Math.min(position - (old[index] ?? 0), size);
   };
   const first = old.find((start) => start > from) ?? from;
-  const [anchor, head] = inside ? [selection.anchor, selection.head] : [first, first];
-  transaction.setSelection(TextSelection.create(transaction.doc, place(anchor), place(head)));
-}
-
-/** Add a divider under the block, or in place of an empty paragraph. */
-function addDivider(editor: Editor, { from, to }: Blocks): void {
-  const block = editor.state.doc.nodeAt(from);
-  if (block === null) return;
-  const chain = editor.chain().command(({ tr }) => {
-    closeHistory(tr);
-    return true;
-  });
-  if (block.type.name === "paragraph" && block.content.size === 0) {
-    chain
-      .setTextSelection(from + 1)
-      .setHorizontalRule()
-      .run();
-    return;
-  }
-  // A list holds only items, so an item's divider goes inside it, at its end.
-  const place = isListItem(block) ? to - 1 : to;
-  chain.insertContentAt(place, { type: "horizontalRule" }, { updateSelection: false }).run();
+  const ends = inside ? [selection.anchor, selection.head] : [first, first];
+  const [anchor, head] = ends.map((end) => Math.max(end, first));
+  transaction.setSelection(TextSelection.create(transaction.doc, place(anchor!), place(head!)));
 }
 
 /**
- * Change the block to the type selected in `row` in one undo step. Keep the selection in the same
- * text when possible. Only a quote's first block changes type. Callout wraps the entire list.
- * Divider inserts a rule or replaces an empty paragraph. Return false if the type is unchanged or
- * unavailable.
+ * Write the callout title and body as Markdown in one code block. If the callout moves or changes
+ * while the Markdown writer loads, leave it alone.
  */
-export function turnInto(editor: Editor, blocks: Blocks, row: SlashBlockRow): boolean {
+async function calloutToCode(editor: Editor, from: number, writtenAs: WrittenAs): Promise<void> {
+  const callout = editor.state.doc.nodeAt(from);
+  if (callout === null) return;
+  const { blockCopies } = await import("./page-copy");
+  if (editor.isDestroyed || editor.state.doc.nodeAt(from)?.eq(callout) !== true) return;
+  const { doc, schema } = editor.state;
+  const page = doc.type.create(null, calloutLines(callout));
+  const { markdown } = blockCopies(page, { from: 0, to: page.content.size }, writtenAs);
+  const { key, blockId } = callout.attrs;
+  const words = markdown === "" ? null : schema.text(markdown);
+  const code = schema.nodes.nidoCode!.create({ key, blockId }, words);
+  const tr = closeHistory(editor.state.tr).setMeta(WHOLE_BLOCKS, true);
+  tr.replaceWith(from, from + callout.nodeSize, code);
+  editor.view.dispatch(tr.setSelection(TextSelection.create(tr.doc, from + 1)).scrollIntoView());
+  editor.view.dispatch(closeHistory(editor.state.tr));
+}
+
+/**
+ * Convert the block in one undo step and preserve the selection when possible. Code block takes the
+ * whole callout as Markdown. Callout wraps the entire list. Return false if the type is unchanged or
+ * unavailable. `writtenAs` supplies the original Markdown for unchanged blocks.
+ */
+export function turnInto(
+  editor: Editor,
+  blocks: Blocks,
+  row: SlashBlockRow,
+  writtenAs: WrittenAs = () => undefined,
+): boolean {
   const { state, view } = editor;
   const { from, to } = blocks;
   const block = state.doc.nodeAt(from);
@@ -253,9 +285,13 @@ export function turnInto(editor: Editor, blocks: Blocks, row: SlashBlockRow): bo
   if (inPair(state, blocks) || !canTurnInto(block, row)) return false;
   const quote = current.id === "quote";
   const item = isListItem(block);
+  const lines = linesIn(block);
 
-  if (row.id === "divider") addDivider(editor, blocks);
-  else if (row.id === "callout") {
+  if (isCallout(block) && row.id === "codeBlock") {
+    void calloutToCode(editor, from, writtenAs);
+    return true;
+  }
+  if (row.id === "callout") {
     const { selection } = state;
     const inside = selection.from >= from && selection.to <= to;
     const start = Selection.near(state.doc.resolve(from + 1), 1);
@@ -269,18 +305,21 @@ export function turnInto(editor: Editor, blocks: Blocks, row: SlashBlockRow): bo
     const change =
       CHANGES[row.id] ??
       ((chain: ChainedCommands) => chain.command(setBlocks("heading", { level: row.level })));
-    // Some types are complete once the block is rebuilt: `turnItem` makes lists and quotes, and
-    // text needs no change in a quote that starts with a table, a list, or code.
+    // Skip the text command if rebuilding the block completes the conversion or the first block has
+    // no text to convert.
     const toList = !item && row.look === "list";
-    const words = !quote || (block.firstChild !== null && isWords(block.firstChild));
-    const made = toList || !words || (item && (row.look === "list" || row.look === "quote"));
+    const toQuote = isCallout(block) && row.look === "quote";
+    const words = lines?.[0] === undefined || isWords(lines[0]);
+    const whole = toList || toQuote || !words;
+    const made = whole || (item && (row.look === "list" || row.look === "quote"));
     const chain = editor.chain().command(({ tr, state: now }) => {
       closeHistory(tr).setMeta(WHOLE_BLOCKS, true);
       if (item) turnItem(now, from, row.id);
       else if (toList) blockToList(now, from, row.id);
-      else if (quote) turnIntoBlocks(now, from);
+      else if (toQuote) turnIntoQuote(now, from);
+      else if (lines) turnIntoBlocks(now, from);
       if (made) return true;
-      // Select the text that changes: the block's own, or a quote's first line.
+      // Select the text that changes: the block's own, or the first line of a quote or a callout.
       const index = textStarts(state.doc).findIndex((start) => start > from);
       const start = textStarts(tr.doc)[index]!;
       tr.setSelection(TextSelection.create(tr.doc, start, tr.doc.resolve(start).end()));

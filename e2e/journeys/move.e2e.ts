@@ -427,6 +427,113 @@ test("moves one project into another, then moves it to the top of the Nest when 
   }
 });
 
+test("moves files within Contents and between Contents and Explorer in both directions", async ({
+  page,
+  nido,
+}) => {
+  const folder = "drag-contents-journey";
+  await mkdir(nido.at(folder, "into"), { recursive: true });
+  for (const name of ["card.md", "row.md", "across.md"]) {
+    await writeFile(nido.at(folder, name), `# ${name}\n`);
+  }
+  const contents = page.locator("#workspace-tabpanel");
+  const item = (name: string) => contents.getByRole("link", { name, exact: true });
+  const toast = (from: string, to: string) =>
+    page.getByRole("dialog", { name: `Moved ${folder}/${from} to ${folder}/${to}` });
+  const target = page.getByText(/^Move to “/);
+  const pick = async (from: { x: number; y: number }, to: { x: number; y: number }) => {
+    await page.mouse.move(from.x, from.y);
+    await page.mouse.down();
+    await page.mouse.move(to.x, to.y, { steps: 6 });
+  };
+  try {
+    await page.goto(nido.nestPath);
+    await expandInExplorer(page, folder);
+    await item(folder).click();
+    await expect(page.getByRole("heading", { name: folder })).toBeVisible();
+    const address = page.url();
+
+    // A drop back on its own card neither moves nor opens the item.
+    const own = await middleOf(item("card.md"));
+    await pick(own, { x: own.x + 30, y: own.y });
+    await expect(page.locator("[data-drag-label]")).toHaveText("card.md");
+    await expect(target).toHaveCount(0);
+    await page.mouse.up();
+    await expect(page.locator("[data-drag-label]")).toHaveCount(0);
+
+    await pick(await middleOf(item("card.md")), await middleOf(item("into")));
+    await expect(target).toHaveText("Move to “into”");
+    await page.mouse.up();
+    await expect(toast("card.md", "into/card.md")).toBeVisible();
+    await expect(item("card.md")).toHaveCount(0);
+    // Explorer opens the folder and highlights the item there.
+    const explorer = page.getByRole("navigation", { name: "Explorer" });
+    await expect(explorer.locator(".nido-just-uploaded")).toContainText("card.md");
+
+    // Drop the file between cards to move it back into the open folder.
+    const box = (await contents.boundingBox())!;
+    await pick(await middleOf(explorerItem(page, "card.md")), {
+      x: box.x + box.width / 2,
+      y: box.y + box.height - 120,
+    });
+    await expect(target).toHaveText(`Move to “${folder}”`);
+    await page.mouse.up();
+    await expect(toast("into/card.md", "card.md")).toBeVisible();
+    await expect(item("card.md")).toBeVisible();
+
+    await pick(await middleOf(item("across.md")), await middleOf(explorerItem(page, "into")));
+    await expect(explorer.locator(".nido-drop-target").first()).toBeVisible();
+    await expect(target).toHaveCount(0);
+    await page.mouse.up();
+    await expect(toast("across.md", "into/across.md")).toBeVisible();
+
+    await page.getByRole("button", { name: "List", exact: true }).click();
+    await expect(contents.getByRole("table")).toBeVisible();
+    await pick(await middleOf(item("row.md")), await middleOf(item("into")));
+    await expect(target).toHaveText("Move to “into”");
+    await page.mouse.up();
+    await expect(toast("row.md", "into/row.md")).toBeVisible();
+    await access(nido.at(folder, "into/row.md"));
+    expect(page.url()).toBe(address);
+  } finally {
+    await rm(nido.at(folder), { recursive: true, force: true });
+  }
+});
+
+test("moves a file into a folder by touch in Contents", layout, async ({ page, nido }) => {
+  const folder = "touch-contents-journey";
+  await mkdir(nido.at(folder, "into"), { recursive: true });
+  await writeFile(nido.at(folder, "dropped.md"), "# Dropped\n");
+  const contents = page.locator("#workspace-tabpanel");
+  const item = (name: string) => contents.getByRole("link", { name, exact: true });
+  try {
+    await page.goto(nido.nestPath);
+    await item(folder).click();
+    await expect(item("dropped.md")).toBeVisible();
+    await settled(page);
+    // Measure the cards before opening the menu because role queries can’t find them while it’s
+    // open.
+    const from = await middleOf(item("dropped.md"));
+    const into = await middleOf(item("into"));
+    const menu = page.getByRole("menu", { name: "Actions for dropped.md" });
+    const finger = await touchDown(page, from);
+    await expect(menu).toBeVisible();
+    await finger.moveTo(into);
+    await expect(menu).toHaveCount(0);
+    await expect(page.getByText("Move to “into”")).toBeVisible();
+    await finger.lift();
+    await expect(
+      page.getByRole("dialog", {
+        name: `Moved ${folder}/dropped.md to ${folder}/into/dropped.md`,
+      }),
+    ).toBeVisible();
+    await expect(item("dropped.md")).toHaveCount(0);
+    await access(nido.at(folder, "into/dropped.md"));
+  } finally {
+    await rm(nido.at(folder), { recursive: true, force: true });
+  }
+});
+
 test("scrolls during a drag and opens nothing on cancellation or a drop on the source row", async ({
   page,
   nido,

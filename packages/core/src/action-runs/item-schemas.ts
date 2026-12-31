@@ -23,6 +23,9 @@ export const ItemSummarySchema = z.strictObject({
   path: z.string(),
   id: z.string().nullable(),
   pageRepresentation: z.enum(["page-container", "standalone-markdown"]).optional(),
+  collectionLayout: z
+    .enum(["list", "table", "board", "calendar", "timeline", "gallery"])
+    .optional(),
   role: NidoPageRoleSchema.nullable(),
   size: z.number().nullable(),
   modifiedAt: z.string(),

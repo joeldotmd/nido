@@ -67,6 +67,20 @@ describe("ItemIcon", () => {
     });
   });
 
+  it("shows a Collection as its first view's layout, and a Project as a Project", () => {
+    const { container } = render(
+      <IconProvidersProvider providers={customIconProviders}>
+        <ItemIcon kind="page" name="Tasks" layout="board" />
+        <ItemIcon kind="project" name="Garden" layout="board" />
+        <ItemIcon kind="page" name="Notes" />
+      </IconProvidersProvider>,
+    );
+    expect(container.querySelectorAll("svg")).toHaveLength(1);
+    expect(
+      [...container.querySelectorAll("img")].map((image) => image.getAttribute("src")),
+    ).toEqual(["/custom/semantic/project.svg", "/custom/semantic/page.svg"]);
+  });
+
   it("resolves filesystem artwork for the selected Nido theme, not the OS preference", () => {
     const resolveFile = vi.fn(customIconProviders.filesystem.resolveFile);
     const providers: IconProviderSet = {

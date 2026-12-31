@@ -95,6 +95,16 @@ it("scrolls once when older rows load and Copy appears", () => {
   expect(scroller.scrollTop).toBe(350);
 });
 
+it("stays at the end when the placeholders above the chat disappear", () => {
+  const { scroller, column } = showRows({ placeholders: 130, reply: 400 }, 330);
+  keepPlace(scroller, () => {
+    column.firstElementChild?.remove();
+    // Simulate the browser moving to the new end when the chat gets shorter.
+    scroller.scrollTop = 200;
+  });
+  expect(scroller.scrollTop).toBe(200);
+});
+
 it("keeps reply lines still as the reply grows above the midpoint", () => {
   const { scroller, grow } = showRows({ above: 100, reply: 60, sent: 40, status: 300 }, 120);
   for (const id of ["sent", "status"]) document.getElementById(id)!.dataset.belowReply = "";

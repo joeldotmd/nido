@@ -3,7 +3,7 @@ import { useCallback } from "react";
 import { NEST_TOP, seenPath } from "@/api/readings";
 import { queueRun } from "../move/move-runs";
 import { useWorkspace } from "../workspace-context";
-import type { DragList } from "./item-drags";
+import type { SidebarList } from "./item-drags";
 
 /** A drop on a folder that can accept the item. */
 export type ItemDrop = {
@@ -11,8 +11,8 @@ export type ItemDrop = {
   item: ItemSummary;
   /** The destination folder and its list reading when the user drops the item. */
   folder: ItemSummary;
-  /** The sidebar list that received the drop. */
-  list: DragList;
+  /** The sidebar list that shows where the item landed. */
+  list: SidebarList;
   /** Whether the row had focus when the drag started. */
   focused: boolean;
 };

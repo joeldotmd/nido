@@ -154,6 +154,7 @@ export function FolderPicker({
                       <ItemIcon
                         kind={contentKind(row.item)}
                         name={row.item.name}
+                        layout={row.item.collectionLayout}
                         expanded={row.open && !openAndEmpty(rows, virtualRow.index)}
                         active={row.item.path === selected}
                       />

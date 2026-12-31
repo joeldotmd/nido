@@ -12,8 +12,8 @@ import { FIXED_TAB_KEYS, useWorkspace } from "../workspace-context";
 /**
  * Pin Trash below the scrolling list. Open or reuse the Nest’s Trash tab and set its filter to
  * match the list (All for Explorer). The row has no menu and can’t be dragged. Drop items from
- * Explorer, Pages, or Projects here to move them to trash. Files from the computer can’t be
- * dropped here.
+ * Explorer, Pages, Projects, or Contents here to move them to trash. Files from the computer can’t
+ * be dropped here.
  */
 export function TrashSidebarEntry({ show }: { show: TrashShow }) {
   const { nestParam, tabAddress } = useWorkspace();
