@@ -9,6 +9,7 @@ import { DEFAULT_SETTING_SOURCES, DEFAULT_SETTING_VALUES } from "@/test/settings
 import { demoItem } from "../../../.storybook/demo-items";
 import { withWorkspace } from "../../../.storybook/story-router";
 import { PageMode } from "./PageMode";
+import { isMacPlatform } from "./use-show-hidden";
 
 /** Settings that ask before opening a Page with more than 10 blocks. */
 const askAboveTen: SettingsSnapshot = {
@@ -145,6 +146,29 @@ export const CodeBlocks: Story = {
     // No grammar or Shiki language: plain, under the name it was written with.
     await expect(block("klingon")?.querySelector("[class^='nido-syntax-']")).toBeNull();
     await expect(block("klingon")).toHaveTextContent("klingon");
+  },
+};
+
+/** When a match spans several words, the keyword `const` uses the normal text color. */
+export const MatchedKeywordInCodeBlock: Story = {
+  play: async ({ canvasElement }) => {
+    const code = await waitFor(() => {
+      const keyword = canvasElement.querySelector(".nido-syntax-keyword");
+      if (!keyword) throw new Error("The code has no colors yet.");
+      return keyword.closest("code")!;
+    });
+    await userEvent.keyboard(
+      isMacPlatform() ? "{Meta>}[KeyF]{/Meta}" : "{Control>}[KeyF]{/Control}",
+    );
+    const field = await within(canvasElement).findByRole("textbox", { name: "Search text" });
+    await userEvent.type(field, "const answer");
+    await waitFor(async () => {
+      const match = code.querySelector(".nido-page-match");
+      await expect(match).not.toBeNull();
+      const word = match?.querySelector("span") ?? match;
+      await expect(word).toHaveTextContent("const");
+      await expect(word).toHaveStyle({ color: getComputedStyle(code).color });
+    });
   },
 };
 

@@ -72,9 +72,10 @@ const fieldClassName =
  * If transcription takes over 1s and no words are dimmed, three gray dots appear.
  * You can tap Send at any time during dictation, even after you stop dictating or
  * the microphone disconnects. A spinner replaces the arrow until the last words arrive.
- * Chats sends the whole message once and clears the disconnect notice on success.
- * Discard dictation cancels the send while you wait. If transcription fails, the box
- * keeps the text and shows why nothing was sent.
+ * If there's no text and no file to send, nothing is sent. Otherwise, Chats sends the
+ * message once and clears the disconnect notice on success. Discard dictation cancels
+ * the send while you wait. If transcription fails, the box keeps the text and shows why
+ * nothing was sent.
  *
  * Setting `canSend` to false blocks both ways to send.
  * If sending fails, the error stays below the box until a send succeeds.
@@ -90,6 +91,8 @@ export function MessageBox({
   stopShortcut,
   canSend = true,
   hasFiles = false,
+  canSendWithoutText = hasFiles,
+  dropTarget = false,
   leading,
   above,
   picker,
@@ -106,8 +109,12 @@ export function MessageBox({
   placeholder: string;
   working: boolean;
   canSend?: boolean;
-  /** Keeps the box expanded and allows sending a file without text when `canSend` is true. */
+  /** Keeps the box expanded even if none of the files can be sent. */
   hasFiles?: boolean;
+  /** Defaults to `hasFiles`. Pass `false` if none of the attached files can be sent. */
+  canSendWithoutText?: boolean;
+  /** Highlights the box while files are dragged over the chat. */
+  dropTarget?: boolean;
   /** Appears before the field on one row and at the left of the controls on two rows. */
   leading?: ReactNode;
   /** Content above the text field, such as a file preview. */
@@ -134,7 +141,7 @@ export function MessageBox({
   // When the box empties, Stop moves under the pointer and can catch the second click.
   const sendClickedAt = useRef(-Infinity);
   const empty = text.trim() === "" && !hasFiles;
-  const sendOff = empty || !canSend;
+  const sendOff = !canSend || (text.trim() === "" && !canSendWithoutText);
   const failureId = useId();
   const noticeId = useId();
   // The field requests an overlay on focus so other fields keep the browser's
@@ -239,7 +246,7 @@ export function MessageBox({
     setSendWaits(true);
     void box.finish().then((said) => {
       if (said === null) return setSendWaits(false);
-      if (joinWords(text, said).trim() !== "" || hasFiles) deliver();
+      if (joinWords(text, said).trim() !== "" || canSendWithoutText) deliver();
     });
   };
   const deliver = () => {
@@ -322,6 +329,7 @@ export function MessageBox({
           failure === null
             ? "has-[textarea:focus-visible]:border-(--field-edge-active)"
             : "border-destructive",
+          dropTarget && "border-ring ring-ring/40 ring-4",
         )}
       >
         {above ? <div className="w-full">{above}</div> : null}

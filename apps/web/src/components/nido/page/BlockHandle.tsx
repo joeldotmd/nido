@@ -13,20 +13,11 @@ import {
   UiIcon,
   usePortalContainer,
 } from "@nido/ui";
-import type { IconRoleId } from "@nido/core/icon-roles";
-import { closeHistory } from "@tiptap/pm/history";
-import { TextSelection, type EditorState, type Transaction } from "@tiptap/pm/state";
+import type { EditorState } from "@tiptap/pm/state";
 import type { Editor } from "@tiptap/react";
 import { Fragment, useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import {
-  changeBlocks,
-  deleteBlocks,
-  duplicateBlocks,
-  inPair,
-  moveBlocks,
-  type Blocks,
-} from "./block-actions";
+import type { Blocks } from "./block-actions";
 import {
   blocksBeside,
   HANDLE_HEIGHT,
@@ -37,101 +28,24 @@ import {
   showsHandles,
 } from "./block-handle";
 import { AddBlock } from "./AddBlock";
-import { turnIntoQuote } from "./callout-kinds";
-import type { WrittenAs } from "./page-edits";
-import { addBlockBeside, inCallout } from "./slash-menu";
 import {
-  blockTypeGroups,
-  HEADING_ROWS,
-  type SlashBlockRow,
-  type SlashRow,
-} from "./slash-menu-items";
-import { blockTypeOf, canTurnInto, turnInto } from "./turn-into";
-import { canCopyPages, copyBlocks } from "./use-page-copy";
+  blockRows,
+  blockTypes,
+  runBlockAction,
+  type BlockAction,
+  type BlockRow,
+  type BlockTypes,
+} from "./block-menu-rows";
+import type { WrittenAs } from "./page-edits";
+import { addBlockBeside } from "./slash-menu";
+import { HEADING_ROWS, type SlashBlockRow } from "./slash-menu-items";
+import { turnInto } from "./turn-into";
 
 /** Keep the same block active while the pointer moves over its handle or menu. */
 const KEEPS_HOVER = '[data-nido-block-handle], [data-nido-table-handle], [role="menu"]';
 
-type BlockAction = {
-  label: string;
-  icon: IconRoleId;
-  variant?: "destructive";
-  /** Hide actions for other block types. Disable actions that apply but can't run here. */
-  only?: string;
-} & (
-  | { run: (state: EditorState, blocks: Blocks) => Transaction | null }
-  /** Copy to the clipboard without editing the page. */
-  | { copies: true }
-);
-
-/** Menu groups in display order. */
-const GROUPS: BlockAction[][] = [
-  [
-    {
-      label: "Turn into quote",
-      icon: "nido.block.quote",
-      only: "callout",
-      run: (state, blocks) => {
-        if (inPair(state, blocks)) return null;
-        const transaction = closeHistory(turnIntoQuote(state, blocks.from));
-        const start = transaction.doc.resolve(blocks.from + 1);
-        return transaction.setSelection(TextSelection.near(start));
-      },
-    },
-  ],
-  [
-    {
-      label: "Move up",
-      icon: "ui.block.move-up",
-      run: (state, blocks) => moveBlocks(state, blocks, "up"),
-    },
-    {
-      label: "Move down",
-      icon: "ui.block.move-down",
-      run: (state, blocks) => moveBlocks(state, blocks, "down"),
-    },
-  ],
-  [
-    { label: "Copy", icon: "ui.action.copy", copies: true },
-    { label: "Duplicate", icon: "ui.block.duplicate", run: duplicateBlocks },
-  ],
-  [{ label: "Delete", icon: "ui.block.delete", variant: "destructive", run: deleteBlocks }],
-];
-
-type Row = { action: BlockAction; offered: boolean };
-
-/** Show type-specific actions only for a single block of that type. */
-function rowsFor(state: EditorState, blocks: Blocks): Row[][] {
-  const { from, to } = blocks;
-  const node = state.doc.nodeAt(from);
-  const kind = node !== null && from + node.nodeSize === to ? node.type.name : null;
-  return GROUPS.map((group) =>
-    group
-      .filter(({ only }) => only === undefined || only === kind)
-      .map((action) => ({
-        action,
-        offered: "copies" in action ? canCopyPages() : action.run(state, blocks) !== null,
-      })),
-  ).filter((group) => group.length > 0);
-}
-
-/** The current block type and the types available in Turn into. */
-type Types = { current: SlashBlockRow; groups: SlashRow[][]; offered: boolean };
-
-function typesFor(state: EditorState, blocks: Blocks): Types | null {
-  const current = blockTypeOf(state, blocks);
-  const block = state.doc.nodeAt(blocks.from);
-  if (current === null || block === null) return null;
-  const groups = blockTypeGroups(current, inCallout(state, blocks.from))
-    .map((group) =>
-      group.filter((row) => canTurnInto(block, "command" in row ? row : HEADING_ROWS[0]!)),
-    )
-    .filter((group) => group.length > 0);
-  return { current, groups, offered: !inPair(state, blocks) };
-}
-
 /** The "Turn into" row and its types, with the current one checked. */
-function TurnInto({ types, onPick }: { types: Types; onPick: (row: SlashBlockRow) => void }) {
+function TurnInto({ types, onPick }: { types: BlockTypes; onPick: (row: SlashBlockRow) => void }) {
   const option = (row: SlashBlockRow) => (
     <DropdownMenuRadioItem
       key={row.id}
@@ -204,16 +118,20 @@ const same = (one: Shown | null, other: Shown | null) =>
 export function BlockHandle({
   editor,
   writtenAs = () => undefined,
+  onMoveTo,
 }: {
   editor: Editor;
   /** Look up the original Markdown for an unchanged block. */
   writtenAs?: WrittenAs;
+  /** Open the Move to window. Omit this callback to hide Move to… */
+  onMoveTo?: (blocks: Blocks) => void;
 }) {
+  const canMoveTo = onMoveTo !== undefined;
   const [shown, setShown] = useState<Shown | null>(null);
   const [open, setOpen] = useState(false);
   /** The menu's rows, kept while it closes. */
-  const [rows, setRows] = useState<Row[][]>([]);
-  const [types, setTypes] = useState<Types | null>(null);
+  const [rows, setRows] = useState<BlockRow[][]>([]);
+  const [types, setTypes] = useState<BlockTypes | null>(null);
   const [onHandle, setOnHandle] = useState(false);
   /** Keep the handle beside the selected block until the menu finishes closing. */
   const busy = useRef(false);
@@ -230,8 +148,8 @@ export function BlockHandle({
       // If the block disappears, close the menu before removing its handle.
       if (busy.current && picked === null) return setOpen(false);
       if (picked) {
-        setRows(rowsFor(editor.state, picked));
-        setTypes(typesFor(editor.state, picked));
+        setRows(blockRows(editor.state, picked, { canMoveTo }));
+        setTypes(blockTypes(editor.state, picked));
       }
       const at = showsHandles(editor) ? pointer.current : null;
       const blocks = picked ?? (at && blocksBeside(view, at));
@@ -279,7 +197,7 @@ export function BlockHandle({
       window.removeEventListener("resize", updateSoon);
       editor.off("transaction", updateAfterEdit);
     };
-  }, [editor]);
+  }, [editor, canMoveTo]);
 
   if (shown === null) return null;
   const change = (next: boolean) => {
@@ -287,8 +205,8 @@ export function BlockHandle({
       // Wait for the next frame to position the handle against the updated document.
       if (shown.doc !== editor.state.doc) return;
       busy.current = true;
-      setRows(rowsFor(editor.state, shown.blocks));
-      setTypes(typesFor(editor.state, shown.blocks));
+      setRows(blockRows(editor.state, shown.blocks, { canMoveTo }));
+      setTypes(blockTypes(editor.state, shown.blocks));
       editor.view.dispatch(pickBlocks(editor.state, shown.blocks));
     } else {
       setOnHandle(false);
@@ -298,9 +216,7 @@ export function BlockHandle({
   };
   const run = (action: BlockAction) => {
     const blocks = pickedBlocks(editor.state);
-    if (blocks === null) return;
-    if ("copies" in action) copyBlocks(editor.state.doc, blocks, writtenAs);
-    else changeBlocks(editor, action.run, blocks);
+    if (blocks !== null) runBlockAction(editor, action, blocks, writtenAs, onMoveTo);
   };
   return createPortal(
     <div
@@ -364,7 +280,7 @@ export function BlockHandle({
               types={types}
               onPick={(row) => {
                 const blocks = pickedBlocks(editor.state);
-                if (blocks !== null) turnInto(editor, blocks, row);
+                if (blocks !== null) turnInto(editor, blocks, row, writtenAs);
               }}
             />
           )}

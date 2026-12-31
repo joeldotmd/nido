@@ -185,6 +185,7 @@ export function PageProperties({
       ref={area}
       role="group"
       aria-label="Properties"
+      data-property-area=""
       className="text-ui-base mt-3.5 max-w-4xl"
       onFocus={({ target }) => {
         focused.current = target.closest<HTMLElement>("[data-property]")?.dataset.property ?? null;

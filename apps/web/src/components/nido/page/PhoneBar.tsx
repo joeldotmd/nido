@@ -242,6 +242,7 @@ export function PhoneBar({ editor, hidden }: { editor: Editor; hidden: boolean }
       role="toolbar"
       aria-label="Page editing"
       data-slot="phone-bar"
+      data-on-keyboard="chrome"
       data-scrolls={layout.scrolls || undefined}
       className={cn(
         "bg-chrome border-divider fixed inset-x-0 z-50 flex h-11 items-center border-t",

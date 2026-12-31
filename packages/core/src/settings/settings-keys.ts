@@ -319,7 +319,9 @@ const settingsShape = {
   "files.dragAndDrop": z
     .boolean()
     .default(true)
-    .describe("Drag files and folders to move them. Drop a file on a folder to move it there."),
+    .describe(
+      "Drag files and folders to move them. Hold Alt (Option on a Mac) while dragging to copy instead.",
+    ),
   "files.duplicateNames": z
     .enum(DUPLICATE_NAMES_VALUES)
     .default("ask")

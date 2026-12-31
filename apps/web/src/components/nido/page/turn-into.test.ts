@@ -1,7 +1,7 @@
 import { undo } from "@tiptap/pm/history";
 import { TextSelection } from "@tiptap/pm/state";
 import { Editor, type JSONContent } from "@tiptap/react";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { blocksAt } from "./block-actions";
 import { keptPairs, markPairs } from "./kept-pairs";
 import { blockCopies } from "./page-copy";
@@ -85,7 +85,6 @@ describe("turnInto", () => {
     ["Code block", "```\nPack\n```"],
     ["Heading 3", "### Pack"],
     ["Callout", "> [!NOTE]\n> Pack"],
-    ["Divider", "Pack\n\n---"],
   ])("makes text a %s, with the cursor still in it", (name, markdown) => {
     const made = turned([p("Pack"), p("After")], "Pack", name, "Pack", 2);
     expect(made.markdown).toBe(`${markdown}\n\nAfter`);
@@ -103,7 +102,6 @@ describe("turnInto", () => {
     ["Code block", "- One\n\n```\nTwo\n```\n\n1. Under\n\n- Three"],
     ["Quote", "- One\n\n> Two\n>\n> 1. Under\n\n- Three"],
     ["Numbered list", "- One\n\n1. Two\n   1. Under\n\n- Three"],
-    ["Divider", "- One\n- Two\n  1. Under\n\n  ---\n- Three"],
   ])("makes one list item a %s, and keeps what's under it", (name, markdown) => {
     const made = turned(list, "Two", name, "Under", 3);
     expect(made.markdown).toBe(markdown);
@@ -191,7 +189,6 @@ describe("turnInto", () => {
     ["Heading 1", "# First.\n\nSecond."],
     ["Code block", "```\nFirst.\n```\n\nSecond."],
     ["Callout", "> [!NOTE]\n> First.\n>\n> Second."],
-    ["Divider", "> First.\n>\n> Second.\n\n---"],
   ])("makes a whole quote a %s, and keeps its ID", (name, markdown) => {
     const quote = node("blockquote", { key: "b0", blockId: ID }, p("First."), p("Second."));
     const made = turned([quote], "First.", name, "Second.", 4);
@@ -418,11 +415,110 @@ describe("turnInto", () => {
     },
   );
 
-  it("has no type for a table, a callout, a divider or several blocks", () => {
+  it("returns no type for a divider or a selection of several blocks", () => {
     const { shown } = turned([p("One"), p("Two"), { type: "horizontalRule" }], "One", "Text");
     const { state } = shown;
     expect(blockTypeOf(state, { from: 0, to: 5 })?.name).toBe("Text");
     expect(blockTypeOf(state, { from: 0, to: 10 })).toBeNull();
     expect(blockTypeOf(state, { from: 10, to: 11 })).toBeNull();
+  });
+});
+
+describe("a callout turned into another type", () => {
+  const callout = (title: string, ...body: JSONContent[]) =>
+    node(
+      "callout",
+      { kind: "tip", key: "b0", blockId: ID },
+      node("calloutTitle", {}, ...text(title)),
+      ...body,
+    );
+  const packing = () => callout("Before", p("Check."), p("Pack."), ul0(li("Boots"), li("Map")));
+  const ul0 = (...items: JSONContent[]) => node("bulletList", { key: "b0.2" }, ...items);
+
+  it.each([
+    ["Text", "Before\n\nCheck.\n\nPack.\n\n- Boots\n- Map"],
+    ["Heading 2", "## Before\n\nCheck.\n\nPack.\n\n- Boots\n- Map"],
+    ["Bulleted list", "- Before\n\n  Check.\n\n  Pack.\n\n  - Boots\n  - Map"],
+    ["Numbered list", "1. Before\n\n   Check.\n\n   Pack.\n\n   - Boots\n   - Map"],
+    ["To-do", "- [ ] Before\n\n  Check.\n\n  Pack.\n\n  - Boots\n  - Map"],
+    ["Quote", "> Before\n>\n> Check.\n>\n> Pack.\n>\n> - Boots\n> - Map"],
+  ])("preserves the content, ID, and cursor position when converting to %s", (name, markdown) => {
+    const made = turned([packing(), p("After")], "Before", name, "Pack.", 2);
+    expect(made.markdown).toBe(`${markdown}\n\nAfter`);
+    expect(made.cursor).toBe("Pack.@2");
+    expect(made.ids[0]).toBe(true);
+    expect(undo(made.shown.state, made.shown.view.dispatch)).toBe(true);
+    expect(made.shown.state.doc.eq(made.start)).toBe(true);
+  });
+
+  it("uses the first body block when the callout has no title", () => {
+    for (const [name, markdown] of [
+      ["Heading 2", "## Check.\n\nPack."],
+      ["Bulleted list", "- Check.\n\n  Pack."],
+      ["Text", "Check.\n\nPack."],
+    ] as const) {
+      const made = turned([callout("", p("Check."), p("Pack."))], "", name, "Pack.", 3);
+      expect(made.markdown).toBe(markdown);
+      expect(made.cursor).toBe("Pack.@3");
+      editor?.destroy();
+    }
+    const inTitle = turned([callout("", p("Check."))], "", "Heading 2");
+    expect(inTitle.cursor).toBe("Check.@0");
+  });
+
+  it("converts the title and body to Markdown in one code block and undoes the change in one step", async () => {
+    const now: JSONContent = { type: "text", text: "Now", marks: [{ type: "bold" }] };
+    const bold = node("paragraph", {}, now);
+    const { shown, start, done } = turned(
+      [callout("Before", bold, ul0(li("Boots"), li("Map"))), p("After")],
+      "Before",
+      "Code block",
+    );
+    expect(done).toBe(true);
+    await vi.waitFor(() => expect(shown.state.doc.child(0).type.name).toBe("nidoCode"));
+    const code = shown.state.doc.child(0);
+    expect(code.textContent).toBe("Before\n\n**Now**\n\n- Boots\n- Map");
+    expect(code.attrs.blockId).toBe(ID);
+    expect(shown.state.doc.childCount).toBe(2);
+    expect(shown.state.selection.$from.parent).toBe(code);
+    expect(undo(shown.state, shown.view.dispatch)).toBe(true);
+    expect(shown.state.doc.eq(start)).toBe(true);
+  });
+
+  it("skips conversion if the callout changes while the Markdown writer loads", async () => {
+    const { shown } = turned([callout("Before", p("Check."))], "Before", "Code block");
+    shown.view.dispatch(shown.state.tr.insertText("Not ", 2));
+    await import("./page-copy");
+    await new Promise((done) => setTimeout(done));
+    expect(shown.state.doc.child(0).type.name).toBe("callout");
+    expect(shown.state.doc.textContent).toBe("Not BeforeCheck.");
+  });
+
+  it("offers conversions based on the title or first body block", () => {
+    const offered = (block: JSONContent) => {
+      const { shown } = turned([block, p("After")], "After", "Text");
+      const made = shown.state.doc.child(0);
+      expect(blockTypeOf(shown.state, { from: 0, to: made.nodeSize })?.name).toBe("Callout");
+      const names = ["Text", "Heading 2", "Bulleted list", "Quote", "Code block"];
+      const can = names.filter((name) => canTurnInto(made, row(name)));
+      shown.destroy();
+      return can;
+    };
+    const code = node("nidoCode", {}, ...text("let a;"));
+    expect(offered(callout("Title", code))).toHaveLength(5);
+    expect(offered(callout("", code, p("Last.")))).toEqual(["Text", "Quote", "Code block"]);
+    expect(offered(callout("", ul0(li("One"))))).toEqual([
+      "Text",
+      "Bulleted list",
+      "Quote",
+      "Code block",
+    ]);
+    expect(offered(callout("", p("")))).toHaveLength(5);
+  });
+
+  it("turns each item into a to-do when the callout contains only a list", () => {
+    const made = turned([callout("", ul0(li("One"), li("Two")))], "", "To-do", "Two", 1);
+    expect(made.markdown).toBe("- [ ] One\n- [ ] Two");
+    expect(made.cursor).toBe("Two@1");
   });
 });

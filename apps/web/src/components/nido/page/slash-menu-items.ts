@@ -128,12 +128,11 @@ export const slashGroups = (inCallout: boolean): SlashRow[][] =>
 const STAYS_OUT_OF_CALLOUT = "codeBlock";
 
 /**
- * The phone bar's block-type list for a block of type `current`: every group but the "/" menu's
- * last, whose Table makes a new block, then "Callout" in a group of its own where the block can
- * turn into one, any block but code, but not inside a callout (`inCallout`).
+ * Build the Turn into menu from the block menu. Omit Table and Divider because they insert new
+ * blocks. Offer Callout last unless the block is code or inside a callout.
  */
 export function blockTypeGroups(current: SlashBlockRow, inCallout: boolean): SlashRow[][] {
-  const groups = SLASH_ROWS.slice(0, -1);
+  const groups = SLASH_ROWS.slice(0, -1).map((group) => group.filter(({ id }) => id !== "divider"));
   return current.id !== STAYS_OUT_OF_CALLOUT && !inCallout ? [...groups, [CALLOUT_ROW]] : groups;
 }
 

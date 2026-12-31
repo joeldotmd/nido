@@ -7,6 +7,7 @@ import type {
   RequestAnswer,
   RequestAnswered,
   SendMessageAnswer,
+  SendMessageBody,
   StopAnswer,
   WaitingMessageAnswer,
 } from "../contract";
@@ -31,16 +32,15 @@ export const newMessageKey = () => {
 };
 
 /**
- * Sends `text` to the chat under `key`. While the agent works, the server queues it after the turns
+ * Sends `message` to the chat under its key. While the agent works, the server queues it after the turns
  * before it (`queued`).
  */
 export function sendMessage(
   host: ChatsHost,
   threadId: string,
-  key: string,
-  text: string,
+  message: SendMessageBody,
 ): Promise<SendMessageAnswer> {
-  return host.post(`${chatPath(threadId)}/messages`, { key, text }, isSendMessageAnswer);
+  return host.post(`${chatPath(threadId)}/messages`, message, isSendMessageAnswer);
 }
 
 /** Use a fresh key for the retry and reuse it if the request needs to be sent again. */

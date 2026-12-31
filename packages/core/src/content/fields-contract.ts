@@ -3,7 +3,7 @@
 // would pull in server types. fields-contract.test.ts checks that these definitions
 // match Core's.
 
-import type { CollectionView } from "./fields/collection-views.js";
+import type { CollectionView, ViewLayout } from "./fields/collection-views.js";
 import type { Collection } from "./fields/collection.js";
 import type {
   FieldDefinition,
@@ -134,6 +134,8 @@ export interface CollectionItem extends ViewItem {
   name: string;
   id: string | null;
   representation: "page-container" | "standalone-markdown";
+  /** For an item that's a Collection itself, and not a project: its first view's layout. */
+  collectionLayout?: ViewLayout;
   issues: FieldIssue[];
   /** Only gallery views with pictures enabled include this card. */
   card?: PageCard;

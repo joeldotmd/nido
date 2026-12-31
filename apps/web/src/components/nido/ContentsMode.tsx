@@ -1,11 +1,12 @@
 import type { ItemSummary } from "@nido/core/content-contract";
-import { useRef, type RefObject } from "react";
+import { useRef, useState, type RefObject } from "react";
 import { useFolder } from "@/api/content-queries";
 import { cn } from "@/lib/utils";
 import { contentsPlaceholders } from "./contents-placeholders";
 import { ContentsGrid, useContentsGridRowHeight, useGridColumns } from "./ContentsGrid";
 import { ContentsHeader } from "./ContentsHeader";
 import { ContentsTable, useContentsTableRowHeight } from "./ContentsTable";
+import { useListDrags } from "./drag/item-drags";
 import type { KnownItem } from "./known-item";
 import { rememberedCount, useRememberCount } from "./list-shapes";
 import { LoadError } from "./LoadError";
@@ -25,10 +26,12 @@ import { useWorkspace } from "./workspace-context";
  * Show the folder’s items as cards or a table in Core’s order. Render only the rows visible in
  * `scrollRef`, the page’s scroll container. While the folder loads, use its listing in memory for
  * placeholders. Otherwise, use this tab’s last item count, capped at the number of items that fit
- * in the window. If the count is unknown, fill the window. Drop files on a folder card or row to
- * upload them there. Other drops upload to the current folder. Read trashed folders from trash and
- * show them in a read-only table. Rows don’t open, and the table has no menus, Add button, or drop
- * targets.
+ * in the window. If the count is unknown, fill the window. Drag a card or row to move the item.
+ * Drop an item from Contents or the sidebar onto a folder to move it there. Drop it on a file or in
+ * empty space to move it into the folder on screen. To copy with a mouse or pen, hold Alt (Option
+ * on a Mac) as you drop the item. Files from the computer upload to the same destinations. Read
+ * trashed folders from the trash and show their contents in a read-only table. Rows can’t open or
+ * be dragged. The table has no menus, Add button, or drop targets.
  */
 export function ContentsMode({
   folder,
@@ -81,17 +84,35 @@ export function ContentsMode({
     : [];
   // Placeholders and items take turns in the same grid or table, so nothing is drawn anew.
   const items = drawPlaceholders || !listing.isSuccess ? null : listing.data.items;
-  const drop = useUploadDrop((element) => {
-    if (trashed) return null;
+  const itemAt = (element: Element) => {
     const card = element.closest<HTMLElement>("[data-drop-path]");
-    const item = card ? items?.find((candidate) => candidate.path === card.dataset.dropPath) : null;
+    return items?.find((candidate) => candidate.path === card?.dataset.dropPath) ?? null;
+  };
+  const spotAt = (element: Element) => {
+    if (trashed) return null;
+    const item = itemAt(element);
     if (item && holdsItems(item)) return { folder: item };
     return folder && holdsItems(folder) ? { folder } : null;
+  };
+  const drop = useUploadDrop(spotAt);
+  const [area, setArea] = useState<HTMLElement | null>(null);
+  // Start scrolling within one table row of the top or bottom, even in the grid. Using a card’s
+  // height would leave little room to drag without scrolling.
+  const drags = useListDrags("contents", trashed ? null : area, {
+    spotAt,
+    itemAt,
+    rowHeight: tableRowHeight,
+    scrollRef,
   });
-  const dropPath = drop.target?.path ?? null;
+  const target = drop.target ?? drags.target;
+  const dropPath = target?.path ?? null;
 
   const view = (
-    <div className={cn(pageViewportClass, "flex min-h-full flex-col")} {...drop.handlers}>
+    <div
+      ref={setArea}
+      className={cn(pageViewportClass, "flex min-h-full flex-col")}
+      {...drop.handlers}
+    >
       <ContentsHeader title={title} titleLength={titleLength} top={top} />
 
       {listing.isError && !drawPlaceholders ? (
@@ -105,6 +126,7 @@ export function ContentsMode({
           scrollRef={scrollRef}
           onShowDetails={onShowDetails}
           dropPath={dropPath}
+          draggedPath={drags.dragged}
           readOnly={trashed !== null}
         />
       ) : (
@@ -114,14 +136,16 @@ export function ContentsMode({
           scrollRef={scrollRef}
           onShowDetails={onShowDetails}
           dropPath={dropPath}
+          draggedPath={drags.dragged}
         />
       )}
       <FolderAddButton folder={folder} buttonRef={addButton} />
-      {drop.target ? (
+      {target ? (
         <UploadDropOverlay
           area={scrollRef.current}
-          folderName={drop.target.path === "." ? nest.displayName : drop.target.name}
-          highlight={drop.target.path === folder?.path}
+          folderName={target.path === "." ? nest.displayName : target.name}
+          highlight={target.path === folder?.path}
+          action={drop.target ? "upload" : drags.copy ? "copy" : "move"}
         />
       ) : null}
     </div>

@@ -37,5 +37,6 @@ export * from "./components/sheet";
 export * from "./components/toast";
 export * from "./panels/SidePanel";
 export * from "./activity-bar/ActivityBar";
-export { HOLD_MS, moved, useHoldToMove } from "./activity-bar/use-hold-to-move";
+export { moved, useHoldToMove } from "./activity-bar/use-hold-to-move";
+export { HOLD_MS } from "./press-and-hold";
 export * from "./list-header/ListHeader";

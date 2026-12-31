@@ -7,6 +7,7 @@ import {
   chatsEventsQuery,
   fromRow,
   oldestRowId,
+  replyTexts,
   timelineFromWindow,
   withOlderItems,
 } from "./timeline";
@@ -124,6 +125,27 @@ test("the stream continues each chat after its last number", () => {
   );
 });
 
+test("joins each reply's text in order and skips messages and empty text", () => {
+  const retry = "00000000-0000-7000-8000-000000000002";
+  const text = (id: string, turn: string, words: string): TimelineItem => ({
+    id: `${turn}:${id}`,
+    turnId: turn,
+    kind: "reply-text",
+    text: words,
+  });
+  const texts = replyTexts([
+    message,
+    text("1", turnId, "First"),
+    text("2", turnId, ""),
+    text("3", turnId, "Second"),
+    text("0", retry, "Again"),
+  ]);
+  expect([...texts]).toEqual([
+    [turnId, "First\n\nSecond"],
+    [retry, "Again"],
+  ]);
+});
+
 describe("following a chat", () => {
   /** A host whose stream records each path it opened, and sends what `send` is given. */
   function fakeHost() {
@@ -140,6 +162,9 @@ describe("following a chat", () => {
       postBytes: () => Promise.reject(new Error("Not used here")),
       patch: () => Promise.reject(new Error("Not used here")),
       delete: () => Promise.reject(new Error("Not used here")),
+      fileUrl: (path) => path,
+      pdfPicture: async () => null,
+      openFile: () => {},
       follow(at, events) {
         path = at;
         opened.push(at());
@@ -235,6 +260,9 @@ describe("older items", () => {
     patch: () => Promise.reject(new Error("Nothing to post.")),
     delete: () => Promise.reject(new Error("Nothing to delete.")),
     follow: () => ({ close() {} }),
+    fileUrl: (path) => path,
+    pdfPicture: async () => null,
+    openFile: () => {},
   });
   const { signal } = new AbortController();
 

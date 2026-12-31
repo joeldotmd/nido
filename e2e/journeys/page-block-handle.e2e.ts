@@ -79,7 +79,9 @@ test("moves, duplicates, deletes and turns blocks into quotes from the handle's 
 
   // The title targets the whole callout. A cell targets the whole table.
   await openMenu(page, "Before you go");
-  await pick(page, "Turn into quote");
+  await menu(page).getByRole("menuitem", { name: "Turn into" }).click();
+  await page.getByRole("menuitemradio", { name: "Quote", exact: true }).click();
+  await expect(page.getByRole("menu")).toHaveCount(0);
   const quote = "> Before you go\n>\n> Check the poles.";
   await reads(shorter, "Packing.", quote, table, "After.");
   await openMenu(page, "Tent");
@@ -128,6 +130,27 @@ test("turns a block into another type from the handle's menu", async ({ page, ni
   await reads("## Packing.", `${list}\n- Rope`, "After.");
   await page.keyboard.press(`${mod}+z`);
   await expect.poll(() => saved(page, file)).toBe(opened);
+});
+
+test("keeps the callout body when converting to a heading, a to-do, or a code block", async ({
+  page,
+  nido,
+}) => {
+  const tip = "> [!TIP] Before you go\n> Check the **poles**.\n>\n> - Tent";
+  const { file, opened } = await openPage(page, nido, "callout-turn-into", `${tip}\n\nAfter.\n`);
+  for (const [names, made] of [
+    [["Headings", "Heading 2"], "## Before you go\n\nCheck the **poles**.\n\n- Tent"],
+    [["To-do"], "- [ ] Before you go\n\n  Check the **poles**.\n\n  - Tent"],
+    [["Code block"], "```\nBefore you go\n\nCheck the **poles**.\n\n- Tent\n```"],
+  ] as const) {
+    await openMenu(page, "Before you go");
+    await menu(page).getByRole("menuitem", { name: "Turn into" }).click();
+    if (names.length > 1) await page.getByRole("menuitem", { name: names[0] }).click();
+    await page.getByRole("menuitemradio", { name: names.at(-1)!, exact: true }).click();
+    await expect.poll(() => body(page, file)).toBe(`${made}\n\nAfter.\n`);
+    await page.keyboard.press(`${mod}+z`);
+    await expect.poll(() => saved(page, file)).toBe(opened);
+  }
 });
 
 test("shows a list of bullets and to-dos with its boxes, and changes one item at a time", async ({

@@ -50,7 +50,7 @@ Repository references and physical repository location are separate concerns.
 
 **Current State**
 
-The API uses Core's turns for saves, uploads, moves, and other whole-Nest changes. The CLI and the background monitor don't take turns yet.
+The API uses Core's turns for saves, uploads, moves, and other whole-Nest changes. The background monitor takes one turn per expired trash entry it deletes and no others. The CLI takes none.
 
 In the API, keep the entire removal of a trash entry in one exclusive turn. When emptying the trash, take one turn per entry, never one for the whole trash, so saves can run between removals.
 

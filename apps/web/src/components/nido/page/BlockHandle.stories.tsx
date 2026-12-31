@@ -265,7 +265,6 @@ export const TurnInto: Story = {
       "To-do",
       "Quote",
       "Code block",
-      "Divider",
       "Callout",
     ]);
     await expect(types.getByRole("menuitemradio", { checked: true })).toHaveTextContent(
@@ -284,7 +283,6 @@ export const TurnIntoFromQuotedCode: Story = {
     await expect(types.getAllByRole("menuitemradio").map((item) => item.textContent)).toEqual([
       "Text",
       "Quote",
-      "Divider",
       "Callout",
     ]);
     await expect(types.queryByRole("menuitem", { name: "Headings" })).toBeNull();
@@ -306,20 +304,21 @@ export const TurnIntoInCallout: Story = {
   },
 };
 
-/** A callout can also turn into a quote. */
+/** Turn into lists the available types and marks Callout as the current type. */
 export const CalloutMenu: Story = {
   play: async ({ canvasElement }) => {
     const callout = canvasElement.querySelector(".nido-callout")!;
-    await point(canvasElement, callout.querySelector(".nido-callout-kind")!);
-    await userEvent.click(handle());
-    await expect(await names()).toEqual([
-      "Turn into quote",
-      "Move up",
-      "Move down",
-      "Copy",
-      "Duplicate",
-      "Delete",
+    const types = await openTypes(canvasElement, callout.querySelector(".nido-callout-kind")!);
+    await expect(types.getAllByRole("menuitemradio").map((item) => item.textContent)).toEqual([
+      "Text",
+      "Bulleted list",
+      "Numbered list",
+      "To-do",
+      "Quote",
+      "Code block",
+      "Callout",
     ]);
+    await expect(types.getByRole("menuitemradio", { checked: true })).toHaveTextContent("Callout");
     await expect(callout).toHaveClass("nido-picked-block");
   },
 };

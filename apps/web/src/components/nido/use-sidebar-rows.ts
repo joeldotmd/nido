@@ -21,13 +21,18 @@ export type SidebarRow =
 
 /**
  * The Explorer tree as flat rows, in Core's order. With `foldersOnly`, only what can hold items
- * shows, and a folder with none inside shows nothing. With `pagesOnly`, the listings hold only the
- * Nido Pages and the folders with one somewhere below.
+ * shows, and a folder with none inside shows nothing; `singleFilePages` adds the pages that are one
+ * file. With `pagesOnly`, the listings hold only the Nido Pages and the folders with one somewhere
+ * below.
  */
 export function useSidebarRows(
   nestId: string,
   openPaths: Set<string>,
-  { foldersOnly = false, pagesOnly = false }: { foldersOnly?: boolean; pagesOnly?: boolean } = {},
+  {
+    foldersOnly = false,
+    singleFilePages = false,
+    pagesOnly = false,
+  }: { foldersOnly?: boolean; singleFilePages?: boolean; pagesOnly?: boolean } = {},
 ) {
   const [showHidden] = useShowHidden();
   // An open folder shows when every folder above it is open too.
@@ -49,7 +54,9 @@ export function useSidebarRows(
       return rows.push({ type: "error", path, depth, error: listing.error, retry });
     }
     const items = foldersOnly
-      ? listing.data.items.filter((item) => item.canContain)
+      ? listing.data.items.filter(
+          (item) => item.canContain || (singleFilePages && item.kind === "page"),
+        )
       : listing.data.items;
     if (items.length === 0) {
       if (!foldersOnly) rows.push({ type: "empty", path, depth });

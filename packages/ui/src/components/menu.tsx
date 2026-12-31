@@ -20,6 +20,8 @@ type MenuState = {
   triggerRef: React.RefObject<HTMLElement | null>;
   /** What had focus as the menu opened, where a context menu gives it back. */
   beforeRef: React.RefObject<Element | null>;
+  /** Restore focus without scrolling when a drag closes the menu. */
+  keepScrollRef: React.RefObject<boolean>;
   /** The open popup, and its `onCloseAutoFocus`. */
   popupRef: React.RefObject<HTMLElement | null>;
   closeFocusRef: React.RefObject<((event: Event) => void) | undefined>;
@@ -63,6 +65,7 @@ function useMenuRoot(
     actionsRef: { current: null },
     triggerRef: { current: null },
     beforeRef: { current: null },
+    keepScrollRef: { current: false },
     popupRef: { current: null },
     closeFocusRef: { current: undefined },
   }));
@@ -79,11 +82,12 @@ function useMenuRoot(
     if (popup && cancelableAt(popup, "menu.focusOnClose", handler).defaultPrevented) return;
     if (outside) return;
     const back = kind === "dropdown" ? state.triggerRef.current : state.beforeRef.current;
-    if (back instanceof HTMLElement) back.focus();
+    if (back instanceof HTMLElement) back.focus({ preventScroll: state.keepScrollRef.current });
   };
   const changeOpen = (open: boolean, details: ChangeDetails) => {
     if (open) {
       state.beforeRef.current = document.activeElement;
+      state.keepScrollRef.current = false;
     } else {
       const outside =
         (details.reason === "outside-press" || details.reason === "focus-out") &&

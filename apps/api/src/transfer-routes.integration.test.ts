@@ -26,6 +26,7 @@ import { createBareRoutesApp } from "./testing/bare-routes-app.js";
 import { createSignedInApp } from "./testing/signed-in-app.js";
 import { createMovePreviews } from "./move-previews.js";
 import { ANOTHER_MOVE_RUNNING, registerMoveRoutes } from "./move-routes.js";
+import { NestQueue } from "./nest-queue.js";
 import { registerTransferRoutes } from "./transfer-routes.js";
 
 let dir = "";
@@ -592,4 +593,33 @@ describe("a move whose last step waits for the catalog", () => {
     expect(await settledList()).toEqual({ transfers: [], unreadable: [] });
     await expectMoved();
   }, 30_000);
+});
+
+test("recovery waits for an upload outside both the source and destination", async () => {
+  const { id } = await stoppedMove((progress) => progress.stage === "verifying");
+  await app.close();
+  app = createBareRoutesApp();
+  const moves = new NestQueue();
+  await registerTransferRoutes(app, {
+    homePath,
+    movingNests: new Set(),
+    idMaps: { forget() {} },
+    moves,
+  });
+  let arrived = () => {};
+  const upload = moves.stage(
+    nest.id,
+    "inbox",
+    () => new Promise<void>((resolve) => (arrived = resolve)),
+  );
+  try {
+    expect((await recover(id)).statusCode).toBe(202);
+    await Bun.sleep(100);
+    expect(existsSync(join(nest.path, "trip"))).toBe(true);
+  } finally {
+    arrived();
+    await upload;
+  }
+  expect((await settledList()).transfers).toEqual([]);
+  await expectMoved();
 });
