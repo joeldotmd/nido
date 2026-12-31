@@ -24,15 +24,13 @@ type Tried = SendMessageBody & { to: string };
 type Draft = {
   text: string;
   files: DraftFile[];
-  /** True if the latest selection included more files than would fit. */
-  tooMany: boolean;
   tried: Tried | null;
 };
 
 /** The browser saves only successfully uploaded files with the draft. */
 type StoredDraft = { text: string; files?: Attachment[]; tried: Tried | null };
 
-const empty: Draft = { text: "", files: [], tooMany: false, tried: null };
+const empty: Draft = { text: "", files: [], tried: null };
 
 // Switching tabs can unmount the chat while a send or an upload is pending. Keep drafts outside
 // the component so the response can still update the right draft.
@@ -95,7 +93,6 @@ function read(id: string): Draft {
     ? {
         text: stored.text,
         files: (stored.files ?? []).map((upload) => uploadedFile(upload)),
-        tooMany: false,
         tried: stored.tried,
       }
     : empty;
@@ -295,7 +292,7 @@ function drop({ key, upload: uploaded, picture }: DraftFile): void {
  * If the browser blocks storage, drafts last only until the page reloads.
  */
 export function useDraft(id: string) {
-  const { text, files, tooMany } = useSyncExternalStore(subscribe, () => read(id));
+  const { text, files } = useSyncExternalStore(subscribe, () => read(id));
   const actions = useMemo(
     () => ({
       setText: (next: string) => write(id, { ...read(id), text: next }),
@@ -307,8 +304,8 @@ export function useDraft(id: string) {
       /** Save the words only in local storage so appendWords adds them just once in memory. */
       saveWith: (words: string) =>
         store(id, { ...read(id), text: joinWords(read(id).text, words) }),
-      /** Queue `picked` after existing uploads, up to the file limit per message. */
-      attach(host: ChatsHost, picked: readonly File[]) {
+      /** Queue `picked` after existing uploads, up to the file limit per message. Return whether all fit. */
+      attach(host: ChatsHost, picked: readonly File[]): boolean {
         const before = read(id);
         let free = ChatsLimits.messageFiles;
         for (const { failure } of before.files) if (failure === null) free--;
@@ -338,11 +335,12 @@ export function useDraft(id: string) {
           uploading.set(key, stop);
           starts.push(() => upload(id, key, host, file, stop.signal));
         }
-        show(id, { ...before, files: [...before.files, ...added], tooMany });
+        show(id, { ...before, files: [...before.files, ...added] });
         for (const { key, file } of pdfs) void drawPdf(id, key, file);
         for (const start of starts) {
           lastUploads.set(id, (lastUploads.get(id) ?? Promise.resolve()).then(start));
         }
+        return !tooMany;
       },
       /** Restore uploaded files to the box, for example after Undo send. */
       addFiles(uploads: readonly Attachment[]) {
@@ -362,7 +360,6 @@ export function useDraft(id: string) {
         write(id, {
           ...draft,
           files: draft.files.filter((each) => each !== file),
-          tooMany: false,
         });
         drop(file);
       },
@@ -426,7 +423,6 @@ export function useDraft(id: string) {
             ({ key, upload: uploaded }) =>
               !failed.has(key) && !(uploaded !== null && gone.has(uploaded.id)),
           ),
-          tooMany: false,
           tried: now.tried?.key === message.key ? null : now.tried,
         });
         // Only queued messages still need this window's previews.
@@ -439,5 +435,5 @@ export function useDraft(id: string) {
     }),
     [id],
   );
-  return { text, files, tooMany, ...actions };
+  return { text, files, ...actions };
 }

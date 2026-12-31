@@ -16,6 +16,8 @@ type TooltipState = {
   triggerRef: React.RefObject<HTMLElement | null>;
   /** Opens the tooltip for a press and hold. It stays open until the next press. */
   openByHold(): void;
+  /** When the tooltip last closed after a tap or hold, on the same clock as event.timeStamp. */
+  heldUntil: React.RefObject<number>;
 };
 
 const TooltipContext = React.createContext<TooltipState | null>(null);
@@ -72,6 +74,7 @@ function Tooltip({
   const hoverable = React.useContext(HoverableContext);
   // While the tooltip is open after a hold, this stores the cleanup function for the next-press listener.
   const held = React.useRef<(() => void) | null>(null);
+  const heldUntil = React.useRef(-Infinity);
   const latestSetOpen = React.useRef(setOpen);
   React.useEffect(() => {
     latestSetOpen.current = setOpen;
@@ -86,6 +89,7 @@ function Tooltip({
     held.current = () => {
       window.removeEventListener("pointerdown", close, { capture: true });
       held.current = null;
+      heldUntil.current = performance.now();
     };
     latestSetOpen.current(true);
   }, []);
@@ -103,7 +107,7 @@ function Tooltip({
   }, [open, setOpen]);
 
   const state = React.useMemo(
-    () => ({ contentId, open, triggerRef, openByHold }),
+    () => ({ contentId, open, triggerRef, openByHold, heldUntil }),
     [contentId, open, openByHold],
   );
   return (
@@ -129,11 +133,20 @@ const claimedPresses = new WeakSet<Event>();
 /**
  * Hold a finger or pen still to open the tooltip without clicking the trigger.
  * Moving to scroll cancels the hold. Inside a context menu trigger, the hold opens
- * only the menu.
+ * only the menu. With `tapOpens`, a tap opens the tooltip too, except on a button inside the trigger.
+ * Another tap on the trigger closes it.
  */
-function usePressAndHold(enabled: boolean, onHold: () => void) {
+function usePressAndHold(
+  {
+    enabled,
+    tapOpens,
+    heldUntil,
+  }: { enabled: boolean; tapOpens: boolean; heldUntil: React.RefObject<number> },
+  onHold: () => void,
+) {
   const press = React.useRef<{ timer: number; x: number; y: number } | null>(null);
   const opened = React.useRef(false);
+  const closes = React.useRef(false);
   const cancel = () => {
     window.clearTimeout(press.current?.timer);
     press.current = null;
@@ -144,6 +157,8 @@ function usePressAndHold(enabled: boolean, onHold: () => void) {
     onPointerDown(event: React.PointerEvent<HTMLElement>) {
       cancel();
       opened.current = false;
+      // If the window listener closed the tooltip on pointerdown, don't reopen it on pointerup.
+      closes.current = heldUntil.current >= event.timeStamp;
       if (event.pointerType === "mouse" || claimedPresses.has(event.nativeEvent)) return;
       claimedPresses.add(event.nativeEvent);
       if (event.currentTarget.closest('[data-slot="context-menu-trigger"]')) return;
@@ -158,7 +173,14 @@ function usePressAndHold(enabled: boolean, onHold: () => void) {
       const from = press.current;
       if (from && Math.hypot(event.clientX - from.x, event.clientY - from.y) > SLOP) cancel();
     },
-    onPointerUp: cancel,
+    onPointerUp(event: React.PointerEvent<HTMLElement>) {
+      const button = event.target instanceof Element && event.target.closest("button");
+      const tapped = press.current && !(button && button !== event.currentTarget);
+      cancel();
+      if (!tapOpens || !tapped) return;
+      opened.current = true;
+      if (!closes.current) onHold();
+    },
     onPointerCancel: cancel,
     onTouchEnd(event: React.TouchEvent<HTMLElement>) {
       // Without this, the browser follows with mouse events and a click.
@@ -200,6 +222,7 @@ function withHandlers(
 function TooltipTrigger({
   asChild,
   pressAndHold = true,
+  tapOpens = false,
   className,
   children,
   ref,
@@ -208,13 +231,15 @@ function TooltipTrigger({
   asChild?: boolean;
   /** Disable this when pressing and holding already has another action, such as moving a button. */
   pressAndHold?: boolean;
+  /** Open the tooltip on tap. Use this only when the trigger has no other tap action. */
+  tapOpens?: boolean;
   className?: string;
   style?: React.CSSProperties;
   children?: React.ReactNode;
   ref?: React.Ref<HTMLElement>;
 }) {
-  const { contentId, open, triggerRef, openByHold } = useTooltip();
-  const hold = usePressAndHold(pressAndHold, openByHold);
+  const { contentId, open, triggerRef, openByHold, heldUntil } = useTooltip();
+  const hold = usePressAndHold({ enabled: pressAndHold, tapOpens, heldUntil }, openByHold);
   const setTrigger = React.useCallback(
     (element: HTMLElement | null) => {
       triggerRef.current = element;

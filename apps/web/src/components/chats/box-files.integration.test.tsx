@@ -2,6 +2,7 @@ import { compactId } from "@nido/core/addresses";
 import type { ChatsHost } from "@nido/chats/client";
 import type { Attachment } from "@nido/chats/contract";
 import { MessageBox } from "@nido/chats/screens";
+import { toast } from "@nido/ui";
 import {
   act,
   cleanup,
@@ -95,7 +96,13 @@ const squares = () =>
   screen
     .queryAllByRole("button", { name: /^Remove / })
     .map((button) => button.getAttribute("aria-label")?.slice("Remove ".length));
-const problems = () => screen.queryAllByRole("alert").map((line) => line.textContent);
+const alerts = () => screen.queryAllByRole("alert").map((line) => line.textContent);
+/** The error descriptions screen readers can read on each file's square. */
+const problems = () =>
+  screen
+    .queryAllByRole("group")
+    .map((square) => square.getAttribute("aria-description"))
+    .filter((words) => words !== null);
 
 describe("files in the message box", () => {
   it("disables Send during uploads, then sends files without text", async () => {
@@ -134,7 +141,7 @@ describe("files in the message box", () => {
       ),
     );
     fireEvent.click(send());
-    await waitFor(() => expect(problems()).toHaveLength(1));
+    await waitFor(() => expect(alerts()).toHaveLength(1));
     expect(squares()).toEqual(["sales.csv"]);
     expect(box).toHaveValue("Read it");
     expect(screen.queryByRole("group", { name: /^Waiting message/ })).toBeNull();
@@ -190,7 +197,11 @@ describe("files in the message box", () => {
     Object.defineProperty(large, "size", { value: 20 * 1_048_576 + 1 });
     pick(large, named("refused.csv"), named("lost.csv"), named("fine.csv"));
     await waitFor(() =>
-      expect(problems()).toEqual(["large.zip is larger than 20 MB.", "2 files failed to upload."]),
+      expect(problems()).toEqual([
+        "large.zip is larger than 20 MB.",
+        "refused.csv failed to upload.",
+        "lost.csv failed to upload.",
+      ]),
     );
     expect(names).not.toContain("large.zip");
     fireEvent.change(box, { target: { value: "Read it" } });
@@ -200,22 +211,35 @@ describe("files in the message box", () => {
     expect(messages).toMatchObject([{ text: "Read it", files: [uploadId(names.length)] }]);
   });
 
-  it("shows one line for several files with the same problem", async () => {
+  it("announces each group of file errors once to screen readers", async () => {
     routes();
     await openChat();
     const large = (name: string) =>
       Object.defineProperty(named(name), "size", { value: 20 * 1_048_576 + 1 });
-    pick(...Array.from({ length: 15 }, (_, place) => large(`${place}.mov`)), named("refused.csv"));
-    await waitFor(() =>
-      expect(problems()).toEqual([
-        "15 files are larger than 20 MB.",
-        "refused.csv failed to upload.",
-      ]),
-    );
-    // Each square still has its own accessible error description.
+    pick(...Array.from({ length: 15 }, (_, place) => large(`${place}.mov`)));
+    expect(alerts()).toEqual(["15 files are larger than 20 MB."]);
+    expect(screen.getByRole("alert")).toHaveClass("sr-only");
+    pick(named("refused.csv"));
+    await waitFor(() => expect(alerts()).toEqual(["refused.csv failed to upload."]));
+    // Each square keeps its own reason.
     expect(screen.getByRole("group", { name: /^3\.mov/ })).toHaveAccessibleDescription(
       "3.mov is larger than 20 MB.",
     );
+    // Removing either file should clear the alert without announcing the other file again.
+    pick(...["a.mov", "b.mov"].map(large));
+    expect(alerts()).toEqual(["2 files are larger than 20 MB."]);
+    fireEvent.click(screen.getByRole("button", { name: "Remove a.mov" }));
+    expect(alerts()).toEqual([]);
+    fireEvent.click(screen.getByRole("button", { name: "Remove b.mov" }));
+    pick(named("refused-again.csv"));
+    await waitFor(() => expect(alerts()).toEqual(["refused-again.csv failed to upload."]));
+    // Removing another file or reopening the chat shouldn't repeat the alert.
+    fireEvent.click(screen.getByRole("button", { name: "Remove 3.mov" }));
+    expect(alerts()).toEqual(["refused-again.csv failed to upload."]);
+    cleanup();
+    await openChat();
+    expect(problems()).toHaveLength(16);
+    expect(alerts()).toEqual([]);
   });
 
   it("marks missing uploads and sends the rest on the next click", async () => {
@@ -328,12 +352,69 @@ describe("files in the message box", () => {
     expect(problems()).toEqual([]);
   });
 
-  it("keeps the first ten files and shows the file limit", async () => {
+  it("keeps the first ten files and shows the file limit in a toast", async () => {
     routes();
     await openChat();
     pick(...Array.from({ length: 12 }, (_, place) => named(`file-${place + 1}.txt`)));
     expect(squares()).toHaveLength(10);
-    expect(problems()).toEqual(["Only 10 files fit in one message."]);
+    expect(
+      await screen.findByText("You can only send up to 10 files in one message."),
+    ).toBeVisible();
+    expect(problems()).toEqual([]);
+  });
+
+  it("shows the toast again and preserves a restored draft with more than ten files", async () => {
+    const { messages } = routes();
+    const files = Array.from({ length: 11 }, (_, place) => ({
+      id: `00000000-0000-4000-8000-0000000001${place + 10}`,
+      name: `file-${place + 1}.txt`,
+      kind: "file",
+      size: 3,
+    }));
+    const draft = { text: "Read these", files, tried: null };
+    localStorage.setItem(`nido.chatDraft.${chatId}`, JSON.stringify(draft));
+    const { box } = await openChat();
+    expect(squares()).toHaveLength(11);
+    const limit = "You can only send up to 10 files in one message.";
+    expect(await screen.findByText(limit)).toBeVisible();
+    // Dismiss the toast so we know each attempt shows a new one.
+    for (const press of [
+      () => fireEvent.click(send()),
+      () => fireEvent.keyDown(box, { key: "Enter" }),
+    ]) {
+      act(() => toast.close());
+      await waitFor(() => expect(screen.queryByText(limit)).toBeNull());
+      expect(send()).toBeEnabled();
+      press();
+      expect(await screen.findByText(limit)).toBeVisible();
+    }
+    expect(squares()).toHaveLength(11);
+    expect(box).toHaveValue("Read these");
+    expect(messages).toEqual([]);
+
+    fireEvent.click(screen.getByRole("button", { name: "Remove file-1.txt" }));
+    fireEvent.click(send());
+    await waitFor(() => expect(messages).toHaveLength(1));
+    expect(messages).toMatchObject([
+      { text: "Read these", files: files.slice(1).map(({ id }) => id) },
+    ]);
+  });
+
+  it("lifts toasts above the message box while the chat is open", async () => {
+    vi.spyOn(Element.prototype, "getBoundingClientRect").mockImplementation(function (
+      this: Element,
+    ) {
+      if (this.matches('[data-slot="toast-viewport"]')) return new DOMRect(600, 700, 384, 0);
+      if (this.querySelector(":scope [data-message-box]")) return new DOMRect(300, 568, 700, 200);
+      return new DOMRect();
+    });
+    const clearance = () => document.documentElement.style.getPropertyValue("--toast-clearance");
+    vi.stubGlobal("innerHeight", 768);
+    await openChat();
+    // The toast already sits 16px from the bottom. Allow 200px for the box and an 8px gap.
+    expect(clearance()).toBe("192px");
+    cleanup();
+    expect(clearance()).toBe("");
   });
 
   it("cancels the upload when a file is removed", async () => {

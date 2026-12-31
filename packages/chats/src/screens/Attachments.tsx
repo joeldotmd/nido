@@ -39,7 +39,7 @@ const problemWords = (mostBytes: number): Record<FileProblem, { one: string; man
   "not-found": { one: "not found.", many: "not found." },
 });
 
-/** Group errors by cause so failed uploads don't fill the screen. */
+/** Group errors by cause so a screen reader doesn't read a line for each file. */
 function problemLines(files: readonly BoxFile[], mostBytes: number): string[] {
   const words = problemWords(mostBytes);
   const names = new Map<FileProblem, string[]>();
@@ -117,29 +117,58 @@ function SquareFace({
   );
 }
 
-/** Shows the file name, type, and available size above the square passed as `children`. */
-function WithName({ file, children }: { file: SquareFile; children: ReactNode }) {
+/**
+ * The tooltip shows the file name, type, and size when available. If the file can't be attached,
+ * the tooltip shows only the error and can also open on tap.
+ */
+function WithName({
+  file,
+  problem,
+  children,
+}: {
+  file: SquareFile;
+  problem?: string;
+  children: ReactNode;
+}) {
   return (
     <Tooltip>
-      <TooltipTrigger asChild>{children}</TooltipTrigger>
-      <TooltipContent side="top" sideOffset={7} className="max-w-64">
-        <span className="flex min-w-0 flex-col gap-0.5">
-          <span className="font-medium break-words">{file.name}</span>
-          <span className="text-background/75">{detailWords(file)}</span>
-        </span>
+      <TooltipTrigger asChild tapOpens={problem !== undefined}>
+        {children}
+      </TooltipTrigger>
+      <TooltipContent
+        side="top"
+        // Centering a long error over the first square can push it against the edge of a phone screen.
+        align={problem === undefined ? "center" : "start"}
+        sideOffset={7}
+        className="max-w-64"
+      >
+        {problem === undefined ? (
+          <span className="flex min-w-0 flex-col gap-0.5">
+            <span className="font-medium break-words">{file.name}</span>
+            <span className="text-background/75">{detailWords(file)}</span>
+          </span>
+        ) : (
+          <span className="min-w-0 break-words">{problem}</span>
+        )}
       </TooltipContent>
     </Tooltip>
   );
 }
 
 /** Keyboard users can focus the square to read the file name even when the file can't open. */
-function StillSquare({ file, className, ...props }: { file: SquareFile } & ComponentProps<"div">) {
+function StillSquare({
+  file,
+  problem,
+  className,
+  ...props
+}: { file: SquareFile; problem?: string } & ComponentProps<"div">) {
   return (
-    <WithName file={file}>
+    <WithName file={file} problem={problem}>
       <div
         role="group"
         tabIndex={0}
         aria-label={spokenName(file)}
+        aria-description={problem}
         className={cn(squareShape, className)}
         {...props}
       />
@@ -242,21 +271,39 @@ export function MessageFiles({
   );
 }
 
+/** Keep these keys across chat switches so screen readers don't repeat old errors. */
+const announced = new Set<string>();
+
+/** Announce new errors once. Each square keeps its own description after the alert clears. */
+function ProblemAlert({ files, mostBytes }: { files: readonly BoxFile[]; mostBytes: number }) {
+  const [latest, setLatest] = useState<readonly BoxFile[]>([]);
+  useEffect(() => {
+    const failed = files.filter(({ key, failure }) => failure !== null && !announced.has(key));
+    if (failed.length === 0) return;
+    for (const { key } of failed) announced.add(key);
+    setLatest(failed);
+  }, [files]);
+  // Clear the alert when a file it names is removed. Updating it would repeat the other errors.
+  if (!latest.length || !latest.every(({ key }) => files.some((file) => file.key === key))) {
+    return null;
+  }
+  return (
+    <p key={latest[0]?.key} role="alert" className="sr-only">
+      {problemLines(latest, mostBytes).join(" ")}
+    </p>
+  );
+}
+
 /**
  * Files run left to right above the message text. The row scrolls sideways when full.
- * Each problem gets one line below the row. `tooMany` shows the file limit when the box
- * rejects extra files or Undo send restores more files than the message allows.
+ * A failed file's square shows the reason in its tooltip.
  */
 export function BoxFiles({
   files,
-  tooMany,
-  mostFiles,
   mostBytes,
   onRemove,
 }: {
   files: readonly BoxFile[];
-  tooMany: boolean;
-  mostFiles: number;
   mostBytes: number;
   onRemove(key: string): void;
 }) {
@@ -270,8 +317,6 @@ export function BoxFiles({
     count.current = files.length;
   }, [files.length]);
 
-  const problems = problemLines(files, mostBytes);
-  if (tooMany) problems.push(`Only ${mostFiles} files fit in one message.`);
   return (
     <>
       {files.length > 0 ? (
@@ -284,8 +329,8 @@ export function BoxFiles({
             <li key={file.key} className="relative shrink-0">
               <StillSquare
                 file={file}
+                problem={problemLines([file], mostBytes)[0]}
                 aria-busy={file.progress !== null || undefined}
-                aria-description={problemLines([file], mostBytes)[0]}
                 className={file.failure === null ? undefined : "border-destructive/60"}
               >
                 <SquareFace file={file} src={file.picture} />
@@ -323,19 +368,7 @@ export function BoxFiles({
           ))}
         </ul>
       ) : null}
-      {problems.length > 0 ? (
-        <div className="nido-message-lines rounded-small mx-1.5 mt-0.5 w-fit px-1.5 py-1">
-          {problems.map((words) => (
-            <p
-              key={words}
-              role="alert"
-              className="text-ui-sm text-destructive-text wrap-anywhere not-first:pt-1.5"
-            >
-              {words}
-            </p>
-          ))}
-        </div>
-      ) : null}
+      <ProblemAlert files={files} mostBytes={mostBytes} />
     </>
   );
 }
