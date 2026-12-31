@@ -576,6 +576,7 @@ const PAGE_KEYS = {
   "page.moveDown": (editor) =>
     changeBlocks(editor, (state, blocks) => moveBlocks(state, blocks, "down")),
   "page.duplicate": (editor) => changeBlocks(editor, duplicateBlocks),
+  "page.moveTo": (editor) => editor.view.dom.dispatchEvent(new CustomEvent(MOVE_TO_EVENT)),
 } satisfies Partial<Record<ShortcutCommand, (editor: Editor) => boolean>>;
 
 /**
@@ -583,6 +584,9 @@ const PAGE_KEYS = {
  * box (`PageEditor.tsx`).
  */
 export const LINK_BOX_EVENT = "nido-link-box";
+
+/** Ask the page's editor to open the Move to window for the current block (`PageEditor.tsx`). */
+export const MOVE_TO_EVENT = "nido-move-to";
 
 /** A command one of the Page's formatting or block keys runs. */
 export type PageKeyCommand = keyof typeof PAGE_KEYS;
