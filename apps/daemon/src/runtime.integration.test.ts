@@ -1052,7 +1052,7 @@ describe("a change that waits when the monitor stops", () => {
           id: nestId,
           displayName: "notes",
           purpose: "personal",
-          versionHistory: { mode: "nido" },
+          versionHistory: { enabled: true },
         }),
       );
       await running.start({ debounceMs: 20, saveNestHistory: saveSlowly });
