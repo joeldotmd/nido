@@ -50,7 +50,7 @@ let asked: string[] = [];
 function serveMoves(answers: Record<string, Partial<MovePreview>> = {}) {
   const previews = new Map<string, MovePreview>();
   const finished = new Set<string>();
-  /** Copies have routes of their own. Mark their requests in `asked`. */
+  /** Prefix copy requests in `asked` so tests can tell them apart from move requests. */
   const routes = (route: "moves" | "copies", mark: string) => [
     http.post(`/v1/nests/:nestId/${route}`, async ({ request }) => {
       const { from, to } = (await request.json()) as { from: string; to: string };
@@ -314,13 +314,13 @@ describe("Moving items by dragging them", () => {
 describe("Copying items by dragging them", () => {
   const copyTo = (to: string) => ({ "a.txt": { to } }) as Record<string, Partial<MovePreview>>;
 
-  it("copies in turn, and Undo says the copy went to trash", async () => {
+  it("finishes the copy before starting the next move and reports the copy’s path on Undo and Redo", async () => {
     const { finish } = serveMoves(copyTo("in/a (2).txt"));
     openApp();
     await move("a.txt", { copy: true });
     await move("b.txt");
     await waitForAsked("copy: check a.txt", "copy: run a.txt");
-    // The original stays, so a page open on it has no move to follow.
+    // An open page should keep showing the original after a copy.
     expect(movedHere(nestId, "in/a.txt", "in/a (2).txt")).toBe(false);
     finish("a.txt");
     const message = await says("Copied in/a.txt to in/a (2).txt");
@@ -333,7 +333,42 @@ describe("Copying items by dragging them", () => {
     await says("Copied in/a.txt to in/a (2).txt");
   });
 
-  it("keeps the copy waiting for an answer when the name is taken", async () => {
+  it("keeps Undo for the first copy when you copy the same item again", async () => {
+    const answers = copyTo("in/a (2).txt");
+    const { finish } = serveMoves(answers);
+    openApp();
+    await move("a.txt", { copy: true });
+    await waitForAsked("copy: check a.txt", "copy: run a.txt");
+    answers["a.txt"] = { to: "in/a (3).txt" };
+    await move("a.txt", { copy: true });
+    finish("a.txt");
+    await says("Copied in/a.txt to in/a (3).txt");
+    const first = await says("Copied in/a.txt to in/a (2).txt");
+    fireEvent.click(within(first).getByRole("button", { name: "Undo" }));
+    await says("Moved in/a (2).txt to trash");
+    const second = await says("Copied in/a.txt to in/a (3).txt");
+    expect(within(second).getByRole("button", { name: "Undo" })).toBeDefined();
+  });
+
+  it("keeps Undo for the first copy while asking about the second copy’s name", async () => {
+    const answers = copyTo("out/a.txt");
+    const { finish } = serveMoves(answers);
+    openApp();
+    const { result } = renderHook(() => useTakenNames(nestId));
+    await move("a.txt", { copy: true });
+    finish("a.txt");
+    await says("Copied in/a.txt to out/a.txt");
+    answers["a.txt"] = {
+      state: "blocked",
+      conflicts: [{ code: "target-exists", message: "Taken.", path: "out/a.txt" }],
+    } as Partial<MovePreview>;
+    await move("a.txt", { copy: true });
+    await waitFor(() => expect(result.current).toHaveLength(1), long);
+    const first = await says("Copied in/a.txt to out/a.txt");
+    expect(within(first).getByRole("button", { name: "Undo" })).toBeDefined();
+  });
+
+  it("waits for a name conflict to be resolved before running the copy", async () => {
     serveMoves({
       "a.txt": {
         state: "blocked",

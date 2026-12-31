@@ -27,14 +27,7 @@ import {
   type MoveError,
 } from "./move-sentences";
 import { noteMove } from "./moves-here";
-import {
-  renameToastId,
-  showChecking,
-  showMoved,
-  showProgress,
-  showRenamed,
-  showStopped,
-} from "./rename-toasts";
+import { showChecking, showMoved, showProgress, showRenamed, showStopped } from "./rename-toasts";
 
 /** Show progress only if the move or rename is still running after 1s. */
 export const SLOW_RUN_MS = 1000;
@@ -58,16 +51,15 @@ export function MoveRuns() {
 }
 
 /**
- * Reuse the open item’s toast for progress and the result so the same change never appears twice.
- * If there’s no preview ID, ask Core to check the change first.
+ * Use one toast for progress and the result so the same change never appears twice. If there’s no
+ * preview ID, ask Core to check the change first.
  */
 function MoveRun({ started }: { started: StartedRun }) {
-  const { nestId, nestName, run } = started;
+  const { nestId, nestName, run, toastId } = started;
   const { item, rename } = run;
   const action = actionOf(run);
   const copy = action === "copy";
   const checked = started.id !== null;
-  const toastId = renameToastId(item);
   const queryClient = useQueryClient();
   const startMove = useStartMove(nestId, copy);
   const runMove = useRunMove(nestId, copy);
@@ -131,7 +123,7 @@ function MoveRun({ started }: { started: StartedRun }) {
     if (ready === null || sending.current || ended.current) return;
     sending.current = true;
     setSent(true);
-    // A copy leaves the original in place, so an open page has no move to follow.
+    // Skip move tracking for copies so open tabs stay on the original.
     if (action === "move") {
       forget.current = noteMove(nestId, { from: item.path, to: answer?.to ?? item.path });
     }

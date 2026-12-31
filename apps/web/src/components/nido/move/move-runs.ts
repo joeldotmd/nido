@@ -42,7 +42,7 @@ export type Run = { item: ItemSummary; to: MoveTo } & (
     }
 );
 
-/** What a run does, for its messages. */
+/** Choose the verb for progress and error messages. */
 export const actionOf = (run: Run): RunAction =>
   run.rename ? "rename" : run.copy ? "copy" : "move";
 
@@ -55,6 +55,8 @@ export type StartedRun = {
   nestName: string;
   run: Run;
   id: string | null;
+  /** The run’s message, from waiting to its Undo. */
+  toastId: string;
   /** Release the next change in this Nest’s queue. */
   end(): void;
 };
@@ -127,7 +129,9 @@ export function sayIfWaiting(nestId: string, toastId: string): () => void {
  */
 export function queueRun(nestId: string, nestName: string, run: Run): void {
   const waits = isLineBusy(nestId);
-  const turnCame = sayIfWaiting(nestId, renameToastId(run.item));
+  // Each copy is a new item, so a second copy of the same item keeps the first one’s Undo on screen.
+  const toastId = actionOf(run) === "copy" ? `copied-${nextKey++}` : renameToastId(run.item);
+  const turnCame = sayIfWaiting(nestId, toastId);
   void inLine(nestId, async () => {
     const saved = await saveOpenPages();
     turnCame();
@@ -137,6 +141,7 @@ export function queueRun(nestId: string, nestName: string, run: Run): void {
         nestId,
         nestName,
         run,
+        toastId,
         id: run.rename && !waits && !saved ? run.id : null,
         end: () => {
           started = started.filter((one) => one !== start);
