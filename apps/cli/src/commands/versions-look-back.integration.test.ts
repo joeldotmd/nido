@@ -9,7 +9,7 @@ import {
   temporaryLocatorEnv,
   useTemporaryHome,
 } from "@nido/core/testing";
-import { HISTORY_OFF_MODE, HISTORY_ON_MODE, versioningRoot } from "@nido/core/versioning";
+import { versioningRoot } from "@nido/core/versioning";
 import { configureCliColor } from "../ui/style.js";
 import { type LookBack, type LookBackDeps, runLookBack } from "./versions-look-back.js";
 
@@ -51,7 +51,7 @@ beforeEach(async () => {
   home = join(root, "home");
   nest = join(home, "nests", "personal");
   nestId = createId();
-  await useHistory({ mode: HISTORY_ON_MODE });
+  await useHistory({ enabled: true });
   await mkdir(join(home, ".nido"), { recursive: true });
   const nests = [{ id: nestId, slug: "personal", path: "nests/personal" }];
   await writeFile(join(home, ".nido", "home.json"), JSON.stringify({ version: 1, nests }));
@@ -357,7 +357,7 @@ test("writes the exact bytes, and gives only sizes of what isn't text in a termi
 });
 
 test("names the earlier item at a path, and what only this device has", async () => {
-  await useHistory({ mode: HISTORY_ON_MODE, deviceOnlyFolders: ["diary"] });
+  await useHistory({ enabled: true, deviceOnlyFolders: ["diary"] });
   await write("a.txt", "one");
   await write("diary/day.txt", "secret");
   await save(1);
@@ -392,7 +392,7 @@ test("without versions it says how they come, and with history off old ones stil
   );
   await write("a.txt", "one");
   await save(1);
-  await useHistory({ mode: HISTORY_OFF_MODE });
+  await useHistory({ enabled: false });
   const [version = ""] = await ids();
   expect(await run({ action: "show", version, path: "a.txt" })).toEqual(printed("one"));
   expect(await run({ path: "b.txt" }, { nest: "personal" })).toEqual(
@@ -428,7 +428,7 @@ test.skipIf(!canLockFolders)(
 );
 
 test("without a path, compares everything that differs between two versions", async () => {
-  await useHistory({ mode: HISTORY_ON_MODE, deviceOnlyFolders: ["diary"] });
+  await useHistory({ enabled: true, deviceOnlyFolders: ["diary"] });
   await write("a.txt", "a\n");
   await write("b.txt", "b\n");
   await write("diary/day.txt", "one\n");

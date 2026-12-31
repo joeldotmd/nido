@@ -17,8 +17,6 @@ import {
 import { nodeFileSystem } from "@nido/core/testing";
 import {
   HISTORY_BRANCH,
-  HISTORY_OFF_MODE,
-  HISTORY_ON_MODE,
   nestHistoryPaths,
   openVersioningForReading,
   readHistoryStatus,
@@ -38,7 +36,7 @@ import { createHistorySaver, HISTORY_CHECK_MS, type HistorySaver } from "./histo
 setDefaultTimeout(90_000);
 
 const MINUTE = 60_000;
-const NIDO_HISTORY = { mode: HISTORY_ON_MODE };
+const HISTORY_ON = { enabled: true };
 
 let base: string;
 let home: string;
@@ -121,7 +119,7 @@ const useHistory = (versionHistory: unknown, index = 0) =>
     index,
   );
 
-async function addNest(slug: string, versionHistory: unknown = NIDO_HISTORY): Promise<void> {
+async function addNest(slug: string, versionHistory: unknown = HISTORY_ON): Promise<void> {
   const path = `nests/${slug}`;
   nests.push({ id: createId(), slug, path, rootPath: join(home, path) });
   await useHistory(versionHistory, nests.length - 1);
@@ -262,7 +260,7 @@ describe("when versions are saved", () => {
 
   test("a changed rule or a cut log needs one whole save, and so does each day", async () => {
     await passAndSave(0);
-    await useHistory({ ...NIDO_HISTORY, excludePatterns: ["**/*.txt"] });
+    await useHistory({ ...HISTORY_ON, excludePatterns: ["**/*.txt"] });
     await passAndSave(HISTORY_CHECK_MS);
     await passAndSave(2 * MINUTE);
     expect(await git(0, ["ls-tree", "-r", "--name-only", HISTORY_BRANCH])).not.toContain("a.txt");
@@ -386,7 +384,7 @@ describe("several saves", () => {
   });
 
   test.each<[string, () => Promise<unknown>]>([
-    ["is turned off", () => useHistory({ mode: "off" })],
+    ["is turned off", () => useHistory({ enabled: false })],
     ["leaves the Home", async () => saver.setNests([])],
   ])("a save finishes when its Nest %s, and then there are no more", async (_, end) => {
     await passAndSave(0);
@@ -569,7 +567,7 @@ describe("when a save can't be made", () => {
     // A check waits until the status is written.
     await pass(HISTORY_CHECK_MS);
     expect((await status())?.state).toBe("saving");
-    await useHistory({ mode: "off" });
+    await useHistory({ enabled: false });
     await pass(HISTORY_CHECK_MS);
     held.open();
     await saver.idle();
@@ -612,10 +610,10 @@ describe("when a save can't be made", () => {
   });
 
   test("a mistake in the settings pauses it until they change", async () => {
-    await useHistory({ ...NIDO_HISTORY, deviceOnlyFolders: [""] });
+    await useHistory({ ...HISTORY_ON, deviceOnlyFolders: [""] });
     await passAndSave(0);
     expect(await status()).toMatchObject({ pause: { code: "settings-mistake" } });
-    await useHistory(NIDO_HISTORY);
+    await useHistory(HISTORY_ON);
     await passAndSave(HISTORY_CHECK_MS);
     expect(await reasons()).toEqual(["startup"]);
   });
@@ -710,7 +708,7 @@ describe("what the status and the state tell", () => {
     const on = { to: "on" as const, at: "2026-11-10T09:00:00.000Z" };
     expect(await turns()).toEqual([on]);
 
-    await useHistory({ mode: HISTORY_OFF_MODE });
+    await useHistory({ enabled: false });
     await passAndSave(MINUTE);
     const off = { to: "off" as const, at: "2026-11-10T09:01:00.000Z" };
     await passAndSave(MINUTE);
@@ -722,7 +720,7 @@ describe("what the status and the state tell", () => {
     await passAndSave(MINUTE);
     expect(await turns()).toEqual([on, off]);
 
-    await useHistory(NIDO_HISTORY);
+    await useHistory(HISTORY_ON);
     await passAndSave(MINUTE);
     await change("a.txt", "two");
     await passAndSave(2 * MINUTE);
@@ -864,7 +862,7 @@ describe("housekeeping", () => {
   });
 
   test("tells when there's no room to pack, and when the histories are over the limit", async () => {
-    await useHistory({ ...NIDO_HISTORY, warningLimitGB: 0.000001 });
+    await useHistory({ ...HISTORY_ON, warningLimitGB: 0.000001 });
     await passAndSave(0);
     freeBytes = 1000;
     shift = DAY;
@@ -877,7 +875,7 @@ describe("housekeeping", () => {
       { code: "no-room-to-pack", neededBytes: sizeBytes, freeBytes: 1000 },
     ]);
     freeBytes = null;
-    await useHistory(NIDO_HISTORY);
+    await useHistory(HISTORY_ON);
     await passAndSave(MINUTE);
     await pass(0);
     expect((await status())?.notices).toEqual([]);
@@ -1022,7 +1020,7 @@ test.skipIf(process.platform === "win32")(
     // Older versions stay after version history is turned off, also for the next monitor.
     await allow(true);
     await passAndSave(HISTORY_CHECK_MS);
-    await useHistory({ mode: "off" });
+    await useHistory({ enabled: false });
     await passAndSave(HISTORY_CHECK_MS);
     await allow(false);
     await passAndSave(HISTORY_CHECK_MS);

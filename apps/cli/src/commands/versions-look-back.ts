@@ -10,7 +10,6 @@ import {
   findVersions,
   folderOwnerName,
   type FoundVersion,
-  isHistoryOn,
   listDeletedItems,
   listDifferentFiles,
   lookBackText,
@@ -139,7 +138,7 @@ async function list(
 ): Promise<void> {
   const { versions, facts } = nest;
   const path = nestPath(nest, request.path, `list versions of \`${request.path}\``, deps);
-  const turnOn = isHistoryOn(facts.settings) ? null : commandFor("nido versions on", deps);
+  const turnOn = facts.settings.enabled ? null : commandFor("nido versions on", deps);
   const show = async <One>(
     all: readonly One[],
     entry: (one: One) => Parameters<typeof timeline>[0][number],

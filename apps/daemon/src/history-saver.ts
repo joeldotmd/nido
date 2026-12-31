@@ -9,7 +9,6 @@ import {
 import {
   excludedPages,
   type FreeBytes,
-  isHistoryOn,
   nestHistoryPaths,
   parseVersionHistorySettings,
   readHistoryStatus,
@@ -152,7 +151,7 @@ export function createHistorySaver(options: HistorySaverOptions): HistorySaver {
     const { settings } = parseVersionHistorySettings(metadata.versionHistory);
     nest.settings = settings;
     if (!isOn(nest)) return turnOff(nest);
-    if (!before || !isHistoryOn(before)) nest.turnedOnAt = now().toISOString();
+    if (!before?.enabled) nest.turnedOnAt = now().toISOString();
     if (before && saveRulesMark(before) !== saveRulesMark(settings)) {
       nest.unsaved = addChange(nest.unsaved, clock());
     }

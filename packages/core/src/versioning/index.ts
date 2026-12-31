@@ -10,6 +10,8 @@ export { HISTORY_BRANCH, openHistoryForReading } from "./history-store.js";
 export { type HistoryStatus, readHistoryStatus } from "./history-status.js";
 export {
   allSavedText,
+  alreadyOffText,
+  alreadyOnText,
   excludedPagesText,
   firstVersionProgressText,
   firstVersionQuestion,
@@ -20,10 +22,17 @@ export {
   historyOffText,
   historyOnText,
   historyPauseText,
+  MONITOR_NOT_INSTALLED_TEXT,
   MONITOR_STOPPED_TEXT,
   noRoomForFirstVersionText,
   noRoomToPackText,
   otherWriterText,
+  ownGitText,
+  ownRepositoriesText,
+  SAVE_FAILED_TEXT,
+  SAVING_NOW_TEXT,
+  startingText,
+  turnedOffText,
   unsavedText,
 } from "./history-texts.js";
 export { lookBackText } from "./look-back-texts-proposed.js";
@@ -61,9 +70,6 @@ export { type NestVersions, readNestVersions } from "./read/version-lookup.js";
 export { missingFolder } from "./save-file-list.js";
 export { pauseForSettings, type SavePause, savePauseText } from "./save-pause.js";
 export {
-  HISTORY_OFF_MODE,
-  HISTORY_ON_MODE,
-  isHistoryOn,
   parseVersionHistorySettings,
   type VersionHistorySettings,
 } from "./version-history-settings.js";

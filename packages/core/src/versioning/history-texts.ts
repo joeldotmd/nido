@@ -2,17 +2,26 @@
  * What users read about saving versions, word for word as approved. `history-texts-proposed.ts` has
  * the texts that aren't approved yet.
  */
+import { MINIMUM_GIT_VERSION } from "../git/git-program.js";
 import { savePauseText } from "./save-pause.js";
 import type { SaveProgress } from "./save-nest.js";
 import { sizeOfTotalText, sizeText } from "./size-text.js";
+
+const MINIMUM_GIT = MINIMUM_GIT_VERSION.split(".").slice(0, 2).join(".");
 
 /** For a pause in a Nest's status. `savePauseText` names a missing private folder. */
 export function historyPauseText(code: string): string | null {
   if (code === "storage-full") {
     return "Version history paused: not enough disk space. Free up at least 500 MB to continue.";
   }
+  if (code === "git-missing" || code === "git-placeholder") {
+    return `Version history paused: Git isn't installed on this computer. Install Git ${MINIMUM_GIT} or newer to continue.`;
+  }
   return code === "settings-mistake" ? savePauseText({ code }) : null;
 }
+
+/** For a failure that can pass by itself. */
+export const SAVE_FAILED_TEXT = "Unable to save the latest changes. Trying again soon.";
 
 /** For a notice in a Nest's status. Each entry goes on a line of its own. */
 export function historyNoticeText(code: string): readonly string[] | null {
@@ -40,8 +49,31 @@ export function historyOnText(nestName: string): string {
   return `Version history is on for \`${nestName}\`.`;
 }
 
+export function alreadyOnText(nestName: string): string {
+  return `Version history is already on for \`${nestName}\`.`;
+}
+
+/** Below the line that says it's on, for a Nest that is a Git repository too. */
+export function ownGitText(nestName: string): string {
+  return `\`${nestName}\` is also a Git repository. Your commits and branches won't be affected.`;
+}
+
+/** Said right after turning it off. */
+export function turnedOffText(nestName: string): string {
+  return `${historyOffText(nestName)} Your existing versions won't be deleted.`;
+}
+
+export function alreadyOffText(nestName: string): string {
+  return `Version history is already off for \`${nestName}\`.`;
+}
+
 export function historyOffText(nestName: string): string {
   return `Version history is off for \`${nestName}\`.`;
+}
+
+/** It's on, but the first version hasn't started yet. */
+export function startingText(nestName: string): string {
+  return `${historyOnText(nestName)} The first version will start saving in a few seconds.`;
 }
 
 export function firstVersionText({ files, bytes }: { files: number; bytes: number }): string {
@@ -72,6 +104,10 @@ export function unsavedText(minutes: number): string {
   return `There are unsaved changes, saving in about ${count(minutes, "minute")}.`;
 }
 
+export const SAVING_NOW_TEXT = "There are unsaved changes, saving now.";
+
+export const MONITOR_NOT_INSTALLED_TEXT =
+  "Version history paused: the background monitor isn't installed. Run `nido daemon install` to continue.";
 export const MONITOR_STOPPED_TEXT =
   "Version history paused: the background monitor isn't running. Run `nido daemon restart` to continue.";
 
@@ -80,6 +116,15 @@ export function excludedPagesText(pages: number, command: string): string {
   return pages === 1
     ? `1 page isn't being saved because a \`.gitignore\` file excludes it. Run \`${command}\` to see it.`
     : `${count(pages, "page")} aren't being saved because a \`.gitignore\` file excludes them. Run \`${command}\` to see them.`;
+}
+
+/** The folders follow on lines of their own, unless this account can't see which ones they are. */
+export function ownRepositoriesText(folders: number, areListed: boolean): string {
+  const text =
+    folders === 1
+      ? "1 folder isn't being saved because it has its own Git repository"
+      : `${count(folders, "folder")} aren't being saved because they have their own Git repositories`;
+  return `${text}${areListed ? ":" : "."}`;
 }
 
 export function historyLargeText(nestName: string, sizeBytes: number, limitBytes: number): string {

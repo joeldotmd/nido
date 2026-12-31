@@ -11,7 +11,6 @@ import {
   removeFolder,
   tempFolder,
 } from "./test-helpers.js";
-import { HISTORY_OFF_MODE, HISTORY_ON_MODE } from "./version-history-settings.js";
 
 let root: string;
 let nest: string;
@@ -33,17 +32,17 @@ async function useLines(...lines: string[]): Promise<string> {
   return all;
 }
 
-test("only the mode changes, and everything else stays as it was written", async () => {
+test("only `enabled` changes, and everything else stays as it was written", async () => {
   const before = await useLines(
     `  "later": { "b": 1, "a": [1,2] },`,
     `  "versionHistory": {`,
     `    "warningLimitGB": 8,`,
-    `    "mode": "${HISTORY_OFF_MODE}",`,
+    `    "enabled": false,`,
     `    "unknown": true`,
     `  },`,
   );
   await turnNestHistory(nest, "on");
-  const on = before.replace(`"mode": "${HISTORY_OFF_MODE}"`, `"mode": "${HISTORY_ON_MODE}"`);
+  const on = before.replace('"enabled": false', '"enabled": true');
   expect(await text()).toBe(on);
   await turnNestHistory(nest, "off");
   expect(await text()).toBe(before);
@@ -56,7 +55,7 @@ test("a Nest without the setting gets it, with the file's own line endings", asy
   await turnNestHistory(nest, "on");
   const after = await text();
   expect(after.replaceAll("\r\n", "")).not.toContain("\n");
-  expect(Object(JSON.parse(after)).versionHistory).toEqual({ mode: HISTORY_ON_MODE });
+  expect(Object(JSON.parse(after)).versionHistory).toEqual({ enabled: true });
   expect(Object.keys(JSON.parse(after)).slice(0, 4)).toEqual([
     "purpose",
     "id",
@@ -78,11 +77,11 @@ test.each([
   ["in a setting on one line", [`  "versionHistory": { "excludePatterns": ["*.mp4"] },`]],
   ["in an empty setting", [`  "versionHistory": {},`]],
   ["beside another entry on one line", [`  "later": { "b": 1, "a": [1,2] },`]],
-])("adding the mode keeps the other lines: %s", async (_, lines) => {
+])("adding the setting keeps the other lines: %s", async (_, lines) => {
   const before = await useLines(...lines);
   await turnNestHistory(nest, "on");
   const after = await text();
-  expect(JSON.parse(after)).toMatchObject({ versionHistory: { mode: HISTORY_ON_MODE } });
+  expect(JSON.parse(after)).toMatchObject({ versionHistory: { enabled: true } });
   for (const entry of [`["journal", "health"]`, `["*.mp4"]`, `{ "b": 1, "a": [1,2] }`]) {
     if (before.includes(entry)) expect(after).toContain(entry);
   }
@@ -110,7 +109,7 @@ test("another program's change in between is kept", async () => {
   await turnNestHistory(nest, "on", fs);
   expect(JSON.parse(await text())).toMatchObject({
     later: true,
-    versionHistory: { mode: HISTORY_ON_MODE },
+    versionHistory: { enabled: true },
   });
 });
 

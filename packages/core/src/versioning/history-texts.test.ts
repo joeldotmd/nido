@@ -11,6 +11,9 @@ test("each code has its approved text, or none", () => {
   expect(historyPauseText("settings-mistake")).toBe(
     "Version history paused: `versionHistory` in `.nido/nest.json` has errors. Fix them to continue.",
   );
+  expect(historyPauseText("git-missing")).toBe(
+    "Version history paused: Git isn't installed on this computer. Install Git 2.32 or newer to continue.",
+  );
   expect(historyPauseText("private-folder-missing")).toBeNull();
   expect(historyNoticeText("move-stuck")).toEqual([
     "This move is taking longer than usual. Its files won't be saved until it finishes.",
@@ -37,6 +40,12 @@ test("the approved texts, with real numbers and the right singular", () => {
     "Unable to turn on version history: not enough disk space. Free up at least 5 GB, then try again.",
   );
   expect(texts.historyOffText("Personal")).toBe("Version history is off for `Personal`.");
+  expect(texts.turnedOffText("Personal")).toBe(
+    "Version history is off for `Personal`. Your existing versions won't be deleted.",
+  );
+  expect(texts.ownRepositoriesText(1, true)).toBe(
+    "1 folder isn't being saved because it has its own Git repository:",
+  );
   expect(texts.allSavedText("3 minutes")).toBe("All changes saved 3 minutes ago.");
   expect(texts.unsavedText(1)).toBe("There are unsaved changes, saving in about 1 minute.");
   expect(texts.unsavedText(2)).toBe("There are unsaved changes, saving in about 2 minutes.");
