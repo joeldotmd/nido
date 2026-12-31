@@ -42,6 +42,7 @@ Current State:
 - Give saves no timers of their own. The heartbeat starts what's due, on a clock that only goes forward. Tests move that clock instead of waiting.
 - Only the monitor that holds `.nido/versioning/writer.lock` saves versions and writes `.nido/versioning/status/`. Never take the lock from another computer. A status file is replaced as a whole and names no files or folders, because every account can read it.
 - Save the last changes at a stop within the same 10s as the final refresh. On handover to a dev build, cancel saves instead.
+- Pack histories only through `apps/daemon/src/history-housekeeper.ts`, in one Nest at a time and never next to a whole save. A save, a request, a big change or a stop cancels it, so it must let go of the history lock within about a second. It never removes a version.
 - Keep word indexes in the Home's `.nido/search/<computer>/` and a `.gitignore` in `.nido/search/`. You can delete this cache at any time. The monitor rebuilds it. Never let an answer depend on it.
 - Only the monitor's update process (`apps/daemon/src/word-index-process.ts`) writes word indexes. Start it from `word-index.ts`, one process at a time and at most once a minute. Kill it when the monitor stops.
 - Never treat the files in a Home's `.nido/daemon/` as the current monitor's state. Ask Core's `olderMonitorAt` whether an older monitor still runs.

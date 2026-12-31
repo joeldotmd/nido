@@ -10,6 +10,7 @@ import { versioningRoot } from "./versioning-paths.js";
 
 const TimeSchema = z.string().datetime({ offset: true });
 const CodeSchema = z.object({ code: z.string() });
+const BytesSchema = z.number().int().min(0);
 
 const HistoryStatusSchema = z.object({
   schema: z.literal("nido.history-status.v1"),
@@ -22,13 +23,24 @@ const HistoryStatusSchema = z.object({
   unsavedSince: TimeSchema.nullable(),
   /** Null when nothing waits, and while a save runs or waits for a big change to end. */
   nextSaveAt: TimeSchema.nullable(),
+  /** The size of both histories when a version was last written. Null until it was counted. */
+  sizeBytes: BytesSchema.nullable().default(null),
   /** Why nothing is saved. `historyPauseText` has the text for users. */
   pause: CodeSchema.nullable(),
   /**
    * What else to tell users. `historyNoticeText` has the texts. `place` says where a damaged history
-   * was moved to, inside `.nido/versioning/` and with `/`.
+   * was moved to, inside `.nido/versioning/` and with `/`. `history-large` has the size and the
+   * limit it's over. `no-room-to-pack` has how much must be free and how much was.
    */
-  notices: z.array(CodeSchema.extend({ place: z.string().optional() })),
+  notices: z.array(
+    CodeSchema.extend({
+      place: z.string().optional(),
+      sizeBytes: BytesSchema.optional(),
+      limitBytes: BytesSchema.optional(),
+      neededBytes: BytesSchema.optional(),
+      freeBytes: BytesSchema.optional(),
+    }),
+  ),
 });
 
 /** Never put the name of a Nest's file or folder in it: some readers can't open the Nest. */

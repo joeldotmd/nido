@@ -25,6 +25,7 @@ import {
   saveNestHistory,
   type SaveNestInput,
   type SaveNestResult,
+  tidyHistories,
 } from "@nido/core/versioning-write";
 import { createHistorySaver, HISTORY_CHECK_MS, type HistorySaver } from "./history-saver.js";
 
@@ -48,6 +49,10 @@ let saves: SaveNestInput[];
 let answer: ((input: SaveNestInput) => SaveNestResult | null) | null;
 /** Changes what a real save says. */
 let adjust: (result: SaveNestResult) => SaveNestResult;
+/** Packs a Nest's histories. Tests can hold it back. */
+let tidy: typeof tidyHistories;
+/** Null means that the system can't tell. */
+let freeBytes: number | null;
 /** Runs before each save, and can make it wait or fail. */
 let beforeSave: (input: SaveNestInput) => Promise<void> | void;
 /** Runs before each refresh that a save asks for, and can make it fail. */
@@ -76,6 +81,8 @@ function createSaver(stateFolder = join(base, "state")): HistorySaver {
       input.signal?.throwIfAborted();
       return answer?.(input) ?? adjust(await saveNestHistory(context, input));
     },
+    tidy: (...args) => tidy(...args),
+    freeBytes: async () => freeBytes,
   });
   created.setNests(nests);
   return created;
@@ -160,6 +167,8 @@ beforeEach(async () => {
   shift = 0;
   saves = [];
   answer = null;
+  tidy = tidyHistories;
+  freeBytes = null;
   adjust = (result) => result;
   beforeSave = () => undefined;
   beforeRefresh = () => undefined;
@@ -633,6 +642,164 @@ describe("when a save can't be made", () => {
     expect(saves).toEqual([]);
     await passAndSave(1);
     expect(await reasons()).toEqual(["startup"]);
+  });
+});
+
+describe("housekeeping", () => {
+  const DAY = 24 * 60 * MINUTE;
+
+  /** Packing that runs until it's canceled. Don't wait for the saver to be idle meanwhile. */
+  function holdPacking() {
+    const started = Promise.withResolvers<void>();
+    const held = { started: started.promise, isCanceled: false };
+    tidy = async (_context, _nestId, _kind, signal) => {
+      started.resolve();
+      await new Promise((resolve) => signal?.addEventListener("abort", resolve, { once: true }));
+      held.isCanceled = true;
+      throw new Error("canceled");
+    };
+    return held;
+  }
+
+  /** Saves once, and lets a day pass without the daily save, so that packing is due. */
+  async function startPacking(): Promise<ReturnType<typeof holdPacking>> {
+    await passAndSave(0);
+    const held = holdPacking();
+    shift = DAY;
+    await pass(HISTORY_CHECK_MS);
+    await held.started;
+    return held;
+  }
+
+  test("packs after a day with new versions, and says how large the histories are", async () => {
+    const packed: string[] = [];
+    tidy = (...args) => {
+      packed.push(args[2]);
+      return tidyHistories(...args);
+    };
+    await passAndSave(0);
+    await passAndSave(HISTORY_CHECK_MS);
+    const before = (await status())?.sizeBytes ?? 0;
+    expect(before).toBeGreaterThan(0);
+    expect(packed).toEqual([]);
+    const versions = await git(0, ["log", "--format=%H %T", HISTORY_BRANCH]);
+
+    shift = DAY;
+    await passAndSave(HISTORY_CHECK_MS);
+    expect(packed).toEqual(["pack"]);
+    expect(await git(0, ["count-objects"])).toStartWith("0 objects");
+    expect(await git(0, ["log", "--format=%H %T", HISTORY_BRANCH])).toBe(versions);
+    await passAndSave(HISTORY_CHECK_MS);
+    expect((await status())?.sizeBytes).toBeLessThan(before);
+
+    // The next monitor knows when it last ran.
+    await saver.stop(null);
+    saver = createSaver();
+    await change("a.txt", "two");
+    await passAndSave(0);
+    await passAndSave(HISTORY_CHECK_MS);
+    expect(packed).toEqual(["pack"]);
+    shift = 30 * DAY;
+    await passAndSave(HISTORY_CHECK_MS);
+    expect(packed).toEqual(["pack", "clean"]);
+  });
+
+  test("a save that's due cancels it, and so does a request", async () => {
+    const first = await startPacking();
+    await change("a.txt", "two");
+    await pass(MINUTE);
+    expect(first.isCanceled).toBe(false);
+    beforeSave = () => expect(first.isCanceled).toBe(true);
+    await passAndSave(MINUTE);
+    expect(await saved("a.txt")).toBe("two");
+
+    const second = holdPacking();
+    beforeSave = () => undefined;
+    await pass(HISTORY_CHECK_MS);
+    await second.started;
+    await write("a.txt", "three");
+    expect(await saver.saveNow(nest().id)).toEqual({ outcome: "saved" });
+    expect(second.isCanceled).toBe(true);
+  });
+
+  test("a stop cancels it", async () => {
+    const held = await startPacking();
+    saver.beginStop();
+    await saver.stop(new AbortController().signal);
+    expect(held.isCanceled).toBe(true);
+    expect(existsSync(join(home, ".nido", "versioning", "writer.lock"))).toBe(false);
+  });
+
+  test("a big change in the Nest cancels it, and it waits for the end", async () => {
+    const held = await startPacking();
+    const change = { kind: "alone", paths: ["b"] } as const;
+    const turn = await takeNestTurn(nest().rootPath, change, { what: "change" });
+    await passAndSave(HISTORY_CHECK_MS);
+    expect(held.isCanceled).toBe(true);
+    let runs = 0;
+    tidy = (...args) => {
+      runs += 1;
+      return tidyHistories(...args);
+    };
+    await passAndSave(HISTORY_CHECK_MS);
+    expect(runs).toBe(0);
+    await turn.release();
+    await passAndSave(HISTORY_CHECK_MS);
+    expect(runs).toBe(1);
+  });
+
+  test("a whole save of another Nest cancels it, and it waits until that ends", async () => {
+    const held = await startPacking();
+    await addNest("work");
+    saver.setNests(nests);
+    const whole = gate();
+    beforeSave = whole.wait;
+    await pass(HISTORY_CHECK_MS);
+    await whole.reached;
+    expect(held.isCanceled).toBe(true);
+    let runs = 0;
+    tidy = (...args) => {
+      runs += 1;
+      return tidyHistories(...args);
+    };
+    await pass(HISTORY_CHECK_MS);
+    expect(runs).toBe(0);
+    whole.open();
+    await saver.idle();
+    await passAndSave(HISTORY_CHECK_MS);
+    expect(runs).toBe(1);
+  });
+
+  test("tells when there's no room to pack, and when the histories are over the limit", async () => {
+    await useHistory({ ...NIDO_HISTORY, warningLimitGB: 0.000001 });
+    await passAndSave(0);
+    freeBytes = 1000;
+    shift = DAY;
+    await passAndSave(HISTORY_CHECK_MS);
+    await pass(0);
+    const found = await status();
+    const sizeBytes = found?.sizeBytes ?? 0;
+    expect(found?.notices).toEqual([
+      { code: "history-large", sizeBytes, limitBytes: Math.round(0.000001 * 1024 ** 3) },
+      { code: "no-room-to-pack", neededBytes: sizeBytes, freeBytes: 1000 },
+    ]);
+    freeBytes = null;
+    await useHistory(NIDO_HISTORY);
+    await passAndSave(MINUTE);
+    await pass(0);
+    expect((await status())?.notices).toEqual([]);
+  });
+
+  test("saving pauses while the disk is too full, and goes on after that", async () => {
+    await passAndSave(0);
+    freeBytes = 500 * 1024 ** 2;
+    await change("a.txt", "two");
+    await passAndSave(2 * MINUTE);
+    expect(await status()).toMatchObject({ state: "paused", pause: { code: "storage-full" } });
+    freeBytes += 10_000_000;
+    await passAndSave(MINUTE);
+    expect(await status()).toMatchObject({ state: "saved", pause: null });
+    expect(await saved("a.txt")).toBe("two");
   });
 });
 

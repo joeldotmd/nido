@@ -7,6 +7,7 @@ import {
   type RegisteredNest,
 } from "@nido/core";
 import {
+  type FreeBytes,
   nestHistoryPaths,
   parseVersionHistorySettings,
   readHistoryStatus,
@@ -31,6 +32,7 @@ import {
   saveNestHistory,
   type SaveNestResult,
   saveRulesMark,
+  type tidyHistories,
   type UnsavedChanges,
   type VersioningContext,
   withHistoryLock,
@@ -38,6 +40,7 @@ import {
   writeHistoryStatus,
 } from "@nido/core/versioning-write";
 import { createHistoryHome, fileStamp, historyFailureCode } from "./history-home.js";
+import { createHistoryHousekeeper } from "./history-housekeeper.js";
 import {
   isOn,
   type NestHistory,
@@ -82,6 +85,10 @@ export type HistorySaverOptions = {
   catchUp: (nest: RegisteredNest) => Promise<void>;
   /** Saves a Nest: Core's `saveNestHistory`. Tests wrap it. */
   save?: typeof saveNestHistory;
+  /** Packs a Nest's histories: Core's `tidyHistories`. Tests wrap it. */
+  tidy?: typeof tidyHistories;
+  /** The free space on the disk. Tests replace it. */
+  freeBytes?: FreeBytes;
 };
 
 export type HistorySaver = {
@@ -114,7 +121,13 @@ export function createHistorySaver(options: HistorySaverOptions): HistorySaver {
   const { homePath, stateFolder, now, catchUp } = options;
   const clock = options.clock ?? (() => performance.now());
   const save = options.save ?? saveNestHistory;
-  const home = createHistoryHome({ homePath, stateFolder, now, clock });
+  const home = createHistoryHome({
+    homePath,
+    stateFolder,
+    now,
+    clock,
+    freeBytes: options.freeBytes,
+  });
   const versioningFolder = versioningRoot(homePath);
   const nests = new Map<string, NestHistory>();
   const jobs = new Map<Job, Promise<void>>();
@@ -148,6 +161,8 @@ export function createHistorySaver(options: HistorySaverOptions): HistorySaver {
     nest.state = await readHistoryState(homePath, id);
     const last = await readHistoryStatus(homePath, id);
     nest.lastSavedAt = last?.lastSavedAt ?? null;
+    nest.sizeBytes = last?.sizeBytes ?? null;
+    nest.size = null;
     // Told until the user removes it.
     nest.setAside = (last?.notices ?? []).flatMap(({ code, place }) =>
       code === SET_ASIDE && place !== undefined && existsSync(join(versioningFolder, place))
@@ -196,6 +211,7 @@ export function createHistorySaver(options: HistorySaverOptions): HistorySaver {
         }
       }
       startDueSaves();
+      if (!isStopping) await housekeeper.check(state.context, on);
     }
     for (const nest of on) publish(nest);
     await Promise.all(on.map(({ publishing }) => publishing));
@@ -306,6 +322,8 @@ export function createHistorySaver(options: HistorySaverOptions): HistorySaver {
   ): Promise<SaveRequestResult | null> => {
     const { settings } = nest;
     const { id, rootPath } = nest.nest;
+    // Packing may not run in the same Nest, or next to a whole save of any Nest.
+    await housekeeper.release(kind === "whole" ? undefined : nest);
     if (settings === null) return null;
     const reason = request
       ? "manual"
@@ -431,6 +449,8 @@ export function createHistorySaver(options: HistorySaverOptions): HistorySaver {
         lastWholeSaveAt: now().toISOString(),
         repositories: result.repositories.map(({ path }) => path),
         unread,
+        packedAt: nest.state?.packedAt ?? now().toISOString(),
+        cleanedAt: nest.state?.cleanedAt ?? now().toISOString(),
       });
       nest.whole = null;
       nest.wasInterrupted = false;
@@ -442,6 +462,8 @@ export function createHistorySaver(options: HistorySaverOptions): HistorySaver {
     clearFailure(nest);
     nest.lastSavedAt = now().toISOString();
     const isNew = result.main.status === "saved" || result.deviceOnly.status === "saved";
+    // Counted again at the next check, so no save waits for it.
+    if (isNew) nest.size = null;
     return { outcome: isNew ? "saved" : "unchanged" };
   };
 
@@ -525,12 +547,22 @@ export function createHistorySaver(options: HistorySaverOptions): HistorySaver {
       });
   };
 
+  const housekeeper = createHistoryHousekeeper({
+    now,
+    clock,
+    tidy: options.tidy,
+    runningChanges,
+    isWholeSaveRunning: () => [...jobs.keys()].some(({ kind }) => kind === "whole"),
+    publish,
+  });
+
   const cancelJobs = (shouldCancel: (job: Job) => boolean) => {
     for (const job of jobs.keys()) if (shouldCancel(job)) job.cancel.abort();
   };
 
   const idle = async () => {
     while (checking || jobs.size > 0) await Promise.all([checking, ...jobs.values()]);
+    await housekeeper.idle();
     await Promise.all([...nests.values()].map(({ publishing }) => publishing));
   };
 
@@ -579,6 +611,7 @@ export function createHistorySaver(options: HistorySaverOptions): HistorySaver {
         nest.requests.push({ ...request, resolve });
         nest.failures = 0;
         nest.notBefore = -Infinity;
+        housekeeper.cancel();
         // The first version is never interrupted: nothing can be saved before it.
         if (nest.state?.log && !nest.whole?.required && !nest.wasInterrupted) {
           cancelJobs((job) => {
@@ -593,11 +626,13 @@ export function createHistorySaver(options: HistorySaverOptions): HistorySaver {
     idle,
     beginStop() {
       isStopping = true;
+      housekeeper.cancel();
       cancelJobs(({ kind }) => kind === "whole");
       for (const nest of nests.values()) refuseRequests(nest, "stopping");
     },
     async stop(deadline) {
       isStopping = true;
+      housekeeper.cancel();
       if (!deadline) cancelJobs(() => true);
       else deadline.addEventListener("abort", () => cancelJobs(() => true), { once: true });
       if (deadline?.aborted) cancelJobs(() => true);

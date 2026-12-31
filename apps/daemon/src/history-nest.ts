@@ -1,6 +1,7 @@
 import type { RegisteredNest } from "@nido/core";
 import type { HistoryStatus, VersionHistorySettings } from "@nido/core/versioning";
 import {
+  type HistorySize,
   type HistoryState,
   nextSave,
   type SaveReason,
@@ -9,6 +10,14 @@ import {
 
 /** The notice for files whose newest text is in no version, because they can't be read. */
 const FILES_UNREADABLE = "files-unreadable";
+
+/** The notice for histories that take up more than the Nest's warning limit. */
+const HISTORY_LARGE = "history-large";
+
+/** The notice for histories that can't be packed, because a second copy doesn't fit on the disk. */
+const NO_ROOM_TO_PACK = "no-room-to-pack";
+
+const GB = 1024 ** 3;
 
 /** The notice for a damaged history that was moved away. */
 export const SET_ASIDE = "history-set-aside";
@@ -62,6 +71,14 @@ export type NestHistory = {
   /** The last limited save couldn't do without a whole one, and none has worked since. */
   needsWholeAgain: boolean;
   lastSavedAt: string | null;
+  /** Null when a version was written since the histories were last counted. */
+  size: HistorySize | null;
+  /** The size to show, which stays while they're counted again. */
+  sizeBytes: number | null;
+  noRoom: { neededBytes: number; freeBytes: number } | null;
+  /** How often in a row packing didn't work, and when to try again. */
+  tidyFailures: number;
+  tidyNotBefore: number;
   publishedAs: string;
   publishing: Promise<void>;
 };
@@ -98,6 +115,11 @@ export function newNestHistory(nest: RegisteredNest): NestHistory {
     refreshFailures: 0,
     needsWholeAgain: false,
     lastSavedAt: null,
+    size: null,
+    sizeBytes: null,
+    noRoom: null,
+    tidyFailures: 0,
+    tidyNotBefore: -Infinity,
     publishedAs: "",
     publishing: Promise.resolve(),
   };
@@ -120,23 +142,30 @@ export function nextSaveAt({ settings, whole, requests, unsaved, notBefore }: Ne
 export function statusOf(
   nest: NestHistory,
   isStopping: boolean,
-): Pick<HistoryStatus, "state" | "lastSavedAt" | "pause" | "notices"> & {
+): Pick<HistoryStatus, "state" | "lastSavedAt" | "sizeBytes" | "pause" | "notices"> & {
   unsavedSince: number | null;
   nextSaveAt: number | null;
 } {
-  const { isSaving, isBlocked, pause, unsaved, whole } = nest;
-  const notices = [
+  const { isSaving, isBlocked, pause, unsaved, whole, sizeBytes, noRoom } = nest;
+  const codes = [
     nest.stuck,
     nest.settingsUnreadable ? "settings-unreadable" : null,
     nest.state?.unread.length ? FILES_UNREADABLE : null,
   ].flatMap((code) => (code === null ? [] : [{ code }]));
+  const limitBytes = nest.settings ? Math.round(nest.settings.warningLimitGB * GB) : Infinity;
+  const isLarge = sizeBytes !== null && sizeBytes > limitBytes;
+  const sizes = [
+    ...(isLarge ? [{ code: HISTORY_LARGE, sizeBytes, limitBytes }] : []),
+    ...(noRoom ? [{ code: NO_ROOM_TO_PACK, ...noRoom }] : []),
+  ];
   const places = nest.setAside.map((place) => ({ code: SET_ASIDE, place }));
   const dueAt = isStopping || isSaving || isBlocked ? null : nextSaveAt(nest);
   return {
     state: isSaving ? "saving" : pause !== null ? "paused" : unsaved || whole ? "unsaved" : "saved",
     lastSavedAt: nest.lastSavedAt,
     pause: pause === null ? null : { code: pause },
-    notices: [...notices, ...places],
+    sizeBytes,
+    notices: [...codes, ...sizes, ...places],
     unsavedSince: unsaved?.firstAt ?? null,
     // Something due at once has no time of its own.
     nextSaveAt: dueAt === -Infinity ? null : dueAt,

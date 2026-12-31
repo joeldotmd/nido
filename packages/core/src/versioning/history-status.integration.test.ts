@@ -2,6 +2,7 @@ import { afterEach, beforeEach, expect, test } from "bun:test";
 import { readdir, stat } from "node:fs/promises";
 import { join } from "node:path";
 import { createId } from "../utils/id.js";
+import { readHistoryState } from "./history-state.js";
 import { type HistoryStatus, readHistoryStatus, writeHistoryStatus } from "./history-status.js";
 import {
   createTestHome,
@@ -12,7 +13,7 @@ import {
   writeTestFile,
 } from "./test-helpers.js";
 import { openVersioning } from "./versioning-context.js";
-import { versioningRoot } from "./versioning-paths.js";
+import { nestHistoryPaths, versioningRoot } from "./versioning-paths.js";
 
 let root: string;
 let home: string;
@@ -25,6 +26,7 @@ const status: Omit<HistoryStatus, "schema"> = {
   lastSavedAt: time,
   unsavedSince: null,
   nextSaveAt: null,
+  sizeBytes: null,
   pause: null,
   notices: [],
 };
@@ -54,4 +56,22 @@ test("a status is replaced as a whole, and every account can read it", async () 
 test("a damaged status reads as none", async () => {
   await writeTestFile(home, `.nido/versioning/status/${nestId}.json`, '{"schema":');
   expect(await readHistoryStatus(home, nestId)).toBeNull();
+});
+
+test("a status and a state without what housekeeping adds stay valid", async () => {
+  const { sizeBytes: _, ...older } = status;
+  const record = { schema: "nido.history-status.v1", ...older };
+  await writeTestFile(home, `.nido/versioning/status/${nestId}.json`, JSON.stringify(record));
+  expect(await readHistoryStatus(home, nestId)).toMatchObject({ state: "saved", sizeBytes: null });
+
+  const state = { log: null, rules: "", lastWholeSaveAt: time, repositories: [] };
+  const { stateDir } = nestHistoryPaths(home, nestId).lock;
+  const text = JSON.stringify({ schema: "nido.history-state.v1", ...state });
+  await writeTestFile(stateDir, "state.json", text);
+  expect(await readHistoryState(home, nestId)).toMatchObject({
+    ...state,
+    unread: [],
+    packedAt: null,
+    cleanedAt: null,
+  });
 });
