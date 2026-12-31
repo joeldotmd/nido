@@ -39,7 +39,8 @@ export const BlockMoveRecordSchema = z.object({
     }),
   ),
   /**
-   * Each new page's path and snapshot digest. A null digest means the snapshot couldn't be read.
+   * Each new page's path and snapshot digest. A null digest means the snapshot couldn't be read. For
+   * an undo or redo, only the pages that stayed because they had changed, without a digest.
    */
   created: z.array(z.object({ path: z.string().min(1), digest: z.string().nullable() })),
   completedAt: z.string().datetime(),

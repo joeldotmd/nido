@@ -214,6 +214,58 @@ describe("applyPageEdits: items in an existing list", () => {
     ).toBe("> x\n>\n> new\n>\n> 1.\n");
   });
 
+  test("an empty item written first under text gets one blank line above it, so the text stays text", () => {
+    for (const { above, front, parent } of [
+      { above: "x\n", front: "", parent: "b1" },
+      { above: "- x\n", front: "  ", parent: "b0.0.0" },
+      { above: "1. x\n", front: "   ", parent: "b0.0.0" },
+      { above: "- x\n  - y\n", front: "    ", parent: "b0.0.0.0.0" },
+      { above: "> x\n", front: "> ", parent: "b0.1" },
+      { above: "> [!NOTE]\n", front: "> ", parent: "b0.0" },
+      { above: "> [!NOTE] T\n> x\n", front: "> ", parent: "b0.1" },
+    ]) {
+      const blank = `${front.trimEnd()}\n`;
+      const text = (gap: string, ...lines: string[]) =>
+        above + gap + lines.map((line) => `${front}${line}\n`).join("");
+      const kinds = (source: string) => blocksOf(source).map(({ data }) => data.type);
+      const cases: [string[], EditBlock, string[]][] = [
+        [["- a", "- b"], item(""), ["-", "- a", "- b"]],
+        [["- [ ] a"], task("", false), ["- [ ]", "- [ ] a"]],
+        [["1. a", "2. b"], item(""), ["1.", "2. a", "3. b"]],
+      ];
+      for (const [before, first, after] of cases) {
+        const start = text("", ...before);
+        // A box is text to the reader, so its item can stand right under other text.
+        const gap = first.kind === "new" && after[0] === "- [ ]" ? "" : blank;
+        const saved = written(start, edit(parent, 0, 0, first));
+        expect(saved).toBe(text(gap, ...after));
+        expect(kinds(saved)).toEqual(kinds(start));
+        // A blank line that's there already is enough.
+        expect(written(text(blank, ...before), edit(parent, 0, 0, first))).toBe(
+          text(blank, ...after),
+        );
+      }
+      // The first item's own text deleted, and typed again.
+      expect(written(text("", "- a", "- b"), edit(parent, 0, 1, item("", [], `${parent}.0`)))).toBe(
+        text(blank, "-", "- b"),
+      );
+      expect(
+        written(text(blank, "-", "- b"), edit(parent, 0, 1, item("a", [], `${parent}.0`))),
+      ).toBe(text(blank, "- a", "- b"));
+      // One with text goes right under the text, as before.
+      expect(written(text("", "- a"), edit(parent, 0, 0, item("new")))).toBe(
+        text("", "- new", "- a"),
+      );
+    }
+    expect(written("- x\r\n  - a\r\n", edit("b0.0.0", 0, 0, item("")))).toBe(
+      "- x\r\n\r\n  -\r\n  - a\r\n",
+    );
+    // Text added above the list in the same save brings its own blank line.
+    expect(
+      written("> # H\n> - a\n", edit("b0", 1, 1, paragraph("new")), edit("b0.1", 0, 0, item(""))),
+    ).toBe("> # H\n> new\n>\n> -\n> - a\n");
+  });
+
   test("no blank line goes between a list and its ID, an empty parent item, or a heading", () => {
     const id = "<!-- nido:block-id=019a3a3f-0000-7000-8000-000000000001 -->\n";
     for (const { above, front, parent } of [

@@ -1,4 +1,4 @@
-import { mkdir, readFile, rm, writeFile } from "node:fs/promises";
+import { access, mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import type { Locator } from "@playwright/test";
 import { expandInExplorer, explorerItem, openInExplorer } from "../support/workspace.js";
 import { expect, test } from "../support/fixtures.js";
@@ -205,6 +205,46 @@ test("updates a link when a page moves in the sidebar and restores both the page
     ).toBeVisible();
     expect(await readFile(nido.at(folder, "from/dropped.md"), "utf8")).toContain("# Dropped");
     expect(await linker()).toContain("[the page](from/dropped.md)");
+  } finally {
+    await rm(nido.at(folder), { recursive: true, force: true });
+  }
+});
+
+test("drops a page on Trash and checks that Undo restores the file at its original path", async ({
+  page,
+  nido,
+}) => {
+  const folder = "drop-on-trash";
+  await mkdir(nido.at(folder), { recursive: true });
+  const file = nido.at(folder, "dropped.md");
+  await writeFile(file, "# Dropped\n");
+  const inPlace = () =>
+    access(file).then(
+      () => true,
+      () => false,
+    );
+
+  try {
+    await page.goto(nido.nestPath);
+    await expandInExplorer(page, folder);
+    const row = explorerItem(page, "dropped.md");
+    const trash = page.getByRole("button", { name: "Trash", exact: true });
+    const from = await middleOf(row);
+    const onTrash = await middleOf(trash);
+    await page.mouse.move(from.x, from.y);
+    await page.mouse.down();
+    await page.mouse.move(onTrash.x, onTrash.y, { steps: 6 });
+    await expect(page.locator(".nido-drop-target").filter({ has: trash })).toBeVisible();
+    await page.mouse.up();
+
+    const moved = page.getByRole("dialog", { name: `Moved ${folder}/dropped.md to trash` });
+    await expect(moved).toBeVisible();
+    await expect(row).toHaveCount(0);
+    expect(await inPlace()).toBe(false);
+
+    await moved.getByRole("button", { name: "Undo" }).click();
+    await expect(row).toBeVisible();
+    expect(await inPlace()).toBe(true);
   } finally {
     await rm(nido.at(folder), { recursive: true, force: true });
   }

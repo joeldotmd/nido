@@ -152,6 +152,17 @@ describe("settings per client", () => {
     expect((await get("?client=web")).json().values["contents.folderLayouts"]).toEqual({});
   });
 
+  test("saves and removes one page's property layout, keeping the other pages'", async () => {
+    const a = "01900000-0000-7000-8000-00000000000a";
+    const b = "01900000-0000-7000-8000-00000000000b";
+    const own = async () => (await get("?client=web")).json().values["pages.ownPropertyLayouts"];
+    await patch({ propertyLayout: { id: a, layout: "compact" }, client: "web" });
+    await patch({ propertyLayout: { id: b, layout: "hidden" }, client: "web" });
+    expect(await own()).toEqual({ [a]: "compact", [b]: "hidden" });
+    await patch({ propertyLayout: { id: a, layout: null }, client: "web" });
+    expect(await own()).toEqual({ [b]: "hidden" });
+  });
+
   test("refuses a size limit the schema doesn't allow, and says why", async () => {
     const refused = await patch({ set: { "source.warnAboveMB": 0 }, client: "web" });
     expect(refused.statusCode).toBe(400);

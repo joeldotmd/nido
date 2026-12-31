@@ -36,13 +36,15 @@ export function isReservedName(name: string): boolean {
   return RESERVED.test(name);
 }
 
+const utf8 = new TextEncoder();
+
 /** Trim whole code points from `name` until the result and `suffix` fit the byte limit. */
 function fitBytes(name: string, suffix = ""): string {
   // UTF-8 needs at least one byte per UTF-16 code unit. Trim the excess up front so the loop never
   // recounts an entire long title.
   const characters = Array.from(name.slice(0, 2 * MAX_NAME_BYTES));
-  while (characters.length > 0 && Buffer.byteLength(characters.join("") + suffix) > MAX_NAME_BYTES)
-    characters.pop();
+  const bytes = () => utf8.encode(characters.join("") + suffix).length;
+  while (characters.length > 0 && bytes() > MAX_NAME_BYTES) characters.pop();
   return characters.join("");
 }
 

@@ -58,6 +58,11 @@ export type MoveToTrashOptions = {
   /** Defaults to true. Batch callers can disable this and refresh once after all moves. */
   refreshCatalog?: boolean;
   /**
+   * Defaults to true. Cleanup reads every trash entry, so enable it only for the last move in a
+   * batch.
+   */
+  sweepLeftovers?: boolean;
+  /**
    * Set for a trash operation within Replace. Call `releaseTrashAudit` when the whole change
    * finishes or fails.
    */
@@ -329,7 +334,7 @@ export async function moveToTrash(
     absolutePath,
     found.kind === "directory",
   );
-  await sweepTrashLeftovers(fs, trashFolder, now());
+  if (options.sweepLeftovers !== false) await sweepTrashLeftovers(fs, trashFolder, now());
 
   const name = posix.basename(path);
   let entry: TrashEntry | null = null;

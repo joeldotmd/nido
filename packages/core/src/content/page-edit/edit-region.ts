@@ -308,10 +308,20 @@ function listRegion(
 
   const written = writeItems(blocks, shape, start + from, previous, writer);
   const fitted = fitToPlace(written.text, prefix);
-  const regionStart =
-    from < items.length ? itemStart(text, items[from]!) : blockEnd(text, reference);
-  const lead = from < items.length ? "" : separator + prefix;
-  let end = from < to ? blockEnd(text, items[to - 1]!) : regionStart;
+  const insertAt = from < items.length ? itemStart(text, items[from]!) : blockEnd(text, reference);
+  let regionStart = insertAt;
+  let lead = from < items.length ? "" : separator + prefix;
+  if (from === 0 && !followsText(written.text)) {
+    // An empty item written first, right under text, would make the text a heading.
+    const above = aboveBlock(list, groups, document, writer);
+    const first = markerStart(text, items[0]!);
+    if (joins(above, written.text, true) && !joins(above, text.slice(first), true)) {
+      const front = frontAt(text, first);
+      regionStart = lineStart(text, first);
+      lead = `${front.trimEnd()}\n${front}`;
+    }
+  }
+  let end = from < to ? blockEnd(text, items[to - 1]!) : insertAt;
   let tail = from < to || next === undefined ? "" : separator + prefix;
   if (next !== undefined && next.id !== null) {
     // The ID comment of the item after goes under the last item written.

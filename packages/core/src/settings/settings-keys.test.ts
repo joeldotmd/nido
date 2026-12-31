@@ -68,7 +68,9 @@ describe("createSettingsJsonSchema", () => {
       "pages.checkSpelling",
       "pages.nameCase",
       "pages.nameSeparator",
+      "pages.ownPropertyLayouts",
       "pages.plusClick",
+      "pages.propertyLayout",
       "pages.sortOrder",
       "pages.warnAboveBlocks",
       "preview.animateZoom",
@@ -293,6 +295,18 @@ test("keeps no folder's own layout by default, and keys each by a folder or Nest
   expect(schema.safeParse({ [id]: "list" }).success).toBe(true);
   expect(schema.safeParse({ [id]: "table" }).success).toBe(false);
   expect(schema.safeParse({ resources: "list" }).success).toBe(false);
+});
+
+test("shows a page's properties in full by default, and keys each page's own layout by its ID", () => {
+  expect(defaultSettings()["pages.propertyLayout"]).toBe("full");
+  expect(defaultSettings()["pages.ownPropertyLayouts"]).toEqual({});
+  const schema = NidoSettingsSchema.shape["pages.ownPropertyLayouts"];
+  const id = "01900000-0000-7000-8000-000000000001";
+  for (const layout of ["full", "compact", "minimized", "hidden"]) {
+    expect(schema.safeParse({ [id]: layout }).success).toBe(true);
+  }
+  expect(schema.safeParse({ [id]: "grid" }).success).toBe(false);
+  expect(schema.safeParse({ "projects/trip": "full" }).success).toBe(false);
 });
 
 test("asks before opening a Page of more than 2,000 blocks by default", () => {

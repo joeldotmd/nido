@@ -26,7 +26,7 @@ import { useCommandShortcuts } from "./keyboard-shortcuts";
 import { MaximizeButton } from "./MaximizeButton";
 import { RenameProvider } from "./move/RenameProvider";
 import { DeleteProvider } from "./trash/DeleteProvider";
-import { MoveToTrashProvider } from "./trash/MoveToTrashProvider";
+import { MoveToTrashProvider, useTrashActions } from "./trash/MoveToTrashProvider";
 import { ItemDragProvider } from "./drag/ItemDragProvider";
 import type { DragList } from "./drag/item-drags";
 import { useMoveDropped } from "./drag/use-move-dropped";
@@ -1276,7 +1276,10 @@ function MaybeMoves({
   );
 }
 
-/** Pass valid drops to the move handler and report the destination once it returns a path. */
+/**
+ * Report the new path after a folder drop succeeds. For a drop on Trash, use the same action as the
+ * item’s Move to trash menu command.
+ */
 function Drags({
   onDropped,
   children,
@@ -1285,8 +1288,12 @@ function Drags({
   children: ReactNode;
 }) {
   const moveDropped = useMoveDropped();
+  const trash = useTrashActions();
   return (
-    <ItemDragProvider onDrop={(drop) => moveDropped(drop, (path) => onDropped(drop.list, path))}>
+    <ItemDragProvider
+      onDrop={(drop) => moveDropped(drop, (path) => onDropped(drop.list, path))}
+      onTrash={(item) => trash?.moveToTrash(item)}
+    >
       {children}
     </ItemDragProvider>
   );

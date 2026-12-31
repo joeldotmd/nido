@@ -5,9 +5,11 @@ import type { BlockMoveRecord } from "../block-move/block-move-record.js";
 import {
   BlockMoveUndoStopped,
   createdPages,
+  type FindPages,
   planBlockMoveUndo,
   undoBlockMove,
 } from "../block-move/undo-block-move.js";
+import type { CatalogIntent } from "../catalog.js";
 import type { ChangeSender } from "../change-sender.js";
 import type { UndoCause } from "../content-contract.js";
 import { moveToTrash } from "../trash.js";
@@ -35,10 +37,12 @@ export type UndoContext = {
   authority: TransferAuthority;
   sender?: ChangeSender;
   now: () => Date;
+  /** Shared by the check, the plan, and the steps, so they scan the Nest for renamed pages once. */
+  findPages: FindPages;
 };
 
-/** Planning needs only the Nest locations to read change records. */
-type PlanContext = Pick<UndoContext, "nestRoot" | "nests">;
+/** Planning needs only the Nest locations and a way to find renamed pages. */
+type PlanContext = Pick<UndoContext, "nestRoot" | "nests" | "findPages">;
 
 /**
  * How one kind of change is undone. `check` refuses, changing nothing, when what the change left
@@ -331,18 +335,24 @@ export const CHANGE_UNDO: { [K in ChangeKind]: ChangeUndo<Extract<Change, { kind
   "block-move": {
     async check({ record }, context) {
       await assertNotUndone(context, record.id);
-      await planBlockMoveUndo(context.nestRoot, record);
+      await planBlockMoveUndo(context.nestRoot, record, context.findPages);
     },
     // Put the blocks back before the new pages go to the trash. A page edited since stays.
     async plan({ record }, context) {
-      const { unchanged, changed } = await createdPages(context.nestRoot, record);
+      const { unchanged, changed } = await createdPages(
+        context.nestRoot,
+        record,
+        context.findPages,
+      );
+      const restores = record.pages.some(({ role }) => role === "source");
       return [
         {
           action: "move-blocks",
           changeId: record.id,
           path: blockMovePath(record),
-          restores: record.pages.some(({ role }) => role === "source"),
-          keep: changed,
+          restores,
+          // After a redo, the blocks are in the new pages only: none of them is a copy.
+          keep: restores ? changed.map(({ path }) => path) : [],
         },
         ...unchanged.map((path): UndoAction => ({ action: "trash", path })),
       ];
@@ -493,37 +503,41 @@ export async function hasTransferStarted(nestRoot: string, id: string): Promise<
 }
 
 /**
- * Runs one action through Core's own move, trash and restore, as a person's would run, and gives
- * the step it made: the action with the ID it got as a change of its own. Once planning succeeds,
- * `beforeMove` receives the move ID before any files move. `blocks` does the same for moved blocks,
- * and names the one to go on with after a stop.
+ * Run one undo action and return the step with its change ID. Before any files move, `beforeMove`
+ * receives the planned move ID. For block moves, `blocks.onStart` receives the ID and
+ * `blocks.resume` identifies an interrupted move to continue. The caller refreshes the catalog
+ * after a batch of trash or restore actions.
  */
 export async function runAction(
   action: UndoAction,
   context: UndoContext,
   beforeMove: (transferId: string) => Promise<void>,
   blocks: { resume: string | null; onStart: (id: string) => Promise<void> },
+  batch?: { intents: CatalogIntent[]; isLast: boolean },
 ): Promise<UndoStep> {
   const options = { authority: context.authority, sender: context.sender, now: context.now };
   // Only moves between Nests require explicit Nest IDs.
   const inNest = "nestId" in action && action.nestId ? { nestId: action.nestId } : {};
   if (action.action === "trash") {
     const nestRoot = nestRootIn(context, action.nestId);
-    const entry = await moveToTrash(nestRoot, absolute(nestRoot, action.path), options).catch(
-      (error: unknown) => {
-        throw refusal(error);
-      },
-    );
+    const entry = await moveToTrash(nestRoot, absolute(nestRoot, action.path), {
+      ...options,
+      refreshCatalog: batch === undefined,
+      sweepLeftovers: batch?.isLast,
+    }).catch((error: unknown) => {
+      throw refusal(error);
+    });
     return { action: "trash", id: entry.id, path: entry.path, ...inNest };
   }
   if (action.action === "restore") {
     // A taken name is refused, never kept beside or replaced.
     const nestRoot = nestRootIn(context, action.nestId);
-    const result = await restoreTrashEntry(nestRoot, action.entryId, options).catch(
-      (error: unknown) => {
-        throw refusal(error);
-      },
-    );
+    const result = await restoreTrashEntry(nestRoot, action.entryId, {
+      ...options,
+      laterIntents: batch?.intents,
+    }).catch((error: unknown) => {
+      throw refusal(error);
+    });
     if (!result.changeId) {
       throw new UndoError(
         "refused",
@@ -549,6 +563,7 @@ export async function runAction(
     const { record, areBack, kept } = await undoBlockMove(context.nestRoot, change.record, {
       ...options,
       ...blocks,
+      findPages: context.findPages,
     }).catch((error: unknown) => {
       if (!(error instanceof BlockMoveUndoStopped)) throw refusal(error);
       throw new UndoMoveStopped(error.id, undoText.refused(error.message));

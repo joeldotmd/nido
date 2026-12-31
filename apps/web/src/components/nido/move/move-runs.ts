@@ -95,12 +95,10 @@ export function followRuns(nestId: string, handlers: RunEnds): () => void {
 export const runEnds = (nestId: string) => ends.get(nestId);
 
 /**
- * Wait for earlier changes in this Nest, then ask open pages to save. Recheck a rename if it had to
- * wait or any page had unsaved edits, since either can make the preview stale.
+ * Show a waiting toast after 5s. Call the returned function when the change starts to stop the
+ * timer and unsubscribe. The caller must close or replace any visible toast.
  */
-export function queueRun(nestId: string, nestName: string, run: Run): void {
-  const waits = isLineBusy(nestId);
-  const toastId = renameToastId(run.item);
+export function sayIfWaiting(nestId: string, toastId: string): () => void {
   let waiting = false;
   const slow = setTimeout(() => {
     if (!isNestShown(nestId)) return;
@@ -110,10 +108,22 @@ export function queueRun(nestId: string, nestName: string, run: Run): void {
   const nest = followShownNest(() => {
     if (waiting) toast.close(toastId);
   });
-  void inLine(nestId, async () => {
-    const saved = await saveOpenPages();
+  return () => {
     clearTimeout(slow);
     nest.stop();
+  };
+}
+
+/**
+ * Wait for earlier changes in this Nest, then ask open pages to save. Recheck a rename if it had to
+ * wait or any page had unsaved edits, since either can make the preview stale.
+ */
+export function queueRun(nestId: string, nestName: string, run: Run): void {
+  const waits = isLineBusy(nestId);
+  const turnCame = sayIfWaiting(nestId, renameToastId(run.item));
+  void inLine(nestId, async () => {
+    const saved = await saveOpenPages();
+    turnCame();
     await new Promise<void>((resolve) => {
       const start: StartedRun = {
         key: nextKey++,

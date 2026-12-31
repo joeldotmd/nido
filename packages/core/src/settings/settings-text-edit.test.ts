@@ -131,6 +131,26 @@ describe("applySettingsEdits", () => {
     });
   });
 
+  test("changes one page's property layout, beside a folder's", () => {
+    const a = "01900000-0000-7000-8000-00000000000a";
+    const b = "01900000-0000-7000-8000-00000000000b";
+    const text = `{\n  // mine\n  "pages.ownPropertyLayouts": { "${a}": "full" }\n}\n`;
+    const edit = (id: string, layout: "hidden" | null) =>
+      applySettingsEdits(text, { set: [], unset: [], propertyLayout: { id, layout } });
+    expect(edit(a, "hidden")).toBe(text.replace("full", "hidden"));
+    expect(JSON.parse(edit(b, "hidden").replace("// mine\n", ""))).toEqual({
+      "pages.ownPropertyLayouts": { [a]: "full", [b]: "hidden" },
+    });
+    expect(edit(a, null)).not.toContain("ownPropertyLayouts");
+    expect(() =>
+      applySettingsEdits('{ "pages.ownPropertyLayouts": "full" }', {
+        set: [],
+        unset: [],
+        propertyLayout: { id: a, layout: "full" },
+      }),
+    ).toThrow(SettingsError);
+  });
+
   describe("one icon override", () => {
     const house = { library: "lucide", name: "House" } as const;
     const iconEdit = (role: string, icon: typeof house | null, theme = "nido-default") => ({

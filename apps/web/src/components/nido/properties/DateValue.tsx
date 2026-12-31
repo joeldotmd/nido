@@ -1,25 +1,17 @@
 import type { FieldValue, FrontmatterValue } from "@nido/core/fields-contract";
-import { Button, Calendar, Input, Popover } from "@nido/ui";
-import {
-  useId,
-  useImperativeHandle,
-  useRef,
-  useState,
-  type ReactNode,
-  type RefObject,
-} from "react";
+import { Button, Calendar, Input } from "@nido/ui";
+import { useId, useRef, useState, type ReactNode, type RefObject } from "react";
 import { localDay } from "@/api/collection-queries";
 import { cn } from "@/lib/utils";
 import { fieldText } from "../collection/field-text";
 import { ignoreHeldEnter } from "../collection/held-enter";
-import { sayNotSaved } from "../collection/say-not-saved";
 import type { SaveResult } from "../collection/use-item-saves";
-import { PhonePanel, PhonePanelBody } from "../PhonePanel";
-import { useMediaQuery } from "../use-media-query";
+import { ValueTip } from "../collection/ValueTip";
 import { Problem } from "./Problem";
 import { typedDay } from "./typed-day";
+import { useValueMenu } from "./use-value-menu";
+import { ValuePanel, ValuePanelActions } from "./ValuePanel";
 
-const PHONE = "(max-width: 639px)";
 const dayText = (day: string) => fieldText({ kind: "date", date: day });
 
 /** A date in words. A click opens a calendar with a field to type it in. */
@@ -28,86 +20,85 @@ export function DateValue({
   itemTitle,
   value,
   startOpen = false,
+  named = false,
+  tip,
   className,
+  before,
   after,
+  mark = (content) => content,
   onSave,
 }: {
   label: string;
   itemTitle: string;
   value: FieldValue;
   startOpen?: boolean;
+  /** Puts the property's name on top of the calendar. */
+  named?: boolean;
+  tip?: string;
   className: string;
+  /** Shown before the value, such as its property's icon. */
+  before?: ReactNode;
   /** Shown after the saved value, such as what's wrong with it. */
   after: ReactNode;
+  /** Marks the saved value when it doesn't fit. */
+  mark?(content: ReactNode): ReactNode;
   /** Check the save against `shown`, the value displayed when the calendar opened. */
   onSave(value: FrontmatterValue | null, shown: FieldValue): Promise<SaveResult>;
 }) {
-  const [open, setOpen] = useState(startOpen);
-  // What was picked, until its save and the read after it are done.
-  const [sent, setSent] = useState<{ day: string | null } | null>(null);
-  const button = useRef<HTMLButtonElement>(null);
-  /** Leaves the open calendar as a click elsewhere does, but for where the focus goes. */
-  const leaving = useRef<((away: boolean) => void) | null>(null);
-  const startedFrom = useRef(value);
+  const menu = useValueMenu<string | null, FieldValue>({ itemTitle, value, startOpen });
   const saved = value.kind === "date" ? value.date : null;
-  const day = sent ? sent.day : saved;
-  const shown = sent ? (day === null ? "" : dayText(day)) : fieldText(value);
+  const day = menu.sent ? menu.sent.value : saved;
+  const shown = menu.sent ? (day === null ? "" : dayText(day)) : fieldText(value);
 
-  const close = (away: boolean) => {
-    setOpen(false);
-    if (!away) button.current?.focus();
-  };
   const save = (next: string | null, away = false) => {
-    close(away);
+    menu.close(away);
     if (next === day && value.kind !== "written") return;
-    const sending = { day: next };
-    setSent(sending);
-    void onSave(next, startedFrom.current).then((result) => {
-      setSent((now) => (now === sending ? null : now));
-      sayNotSaved(itemTitle, result);
-    });
+    menu.send(next, onSave(next, menu.openedWith.current));
   };
 
   return (
     <>
-      <button
-        ref={button}
-        type="button"
-        aria-label={`${label}: ${shown === "" ? "Empty" : shown}`}
-        aria-haspopup="dialog"
-        aria-expanded={open}
-        className={cn(className, open && "ring-ring ring-(length:--focus-ring-width) ring-inset")}
-        onKeyDown={ignoreHeldEnter}
-        onClick={() => {
-          // The calendar leaves a press on this button to it.
-          if (open) return leaving.current?.(false);
-          startedFrom.current = value;
-          setOpen(true);
-        }}
-      >
-        {shown}
-        {sent ? null : after}
-      </button>
-      {open ? (
+      <ValueTip tip={tip} open={menu.open}>
+        <button
+          ref={menu.button}
+          type="button"
+          aria-label={`${label}: ${shown === "" ? "Empty" : shown}`}
+          aria-haspopup="dialog"
+          aria-expanded={menu.open}
+          className={cn(
+            className,
+            menu.open && "ring-ring ring-(length:--focus-ring-width) ring-inset",
+          )}
+          onKeyDown={ignoreHeldEnter}
+          onClick={menu.toggle}
+        >
+          {before}
+          {menu.sent || shown === "" ? shown : mark(shown)}
+          {menu.sent ? null : after}
+        </button>
+      </ValueTip>
+      {menu.open ? (
         <DatePicker
-          anchor={button}
-          leaving={leaving}
+          anchor={menu.button}
+          leaving={menu.leaving}
           label={label}
+          named={named}
           day={day}
           text={shown}
           onPick={save}
-          onClose={close}
+          onClose={menu.close}
         />
       ) : null}
     </>
   );
 }
 
-/** A day, typed or picked; on a phone, in a panel at the bottom of the screen. */
+/** A day, typed or picked. */
 function DatePicker({
   anchor,
   leaving,
   label,
+  named,
   day,
   text,
   onPick,
@@ -116,13 +107,13 @@ function DatePicker({
   anchor: RefObject<HTMLElement | null>;
   leaving: RefObject<((away: boolean) => void) | null>;
   label: string;
+  named: boolean;
   day: string | null;
   text: string;
   /** `away` when the focus went elsewhere, so it stays there. */
   onPick(day: string | null, away?: boolean): void;
   onClose(away: boolean): void;
 }) {
-  const phone = useMediaQuery(PHONE);
   const field = useRef<HTMLInputElement>(null);
   const errorId = useId();
   const [typed, setTyped] = useState(text);
@@ -135,19 +126,21 @@ function DatePicker({
     else if (read === null) setRefused(true);
     else onPick(read, away);
   };
-  const cancelled = useRef(false);
   /** Clicking away saves what was typed, as with text; Escape doesn't. */
   const leave = (away: boolean) => {
-    const blank = typed.trim() === "";
-    if (cancelled.current || typed === text || (read === null && !blank)) onClose(away);
+    if (typed === text || (read === null && typed.trim() !== "")) onClose(away);
     else send(away);
   };
-  useImperativeHandle(leaving, () => leave);
-  const content = (
-    <div
-      onKeyDownCapture={(event) => {
-        cancelled.current = event.key === "Escape";
-      }}
+  return (
+    <ValuePanel
+      anchor={anchor}
+      leaving={leaving}
+      label={label}
+      named={named}
+      initialFocus={field}
+      className="w-70.5 p-2.5"
+      onClose={leave}
+      onEscape={() => onClose(false)}
     >
       <Input
         ref={field}
@@ -164,7 +157,7 @@ function DatePicker({
         onKeyDown={(event) => {
           if (event.key !== "Enter" || event.nativeEvent.isComposing) return;
           event.preventDefault();
-          send(false);
+          if (!event.repeat) send(false);
         }}
       />
       {refused ? (
@@ -178,30 +171,11 @@ function DatePicker({
         onPick={(picked) => onPick(picked)}
         className="pt-2"
       />
-      <div className="border-border mt-1.5 flex justify-between border-t pt-1">
+      <ValuePanelActions onClear={() => onPick(null)} onSave={() => send(false)}>
         <Button variant="link" size="sm" onClick={() => onPick(today)}>
           Today
         </Button>
-        <Button variant="link" size="sm" onClick={() => onPick(null)}>
-          Clear
-        </Button>
-      </div>
-    </div>
-  );
-  return phone ? (
-    <PhonePanel title={label} onClose={leave} initialFocus={field} returnFocus={anchor}>
-      <PhonePanelBody className="p-0.5">{content}</PhonePanelBody>
-    </PhonePanel>
-  ) : (
-    <Popover
-      anchor={anchor}
-      sideOffset={6}
-      aria-label={label}
-      initialFocus={field}
-      className="w-70.5 p-2.5"
-      onClose={leave}
-    >
-      {content}
-    </Popover>
+      </ValuePanelActions>
+    </ValuePanel>
   );
 }

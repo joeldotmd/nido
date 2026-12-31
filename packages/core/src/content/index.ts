@@ -238,6 +238,11 @@ export {
   type MoveBlocksOptions,
   type MoveBlocksRequest,
 } from "./block-move/move-blocks.js";
+export {
+  moveBlocksToFolder,
+  type MoveBlocksToFolderOptions,
+  type MoveBlocksToFolderRequest,
+} from "./block-move/move-to-folder.js";
 export { ProtectedContentPathError, type ProtectedName } from "./mutation-safety.js";
 export {
   listTrash,
@@ -656,3 +661,8 @@ export {
   type SymlinkEntry,
   type UnsupportedEntry,
 } from "./types.js";
+export {
+  updateWordIndexes,
+  type NestWordIndexUpdate,
+  type WordIndexUpdate,
+} from "./word-index/update.js";
