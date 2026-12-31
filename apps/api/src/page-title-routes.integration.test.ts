@@ -6,6 +6,7 @@ import { join, posix, relative, sep } from "node:path";
 import { Readable } from "node:stream";
 import {
   executeContentTransfer,
+  moveToTrash,
   readNidoPageMetadata,
   refreshNestCatalog,
   createPageHeadCache,
@@ -618,6 +619,40 @@ describe("Title saves and moves in the same Nest", () => {
     expect(await answered(first)).toBe(false);
     gate.release();
     expect((await first).statusCode).toBe(200);
+  });
+
+  test("delays renaming a page until the restore from trash and the save finish", async () => {
+    const { path, id, document } = await pageWithText();
+    await moveToTrash(nest.path, path, { authority: "local-api" });
+    const gate = held();
+    let saving = false;
+    await heldApp({
+      save: async (...args) => {
+        saving = true;
+        await gate.promise;
+        return savePageFile(...args);
+      },
+    });
+    const restored = app.inject({
+      method: "POST",
+      url: `/v1/nests/${nest.id}/items/document/restore`,
+      payload: {
+        path,
+        id,
+        startText: document.text,
+        startBom: document.bom,
+        edits: [insert(1, "Typed.")],
+      },
+    });
+    void restored.then(() => undefined);
+    while (!saving) await Bun.sleep(5);
+    expect(existsSync(join(nest.path, path, "page.md"))).toBe(true);
+    const title = retitle(path, "Trip plan");
+    expect(await answered(title)).toBe(false);
+    gate.release();
+    expect((await restored).json()).toMatchObject({ status: "restored", path });
+    expect((await title).json()).toMatchObject({ path: "trip-plan" });
+    expect(await fileText("trip-plan")).toContain("Typed.");
   });
 
   /** Pause the upload of `name` into `folder` until `gate` releases the last bytes. */

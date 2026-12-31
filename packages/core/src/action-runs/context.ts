@@ -43,11 +43,15 @@ export type ActionContext = {
 export type NestActionContext = ActionContext & { nestRoot: string };
 
 /**
- * Call `paths` on every queue scan. Paths are relative to the context's `folder`.
- * Wait for all uploads if it returns `undefined`. An empty list means no uploads need to finish.
+ * Paths can change while a turn waits. Call `paths()` or `folder()` on every queue scan.
+ * Both return paths relative to the context's `folder`. Wait for all uploads if `paths()`
+ * returns `undefined`. An empty list means no uploads need to finish. During a `receive` turn,
+ * nothing may move the upload's destination folder or any folder above it.
  */
 export type ActionTurn =
-  { kind: "together" } | { kind: "alone"; paths: () => readonly string[] | undefined };
+  | { kind: "together" }
+  | { kind: "alone"; paths: () => readonly string[] | undefined }
+  | { kind: "receive"; folder: () => string };
 
 export type WritingContext<Answer> = ActionContext & {
   /** When the turn starts, run `task` once and return its result. */

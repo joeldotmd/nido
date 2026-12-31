@@ -1,9 +1,10 @@
 import { posix } from "node:path";
 import multipart, { type Multipart } from "@fastify/multipart";
 import {
-  findUploadClashes,
   parseUploadPlan,
-  receiveUpload,
+  runAction,
+  uploadAction,
+  uploadCheckAction,
   UploadError,
   UploadIncompleteError,
   type UploadClash,
@@ -11,6 +12,7 @@ import {
   type UploadItem,
 } from "@nido/core";
 import type { FastifyInstance } from "fastify";
+import { takeTurn } from "./action-turn.js";
 import { NestQueue } from "./nest-queue.js";
 import { changedNothing } from "./path-changes.js";
 import {
@@ -125,9 +127,12 @@ export async function registerUploadRoutes(
           counts,
           nest.id,
           { path: folder, seen: folderSeen },
-          async (path): Promise<{ clashes: UploadClash[] }> => ({
-            clashes: await findUploadClashes(nest.rootPath, path, items),
-          }),
+          (path): Promise<{ clashes: UploadClash[] }> =>
+            runAction(
+              uploadCheckAction,
+              { folder: path, items },
+              { folder: nest.rootPath, nestRoot: nest.rootPath },
+            ),
         );
       }),
   );
@@ -159,23 +164,20 @@ export async function registerUploadRoutes(
           const parsed = parseUploadPlan(rest);
           const duplicateNames = await readDuplicateNames(homePath);
           const followed = () => counts.follow(nest.id, parsed.folder, folderSeen);
-          // While files arrive, block moves of the destination folder and its ancestors. Queue
-          // final placement as a separate move.
-          // Resolve the folder on every queue scan until staging starts. If that fails, use the
-          // requested folder for scheduling and let the task report the error.
-          const stageFolder = () => {
-            try {
-              return followed();
-            } catch {
-              return parsed.folder;
-            }
-          };
-          const answer = await moves.stage(nest.id, stageFolder, async () => {
-            const folder = followed();
+          let folder = parsed.folder;
+          let moved = false;
+          let label = "";
+          // Collect the paths of items that Replace or Merge sent to the trash so we can mark
+          // them all as gone.
+          const replaced: string[] = [];
+          const gone = (): PathChange[] =>
+            replaced.length > 0 ? [{ kind: "gone", paths: [...replaced] }] : [];
+          const start = () => {
+            folder = followed();
             // If the folder moved, reject Replace and Merge choices made for its old location.
             // Switch Replace to Ask when the folder moves. Keep both is still safe because it
             // preserves the existing item.
-            const moved = posix.normalize(folder) !== posix.normalize(parsed.folder);
+            moved = posix.normalize(folder) !== posix.normalize(parsed.folder);
             const replaces = Object.values(parsed.choices).some(
               (choice) => choice === "replace" || choice === "merge",
             );
@@ -184,39 +186,35 @@ export async function registerUploadRoutes(
                 "reading-stale",
                 "The destination folder moved. Choose it again before replacing files or merging folders.",
               );
-            // Collect the paths of items that Replace or Merge sent to the trash so we can mark
-            // them all as gone.
-            const replaced: string[] = [];
-            const gone = (): PathChange[] =>
-              replaced.length > 0 ? [{ kind: "gone", paths: [...replaced] }] : [];
-            let label = counts.label(nest.id);
-            const result = await receiveUpload(
-              nest.rootPath,
-              { ...parsed, folder },
-              uploadedFiles(parts),
-              {
-                ...askedBy(request),
-                duplicateNames: moved && duplicateNames === "replace" ? "ask" : duplicateNames,
-                replaced: (path) => replaced.push(path),
-                place: (places, step) =>
-                  moves.run(
-                    nest.id,
-                    async () => {
-                      const placed = await counts.during(nest.id, step, {
-                        after: () => {},
-                        changes: gone,
-                        failed: (error) => [...gone(), ...uploadUnsure(error, folder, places)],
-                      });
-                      label = placed.label;
-                      return placed.value;
-                    },
-                    places,
-                  ),
-              },
-            );
-            return { result, label };
+            label = counts.label(nest.id);
+          };
+          const result = await runAction(uploadAction, parsed, {
+            ...askedBy(request),
+            folder: nest.rootPath,
+            nestRoot: nest.rootPath,
+            files: uploadedFiles(parts),
+            duplicateNames: () => (moved && duplicateNames === "replace" ? "ask" : duplicateNames),
+            replaced: (path) => replaced.push(path),
+            currentPath: followed,
+            inTurn: (turn, task) =>
+              takeTurn(moves, nest.id, turn, async () => {
+                if (turn.kind !== "alone") {
+                  start();
+                  return task();
+                }
+                const placed = await counts.during(nest.id, task, {
+                  after: () => {},
+                  changes: gone,
+                  failed: (error) => [
+                    ...gone(),
+                    ...uploadUnsure(error, folder, turn.paths() ?? []),
+                  ],
+                });
+                label = placed.label;
+                return placed.value;
+              }),
           });
-          return reply.header(MOVE_COUNT_HEADER, answer.label).send(answer.result);
+          return reply.header(MOVE_COUNT_HEADER, label).send(result);
         }),
     );
   });
@@ -241,7 +239,7 @@ function withoutReading(plan: unknown): { folderSeen: string | undefined; rest: 
  * Mark only the failed paths as uncertain after a partial upload. Record nothing for an early
  * refusal. For other failures, mark every intended destination as uncertain.
  */
-function uploadUnsure(error: unknown, folder: string, places: string[]): PathChange[] {
+function uploadUnsure(error: unknown, folder: string, places: readonly string[]): PathChange[] {
   if (error instanceof UploadIncompleteError) {
     const paths = error.failed.map((item) => item.path ?? posix.join(folder, item.name));
     return paths.length > 0 ? [{ kind: "unsure", paths }] : [];
