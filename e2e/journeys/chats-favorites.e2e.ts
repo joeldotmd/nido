@@ -30,12 +30,16 @@ test("applies a favorite in a new chat and syncs its removal", async ({ browser,
   await box.fill("Say pong again, please");
   await box.press("Enter");
   await expect(page.getByText("pong", { exact: true })).toBeVisible();
-  const chat = new URL(page.url()).pathname.split("/").at(-1);
-  const timeline = await page.request.get(
-    `/v1/nests/${nido.personal.id}/chats/threads/${chat}/timeline`,
-  );
-  const { turns } = (await timeline.json()) as { turns: object[] };
-  expect(turns[0]).toMatchObject({ model: "default", effort: "low" });
+  // The reply can appear before the turn finishes. The timeline lists only finished turns.
+  const firstTurn = async () => {
+    const chat = new URL(page.url()).pathname.split("/").at(-1);
+    const timeline = await page.request.get(
+      `/v1/nests/${nido.personal.id}/chats/threads/${chat}/timeline`,
+    );
+    const { turns }: { turns: object[] } = await timeline.json();
+    return turns[0];
+  };
+  await expect.poll(firstTurn).toMatchObject({ model: "default", effort: "low" });
 
   // Keep Favorites open in another window to check that removal needs no reload.
   const context = await browser.newContext({ baseURL: nido.webUrl });

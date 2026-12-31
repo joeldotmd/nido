@@ -1714,7 +1714,7 @@ describe("writing in a chat", () => {
     });
     fireEvent.keyDown(box, { key: "Enter" });
     const alert = await screen.findByRole("alert").finally(() => storage.mockRestore());
-    expect(alert.textContent).toBe("The server couldn’t be reached.");
+    expect(alert.textContent).toBe("Unable to connect to the server.");
     expect(box).toHaveValue("Hello");
     expect(unsent()).toEqual([]);
   });

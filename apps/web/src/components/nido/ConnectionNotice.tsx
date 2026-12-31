@@ -92,7 +92,7 @@ export function ConnectionNotice() {
       {shown && (
         <>
           <AlertDescription>
-            <p>The server couldn’t be reached.</p>
+            <p>Unable to connect to the server.</p>
           </AlertDescription>
           <button
             ref={closeButton}

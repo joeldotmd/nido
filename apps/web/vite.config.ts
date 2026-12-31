@@ -247,6 +247,8 @@ export default defineConfig({
       "@nido/core > github-slugger",
       "@nido/core > mdast-util-to-markdown",
       "@nido/ui > @solar-icons/react/lib/IconBase",
+      "@dnd-kit/dom",
+      "@dnd-kit/react",
       "@tanstack/react-query",
       "pdfjs-dist",
       "pdfjs-dist/web/pdf_viewer.mjs",

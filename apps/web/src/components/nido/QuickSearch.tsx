@@ -17,7 +17,7 @@ import { footerSpace } from "./use-floating-footer";
 import { useMediaQuery } from "./use-media-query";
 import { isMacPlatform } from "./use-show-hidden";
 
-/** Search state and actions shared by chats, code files, and PDFs. */
+/** Search state and actions shared by chats, pages, code files, and PDFs. */
 export type QuickSearchState = {
   open: boolean;
   state: "typing" | "matches" | "none" | "failed";
@@ -52,7 +52,7 @@ export function usePhoneSearchSlot() {
   return useMediaQuery(PHONE) ? top : null;
 }
 
-/** All three viewers use the same screen reader announcements. */
+/** Chats, pages, code files, and PDFs use the same screen reader announcements. */
 export const announcedCount = ({
   state,
   current,

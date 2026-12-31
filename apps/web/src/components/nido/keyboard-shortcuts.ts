@@ -100,7 +100,7 @@ export const COMMAND_SHORTCUTS = {
   "chats.nextMode": [{ code: "Tab", modifiers: ["shift"], passes: true }],
   // Saves an open Page now, wherever the focus is (`PageMode.tsx`).
   "page.save": [{ code: "KeyS", modifiers: ["primary"] }],
-  // Let the browser handle Ctrl/Cmd+F when the chosen panel has no Source view.
+  // Let the browser handle Ctrl/Cmd+F when the chosen panel has no searchable view.
   // On macOS, leave Option+Z to text fields because some layouts use it to type a letter.
   "source.search": [{ code: "KeyF", modifiers: ["primary"], passes: true }],
   "source.wrapLines": [{ code: "KeyZ", modifiers: ["alt"], passes: true }],

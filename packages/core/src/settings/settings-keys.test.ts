@@ -58,6 +58,7 @@ describe("createSettingsJsonSchema", () => {
       "editor.tableColumnPadding",
       "explorer.plusClick",
       "explorer.sortOrder",
+      "files.dragAndDrop",
       "files.duplicateNames",
       "files.hide",
       "files.hideDotfiles",

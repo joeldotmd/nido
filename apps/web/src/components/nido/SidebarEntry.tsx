@@ -184,6 +184,8 @@ export function SidebarEntry({
         ))}
       <button
         type="button"
+        // Mark the main button so pressing the row’s other buttons won’t start a drag.
+        data-entry-main=""
         className={cn(content, className)}
         {...buttonProps}
         hidden={field ? true : buttonProps.hidden}

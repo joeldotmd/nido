@@ -215,17 +215,17 @@ describe("SettingsWindow", () => {
     const field = within(page).getByRole("spinbutton", warn);
     fireEvent.change(field, { target: { value: "0" } });
     fireEvent.blur(field);
-    expect(within(page).getByRole("alert")).toHaveTextContent(
-      "Unable to save 0 MB: it must be more than 0.",
-    );
+    expect(within(page).getByRole("alert")).toHaveTextContent("Enter a number greater than 0.");
     expect(field).toHaveValue(0);
     expect(field).toHaveAttribute("aria-invalid", "true");
-    expect(field).toHaveAccessibleDescription(expect.stringContaining("Unable to save 0 MB"));
+    expect(field).toHaveAccessibleDescription(
+      expect.stringContaining("Enter a number greater than 0."),
+    );
 
     fireEvent.change(field, { target: { value: "" } });
     expect(within(page).queryByRole("alert")).toBeNull();
     fireEvent.keyDown(field, { key: "Enter" });
-    expect(within(page).getByRole("alert")).toHaveTextContent("Unable to save: enter a number.");
+    expect(within(page).getByRole("alert")).toHaveTextContent("Enter a number greater than 0.");
     expect(fetch).not.toHaveBeenCalled();
   });
 
@@ -235,7 +235,7 @@ describe("SettingsWindow", () => {
     fireEvent.change(field, { target: { value: "3" } });
     fireEvent.blur(field);
     expect(within(page).getByRole("alert")).toHaveTextContent(
-      "Unable to set this limit lower than the warning limit (5 MB).",
+      "Download-only limit too low.Warning limit: 5 MBEnter 5 MB or more.",
     );
     expect(field).toHaveValue(3);
     expect(field).toHaveAttribute("aria-invalid", "true");
@@ -259,7 +259,7 @@ describe("SettingsWindow", () => {
     // Checked once the Download-only save before it has finished.
     await waitFor(() =>
       expect(warnField).toHaveAccessibleDescription(
-        "MB Ask before opening a file larger than this in Source mode. Unable to set this limit higher than the Download-only limit (60 MB).",
+        expect.stringContaining("Enter more than 0 MB and no more than 60 MB."),
       ),
     );
     expect(fetch).not.toHaveBeenCalled();
@@ -289,9 +289,7 @@ describe("SettingsWindow", () => {
       leave(warnField, "60");
       expect(warnField).toHaveAttribute("aria-invalid", "true");
       expect(warnField).toHaveAccessibleDescription(
-        expect.stringContaining(
-          "Unable to set this limit higher than the Download-only limit (50 MB).",
-        ),
+        expect.stringContaining("Enter more than 0 MB and no more than 50 MB."),
       );
       expect(downloadField).toHaveAttribute("aria-invalid", "false");
       expect(fetch).not.toHaveBeenCalled();
@@ -370,7 +368,7 @@ describe("SettingsWindow", () => {
     fireEvent.change(field, { target: { value: "8" } });
     fireEvent.keyDown(field, { key: "Enter" });
     expect(await within(page).findByRole("alert")).toHaveTextContent(
-      "The server couldn’t be reached. Your change may not have been saved.",
+      "Unable to connect to the server. Your change may not have been saved.",
     );
     expect(field).toHaveValue(8);
     expect(field).toHaveAttribute("aria-invalid", "true");
@@ -521,7 +519,7 @@ describe("SettingsWindow", () => {
     );
     chooseOption(page, "Folders", "Mixed with files");
     expect(await within(page).findByRole("alert")).toHaveTextContent(
-      "The server couldn’t be reached. Your change may not have been saved.",
+      "Unable to connect to the server. Your change may not have been saved.",
     );
   });
 

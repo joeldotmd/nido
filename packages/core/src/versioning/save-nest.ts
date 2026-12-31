@@ -1,3 +1,4 @@
+import { rm } from "node:fs/promises";
 import { join } from "node:path";
 import { nodeFileSystem } from "../filesystem/filesystem.js";
 import { withSignal, type GitRunner } from "../git/git-runner.js";
@@ -124,8 +125,13 @@ export async function saveNestHistory(
   return withHistoryLock(paths.lock, { signal: input.signal }, async () => {
     for (let attempt = 1; ; attempt += 1) {
       input.signal?.throwIfAborted();
-      const result = await trySave(context, input, paths, open, attempt === ATTEMPTS);
-      if (result.status !== "start-over") return { ...result, setAside };
+      const hadDeviceOnly = await exists(paths.deviceOnly);
+      try {
+        const result = await trySave(context, input, paths, open, attempt === ATTEMPTS);
+        if (result.status !== "start-over") return { ...result, setAside };
+      } finally {
+        if (!hadDeviceOnly) await removeWithoutVersion(context.git, paths.deviceOnly);
+      }
     }
   });
 }
@@ -154,7 +160,7 @@ async function trySave(
   }
 
   await open(histories.main);
-  const hasDeviceOnly = (await nodeFileSystem.stat(histories.deviceOnly.gitDir)) !== null;
+  const hasDeviceOnly = await exists(histories.deviceOnly);
   if (hasDeviceOnly) await open(histories.deviceOnly);
   const savedMain = await savedPaths(git, histories.main);
   const savedDeviceOnly = hasDeviceOnly ? await savedPaths(git, histories.deviceOnly) : [];
@@ -198,6 +204,15 @@ async function trySave(
   if (!hasDeviceOnly || savedDeviceOnly === null) texts.deviceOnly.hasOwnText = true;
   if (savesDeviceOnly && !hasDeviceOnly) await open(histories.deviceOnly);
 
+  // The device-only history keeps a file that became public until the main one has it. Give it
+  // the current copy meanwhile, so an old one never counts as the last if the file is private again.
+  const inMain = new Set(savedMain);
+  const nowPublic = (savedDeviceOnly ?? []).flatMap((path): [string, FileFacts][] => {
+    const facts = inMain.has(path) ? undefined : list.main.get(path);
+    return facts ? [[path, facts]] : [];
+  });
+  const wantedDeviceOnly = new Map([...list.deviceOnly, ...nowPublic]);
+
   const changedRecords = new Set<string>();
   const prepare = (history: HistoryPaths, kind: HistoryKind, wanted: Map<string, FileFacts>) =>
     prepareSnapshot({
@@ -206,7 +221,7 @@ async function trySave(
       history,
       workTree: nestRoot,
       wanted,
-      keep: keepRule(kind, list, settings, paths, new Set(savedMain)),
+      keep: keepRule(kind, list, settings, paths, inMain),
       describe: describeListed(nestRoot, wanted, settings, changedRecords),
       now: context.now(),
       signal,
@@ -217,7 +232,7 @@ async function trySave(
     const main = await prepare(histories.main, "main", list.main);
     prepared.push(main);
     let deviceOnly = savesDeviceOnly
-      ? await prepare(histories.deviceOnly, "device-only", list.deviceOnly)
+      ? await prepare(histories.deviceOnly, "device-only", wantedDeviceOnly)
       : null;
     if (deviceOnly) prepared.push(deviceOnly);
 
@@ -254,7 +269,7 @@ async function trySave(
     if (heldBack.length > 0 || changedRecords.size > 0) await deviceOnly?.putBack(isPutBack);
     if (!deviceOnly && becomesPrivate.size > 0) {
       await open(histories.deviceOnly);
-      deviceOnly = await prepare(histories.deviceOnly, "device-only", list.deviceOnly);
+      deviceOnly = await prepare(histories.deviceOnly, "device-only", wantedDeviceOnly);
       prepared.push(deviceOnly);
     }
     await deviceOnly?.copyFrom(histories.main, becomesPrivate);
@@ -272,7 +287,9 @@ async function trySave(
     });
     const warnings = [
       ...list.warnings,
-      ...prepared.flatMap((snapshot) => snapshot.warnings),
+      ...main.warnings,
+      // Both read a file that became public, so it can be in both lists.
+      ...(deviceOnly?.warnings.filter(({ path }) => !list.main.has(path)) ?? []),
       ...[...changedRecords].map((path): SaveWarning => ({ path, reason: "changing" })),
     ];
     return {
@@ -341,6 +358,22 @@ async function readNest(nestRoot: string): Promise<{
   const metadata = await readNestMetadata(nestRoot);
   if (metadata === null) throw new VersioningError("nest-invalid", { path: nestRoot });
   return { id: metadata.id, ...parseVersionHistorySettings(metadata.versionHistory) };
+}
+
+const exists = async ({ gitDir }: HistoryPaths) => (await nodeFileSystem.stat(gitDir)) !== null;
+
+/**
+ * Removes a history that a save created and then didn't write to, because it stopped or started
+ * over. A history without a version would make every limited save ask for a whole one.
+ */
+async function removeWithoutVersion(git: GitRunner, history: HistoryPaths): Promise<void> {
+  try {
+    if ((await exists(history)) && (await savedPaths(git, history)) === null) {
+      await rm(history.gitDir, { recursive: true, force: true });
+    }
+  } catch {
+    // One whole save gives the history its first version.
+  }
 }
 
 /** The files in a history's newest version, or null when it has no version yet. */

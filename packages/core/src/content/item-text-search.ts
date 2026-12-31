@@ -4,7 +4,8 @@ import {
   type ItemSearchPlace,
   type ItemSearchQuery,
 } from "./item-search.js";
-import type { PatternProblem } from "./path-pattern.js";
+import { pathPattern, type PatternProblem } from "./path-pattern.js";
+import { stopAfter } from "./search-stop.js";
 import {
   searchText,
   textQueryProblem,
@@ -36,25 +37,58 @@ export async function searchItemText(
 ): Promise<ItemTextSearch> {
   const invalid = textQueryProblem(query);
   if (invalid) return { status: "invalid-text", ...invalid };
-  const files = await findItemFiles(place, items, options);
-  if (files.status === "invalid-pattern") return files;
-  const search = searchText(files.root, { paths: files.paths }, query, options);
-  if (search.status !== "ready") return search;
-  return { status: "ready", results: withWalk(search.results, files) };
+  if (items && "pattern" in items) {
+    const pattern = pathPattern(items.pattern, items);
+    if (pattern.status === "invalid") return { ...pattern, status: "invalid-pattern" };
+  }
+  // Listing items and searching their text share one time limit.
+  const stop = stopAfter(options);
+  let results: AsyncGenerator<FoundFile | TextSearchSummary, void> | undefined;
+  try {
+    const listed = await stop.orStop(findItemFiles(stoppable(place, stop.signal), items, options));
+    if (listed?.status === "invalid-pattern") return listed;
+    const files = listed ?? { root: "", paths: [], unreadable: 0, stopped: "signal" as const };
+    const search = searchText(files.root, { paths: files.paths }, query, {
+      ...options,
+      signal: stop.signal,
+    });
+    if (search.status !== "ready") return search;
+    const canceled = "folder" in place ? place.signal : undefined;
+    const reason = () => (canceled?.aborted ? "signal" : stop.reason());
+    results = withWalk(search.results, files, { reason, clear: stop.clear });
+    return { status: "ready", results };
+  } finally {
+    if (!results) stop.clear();
+  }
 }
 
-/** Only the folder scan knows which folders it couldn't read and why it stopped. */
+function stoppable(place: ItemSearchPlace, signal: AbortSignal): ItemSearchPlace {
+  if ("nest" in place) return place;
+  return { ...place, signal: place.signal ? AbortSignal.any([place.signal, signal]) : signal };
+}
+
+/**
+ * Only the folder scan knows which folders it couldn't read and why it stopped.
+ * Cancellation and timeout share one signal, so `reason` tells the search which occurred.
+ */
 async function* withWalk(
   results: AsyncGenerator<FoundFile | TextSearchSummary, void>,
   { unreadable, stopped }: { unreadable: number; stopped: "signal" | "limit" | null },
+  { reason, clear }: { reason: () => "signal" | "time"; clear: () => void },
 ): AsyncGenerator<FoundFile | TextSearchSummary, void> {
-  for await (const result of results) {
-    if (result.kind === "file") {
-      yield result;
-      continue;
+  try {
+    for await (const result of results) {
+      if (result.kind === "file") {
+        yield result;
+        continue;
+      }
+      // Clear the timer now. If the caller stops at the summary, `finally` may never run.
+      clear();
+      const cutBy = new Set(result.cutBy.map((cut) => (cut === "signal" ? reason() : cut)));
+      if (stopped) cutBy.add(stopped === "limit" ? "entries" : reason());
+      yield { ...result, unreadableFolders: unreadable, cutBy: [...cutBy] };
     }
-    const cutBy = new Set(result.cutBy);
-    if (stopped) cutBy.add(stopped === "limit" ? "entries" : "signal");
-    yield { ...result, unreadableFolders: unreadable, cutBy: [...cutBy] };
+  } finally {
+    clear();
   }
 }

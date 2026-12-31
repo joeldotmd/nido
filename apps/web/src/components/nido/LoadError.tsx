@@ -13,7 +13,7 @@ function inSentence(subject: string) {
 }
 
 const reasons: Record<ApiErrorKind, (subject: string) => string> = {
-  unreachable: () => "The server couldn’t be reached.",
+  unreachable: () => "Unable to connect to the server.",
   "not-found": (subject) => `${subject} not found.`,
   conflict: (subject) => {
     const { the, are } = inSentence(subject);

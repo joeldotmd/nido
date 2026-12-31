@@ -171,7 +171,7 @@ describe("upload sentences", () => {
     expect(refused({ code: "internal-error" }, 500)).toBe("The upload couldn't be completed.");
     const unreachable = (status: number | null) =>
       uploadError(new ApiError("unreachable", status, null, "Not signed in."), null);
-    expect(unreachable(null)).toBe("The server couldn’t be reached.");
+    expect(unreachable(null)).toBe("Unable to connect to the server.");
     expect(unreachable(401)).toBe("You’re signed out. Sign back in.");
   });
 

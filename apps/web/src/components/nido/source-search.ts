@@ -1,5 +1,6 @@
 /**
- * SourceViewer and PdfViewer register here so menus can open search without loading the editor.
+ * SourceViewer, PdfViewer, and useFindInPage register here so menus can open search
+ * without loading the editor.
  * Return false from `open` to let the browser handle Ctrl/Cmd+F.
  */
 export const shownViews = new Map<HTMLElement, { inPanel: boolean; open(): boolean | void }>();
@@ -18,7 +19,7 @@ function viewFor(from: Element | null) {
   )?.[1];
 }
 
-/** Show Search when the target panel displays source text or a PDF. */
+/** Show Search when the target panel displays a page, source text, or a PDF. */
 export const canSearch = (from: Element | null) => viewFor(from) !== undefined;
 
 /** Return false if no viewer handles search so the browser can take over. */

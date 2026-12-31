@@ -11,6 +11,7 @@ import { SidebarProjects } from "./SidebarProjects";
 import { SidebarSearchResults } from "./SidebarSearchResults";
 import { SidebarTree } from "./SidebarTree";
 import { TrashSidebarEntry } from "./trash/TrashSidebarEntry";
+import type { DragList } from "./drag/item-drags";
 import type { ActivityContext } from "./workspace-types";
 import type { SeenPath } from "@/api/readings";
 
@@ -31,13 +32,22 @@ type ListViewsProps = {
    * can hold others, else in its folder.
    */
   newItemFolder: SeenPath;
-  /** Items the Explorer tints a moment, just uploaded. */
-  selectedPaths: ReadonlySet<string>;
-  /** Called once the Explorer has drawn the first of `selectedPaths`. */
+  /** Items to highlight briefly after an upload or drop. */
+  selected: SelectedItems;
+  /** Called when the list displays the first selected item. */
   onSelectedShown?(): void;
   /** Each list's filter, from `useListFilters()`. */
   filters: ListFilters;
   onFilterChange(list: keyof ListFilters, filter: string): void;
+};
+
+/**
+ * Only the destination list highlights these paths. Set `tintOpenItem` to include the open item.
+ */
+export type SelectedItems = {
+  list: DragList;
+  paths: ReadonlySet<string>;
+  tintOpenItem: boolean;
 };
 
 /** What each list's search box holds. */
@@ -92,13 +102,17 @@ export function ListViews({
   onPageFolderOpenChange,
   activePath,
   newItemFolder,
-  selectedPaths,
+  selected,
   onSelectedShown,
   filters,
   onFilterChange,
 }: ListViewsProps) {
   const label = ACTIVITY_CONTEXTS.find((entry) => entry.id === context)?.label;
   const setFilter = (list: keyof ListFilters) => (filter: string) => onFilterChange(list, filter);
+  const selectedIn = (list: DragList) =>
+    selected.list === list
+      ? { selectedPaths: selected.paths, tintOpenItem: selected.tintOpenItem, onSelectedShown }
+      : {};
 
   return (
     <div id={id} role="tabpanel" aria-label={label} className="flex min-h-0 flex-1 flex-col pt-1">
@@ -127,6 +141,7 @@ export function ListViews({
               onFolderOpenChange={onPageFolderOpenChange}
               activePath={activePath}
               filter={filters.pages}
+              {...selectedIn("pages")}
             />
           </PagesListHeader>
           <TrashSidebarEntry show="pages" />
@@ -143,8 +158,7 @@ export function ListViews({
                 openPaths={openPaths}
                 onFolderOpenChange={onFolderOpenChange}
                 activePath={activePath}
-                selectedPaths={selectedPaths}
-                onSelectedShown={onSelectedShown}
+                {...selectedIn("explorer")}
               />
             ) : (
               // The search looks through the whole Nest by name, not only the open folders.

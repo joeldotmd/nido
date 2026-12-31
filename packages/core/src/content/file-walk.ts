@@ -26,6 +26,10 @@ export type WalkFilesOptions = {
    * Even an empty set skips repository checks.
    */
   ignoredPaths?: ReadonlySet<string>;
+  /** Bypasses `hideDotfiles` for matching names. Other rules still apply. */
+  namedDotfiles?: (name: string) => boolean;
+  /** Skips the path and its contents so neither counts toward `maxEntries`. */
+  skip?: (path: string) => boolean;
   /** Checks for cancellation before reading each folder and keeps entries already listed. */
   signal?: AbortSignal;
   /** Returns up to 100,000 entries by default, including folders and symlinks. */
@@ -92,7 +96,7 @@ export async function walkFiles(
   inputPath: string,
   options: WalkFilesOptions,
 ): Promise<FileWalk> {
-  const { ignoredPaths, signal, maxEntries = DEFAULT_MAX_ENTRIES } = options;
+  const { ignoredPaths, namedDotfiles, skip, signal, maxEntries = DEFAULT_MAX_ENTRIES } = options;
   const fs = options.fs ?? nodeFileSystem;
   const git = options.git ?? nodeGitRepositoryService;
   if (!Number.isInteger(maxEntries) || maxEntries < 1) {
@@ -173,16 +177,20 @@ export async function walkFiles(
       return;
     }
     const { ignored } = folder.repository;
-    const rules = { ...options.hidden, base: posix.join(base, folder.path) };
+    const folderRules = { ...options.hidden, base: posix.join(base, folder.path) };
 
     names.sort((a, b) => (a.name < b.name ? -1 : 1));
     for (const { name, kind } of names) {
       if (kind === "other" || isInternalPath(name) || isNidoTempName(name)) continue;
       const path = childPath(folder.path, name);
+      if (skip?.(path)) continue;
       const repositoryPath = childPath(folder.repositoryPath, name);
       const gitIgnored =
         folder.ignored || ignored.has(repositoryPath) || ignored.has(`${repositoryPath}/`);
       const facts = { gitIgnored, implementation: false };
+      // Naming a hidden folder leaves the dotfile rule in effect for its contents.
+      const named = name.startsWith(".") && namedDotfiles?.(name);
+      const rules = named ? { ...folderRules, hideDotfiles: false } : folderRules;
       // When a hidden folder is visible, use the full path to see which rule applies.
       const { show, reason } = folder.revealedBy
         ? classifyHidden(path, { ...rules, base }, facts)

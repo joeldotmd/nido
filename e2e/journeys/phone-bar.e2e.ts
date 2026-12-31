@@ -100,6 +100,21 @@ const iconOf = (target: Locator) =>
     .first()
     .evaluate((icon) => icon.innerHTML);
 
+test("editing bar stays above the keyboard with search open", layout, async ({ page, nido }) => {
+  test.skip(page.viewportSize()!.width >= 640, "Only phones show the editing bar.");
+  await typing(page, nido, "bar-search");
+  const before = await bar(page).boundingBox();
+  await page.getByRole("button", { name: "More actions" }).last().click();
+  await page.getByRole("menuitem", { name: "Search", exact: true }).click();
+  const search = page.getByRole("search");
+  await search.getByRole("textbox", { name: "Search text" }).fill("town");
+  await expect(search).toContainText("1/1");
+  await press(page, editor(page).getByText(LINE));
+  await expect(editor(page)).toBeFocused();
+  await expect.poll(() => bar(page).boundingBox()).toEqual(before);
+  await expect(search).toBeInViewport();
+});
+
 test(
   "the bar sits above the keyboard in four groups, and goes with the keyboard",
   layout,

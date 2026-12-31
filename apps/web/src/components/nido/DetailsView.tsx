@@ -84,7 +84,7 @@ function CopyValue({
           shown?.copied === false && "text-destructive-text",
         )}
       >
-        {shown === null ? "Copy" : shown.copied ? "Copied" : "Unable to copy"}
+        {shown === null ? "Copy" : shown.copied ? "Copied" : "Copy failed"}
       </span>
     </button>
   );

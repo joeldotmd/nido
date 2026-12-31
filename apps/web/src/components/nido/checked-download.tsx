@@ -32,6 +32,6 @@ export function checkedDownload(event: MouseEvent<HTMLAnchorElement>): void {
           : "The download failed. Try again.",
       );
     },
-    () => refused("The server couldn’t be reached. Try downloading again."),
+    () => refused("Unable to connect to the server. Try downloading again."),
   );
 }

@@ -32,6 +32,7 @@ import {
   stoppedRename,
   unreadableRecord,
 } from "../../../../.storybook/unfinished-transfers";
+import { forgetMoveRuns } from "./move-runs";
 
 const nest = `/n/Personal-${compactId(demoAnswers.nest.id)}`;
 const samples = `${nest}/d/samples-${compactId(demoItem("resources/samples").id ?? "")}`;
@@ -75,6 +76,7 @@ beforeEach(() => stubElementSize());
 
 afterEach(() => {
   cleanup();
+  forgetMoveRuns();
   toast.close();
   localStorage.clear();
   vi.restoreAllMocks();

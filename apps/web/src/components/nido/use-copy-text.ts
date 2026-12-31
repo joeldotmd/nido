@@ -33,6 +33,6 @@ export function useCopyText() {
 /** What a screen reader hears after a copy, such as "ID copied." */
 export function copyAnnouncement(result: CopyResult | null): string {
   if (result === null) return "";
-  if (!result.copied) return `Unable to copy the ${result.what}.`;
-  return `${result.what.charAt(0).toUpperCase()}${result.what.slice(1)} copied.`;
+  const what = `${result.what.charAt(0).toUpperCase()}${result.what.slice(1)}`;
+  return result.copied ? `${what} copied.` : `Copy failed. ${what}.`;
 }

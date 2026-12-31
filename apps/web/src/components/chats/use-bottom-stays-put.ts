@@ -23,7 +23,9 @@ export function useBottomStaysPut(scrollRef: RefObject<HTMLDivElement | null>, r
       // Hiding a tab collapses it to zero. The first observation can also report
       // the same height after the tab has restored its scroll position.
       if (before === 0 || height === 0 || before === height) return;
-      scroller.scrollTop = top + before - height;
+      // The chat may have scrolled down since the last scroll event.
+      // Keep the earlier position if the browser clamped it to a lower maximum.
+      scroller.scrollTop = Math.max(top, scroller.scrollTop) + before - height;
     });
     scroller.addEventListener("scroll", onScroll, { passive: true });
     observer.observe(scroller);

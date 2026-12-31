@@ -20,6 +20,7 @@ import { stubElementSize } from "@/test/element-size";
 import { server } from "@/test/msw-server";
 import { firstPage, firstPageTest, renderNido } from "@/test/render-nido";
 import { demoItem } from "../../../../.storybook/demo-items";
+import { forgetLine } from "../move/change-line";
 import { movedHere } from "../move/moves-here";
 import {
   showChecking,
@@ -101,6 +102,7 @@ afterEach(() => {
   act(() => toast.close());
   act(() => apiConnection.report("live"));
   cleanup();
+  forgetLine();
   vi.restoreAllMocks();
 });
 
