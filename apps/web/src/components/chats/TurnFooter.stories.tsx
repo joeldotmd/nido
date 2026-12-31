@@ -94,8 +94,7 @@ export const WithKeyboard: Story = {
 };
 
 /**
- * Only the end of the reply is visible. This story supplies `loadText` so Copy can fetch
- * the whole reply. In a chat, Copy stays hidden when the start is missing.
+ * Only the end of the reply is loaded. Copy fetches the rest and copies the whole reply.
  */
 export const StartNotLoaded: Story = {
   args: { text: null, loadText: () => Promise.resolve(text) },

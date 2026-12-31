@@ -58,6 +58,7 @@ import { useNextMode } from "./use-next-mode";
 import { useOlderMessages } from "./use-older-messages";
 import { useOutbox } from "./use-outbox";
 import { useWaiting } from "./use-waiting";
+import { useWholeReply } from "./use-whole-reply";
 
 /**
  * A live chat in a tab named after the chat. It opens at the newest message and follows
@@ -118,9 +119,11 @@ export function ChatPage({ chatId }: { chatId: string }) {
     return turnAgent === null ? "The agent" : nameOf(turnAgent);
   };
   // Loading only the newest rows can cut off the start of the oldest visible reply.
-  // Hide Copy until row 0 is loaded. On a retry, that row belongs to the reply itself.
+  // Copy loads older rows until it reaches row 0 of the turn. On a retry, row 0
+  // is part of the reply itself.
   const loadedIds = new Set(timeline?.items.map(({ id }) => id));
   const startsLoaded = (turnId: string) => loadedIds.has(`${turnId}:0`);
+  const wholeReply = useWholeReply(timeline, loadOlder);
   /** When a denied request ends the reply, its row names the agent that stopped it. */
   const denyStopped = (turnId: string) =>
     timeline?.items.some(
@@ -375,9 +378,10 @@ export function ChatPage({ chatId }: { chatId: string }) {
               <LoadError subject="Step" error={stepError} onRetry={retryStep} />
             )}
             turns={inFrame?.turns}
-            turnFooter={({ turn, text, last }) => (
+            turnFooter={({ turn, text, last, complete }) => (
               <TurnFooter
                 text={startsLoaded(turn.id) ? text : null}
+                loadText={complete ? undefined : () => wholeReply(turn.id)}
                 status={turn.status}
                 stopReason={turn.stopReason}
                 agentName={nameOf(turn.agent)}
