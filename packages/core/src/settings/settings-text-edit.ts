@@ -92,10 +92,10 @@ function applyLayoutEdit(
   return edit([key], undefined);
 }
 
-type DetectedFormatting = { tabSize: number; insertSpaces: boolean; eol: string };
+export type DetectedFormatting = { tabSize: number; insertSpaces: boolean; eol: string };
 
 // Edits follow the file's own line endings and indentation. A new file gets two spaces and "\n".
-function detectFormatting(text: string): DetectedFormatting {
+export function detectFormatting(text: string): DetectedFormatting {
   const eol = text.includes("\r\n") ? "\r\n" : "\n";
   const indent = /^([ \t]+)\S/m.exec(text)?.[1];
   if (indent?.startsWith("\t")) return { tabSize: 4, insertSpaces: false, eol };

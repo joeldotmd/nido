@@ -21,7 +21,11 @@ export const DEFAULT_EXCLUDE_PATTERNS: readonly string[] = [
   "**/*.key",
 ];
 
-const ModeSchema = z.enum(["nido", "own-git", "off"]);
+/** The value of `mode` for a Nest whose versions Nido saves. Use `isHistoryOn` to compare it. */
+export const HISTORY_ON_MODE = "nido";
+export const HISTORY_OFF_MODE = "off";
+
+const ModeSchema = z.enum([HISTORY_ON_MODE, "own-git", HISTORY_OFF_MODE]);
 const BrainFolderSchema = z.enum(["profile", "memory"]);
 const RepositoryChoiceSchema = z.enum(["save-files", "own-git"]);
 
@@ -66,6 +70,11 @@ export function defaultVersionHistorySettings(): VersionHistorySettings {
     repositories: new Map(),
     warningLimitGB: 5,
   };
+}
+
+/** Whether Nido saves versions of a Nest with these settings. */
+export function isHistoryOn(settings: Pick<VersionHistorySettings, "mode">): boolean {
+  return settings.mode === HISTORY_ON_MODE;
 }
 
 /** A value in `nest.json` that can't be used. */

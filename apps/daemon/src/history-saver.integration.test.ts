@@ -17,6 +17,7 @@ import {
 import { nodeFileSystem } from "@nido/core/testing";
 import {
   HISTORY_BRANCH,
+  HISTORY_ON_MODE,
   nestHistoryPaths,
   openVersioningForReading,
   readHistoryStatus,
@@ -35,7 +36,7 @@ import { createHistorySaver, HISTORY_CHECK_MS, type HistorySaver } from "./histo
 setDefaultTimeout(90_000);
 
 const MINUTE = 60_000;
-const NIDO_HISTORY = { mode: "nido" };
+const NIDO_HISTORY = { mode: HISTORY_ON_MODE };
 
 let base: string;
 let home: string;

@@ -34,7 +34,12 @@ import {
   temporaryLocatorEnv,
   writeGitRepository,
 } from "@nido/core/testing";
-import { nestHistoryPaths, readHistoryStatus, readHistoryWriter } from "@nido/core/versioning";
+import {
+  HISTORY_ON_MODE,
+  nestHistoryPaths,
+  readHistoryStatus,
+  readHistoryWriter,
+} from "@nido/core/versioning";
 import { saveNestHistory } from "@nido/core/versioning-write";
 import { getDaemonStatus, stopDaemon } from "./api.js";
 import { CHATS_SERVICE_ENV } from "./chats-service.js";
@@ -1052,7 +1057,7 @@ describe("a change that waits when the monitor stops", () => {
           id: nestId,
           displayName: "notes",
           purpose: "personal",
-          versionHistory: { mode: "nido" },
+          versionHistory: { mode: HISTORY_ON_MODE },
         }),
       );
       await running.start({ debounceMs: 20, saveNestHistory: saveSlowly });
