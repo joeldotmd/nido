@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { executeContentTransfer, type ContentTransferOperation } from "@nido/core";
-import { mkdir, mkdtemp, realpath, rm, symlink, writeFile } from "node:fs/promises";
+import { canLockFolders } from "@nido/core/testing";
+import { chmod, mkdir, mkdtemp, realpath, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { runContentTransferCommand, type TransferCliOptions } from "./content-transfer.js";
@@ -23,7 +24,11 @@ async function errors(
   operation: ContentTransferOperation,
   from: string,
   to: string,
-  { options = {}, beforeRun }: { options?: TransferCliOptions; beforeRun?(): Promise<void> } = {},
+  {
+    options = {},
+    beforeRun,
+    cwd = nest,
+  }: { options?: TransferCliOptions; beforeRun?(): Promise<void>; cwd?: string } = {},
 ) {
   const lines: string[] = [];
   const ok = await runContentTransferCommand(
@@ -31,8 +36,8 @@ async function errors(
     from,
     to,
     {
-      rootPath: nest,
-      sourceCwd: nest,
+      rootPath: cwd,
+      sourceCwd: cwd,
       print: () => undefined,
       printError: (line) => lines.push(line),
       iconMode: "none",
@@ -88,5 +93,38 @@ describe("blocked moves and copies", () => {
       "Transfer blocked",
       "  Unable to move `notes.md`: it has changed on disk. Try again.",
     ]);
+  });
+
+  test("name the current folder when a name is taken below the Nest's top folder", async () => {
+    const cwd = join(nest, "trips/rome");
+    const line = "Unable to move `../../notes.md`: “plan.md” already exists in the current folder.";
+    expect(
+      await errors("move", "../../notes.md", "plan.md", { cwd, options: { dryRun: true } }),
+    ).toEqual([line]);
+    expect(await errors("move", "../../notes.md", "plan.md", { cwd })).toEqual([
+      line,
+      "Add `--keep-both` or `--replace`.",
+    ]);
+  });
+
+  test.skipIf(!canLockFolders)("name the item inside a folder that can't be read", async () => {
+    const file = join(nest, "trips/rome/plan.md");
+    const folder = join(nest, "trips/rome");
+    await chmod(file, 0o000);
+    try {
+      expect(await errors("move", "trips/", "journeys")).toEqual([
+        "Unable to move `trips/`: you don't have permission to read `trips/rome/plan.md`",
+      ]);
+      expect(await errors("copy", "trips/rome/plan.md", "plan.md")).toEqual([
+        "Unable to copy `trips/rome/plan.md`: permission denied",
+      ]);
+      await chmod(folder, 0o000);
+      expect(await errors("copy", "trips", "journeys")).toEqual([
+        "Unable to copy `trips`: you don't have permission to read `trips/rome`",
+      ]);
+    } finally {
+      await chmod(folder, 0o755);
+      await chmod(file, 0o644);
+    }
   });
 });

@@ -3,20 +3,41 @@ import {
   type ContentTransferConflict,
   type ContentTransferOperation,
 } from "@nido/core";
-import { posix } from "node:path";
+import { isAbsolute, posix, relative, sep } from "node:path";
 
 /** Use the original command arguments even if the plan uses different paths. */
 export type AskedTransfer = {
   operation: ContentTransferOperation;
   /** The source path as typed, including any parent folders. */
   typedPath: string;
+  /** The source's absolute path. */
+  absolutePath: string;
 };
 
 const code = (path: string) => `\`${path}\``;
 
+/** `path` starts at the current folder, which can be below the Nest's top folder. */
+export function nameTakenText(path: string): string {
+  return path.includes("/")
+    ? restoreNameTakenText(path)
+    : `“${path}” already exists in the current folder.`;
+}
+
+/** Names the item inside the source that can't be read. The error has its absolute path. */
+function permissionReason(message: string, { typedPath, absolutePath }: AskedTransfer): string {
+  const denied = /'(.+)'$/u.exec(message)?.[1];
+  const inside = denied === undefined ? "" : relative(absolutePath, denied).split(sep).join("/");
+  if (inside === "" || inside.startsWith("../") || inside === ".." || isAbsolute(inside)) {
+    return "permission denied";
+  }
+  const shown = code(`${typedPath.replace(/[/\\]+$/u, "")}/${inside}`);
+  return `you don't have permission to read ${shown}`;
+}
+
 /** Some filesystem checks return only a diagnostic. Translate the ones we recognize. */
-function uncheckedReason(message: string, typedPath: string): string {
-  if (/^(EACCES|EPERM)\b/u.test(message)) return "permission denied";
+function uncheckedReason(message: string, asked: AskedTransfer): string {
+  const { typedPath } = asked;
+  if (/^(EACCES|EPERM)\b/u.test(message)) return permissionReason(message, asked);
   const path = /: "([^"]*)"$/u.exec(message)?.[1];
   // Snapshot paths are relative to the source. "." means the source itself.
   const inside = path === undefined || path === "." ? null : code(path);
@@ -49,8 +70,9 @@ function reason(
     path,
     protectedName,
   }: ContentTransferConflict,
-  { operation, typedPath }: AskedTransfer,
+  asked: AskedTransfer,
 ): string {
+  const { operation } = asked;
   const moved = operation === "copy" ? "copied" : "moved";
   const shown = code(path);
   const parent = posix.dirname(path);
@@ -74,7 +96,7 @@ function reason(
     case "source-tree-unsafe":
     case "source-unreadable":
     case "target-unsafe":
-      return uncheckedReason(message, typedPath);
+      return uncheckedReason(message, asked);
     case "source-target-overlap":
       return message.includes("replaces")
         ? "it would replace itself or a folder it's in"
@@ -92,7 +114,7 @@ function reason(
       return `items can't be ${moved} into ${protectedName ? code(protectedName.name) : "`.nido` or `.git`"}`;
     case "target-exists":
     case "target-taken":
-      return restoreNameTakenText(path);
+      return nameTakenText(path);
     case "target-parent-missing":
       // Planning reports the parent folder. The final check reports the full destination path.
       return `the folder ${code(failedCheck ? parent : path)} doesn't exist`;

@@ -4,7 +4,6 @@ import {
   copyPreviewAction,
   moveAction,
   movePreviewAction,
-  restoreNameTakenText,
   runAction,
   transferIfNameTaken,
   TrashError,
@@ -30,7 +29,7 @@ import { basename, dirname, resolve } from "node:path";
 import { formatCliPath, formatDiscoveryEntryInline, type CliPlatform } from "./content-format.js";
 import { cliSettings } from "./content-view.js";
 import { askRestoreIfTaken } from "./trash.js";
-import { transferFailures, type AskedTransfer } from "./transfer-failure.js";
+import { nameTakenText, transferFailures, type AskedTransfer } from "./transfer-failure.js";
 import { recoverCommand, savedHomeNestName } from "./recover-command.js";
 import { undoLine } from "./undo.js";
 import { inTurn } from "../nest-turn.js";
@@ -287,9 +286,9 @@ export async function runContentTransferCommand(
   deps: TransferCommandDeps,
   options: TransferCliOptions = {},
 ): Promise<boolean> {
-  const asked = { operation, typedPath: sourcePath };
+  const sourceAbsolute = resolve(deps.sourceCwd ?? process.cwd(), sourcePath);
+  const asked = { operation, typedPath: sourcePath, absolutePath: sourceAbsolute };
   try {
-    const sourceAbsolute = resolve(deps.sourceCwd ?? process.cwd(), sourcePath);
     const sourceName = basename(sourceAbsolute);
     if (!sourceName) throw new Error("Transfer source must name a file or directory");
 
@@ -341,7 +340,7 @@ export async function runContentTransferCommand(
     // shows the plan, with its conflict.
     const taken = transferPlan.conflicts.find((conflict) => conflict.code === "target-exists");
     if (taken && !ifTaken && !options.dryRun) {
-      const line = restoreNameTakenText(taken.path);
+      const line = nameTakenText(taken.path);
       if (!deps.interactive) {
         deps.printError(danger(`Unable to ${operation} \`${sourcePath}\`: ${line}`));
         deps.printError(danger("Add `--keep-both` or `--replace`."));
