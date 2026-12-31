@@ -71,7 +71,8 @@ export async function readStart(
   return { text: text + decoder.decode(), complete: true };
 }
 
-function headFrom(text: string, complete: boolean): PageHead {
+/** `complete` means that `text` is the whole file, not just its start. */
+export function headFrom(text: string, complete: boolean): PageHead {
   const none = { id: null, role: null, title: null, collection: false };
   if (!OPENING.test(text)) return { ...none, issue: null };
   const closing = CLOSING.exec(text);

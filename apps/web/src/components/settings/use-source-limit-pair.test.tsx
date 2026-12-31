@@ -94,7 +94,7 @@ describe("useSourceLimitPair", () => {
     await act(async () => leave(pair, WARN, "45"));
     expect(sent).toHaveLength(2);
     expect(pair().problems[WARN]).toBe(
-      "Unable to set this limit higher than the Download-only limit (40 MB).",
+      "Warning limit too high.\nDownload-only limit: 40 MB\nEnter more than 0 MB and no more than 40 MB.",
     );
   });
 
@@ -208,7 +208,7 @@ describe("useSourceLimitPair", () => {
       await first;
       await Promise.resolve();
     });
-    expect(pair().problems[DOWNLOAD]).toBe("Unable to save: enter a number.");
+    expect(pair().problems[DOWNLOAD]).toBe("Invalid number.\nEnter a number greater than 0.");
   });
 
   it("keeps a failed save's value and error across a visit to another page", async () => {

@@ -27,6 +27,9 @@ import { MaximizeButton } from "./MaximizeButton";
 import { RenameProvider } from "./move/RenameProvider";
 import { DeleteProvider } from "./trash/DeleteProvider";
 import { MoveToTrashProvider } from "./trash/MoveToTrashProvider";
+import { ItemDragProvider } from "./drag/ItemDragProvider";
+import type { DragList } from "./drag/item-drags";
+import { useMoveDropped } from "./drag/use-move-dropped";
 import { UploadProvider } from "./upload/UploadProvider";
 import { UnfinishedMoveToasts } from "./move/UnfinishedMoveToasts";
 import { EmptyPanel } from "./EmptyPanel";
@@ -53,6 +56,7 @@ import { useSideSwipe } from "./use-side-swipe";
 import { useTabSwitch } from "./use-tab-switch";
 import { showsTarget, tabAfterClose, useWorkspaceTabs } from "./use-workspace-tabs";
 import {
+  tabNameInSentence,
   tabPanel,
   type PanelPosition,
   type TabTarget,
@@ -63,7 +67,7 @@ import {
 import type { ActivityContext } from "./workspace-types";
 import { newItemFolder } from "./new-item/new-item-folder";
 import { NewItemProvider } from "./new-item/new-item-rows";
-import { ListViews, ListViewsHeader, useListFilters } from "./ListViews";
+import { ListViews, ListViewsHeader, useListFilters, type SelectedItems } from "./ListViews";
 
 /**
  * A Nest's workspace: the sidebar, the open tabs with Back and Forward, and the page the address
@@ -163,12 +167,9 @@ export function WorkspaceShell({
     [revealExplorerFolders, revealPageFolders],
   );
   // Items tinted in the Explorer, just uploaded, while the item open then stays open.
-  // `seen` once the Explorer has drawn the first of them.
-  const [selection, setSelection] = useState<{
-    paths: ReadonlySet<string>;
-    while: string | null;
-    seen: boolean;
-  }>({ paths: new Set(), while: null, seen: false });
+  // Leave `while` unset for drops because moving the open item changes its path. Set `seen` when
+  // the first highlighted row appears.
+  const [selection, setSelection] = useState<Selection>(NO_SELECTION);
   const markSelectionSeen = useCallback(
     () => setSelection((current) => (current.seen ? current : { ...current, seen: true })),
     [],
@@ -315,7 +316,7 @@ export function WorkspaceShell({
       const noted = state.tab?.nest === nest.id ? state.tab.id : null;
       const shown = showStoredTab({ ...tab, href }, noted);
       const statuses = [
-        ...(shown.reopened ? [`Reopened “${shown.reopened.label}”`] : []),
+        ...(shown.reopened ? [`Reopened ${tabNameInSentence(shown.reopened)}`] : []),
         ...(shown.closed.length > 0 ? [closedStatus(shown.closed)] : []),
       ];
       if (statuses.length > 0) setTabStatus(statuses.join(". "));
@@ -353,7 +354,7 @@ export function WorkspaceShell({
     const [only] = reopened.tabs;
     const status =
       reopened.tabs.length === 1 && only
-        ? `Reopened “${only.label}”`
+        ? `Reopened ${tabNameInSentence(only)}`
         : `Reopened ${reopened.tabs.length} tabs`;
     setTabStatus(
       reopened.closed.length > 0 ? `${status}. ${closedStatus(reopened.closed)}` : status,
@@ -375,9 +376,23 @@ export function WorkspaceShell({
       chooseView("explorer");
       (explorerPanel === "left" ? setLeftTabId : setRightTabId)(null);
       revealExplorerFolders([...new Set(paths.flatMap(ancestorPaths))]);
-      setSelection({ paths: new Set(paths), while: activePathRef.current, seen: false });
+      setSelection({
+        list: "explorer",
+        paths: new Set(paths),
+        tintOpenItem: false,
+        while: activePathRef.current,
+        seen: false,
+      });
     },
     [chooseView, explorerPanel, revealExplorerFolders, setLeftTabId, setRightTabId],
+  );
+  // Expand the parent folders and highlight the new path in the list that received the drop.
+  const showDropped = useCallback(
+    (list: DragList, path: string) => {
+      (list === "pages" ? revealPageFolders : revealExplorerFolders)(ancestorPaths(path));
+      setSelection({ list, paths: new Set([path]), tintOpenItem: true, seen: false });
+    },
+    [revealExplorerFolders, revealPageFolders],
   );
   // Set once `closeTabs` exists, below: a close from the context uses the tabs open then.
   const closeMatchingRef = useRef<WorkspaceContextValue["closeTabsWhere"]>(() => undefined);
@@ -506,18 +521,20 @@ export function WorkspaceShell({
   const activeTab = mainTabs[activeIndex];
   const activePath = activeTab?.path ?? null;
   activePathRef.current = activePath;
-  const selectedPaths = selection.while === activePath ? selection.paths : NO_PATHS;
-  // The tint fades once it has been seen: about 2 seconds after the Explorer draws the first row
-  // while its panel is visible, or sooner if the user clicks.
-  const explorerShown =
-    (explorerPanel === "left" ? leftPanel : rightPanel).open &&
-    (maximized === null || maximized === explorerPanel);
-  const tinted = selectedPaths.size > 0;
-  const seen = tinted && selection.seen && explorerShown;
+  const selected =
+    selection.while === undefined || selection.while === activePath ? selection : NO_SELECTION;
+  // Start the 2s timer when the first highlighted row appears in a visible panel. A click clears
+  // the highlight sooner.
+  const selectedPanel = panelOfView(panelLayout, selected.list);
+  const selectedPanelShown =
+    (selectedPanel === "left" ? leftPanel : rightPanel).open &&
+    (maximized === null || maximized === selectedPanel);
+  const tinted = selected.paths.size > 0;
+  const seen = tinted && selection.seen && selectedPanelShown;
   useEffect(() => {
     // Not yet seen, a click doesn't count: on a phone, it's the one that opens the panel.
     if (!seen) return;
-    const fade = () => setSelection({ paths: NO_PATHS, while: null, seen: false });
+    const fade = () => setSelection(NO_SELECTION);
     const timer = window.setTimeout(fade, UPLOADED_TINT_MS);
     window.addEventListener("pointerdown", fade, { capture: true });
     return () => {
@@ -525,6 +542,14 @@ export function WorkspaceShell({
       window.removeEventListener("pointerdown", fade, { capture: true });
     };
   }, [seen]);
+  // Stop waiting if the list never shows the item. For example, Pages can hide a file dropped into
+  // a folder.
+  const waiting = tinted && selection.while === undefined && !selection.seen;
+  useEffect(() => {
+    if (!waiting) return;
+    const timer = window.setTimeout(() => setSelection(NO_SELECTION), DROPPED_WAIT_MS);
+    return () => window.clearTimeout(timer);
+  }, [waiting]);
   const activeKey = activeTab?.key;
   shownKeyRef.current = activeKey ?? null;
   // With tabs open but none at this address yet, as a link opens, the item shown stays.
@@ -873,7 +898,7 @@ export function WorkspaceShell({
         const shown = switchTab(step, event.altKey ? "altKey" : "ctrlKey");
         return shown && { shown };
       },
-      (shown) => setTabStatus(`Switched to “${shown.label}”`),
+      (shown) => setTabStatus(`Switched to ${tabNameInSentence(shown)}`),
     );
   useCommandShortcuts({
     "tabs.close": () => {
@@ -948,7 +973,7 @@ export function WorkspaceShell({
           onPageFolderOpenChange={pageFolders.setFolderOpen}
           activePath={activePath}
           newItemFolder={newFolder}
-          selectedPaths={selectedPaths}
+          selected={selected}
           onSelectedShown={markSelectionSeen}
           filters={listFilters}
           onFilterChange={setListFilter}
@@ -1085,7 +1110,7 @@ export function WorkspaceShell({
     <WorkspaceContext value={workspace}>
       <NewChatShortcut />
       <OutboxSender />
-      <MaybeMoves moves={moves}>
+      <MaybeMoves moves={moves} onDropped={showDropped}>
         <main className="bg-chrome text-foreground h-app flex min-h-[520px] overflow-hidden">
           {sidePanel("left")}
 
@@ -1164,7 +1189,15 @@ function contextAt({ pathname, search }: { pathname: string; search: object }): 
   return "explorer";
 }
 
-const NO_PATHS: ReadonlySet<string> = new Set();
+type Selection = SelectedItems & { while?: string | null; seen: boolean };
+
+const NO_SELECTION: Selection = {
+  list: "explorer",
+  paths: new Set(),
+  tintOpenItem: false,
+  while: null,
+  seen: false,
+};
 
 const PHONE = "(max-width: 639px)";
 
@@ -1192,21 +1225,35 @@ const SIDE_VIEW_IDS = {
 /** How long just-uploaded items stay tinted in the Explorer once it's on screen. */
 const UPLOADED_TINT_MS = 2000;
 
+/** Maximum wait for a dropped item to appear before skipping its highlight. */
+const DROPPED_WAIT_MS = 10_000;
+
 /** How long focus waits for a moved tab to be able to take it, as a right panel closes. */
 const MOVED_FOCUS_WAIT_MS = 1000;
 
 /** What screen readers hear when `tabs` close. */
 function closedStatus(tabs: WorkspaceTab[]): string {
   const [only] = tabs;
-  return tabs.length === 1 && only ? `Closed “${only.label}”` : `Closed ${tabs.length} tabs`;
+  return tabs.length === 1 && only
+    ? `Closed ${tabNameInSentence(only)}`
+    : `Closed ${tabs.length} tabs`;
 }
 
 /**
  * The New group's rows and their dialog for the items shown in the sidebar and on the page. Then
- * Rename, Move to trash, Delete and Upload for them, and the Nest's unfinished moves, where the API
- * can change files.
+ * Rename, Move to trash, Delete, Upload and dragging for them, and the Nest's unfinished moves,
+ * where the API can change files. After a successful move, `onDropped` receives the destination list
+ * and the new path.
  */
-function MaybeMoves({ moves, children }: { moves: boolean; children: ReactNode }) {
+function MaybeMoves({
+  moves,
+  onDropped,
+  children,
+}: {
+  moves: boolean;
+  onDropped(list: DragList, path: string): void;
+  children: ReactNode;
+}) {
   return (
     <NewItemProvider>
       {moves ? (
@@ -1214,7 +1261,9 @@ function MaybeMoves({ moves, children }: { moves: boolean; children: ReactNode }
           <RenameProvider>
             <MoveToTrashProvider>
               <DeleteProvider>
-                <UploadProvider>{children}</UploadProvider>
+                <UploadProvider>
+                  <Drags onDropped={onDropped}>{children}</Drags>
+                </UploadProvider>
               </DeleteProvider>
             </MoveToTrashProvider>
           </RenameProvider>
@@ -1224,5 +1273,21 @@ function MaybeMoves({ moves, children }: { moves: boolean; children: ReactNode }
         children
       )}
     </NewItemProvider>
+  );
+}
+
+/** Pass valid drops to the move handler and report the destination once it returns a path. */
+function Drags({
+  onDropped,
+  children,
+}: {
+  onDropped(list: DragList, path: string): void;
+  children: ReactNode;
+}) {
+  const moveDropped = useMoveDropped();
+  return (
+    <ItemDragProvider onDrop={(drop) => moveDropped(drop, (path) => onDropped(drop.list, path))}>
+      {children}
+    </ItemDragProvider>
   );
 }

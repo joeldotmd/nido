@@ -178,7 +178,7 @@ function IconPickerBody({ role, onDone }: { role: IconRoleId; onDone: () => void
         {state.status === "failed" && (
           <Alert variant="destructive">
             <AlertDescription className="flex flex-wrap items-center gap-3">
-              <p>Unable to load the icons.</p>
+              <p>Icons couldn't be loaded.</p>
               <Button variant="outline" size="sm" onClick={retry}>
                 Retry
               </Button>

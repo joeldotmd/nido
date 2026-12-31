@@ -962,7 +962,7 @@ export const Offline: Story = {
   play: async () => {
     const dialog = within(document.body).getByRole("dialog", { name: "Settings" });
     await waitFor(() =>
-      expect(within(dialog).getByText("The server couldn’t be reached.")).toHaveClass("sr-only"),
+      expect(within(dialog).getByText("Unable to connect to the server.")).toHaveClass("sr-only"),
     );
     await userEvent.click(within(dialog).getByRole("button", { name: "Appearance" }));
     await within(dialog).findByRole("radiogroup", { name: "Color theme" });
@@ -971,7 +971,7 @@ export const Offline: Story = {
     await expect(
       within(dialog).getByRole("radiogroup", { name: "Color theme" }),
     ).toHaveAccessibleDescription(
-      "Light or dark colors for everything in Nido. The server couldn’t be reached.",
+      "Light or dark colors for everything in Nido. Unable to connect to the server.",
     );
   },
 };

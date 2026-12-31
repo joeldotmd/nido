@@ -1,6 +1,6 @@
 import type { NestSummary } from "@nido/core/content-contract";
 import { cleanup, renderHook } from "@testing-library/react";
-import type { ReactNode } from "react";
+import { useLayoutEffect, type ReactNode } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { scrollPlaces, useTabScroll } from "./use-tab-scroll";
 import { forgetTabPlaces } from "./tab-places";
@@ -94,5 +94,27 @@ describe("useTabScroll", () => {
     element.dispatchEvent(new Event("wheel"));
     scrollTo(element, 40);
     expect(scrollPlaces.kept(NEST, "tab-1")).toEqual({ top: 40, anchor: null });
+  });
+
+  it("scrolls to the bottom before each paint as more rows load", () => {
+    const element = document.createElement("div");
+    Object.defineProperty(element, "clientHeight", { value: 600 });
+    let height = 700;
+    Object.defineProperty(element, "scrollHeight", { get: () => height });
+    const scrollRef = { current: element };
+    // Simulate rows arriving after the last animation callback before paint.
+    vi.spyOn(window, "requestAnimationFrame").mockReturnValue(1);
+    const painted: number[] = [];
+    const { rerender } = renderHook(
+      ({ busy }) => {
+        useTabScroll(scrollRef, "tab-1", busy, true);
+        useLayoutEffect(() => void painted.push(element.scrollTop));
+      },
+      { wrapper, initialProps: { busy: true } },
+    );
+    rerender({ busy: false });
+    height = 2000;
+    rerender({ busy: false });
+    expect(painted).toEqual([0, 100, 1400]);
   });
 });

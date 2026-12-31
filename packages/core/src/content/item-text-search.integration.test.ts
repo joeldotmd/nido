@@ -2,6 +2,8 @@ import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { chmod, mkdir, mkdtemp, readdir, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
+import { setTimeout as sleep } from "node:timers/promises";
+import { nodeFileSystem } from "../filesystem/filesystem.js";
 import { canLockFolders } from "../testing/index.js";
 import { createId } from "../utils/id.js";
 import { refreshNestCatalog } from "./catalog.js";
@@ -125,6 +127,19 @@ test("reports when the folder scan reaches its entry limit", async () => {
   expect(await search({ folder: root, maxEntries: 2 })).toMatchObject({
     summary: { cutBy: ["entries"] },
   });
+});
+
+test("reports a timeout or cancellation while listing items", async () => {
+  const slow = {
+    ...nodeFileSystem,
+    readEntries: (path: string) => sleep(1_000).then(() => nodeFileSystem.readEntries(path)),
+  };
+  const started = performance.now();
+  const found = await search({ folder: root }, null, { fs: slow, maxTimeMs: 20 });
+  expect(performance.now() - started).toBeLessThan(900);
+  expect(found).toMatchObject({ paths: [], summary: { cutBy: ["time"] } });
+  const canceled = await search({ folder: root, signal: AbortSignal.abort() });
+  expect(canceled).toMatchObject({ paths: [], summary: { cutBy: ["signal"] } });
 });
 
 test("reports a deleted file as unreadable if the catalog still lists it", async () => {

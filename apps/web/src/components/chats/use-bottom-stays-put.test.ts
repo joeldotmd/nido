@@ -100,6 +100,14 @@ describe("useBottomStaysPut", () => {
     expect(scroller.scrollTop).toBe(400);
   });
 
+  it("keeps the chat at the bottom when the message box grows during the scroll", () => {
+    const { scroller, resizeSpace } = showConversation(600, true, 60);
+    // The box grows before the browser fires the scroll event.
+    scroller.scrollTop = 400;
+    resizeSpace(160);
+    expect(scroller.scrollTop).toBe(500);
+  });
+
   it("keeps a chat scrolled up on the same message at its bottom", () => {
     const { scroller, resize, scrollTo } = showConversation(600);
     scrollTo(100);

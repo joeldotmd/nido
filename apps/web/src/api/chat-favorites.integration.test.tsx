@@ -105,7 +105,7 @@ it("explains failed changes while the favorites list is unreadable", async () =>
     );
   expect(await refused(true)).toEqual(["Favorite not saved.", "Chats isn't running."]);
   puts = () => HttpResponse.error();
-  expect(await refused(true)).toEqual(["Favorite not saved.", "The server couldn’t be reached."]);
+  expect(await refused(true)).toEqual(["Favorite not saved.", "Unable to connect to the server."]);
 
   readable = true;
   await act(() => client.invalidateQueries());

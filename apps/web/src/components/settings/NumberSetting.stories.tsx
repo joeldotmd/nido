@@ -36,7 +36,7 @@ const meta = {
     docs: {
       description: {
         component:
-          "Settings window → Workspace → Editor → Source mode: the size limits, and later the pages limit. A `SettingsRow` with Core's title and description (`SETTING_TEXT`), a number field named by the title and described first by its unit (`SETTING_UNITS`: MB, blocks or tabs), and the unit after it. Core's note, when the setting has one, shows under the description and describes the field last. On a narrow page the field narrows before the unit would clip. It saves through `PATCH /v1/settings` when the field loses focus or on Enter, not while typing. A value the schema refuses (`SETTING_NUMBER_LIMITS`) shows a message starting “Unable to save”; a limit that crosses the other (a Download-only limit below the warning limit, or the reverse) shows “Unable to set this limit lower than the warning limit (5 MB).” or “Unable to set this limit higher than the Download-only limit (50 MB).” Either way the value stays in the field, isn't sent, and the last valid value stays in use. What the user typed stays while it saves; a failed save shows the reason and keeps it, so saving again resends it. Until the first snapshot, the field's shape stands in for it; while settings can't be saved, it's disabled and points to the window's one banner.",
+          "Settings window → Workspace → Editor → Source mode: the size limits, and later the pages limit. A `SettingsRow` with Core's title and description (`SETTING_TEXT`), a number field named by the title and described first by its unit (`SETTING_UNITS`: MB, blocks or tabs), and the unit after it. Core's note, when the setting has one, shows under the description and describes the field last. On a narrow page the field narrows before the unit would clip. It saves through `PATCH /v1/settings` when the field loses focus or on Enter, not while typing. A value the schema refuses (`SETTING_NUMBER_LIMITS`) says “Invalid number.” with what to enter on the next line, such as “Enter a number greater than 0.”; a limit that crosses the other says “Download-only limit too low.” or “Warning limit too high.”, with the other limit and what to enter on lines of their own. Either way the value stays in the field, isn't sent, and the last valid value stays in use. What the user typed stays while it saves; a failed save shows the reason and keeps it, so saving again resends it. Until the first snapshot, the field's shape stands in for it; while settings can't be saved, it's disabled and points to the window's one banner.",
       },
     },
   },
@@ -44,6 +44,12 @@ const meta = {
 
 export default meta;
 type Story = StoryObj<typeof meta>;
+
+/** The error's lines: the reason, then each detail. */
+const messageLines = (canvasElement: HTMLElement) =>
+  [...within(canvasElement).getByRole("alert").querySelectorAll("p > span")].map(
+    (line) => line.textContent,
+  );
 
 export const Default: Story = {
   decorators: [withSettings(live())],
@@ -100,8 +106,8 @@ export const InvalidValue: Story = {
     await userEvent.tripleClick(field);
     await userEvent.keyboard("0");
     await userEvent.tab();
-    const message = "Unable to save 0 MB: it must be more than 0.";
-    await expect(canvas.getByRole("alert")).toHaveTextContent(message);
+    const message = "Enter a number greater than 0.";
+    await expect(messageLines(canvasElement)).toEqual(["Invalid number.", message]);
     await expect(field).toHaveAttribute("aria-invalid", "true");
     await expect(field).toHaveAccessibleDescription(expect.stringContaining(message));
     await expect(field).toHaveValue(0);
@@ -109,7 +115,7 @@ export const InvalidValue: Story = {
   },
 };
 
-/** The Download-only limit can't start below the warning limit: one plain sentence, and nothing is sent. */
+/** The Download-only limit can't start below the warning limit: the reason, the other limit and what to enter, and nothing is sent. */
 export const DownloadBelowWarn: Story = {
   args: { settingKey: "source.downloadOnlyAboveMB" },
   decorators: [withSettings(live())],
@@ -119,9 +125,11 @@ export const DownloadBelowWarn: Story = {
     const field = canvas.getByRole("spinbutton", downloadOnly);
     await userEvent.tripleClick(field);
     await userEvent.keyboard("3{Enter}");
-    await expect(canvas.getByRole("alert")).toHaveTextContent(
-      "Unable to set this limit lower than the warning limit (5 MB).",
-    );
+    await expect(messageLines(canvasElement)).toEqual([
+      "Download-only limit too low.",
+      "Warning limit: 5 MB",
+      "Enter 5 MB or more.",
+    ]);
     await expect(field).toHaveValue(3);
     await expect(globalThis.fetch).not.toHaveBeenCalled();
   },
@@ -140,7 +148,7 @@ export const SaveFails: Story = {
     await userEvent.keyboard("8{Enter}");
     await waitFor(() =>
       expect(canvas.getByRole("alert")).toHaveTextContent(
-        "The server couldn’t be reached. Your change may not have been saved.",
+        "Unable to connect to the server. Your change may not have been saved.",
       ),
     );
     await expect(field).toHaveValue(8);
@@ -155,7 +163,7 @@ export const Offline: Story = {
     await expect(field).toHaveValue(5);
     await expect(field).toBeDisabled();
     await expect(field).toHaveAccessibleDescription(
-      expect.stringContaining("The server couldn’t be reached."),
+      expect.stringContaining("Unable to connect to the server."),
     );
   },
 };
@@ -175,9 +183,10 @@ export const BlocksWithZero: Story = {
     await expect(canvas.getByText("blocks")).toBeVisible();
     await userEvent.tripleClick(field);
     await userEvent.keyboard("2.5{Enter}");
-    await expect(canvas.getByRole("alert")).toHaveTextContent(
-      "Unable to save 2.5 blocks: it must be a whole number.",
-    );
+    await expect(messageLines(canvasElement)).toEqual([
+      "Invalid number.",
+      "Enter 0 or a positive whole number.",
+    ]);
     await expect(globalThis.fetch).not.toHaveBeenCalled();
   },
 };

@@ -21,6 +21,14 @@ import { useSettingRow } from "./use-setting-row";
 type OpeningZoom = NidoSettings["preview.openingZoom"];
 type ZoomType = keyof OpeningZoom;
 
+/** Each file type in a sentence. */
+const TYPE_NAMES: Record<ZoomType, string> = {
+  image: "images",
+  svg: "SVGs",
+  pdf: "PDFs",
+  video: "videos",
+};
+
 /** Custom starts at 100%, one image pixel per screen pixel, until the user types another. */
 const FIRST_CUSTOM_ZOOM = 100;
 
@@ -37,20 +45,18 @@ function withZoom(current: OpeningZoom, type: ZoomType, zoom: string | number): 
   return value === undefined ? null : { ...current, [type]: value };
 }
 
-/** A Custom zoom field's text as a percent for `type`, or why it can't be saved. */
+/** A Custom zoom field's text as a percent for `type`, or what to enter instead. */
 function parseZoomDraft(draft: string, type: ZoomType): number | { problem: string } {
   const text = draft.trim();
-  if (text === "") return { problem: "Unable to save: enter a number." };
   const value = Number(text);
-  const reason = customZoomProblem(value, type);
-  return reason
-    ? { problem: `Unable to save ${text}${CUSTOM_ZOOM_TEXT.unit}: it ${reason}.` }
-    : value;
+  if (text !== "" && customZoomProblem(value, type) === null) return value;
+  const { min, max } = OPENING_ZOOM_BY_TYPE[type].limits;
+  return { problem: `For ${TYPE_NAMES[type]}, enter a number from ${min} to ${max}.` };
 }
 
 /**
  * Choosing Custom saves 100% at once and shows a percent field, which saves when it loses focus or
- * on Enter. A percent outside the zoom range shows why under the row and isn't sent.
+ * on Enter. A percent outside the zoom range isn't sent, and the message under the row names its type.
  */
 export function OpeningZoomSetting() {
   const { snapshot } = useSettings();
@@ -59,12 +65,19 @@ export function OpeningZoomSetting() {
     snapshot?.values["preview.openingZoom"],
   );
   const [drafts, setDrafts] = useState<Partial<Record<ZoomType, string>>>({});
-  const [problem, setProblem] = useState<string | null>(null);
+  const [problems, setProblems] = useState<Partial<Record<ZoomType, string>>>({});
+  const corrections = OPENING_ZOOM_TYPES.flatMap((type) => problems[type] ?? []);
+  const problem = corrections.length > 0 ? ["Invalid zoom.", ...corrections].join("\n") : null;
   const { id, titleId, descriptionId, errorId, shownError, describedBy } = useSettingRow(
     block,
-    problem ?? error,
+    error,
   );
+  const problemId = `${id}-problem`;
+  const shownProblem = block ? null : problem;
   const { title, description } = SETTING_TEXT["preview.openingZoom"];
+
+  const setProblem = (type: ZoomType, text?: string) =>
+    setProblems((current) => ({ ...current, [type]: text }));
 
   function save(current: OpeningZoom, type: ZoomType, zoom: string | number) {
     const next = withZoom(current, type, zoom);
@@ -72,7 +85,7 @@ export function OpeningZoomSetting() {
   }
 
   function chooseMode(current: OpeningZoom, type: ZoomType, mode: string) {
-    setProblem(null);
+    setProblem(type);
     if (mode === "custom") {
       if (typeof current[type] !== "number") void save(current, type, FIRST_CUSTOM_ZOOM);
       return;
@@ -85,10 +98,10 @@ export function OpeningZoomSetting() {
     if (draft === undefined) return;
     const value = parseZoomDraft(draft, type);
     if (typeof value !== "number") {
-      setProblem(value.problem);
+      setProblem(type, value.problem);
       return;
     }
-    setProblem(null);
+    setProblem(type);
     const saved = value === current[type] || (await save(current, type, value));
     if (!saved) return;
     setDrafts((current) => {
@@ -104,13 +117,23 @@ export function OpeningZoomSetting() {
       description={description}
       titleId={titleId}
       descriptionId={descriptionId}
-      footer={shownError && <SettingsMessage id={errorId} error={shownError} />}
+      footer={
+        (shownProblem || shownError) && (
+          <div className="space-y-2">
+            <SettingsMessage id={problemId} error={shownProblem} />
+            <SettingsMessage id={errorId} error={shownError} />
+          </div>
+        )
+      }
     >
       <div className="grid grid-cols-[auto_auto] items-center justify-end gap-x-3 gap-y-2">
         {OPENING_ZOOM_TYPES.map((type) => {
           const labelId = `${id}-${type}`;
           const value = shown?.[type];
           const custom = typeof value === "number";
+          // A failed save describes every type's controls, a wrong zoom only its own.
+          const describes =
+            shownProblem && problems[type] ? `${describedBy} ${problemId}` : describedBy;
           return (
             <div key={type} className="contents">
               <span id={labelId} className="nido-settings-meta text-right">
@@ -128,7 +151,7 @@ export function OpeningZoomSetting() {
                     <SelectTrigger
                       className="min-w-40"
                       aria-labelledby={`${titleId} ${labelId}`}
-                      aria-describedby={describedBy}
+                      aria-describedby={describes}
                     >
                       <SelectValue />
                     </SelectTrigger>
@@ -150,7 +173,7 @@ export function OpeningZoomSetting() {
                         onChange={(event) => {
                           const text = event.target.value;
                           setDrafts((current) => ({ ...current, [type]: text }));
-                          setProblem(null);
+                          setProblem(type);
                         }}
                         onBlur={() => void commit(shown, type)}
                         onKeyDown={(event: KeyboardEvent<HTMLInputElement>) => {
@@ -158,8 +181,8 @@ export function OpeningZoomSetting() {
                         }}
                         disabled={block !== null}
                         aria-label={`${CUSTOM_ZOOM_TEXT.label}, ${PREVIEW_CONTROL_TYPE_LABELS[type]}`}
-                        aria-describedby={describedBy}
-                        aria-invalid={problem !== null}
+                        aria-describedby={describes}
+                        aria-invalid={problems[type] !== undefined}
                         className="w-20 text-right tabular-nums"
                       />
                       <span className="nido-settings-meta text-muted-foreground">

@@ -326,7 +326,7 @@ export const LoadingFails: Story = {
       within(canvasElement).getByRole("button", { name: "Change Home destination" }),
     );
     const picker = within(await shownPicker());
-    await expect(await picker.findByRole("alert")).toHaveTextContent("Unable to load the icons.");
+    await expect(await picker.findByRole("alert")).toHaveTextContent("Icons couldn't be loaded.");
     await expect(picker.getByRole("button", { name: "Retry" })).toBeVisible();
   },
 };

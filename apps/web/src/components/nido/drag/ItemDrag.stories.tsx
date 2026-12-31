@@ -1,0 +1,145 @@
+import type { Decorator, Meta, StoryObj } from "@storybook/react-vite";
+import { http, HttpResponse } from "msw";
+import { expect, waitFor, within } from "storybook/test";
+import { DataSourceProvider } from "@/api/data-source";
+import { demoNestParam, NidoAppStory } from "../../../../.storybook/story-router";
+
+/** Use a writable workspace so the sidebar accepts drags. */
+const withMoves: Decorator = (Story) => (
+  <DataSourceProvider liveChanges={false} sealedHtml={false} moves>
+    <Story />
+  </DataSourceProvider>
+);
+
+const meta = {
+  title: "Nido/Drag/ItemDrag",
+  tags: ["autodocs"],
+  component: NidoAppStory,
+  parameters: {
+    layout: "fullscreen",
+    demoHandlers: [
+      http.get("/v1/nests/:nestId/transfers", () => HttpResponse.json({ transfers: [] })),
+    ],
+    docs: {
+      description: {
+        component:
+          "Use a mouse or pen to drag an item in Explorer or Pages. Its icon and name follow the pointer as the original row fades. A folder that can accept the item lights up and opens after 500ms. A blocked cursor means you can’t drop the item there. Drop it on a highlighted folder to move it.",
+      },
+      story: { inline: false, height: "40rem" },
+    },
+  },
+  args: { address: `/n/${demoNestParam}` },
+  decorators: [withMoves],
+  beforeEach: () => localStorage.removeItem("nido.leftPanel.open"),
+} satisfies Meta<typeof NidoAppStory>;
+
+export default meta;
+type Story = StoryObj<typeof meta>;
+
+const loaded = { timeout: 15_000 };
+const mouse = { pointerId: 1, pointerType: "mouse", isPrimary: true, bubbles: true };
+
+const middle = (element: Element) => {
+  const { left, top, width, height } = element.getBoundingClientRect();
+  return { clientX: left + width / 2, clientY: top + height / 2 };
+};
+
+/** Start dragging the source row and hold the mouse button down over the destination. */
+async function dragOver(canvasElement: HTMLElement, from: string, to: string) {
+  const explorer = await within(canvasElement).findByRole(
+    "navigation",
+    { name: "Explorer" },
+    loaded,
+  );
+  const row = (name: string) => within(explorer).findByRole("button", { name }, loaded);
+  const inbox = await within(explorer).findByRole("button", { name: "inbox contents" }, loaded);
+  if (inbox.getAttribute("aria-expanded") !== "true") inbox.click();
+  const start = await row(from);
+  const end = await row(to);
+  start.dispatchEvent(
+    new PointerEvent("pointerdown", { ...mouse, ...middle(start), button: 0, buttons: 1 }),
+  );
+  const move = () =>
+    document.body.dispatchEvent(
+      new PointerEvent("pointermove", { ...mouse, ...middle(end), buttons: 1 }),
+    );
+  await waitFor(() => {
+    move();
+    expect(document.querySelector("[data-drag-label]")).not.toBeNull();
+  });
+  await new Promise(requestAnimationFrame);
+  move();
+  return explorer;
+}
+
+const letGo = () =>
+  document.body.dispatchEvent(new PointerEvent("pointercancel", { ...mouse, buttons: 0 }));
+
+/** The destination folder lights up as the page passes over it. */
+export const OverFolder: Story = {
+  play: async ({ canvasElement }) => {
+    const explorer = await dragOver(canvasElement, "quick-note.md", "archive");
+    await waitFor(() => expect(explorer.querySelector(".nido-drop-target")).not.toBeNull());
+    await expect(document.querySelector("[data-drag-label]")).toHaveTextContent("quick-note.md");
+    // The label should fit its contents and let pointer events reach the folder below.
+    const label = document.querySelector("[data-drag-label]")!;
+    await expect(label.getBoundingClientRect().width).toBeLessThan(200);
+    await expect(getComputedStyle(label).pointerEvents).toBe("none");
+  },
+};
+
+/** Dragging a folder over its contents fades both rows and shows a blocked cursor. */
+export const Refused: Story = {
+  play: async ({ canvasElement }) => {
+    const explorer = await dragOver(canvasElement, "inbox", "quick-note.md");
+    await expect(explorer.querySelector(".nido-drop-target")).toBeNull();
+    await expect(getComputedStyle(document.body).cursor).toBe("not-allowed");
+    const inside = within(explorer).getByRole("button", { name: "quick-note.md" });
+    await expect(inside.closest("[data-row-index]")).toHaveClass("opacity-50");
+  },
+};
+
+/** Dragging is unavailable in the read-only demo. */
+export const Demo: Story = {
+  decorators: [
+    (Story) => (
+      <DataSourceProvider liveChanges={false} sealedHtml={false} moves={false}>
+        <Story />
+      </DataSourceProvider>
+    ),
+  ],
+  play: async ({ canvasElement }) => {
+    const explorer = await within(canvasElement).findByRole(
+      "navigation",
+      { name: "Explorer" },
+      loaded,
+    );
+    const from = await within(explorer).findByRole("button", { name: "inbox" }, loaded);
+    const to = await within(explorer).findByRole("button", { name: "archive" }, loaded);
+    from.dispatchEvent(
+      new PointerEvent("pointerdown", { ...mouse, ...middle(from), button: 0, buttons: 1 }),
+    );
+    for (let moves = 0; moves < 3; moves += 1) {
+      document.body.dispatchEvent(
+        new PointerEvent("pointermove", { ...mouse, ...middle(to), buttons: 1 }),
+      );
+      await new Promise(requestAnimationFrame);
+    }
+    await expect(document.querySelector("[data-drag-label]")).toBeNull();
+    await expect(explorer.querySelector(".nido-drop-target")).toBeNull();
+    letGo();
+  },
+};
+
+/** Canceling the drag clears the label, highlight, and faded rows. */
+export const Ended: Story = {
+  play: async ({ canvasElement }) => {
+    const explorer = await dragOver(canvasElement, "quick-note.md", "archive");
+    await waitFor(() => expect(explorer.querySelector(".nido-drop-target")).not.toBeNull());
+    letGo();
+    await waitFor(() => expect(explorer.querySelector(".nido-drop-target")).toBeNull());
+    await expect(document.querySelector("[data-drag-label]")).toBeNull();
+    await expect(explorer.querySelector(".opacity-50")).toBeNull();
+    await expect(getComputedStyle(document.body).cursor).not.toBe("not-allowed");
+  },
+};

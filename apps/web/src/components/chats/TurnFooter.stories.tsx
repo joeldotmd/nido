@@ -221,13 +221,13 @@ export const RetryOnPhone: Story = { ...Retry, globals: { viewport: { value: "ph
 export const RetryNotSent: Story = {
   args: {
     ...Interrupted.args,
-    onRetry: fn(() => Promise.reject(new Error("The server couldn’t be reached."))),
+    onRetry: fn(() => Promise.reject(new Error("Unable to connect to the server."))),
   },
   play: async ({ canvasElement, args }) => {
     const canvas = within(canvasElement);
     await userEvent.click(canvas.getByRole("button", { name: "Retry" }));
     const alert = await canvas.findByRole("alert");
-    await expect(alert.textContent).toBe("The server couldn’t be reached.");
+    await expect(alert.textContent).toBe("Unable to connect to the server.");
     await userEvent.click(canvas.getByRole("button", { name: "Retry" }));
     await expect(args.onRetry).toHaveBeenCalledTimes(2);
   },

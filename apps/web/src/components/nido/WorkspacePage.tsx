@@ -55,12 +55,13 @@ export function WorkspacePage({
 }) {
   const ownScrollRef = useRef<HTMLDivElement>(null);
   const scroller = scrollRef ?? ownScrollRef;
-  useTabScroll(scroller, tabKey, busy, startAtEnd);
   const layout = useMaximizedLayout();
   const barHidden = layout?.hides === "everything-else";
   const footerRef = useRef<HTMLDivElement>(null);
   const floating = footer !== undefined;
   useFloatingFooter(scroller, footerRef, { enabled: floating, shown: floating && footer !== null });
+  // Measure the footer first because its height affects how far the page can scroll.
+  useTabScroll(scroller, tabKey, busy, startAtEnd);
   const rowRef = useRef<HTMLDivElement>(null);
   const actionsRef = useRef<HTMLDivElement>(null);
   const [crumbsNeed, setCrumbsNeed] = useState(0);

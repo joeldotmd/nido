@@ -49,6 +49,12 @@ const meta = {
 export default meta;
 type Story = StoryObj<typeof meta>;
 
+/** The error's lines: the reason, then each detail. */
+const messageLines = (canvasElement: HTMLElement) =>
+  [...within(canvasElement).getByRole("alert").querySelectorAll("p > span")].map(
+    (line) => line.textContent,
+  );
+
 export const Default: Story = {
   decorators: [withSettings(live(defaults))],
   play: async ({ canvasElement }) => {
@@ -87,7 +93,7 @@ export const Offline: Story = {
     const field = canvas.getByRole("textbox", { name: "Pattern to hide" });
     await expect(field).toBeDisabled();
     await expect(field).toHaveAccessibleDescription(
-      expect.stringContaining("The server couldn’t be reached."),
+      expect.stringContaining("Unable to connect to the server."),
     );
   },
 };
@@ -116,9 +122,12 @@ export const InvalidPattern: Story = {
     const field = canvas.getByRole("textbox", { name: "Pattern to hide" });
     await userEvent.type(field, "/build");
     await userEvent.click(canvas.getByRole("button", { name: "Add" }));
-    const message =
-      'Unable to add "/build": it starts with "/"; patterns match paths inside the Nest.';
-    await expect(canvas.getByRole("alert")).toHaveTextContent(message);
+    const message = "Remove / from the start of the pattern.";
+    await expect(messageLines(canvasElement)).toEqual([
+      "Invalid pattern.",
+      message,
+      "Patterns match paths inside the Nest.",
+    ]);
     await expect(field).toHaveAttribute("aria-invalid", "true");
     await expect(field).toHaveAccessibleDescription(expect.stringContaining(message));
     await expect(field).toHaveValue("/build");
@@ -138,9 +147,10 @@ export const DuplicatePattern: Story = {
       canvas.getByRole("textbox", { name: "Pattern to hide" }),
       "**/desktop.ini{Enter}",
     );
-    await expect(canvas.getByRole("alert")).toHaveTextContent(
-      'Unable to add "**/desktop.ini": it\'s already in the list.',
-    );
+    await expect(messageLines(canvasElement)).toEqual([
+      "Pattern already listed.",
+      "“**/desktop.ini”",
+    ]);
     await expect(globalThis.fetch).not.toHaveBeenCalled();
   },
 };
@@ -182,7 +192,7 @@ export const SaveFails: Story = {
     await userEvent.click(canvas.getByRole("button", { name: "Remove **/~$*" }));
     await waitFor(() =>
       expect(canvas.getByRole("alert")).toHaveTextContent(
-        "The server couldn’t be reached. Your change may not have been saved.",
+        "Unable to connect to the server. Your change may not have been saved.",
       ),
     );
     await expect(canvas.getByRole("button", { name: "Remove **/~$*" })).toBeVisible();

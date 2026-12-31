@@ -32,6 +32,7 @@ test(
       await moreActions.click();
       const menu = page.getByRole("menu");
       const items = menu.getByRole("menuitem");
+      const phone = page.viewportSize()!.width < 640;
       if (inMenu) {
         await expect(items).toHaveText([
           "Favorite",
@@ -44,6 +45,7 @@ test(
           "Rename",
           "Move",
           "Download",
+          ...(phone ? ["Search"] : []),
           "History",
           "View details",
           /^Move to trash/,

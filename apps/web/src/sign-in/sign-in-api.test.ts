@@ -16,8 +16,8 @@ describe("sendSignIn", () => {
     [401, "wrong-code", { kind: "wrong-code" }],
     [429, "too-many-tries", { kind: "too-many-tries", retryAfterSeconds: 60 }],
     // Neither the link nor the code was wrong.
-    [403, "other-address", { kind: "unavailable" }],
-    [403, "forbidden-host", { kind: "unavailable" }],
+    [403, "other-address", { kind: "refused-address" }],
+    [403, "forbidden-host", { kind: "refused-address" }],
     [500, "internal", { kind: "unavailable" }],
   ])("reads a %d %s", async (status, code, problem) => {
     answer(status, code);

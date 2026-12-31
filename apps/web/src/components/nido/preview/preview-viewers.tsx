@@ -122,7 +122,7 @@ function ImageViewer({ item, src, onDrawn }: ViewerProps) {
   if (failed === version) {
     return (
       <CenteredCard>
-        <FileCard item={item} message="Unable to preview this image." />
+        <FileCard item={item} message="Image preview failed." />
       </CenteredCard>
     );
   }
@@ -161,11 +161,7 @@ function PdfFileViewer({ item, src, onDrawn }: ViewerProps) {
   if (failed?.version === version) {
     return (
       <CenteredCard>
-        <FileCard
-          item={item}
-          message="Unable to show this PDF."
-          reason={failed.reason ?? undefined}
-        />
+        <FileCard item={item} message="PDF preview failed." reason={failed.reason ?? undefined} />
       </CenteredCard>
     );
   }

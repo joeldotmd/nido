@@ -1,26 +1,15 @@
-import {
-  DEFAULT_HIDDEN_PATTERNS,
-  hidePatternProblem,
-  SETTING_TEXT,
-} from "@nido/core/setting-choices";
+import { DEFAULT_HIDDEN_PATTERNS, SETTING_TEXT } from "@nido/core/setting-choices";
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { Button, Input } from "@nido/ui";
 import { TextSkeleton } from "@/components/nido/TextSkeleton";
 import { useSettings } from "@/settings/settings-context";
 import type { PatternListSettingKey } from "./settings-categories";
 import { settingsListClass, SettingsListSkeleton } from "./ControlSkeletons";
+import { patternProblem } from "./pattern-sentences";
 import { SettingsMessage } from "./SettingsMessage";
 import { SettingsRow } from "./SettingsRow";
 import { useSettingChoice } from "./use-setting-choice";
 import { useSettingRow } from "./use-setting-row";
-
-/** Why `pattern` can't join `patterns`, as a message to show, or null when it can. */
-function addProblem(pattern: string, patterns: readonly string[]): string | null {
-  if (pattern === "") return "Unable to add an empty pattern.";
-  if (patterns.includes(pattern)) return `Unable to add "${pattern}": it's already in the list.`;
-  const problem = hidePatternProblem(pattern);
-  return problem && `Unable to add "${pattern}": it ${problem}.`;
-}
 
 const rowClass =
   "flex flex-wrap items-center justify-between gap-x-(--pattern-row-gap) py-(--settings-list-row-padding-y) pr-(--settings-list-row-padding-end) pl-(--settings-list-row-padding-start)";
@@ -63,7 +52,7 @@ export function PatternListSetting({ settingKey }: { settingKey: PatternListSett
     event.preventDefault();
     if (!shown) return;
     const pattern = draft.trim();
-    const reason = addProblem(pattern, shown);
+    const reason = patternProblem(pattern, shown);
     setProblem(reason);
     if (reason) return;
     setDraft("");

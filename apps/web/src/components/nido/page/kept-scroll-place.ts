@@ -17,7 +17,10 @@ function scrollerOf(element: HTMLElement): Element | null {
 }
 
 /** Finds the element of each top-level block of `doc`, as `view` shows it. */
-function blockElement(view: EditorView, doc: ProseMirrorNode): (index: number) => Element | null {
+export function blockElement(
+  view: EditorView,
+  doc: ProseMirrorNode,
+): (index: number) => Element | null {
   const elements = view.dom.children;
   // One element for each block, unless a widget sits between them, as a gap cursor.
   if (elements.length === doc.childCount) return (index) => elements.item(index);
@@ -28,7 +31,7 @@ function blockElement(view: EditorView, doc: ProseMirrorNode): (index: number) =
 }
 
 /** Where the top-level block at `index` starts. */
-function positionOf(doc: ProseMirrorNode, index: number): number {
+export function positionOf(doc: ProseMirrorNode, index: number): number {
   let position = 0;
   for (let before = 0; before < index; before++) position += doc.child(before).nodeSize;
   return position;

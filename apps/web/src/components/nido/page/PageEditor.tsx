@@ -7,6 +7,7 @@ import { flushSync } from "react-dom";
 import { baseName } from "@/lib/nest-path";
 import { useSettings } from "@/settings/settings-context";
 import { openButtonHandlers, useOpenInWorkspace } from "../open-item";
+import { QuickSearch } from "../QuickSearch";
 import { tabPart, useTabPart } from "../tab-places";
 import { useWorkspace, type PanelPosition, type TabTarget } from "../workspace-context";
 import { PickedBlocks } from "./block-handle";
@@ -42,6 +43,7 @@ import {
 import { pageExtensions } from "./page-schema";
 import { useKeptPairToasts } from "./kept-pair-toasts";
 import { NotSavedTags } from "./NotSavedTags";
+import { FindMarks } from "./find-marks";
 import { LINK_BOX_EVENT, PageKeys } from "./page-keys";
 import { PhoneBar } from "./PhoneBar";
 import { SelectionToolbar } from "./SelectionToolbar";
@@ -50,6 +52,7 @@ import { PageTyping } from "./page-typing";
 import { SlashMenu } from "./slash-menu";
 import { closePageSearch, PageSearchMenu } from "./page-search-menu";
 import { PageSearchPopup } from "./PageSearchPopup";
+import { useFindInPage } from "./use-find-in-page";
 import { useLinkToPage, usePageSearch } from "./use-page-search";
 import { SlashMenuPopup } from "./SlashMenuPopup";
 import { TableCellView } from "./table-cell-view";
@@ -65,6 +68,7 @@ const extensions = [
   KeptScrollPlace,
   TableCellView,
   LinkTint,
+  FindMarks,
   SlashMenu,
   PageSearchMenu,
 ];
@@ -192,10 +196,13 @@ export function PageEditor({
   content,
   tabKey,
   saving = null,
+  searchable = true,
 }: {
   content: JSONContent;
   tabKey: string;
   saving?: PageSaving | null;
+  /** Set to false when the browser's Find needs to search outside the editor too. */
+  searchable?: boolean;
 }) {
   const open = useOpenInWorkspace();
   const { openInPanel } = useWorkspace();
@@ -240,6 +247,7 @@ export function PageEditor({
   // which React refuses inside an effect.
   usePageSaving(editor, content, saving);
   useKeptPairToasts(editor);
+  const search = useFindInPage(editor, searchable);
 
   // A change that takes the link away, such as one from outside the app, takes its popup with it.
   // The tint follows the link through every change, so the popup goes only once the tint has. A
@@ -576,6 +584,7 @@ export function PageEditor({
         if (link && tap && linkPlace(link, editor.view.dom)) event.preventDefault();
       }}
     >
+      <QuickSearch search={search} still />
       <EditorContent editor={editor} className="nido-page-content" />
       {saving && <NotSavedTags editor={editor} />}
       {saving && <SlashMenuPopup editor={editor} />}

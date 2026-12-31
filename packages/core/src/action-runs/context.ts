@@ -36,7 +36,7 @@ export type ActionContext = {
   onTreeEvent?: (event: ContentTreeEvent) => void;
   /** Receives each file as `search text` finds it. */
   onFoundFile?: (file: FoundFile) => void;
-  /** When aborted, `search text` returns partial results. */
+  /** When aborted, a search returns partial results. */
   signal?: AbortSignal;
 };
 

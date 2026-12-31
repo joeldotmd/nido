@@ -4,7 +4,7 @@ import { ApiError, apiSend } from "@/api/api-client";
 import { settingsSentence } from "./settings-status";
 
 const SETTINGS_URL = "/v1/settings";
-const UNREACHABLE = "The server couldn’t be reached. Your change may not have been saved.";
+const UNREACHABLE = "Unable to connect to the server. Your change may not have been saved.";
 
 // The new values come back through the settings stream, so the answer isn't read.
 const ignoreAnswer = (_answer: unknown): _answer is unknown => true;
