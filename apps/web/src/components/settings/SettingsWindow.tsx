@@ -11,6 +11,7 @@ import { SettingsSection } from "./SettingsSection";
 import { SettingsCategoryList, SettingsSidebar } from "./SettingsSidebar";
 import { SourceLimitPairProvider } from "./use-source-limit-pair";
 import { readLastSettingsCategory, rememberSettingsCategory } from "./last-settings-category";
+import type { SettingsPlace } from "./settings-window-context";
 import { useMediaQuery } from "@/components/nido/use-media-query";
 
 /** Below Tailwind's `sm`: the window fills the screen and shows the list or one page. */
@@ -31,16 +32,24 @@ function CloseButton() {
 }
 
 /**
- * It opens on the category this browser showed last, or on General the first time. The sidebar and
- * the page scroll on their own. The shadcn Dialog keeps focus inside, and when it closes, focus
- * returns to where it was.
+ * With `place`, Settings opens at the given section and focuses its heading. Otherwise, it
+ * opens on the last category this browser showed, or General the first time. The sidebar
+ * and page scroll separately. The shadcn Dialog keeps focus inside and restores it on close.
  *
- * On a phone it shows one thing at a time: first the list of categories, then the chosen category's
- * page. Focus moves to the back arrow when a page opens, and to the page's row when the list comes
- * back.
+ * On a phone, Settings starts on the category list unless you pass `place`. Choosing a
+ * category moves focus to the back arrow. Going back returns focus to that category’s row.
  */
-export function SettingsWindow({ onClose }: { onClose: () => void }) {
-  const [categoryId, setCategoryId] = useState<SettingsCategoryId>(readLastSettingsCategory);
+export function SettingsWindow({
+  place,
+  onClose,
+}: {
+  /** The category and section to open. On a phone, this skips the category list. */
+  place?: SettingsPlace;
+  onClose: () => void;
+}) {
+  const [categoryId, setCategoryId] = useState<SettingsCategoryId>(
+    () => place?.category ?? readLastSettingsCategory(),
+  );
   // Set by the sidebar. The layout effect scrolls to it once the page has rendered. The page's
   // `scroll-smooth` makes the scroll smooth, and the shared reduced-motion rule makes it instant.
   const [jump, setJump] = useState<{ section: SettingsSectionId | null } | null>(null);
@@ -53,8 +62,8 @@ export function SettingsWindow({ onClose }: { onClose: () => void }) {
   const headingId = useId();
   const category = settingsCategory(categoryId);
   const phone = useMediaQuery(PHONE);
-  // On a phone, whether the list shows rather than a page. It opens on the list.
-  const [onList, setOnList] = useState(true);
+  // On a phone, show the list first unless a section was requested.
+  const [onList, setOnList] = useState(place === undefined);
   const backRef = useRef<HTMLButtonElement>(null);
   // Set when the phone's list or page has just replaced the other, so focus can follow.
   const [moved, setMoved] = useState(false);
@@ -137,15 +146,18 @@ export function SettingsWindow({ onClose }: { onClose: () => void }) {
       <DialogContent
         showCloseButton={false}
         aria-describedby={undefined}
-        // Focus starts on the category it opens on, not on the first category of the sidebar. On a
-        // phone that's its row in the list.
+        // Focus the requested section or the current category in the sidebar or phone list.
         onOpenAutoFocus={(event) => {
-          const current = phone
-            ? categoryRow(navRef.current, categoryId)
-            : navRef.current?.querySelector<HTMLElement>('[aria-current="page"]');
+          const heading = place && headings.current.get(place.section);
+          heading?.scrollIntoView({ block: "start", behavior: "instant" });
+          const current = heading
+            ? heading
+            : phone
+              ? categoryRow(navRef.current, categoryId)
+              : navRef.current?.querySelector<HTMLElement>('[aria-current="page"]');
           if (!current) return;
           event.preventDefault();
-          current.focus();
+          current.focus({ preventScroll: heading !== undefined });
         }}
         onCloseAutoFocus={(event) => {
           event.preventDefault();

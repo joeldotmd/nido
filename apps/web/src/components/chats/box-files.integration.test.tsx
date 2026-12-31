@@ -175,6 +175,7 @@ describe("files in the message box", () => {
           dictation={{
             state: { phase: "listening", text: said, tail: "", late: false, problem: null },
             install: null,
+            models: null,
             level: () => 0,
             start: () => {},
             finish: async () => said,
