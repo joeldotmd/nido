@@ -213,7 +213,11 @@ export function PhoneBar({
       press.current = "none";
     };
     const moved = ({ transaction }: { transaction: Transaction }) => {
-      if (!transaction.scrolledIntoView && !transaction.getMeta("pointer")) return;
+      // The editor marks pointer input for only 50 ms. On a busy phone, the first
+      // selection change after a tap can arrive after that mark expires.
+      const tapped =
+        transaction.getMeta("pointer") || (press.current === "up" && transaction.selectionSet);
+      if (!transaction.scrolledIntoView && !tapped) return;
       if (press.current === "up") press.current = "none";
       if (kept.current.shown) keepCursorAbove(editor, kept.current.keyboardHeight);
     };

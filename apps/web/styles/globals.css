@@ -1136,7 +1136,7 @@
   }
 
   /* On a touch screen, a tap near a divider selects it: its line is too thin for a finger. The
-     area ends 4px before the blocks around it. */
+     area ends at least 4px before the letters or blocks around it. */
   @media (pointer: coarse) {
     .nido-page-content > .ProseMirror hr {
       position: relative;

@@ -27,7 +27,7 @@ import {
   PhoneItem,
   PhoneLine,
   PhoneMenu,
-} from "./phone-menu";
+} from "./PhoneMenu";
 import type { WrittenAs } from "./page-edits";
 import { PhoneMoveRows, PhoneMoveTo } from "./PhoneBlockMenu";
 import type { Blocks } from "./block-actions";

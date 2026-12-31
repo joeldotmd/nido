@@ -361,6 +361,37 @@ test(
   },
 );
 
+test(
+  "keeps the tapped line above the phone toolbar when the browser is busy",
+  layout,
+  async ({ page, nido }) => {
+    await withKeyboard(page);
+    await openPage(page, nido, "bar-slow-tap", LONG);
+    const touch = await page.evaluate(() => window.matchMedia("(pointer: coarse)").matches);
+    test.skip(!touch, "This test needs a touch screen to move the cursor after the tap.");
+    // Keep the browser busy for 80 ms so the cursor moves after the editor stops tracking the tap.
+    await page.evaluate(() =>
+      window.addEventListener(
+        "mousedown",
+        () => {
+          const end = performance.now() + 80;
+          while (performance.now() < end);
+        },
+        true,
+      ),
+    );
+    expect((await line(page, 13).boundingBox())!.y).toBeGreaterThan(844 - KEYBOARD);
+    await press(page, line(page, 13));
+    await expect(bar(page)).toBeVisible();
+    await expect
+      .poll(async () => {
+        const box = (await line(page, 13).boundingBox())!;
+        return box.y + box.height <= (await barTop(page));
+      })
+      .toBe(true);
+  },
+);
+
 test("a tap a little above or below a divider selects it", layout, async ({ page, nido }) => {
   await openPage(page, nido, "bar-divider-near", "Above.\n\n---\n\nBelow.\n");
   const touch = await page.evaluate(() => window.matchMedia("(pointer: coarse)").matches);

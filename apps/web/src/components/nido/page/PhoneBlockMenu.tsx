@@ -14,7 +14,7 @@ import {
   PhoneLine,
   PhoneMenu,
   ROOM_AROUND,
-} from "./phone-menu";
+} from "./PhoneMenu";
 import { inCallout } from "./slash-menu";
 import { blockTypeGroups, HEADING_ROWS, type SlashBlockRow } from "./slash-menu-items";
 import { closesPhoneTableMenu } from "./table-phone";
