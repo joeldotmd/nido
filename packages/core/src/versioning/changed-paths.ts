@@ -55,20 +55,26 @@ export async function changedPaths(input: {
   return { kind: "limited", paths: counted, place: tail.place() };
 }
 
-/** The files a line of the log is about, at their old and new place. */
+/**
+ * The files a line of the log is about, at their old and new place. A folder that may never have
+ * been a file isn't named itself, because that would also take away what's inside.
+ */
 export function eventPaths({ type, kind, path, fromPath }: CatalogEvent): string[] {
+  const isPageFile = kind === "page" && path !== undefined && isMarkdown(path);
   return [path, fromPath].flatMap((item) => {
     if (item === undefined) return [];
     if ((kind !== "page" && kind !== "container") || isGitName(nameOf(item))) return [item];
     // A folder's line stands for its `page.md`. What else is inside has lines of its own.
-    const page = item === "." ? "page.md" : `${item}/page.md`;
-    if (item === ".") return [page];
-    // A Page can also be a file. An updated folder may have been a file until now.
-    const isFile = kind === "page" && item.toLowerCase().endsWith(".md");
-    return isFile || (kind === "container" && type === "updated") ? [item, page] : [page];
+    if (item === ".") return ["page.md"];
+    const page = `${item}/page.md`;
+    // `kind` is what it is now. A Page that's a file may have been another file before, and an
+    // updated folder may have been a file.
+    const canBeFile = kind === "page" ? isPageFile || isMarkdown(item) : type === "updated";
+    return canBeFile ? [item, page] : [page];
   });
 }
 
+const isMarkdown = (path: string) => path.toLowerCase().endsWith(".md");
 const nameOf = (path: string) => path.slice(path.lastIndexOf("/") + 1);
 const folderOf = (path: string) => path.slice(0, Math.max(path.lastIndexOf("/"), 0));
 

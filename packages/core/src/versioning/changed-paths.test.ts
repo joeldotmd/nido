@@ -34,6 +34,16 @@ test.each<[string, Partial<CatalogEvent>, string[]]>([
     ["B/page.md", "A/page.md"],
   ],
   [
+    "a file that was renamed to a Page",
+    { type: "moved", kind: "page", path: "a.md", fromPath: "a.txt" },
+    ["a.md", "a.md/page.md", "a.txt", "a.txt/page.md"],
+  ],
+  [
+    "an item that's back in another place",
+    { type: "reappeared", kind: "file", path: "B/a.txt", fromPath: "A/a.txt" },
+    ["B/a.txt", "A/a.txt"],
+  ],
+  [
     "a moved file",
     { type: "moved", kind: "file", path: "B/a.txt", fromPath: "A/a.txt" },
     ["B/a.txt", "A/a.txt"],

@@ -57,8 +57,8 @@ export const HISTORY_CHECK_MS = 5000;
 const HELD_CHECK_MS = 60_000;
 
 /**
- * How long whole saves wait when limited ones keep asking for them, such as for a file that can't
- * be read in a folder that became public. The first one doesn't wait.
+ * How long whole saves wait when limited ones still ask for them after one. That's not expected to
+ * go on, except while a stuck change holds back lines of the log. The first one doesn't wait.
  */
 const WHOLE_AGAIN_MS = 30 * 60_000;
 
@@ -195,11 +195,14 @@ export function createHistorySaver(options: HistorySaverOptions): HistorySaver {
     await Promise.all(on.map(({ publishing }) => publishing));
   };
 
+  const runningChanges = ({ nest: { id, rootPath } }: NestHistory) =>
+    listRunningChanges(rootPath, { homePath, nestId: id });
+
   /** The files of a change that was in the way are saved after it ends. */
   const checkHeldChanges = async (nest: NestHistory) => {
     if (nest.held.size === 0 || nest.isBusy || clock() < nest.heldCheckAt) return;
     nest.heldCheckAt = clock() + HELD_CHECK_MS;
-    const running = await listRunningChanges(nest.nest.rootPath).catch(() => null);
+    const running = await runningChanges(nest).catch(() => null);
     if (running === null || running.some(({ id }) => nest.held.has(id))) return;
     nest.held = new Set();
     nest.stuck = null;
@@ -331,7 +334,7 @@ export function createHistorySaver(options: HistorySaverOptions): HistorySaver {
       }
       place = changed.place;
       if (isLast && changed.paths.length > LAST_SAVE_MAX_PATHS) return null;
-      if (changed.paths.length === 0 && !request) {
+      if (changed.paths.length === 0 && !request && !nest.hasOldRecords) {
         if (nest.state) await keepState(nest, { ...nest.state, log: place });
         clearFailure(nest);
         return { outcome: "unchanged" };
@@ -383,6 +386,10 @@ export function createHistorySaver(options: HistorySaverOptions): HistorySaver {
     const log = result.heldBack.length === 0 ? place : (nest.state?.log ?? null);
     nest.held = new Set([...overdue, ...result.heldBack.map(({ id }) => id)]);
     nest.heldCheckAt = clock();
+    nest.hasOldRecords = result.warnings.some(
+      ({ path, reason }) => reason === "changing" && path.startsWith(".nido/"),
+    );
+    if (nest.hasOldRecords) nest.unsaved = addChange(nest.unsaved, clock());
     if (kind === "whole") {
       await keepState(nest, {
         log,
@@ -421,7 +428,7 @@ export function createHistorySaver(options: HistorySaverOptions): HistorySaver {
 
   /** Null while a big change runs that hasn't held back saves for too long. */
   const overdueChanges = async (nest: NestHistory): Promise<Set<string> | null> => {
-    const running = await listRunningChanges(nest.nest.rootPath);
+    const running = await runningChanges(nest);
     const at = clock();
     nest.runningSince = new Map(
       running.map(({ id }) => [id, nest.runningSince.get(id) ?? at] as const),

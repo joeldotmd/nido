@@ -49,6 +49,8 @@ export type NestHistory = {
   stuck: "move-stuck" | "change-stuck" | null;
   /** Where damaged histories were moved to, as the status gives it. */
   setAside: readonly string[];
+  /** The last save couldn't read some of Nido's own records, and the log never mentions those. */
+  hasOldRecords: boolean;
   /** The last limited save couldn't do without a whole one, and none has worked since. */
   needsWholeAgain: boolean;
   lastSavedAt: string | null;
@@ -82,6 +84,7 @@ export function newNestHistory(nest: RegisteredNest): NestHistory {
     heldCheckAt: 0,
     stuck: null,
     setAside: [],
+    hasOldRecords: false,
     needsWholeAgain: false,
     lastSavedAt: null,
     publishedAs: "",

@@ -3,6 +3,7 @@ import { mkdir, readdir, readFile, rename, rm, writeFile } from "node:fs/promise
 import { dirname, join } from "node:path";
 import { refreshNestCatalog } from "../content/catalog.js";
 import { HISTORY_RELATIVE_PATH } from "../content/catalog-state.js";
+import { executeContentTransfer, planContentTransfer } from "../content/transfer.js";
 import { writeGitRepository } from "../testing/git-repository.js";
 import {
   activityLogEnd,
@@ -143,6 +144,126 @@ describe("changed paths", () => {
   });
 });
 
+describe("a moved file", () => {
+  const move = async (from: string, to: string) => {
+    const at = (path: string) => join(nest.root, ...path.split("/"));
+    await mkdir(dirname(at(to)), { recursive: true });
+    await rename(at(from), at(to));
+  };
+  const savePaths = async () => {
+    const changed = await look();
+    if (changed.kind === "whole") throw new Error("Expected paths, not the whole Nest");
+    const paths = [...changed.paths, ...RECORD_PATHS];
+    const saved = await saveNestHistory(context, { nestRoot: nest.root, reason: "delay", paths });
+    expect(saved.status).toBe("done");
+    state = { ...state, log: changed.place };
+  };
+  /** The Nest's own files in the last version, without Nido's records. */
+  const savedFiles = async (of = nest) => {
+    const { gitDir } = nestHistoryPaths(context.homePath, of.id).main;
+    const list = ["ls-tree", "-r", "--name-only", HISTORY_BRANCH];
+    const { stdout } = await context.git.run(list, { gitDir });
+    return stdout
+      .toString("utf8")
+      .split("\n")
+      .filter((path) => path !== "" && !path.startsWith(".nido/"));
+  };
+
+  test.each([
+    ["a file", "a.txt", "Plan/b.txt"],
+    ["a file that becomes a Page", "a.txt", "a.md"],
+    ["a file that becomes a Page folder", "a.txt", "New/page.md"],
+    ["a Page that becomes a file", "Page.md", "Page.txt"],
+    ["a Page that becomes a Page folder", "Page.md", "Page/page.md"],
+    ["a Page folder's file that becomes a file", "Plan/page.md", "plan.txt"],
+    ["a folder", "Plan", "Moved"],
+    ["a folder without a Page", "Files", "Moved/Files"],
+  ])("leaves its old place and is in its new one: %s", async (_, from, to) => {
+    await write("Page.md", "page\n");
+    await write("Files/one.txt", "one\n");
+    await refreshNestCatalog(nest.root);
+    await saveWhole(context);
+    const before = await savedFiles();
+    await move(from, to);
+    await savePaths();
+    const moved = (path: string) =>
+      path === from || path.startsWith(`${from}/`) ? to + path.slice(from.length) : path;
+    expect(await savedFiles()).toEqual(before.map(moved).sort());
+  });
+
+  test("is in one place when a save reads only some of a move's lines", async () => {
+    await write("Files/one.txt", "one\n");
+    await write("Files/two.txt", "two\n");
+    await refreshNestCatalog(nest.root);
+    await saveWhole(context);
+    await move("Files", "Moved");
+    await refreshNestCatalog(nest.root);
+    const file = join(nest.root, HISTORY_RELATIVE_PATH);
+    const log = await readFile(file);
+    const start = state.log?.offset ?? 0;
+    const ends = [...log.entries()].flatMap(([at, byte]) =>
+      byte === 0x0a && at >= start ? [at + 1] : [],
+    );
+    expect(ends.length).toBeGreaterThan(2);
+    const { gitDir } = nestHistoryPaths(context.homePath, nest.id).main;
+    for (const end of ends) {
+      // As if the rest of the lines were still being written.
+      await writeFile(file, log.subarray(0, end - 5));
+      const changed = await changedPaths({
+        git: context.git,
+        gitDir,
+        nestRoot: nest.root,
+        settings,
+        state,
+      });
+      if (changed.kind === "whole") throw new Error("Expected paths, not the whole Nest");
+      const paths = [...changed.paths, ...RECORD_PATHS];
+      await saveNestHistory(context, { nestRoot: nest.root, reason: "delay", paths });
+      state = { ...state, log: changed.place };
+      const saved = await savedFiles();
+      for (const name of ["one.txt", "two.txt"]) {
+        expect(saved.filter((path) => path.endsWith(`/${name}`))).toHaveLength(1);
+      }
+    }
+    await writeFile(file, log);
+    await savePaths();
+    expect(await savedFiles()).toEqual(expect.arrayContaining(["Moved/one.txt", "Moved/two.txt"]));
+    expect((await savedFiles()).some((path) => path.startsWith("Files/"))).toBe(false);
+  });
+
+  test("leaves one Nest's version and is in the other's", async () => {
+    const work = await createTestNest(context.homePath, "Work");
+    await writeTestFile(work.root, "w.txt", "w\n");
+    await refreshNestCatalog(work.root);
+    await saveNestHistory(context, { nestRoot: work.root, reason: "startup" });
+    const workLog = await activityLogEnd(work.root);
+    const plan = await planContentTransfer("move", nest.root, "Plan", work.root, "Plan");
+    const result = await executeContentTransfer(plan, {
+      confirmed: true,
+      planId: plan.id,
+      authority: "local-scripted",
+    });
+    expect(result.status).toBe("complete");
+    await savePaths();
+    expect((await savedFiles()).filter((path) => path.startsWith("Plan/"))).toEqual([]);
+
+    await refreshNestCatalog(work.root);
+    const inWork = parseVersionHistorySettings(undefined).settings;
+    const changed = await changedPaths({
+      git: context.git,
+      gitDir: nestHistoryPaths(context.homePath, work.id).main.gitDir,
+      nestRoot: work.root,
+      settings: inWork,
+      state: { ...state, log: workLog, rules: saveRulesMark(inWork), repositories: [] },
+    });
+    expect(changed).toMatchObject({ kind: "limited" });
+    if (changed.kind === "whole") return;
+    const paths = [...changed.paths, ...RECORD_PATHS];
+    await saveNestHistory(context, { nestRoot: work.root, reason: "delay", paths });
+    expect(await savedFiles(work)).toEqual(["Plan/map.txt", "Plan/page.md", "w.txt"]);
+  });
+});
+
 /** Always the same numbers, so a failure can be repeated. */
 function numbers(seed: number): (below: number) => number {
   let value = seed;
@@ -189,6 +310,22 @@ test.each([1, 2, 3])("limited saves give the same files as whole ones (%d)", asy
       if (file) await rm(file);
     },
     async () => rm(inNest("Plan/page.md"), { force: true }),
+    async () => {
+      // A Page becomes a file, or the other way around.
+      const file = pick(await files());
+      if (!file) return;
+      await rename(file, file.endsWith(".md") ? `${file.slice(0, -3)}.txt` : `${file}.md`);
+    },
+    async () => {
+      // A file becomes a Page folder.
+      const file = pick(await files());
+      if (!file) return;
+      await rename(file, `${file}.moving`);
+      await mkdir(file);
+      await rename(`${file}.moving`, join(file, "page.md"));
+      // Without a change to the text too, the log has no line for this.
+      await writeFile(join(file, "page.md"), `${count} in a Page folder\n`);
+    },
     async () => {
       const file = pick(await files());
       if (file) await rename(file, inNest(`moved-${count}.txt`));

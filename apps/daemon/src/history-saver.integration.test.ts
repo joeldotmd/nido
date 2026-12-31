@@ -10,6 +10,7 @@ import {
   refreshNestCatalog,
   type RegisteredNest,
   takeNestTurn,
+  undoChange,
   updateSettings,
 } from "@nido/core";
 import { nodeFileSystem } from "@nido/core/testing";
@@ -45,6 +46,8 @@ let shift: number;
 let saves: SaveNestInput[];
 /** What each save says once it ended, in place of its own result. */
 let answer: ((input: SaveNestInput) => SaveNestResult | null) | null;
+/** Changes what a real save says. */
+let adjust: (result: SaveNestResult) => SaveNestResult;
 /** Runs before each save, and can make it wait or fail. */
 let beforeSave: (input: SaveNestInput) => Promise<void> | void;
 
@@ -68,7 +71,7 @@ function createSaver(stateFolder = join(base, "state")): HistorySaver {
       saves.push(input);
       await beforeSave(input);
       input.signal?.throwIfAborted();
-      return answer?.(input) ?? saveNestHistory(context, input);
+      return answer?.(input) ?? adjust(await saveNestHistory(context, input));
     },
   });
   created.setNests(nests);
@@ -154,6 +157,7 @@ beforeEach(async () => {
   shift = 0;
   saves = [];
   answer = null;
+  adjust = (result) => result;
   beforeSave = () => undefined;
   await mkdir(join(home, ".nido"), { recursive: true });
   await writeFile(join(home, ".nido", "home.json"), JSON.stringify({ version: 1, nests: [] }));
@@ -440,6 +444,22 @@ describe("when a save can't be made", () => {
     expect((await status())?.notices).toEqual([]);
   });
 
+  test("records that kept changing during a save are saved after the next delay", async () => {
+    await passAndSave(0);
+    const record = { path: ".nido/content/record.json", reason: "changing" } as const;
+    adjust = (result) =>
+      result.status === "done" ? { ...result, warnings: [...result.warnings, record] } : result;
+    await change("a.txt", "two");
+    await passAndSave(2 * MINUTE);
+    adjust = (result) => result;
+    await passAndSave(2 * MINUTE);
+    expect(saves).toHaveLength(3);
+    // No file changed, so it's only about the records.
+    expect(saves[2]?.paths).toEqual([".nido/nest.json", ".nido/content", ".nido/audit"]);
+    await passAndSave(20 * MINUTE);
+    expect(saves).toHaveLength(3);
+  });
+
   test("whole saves that limited ones keep asking for wait 30m, but not for a request", async () => {
     await passAndSave(0);
     answer = ({ paths }) => (paths ? { status: "whole-save-needed", setAside: [] } : null);
@@ -534,6 +554,48 @@ describe("while a big change runs", () => {
     await turn.release();
     await passAndSave(HISTORY_CHECK_MS);
     expect(await saved("a.txt")).toBe("two");
+  });
+
+  test("an undo that was started in another Nest holds back saves too", async () => {
+    await addNest("work");
+    await writeFile(
+      join(home, ".nido", "home.json"),
+      JSON.stringify({
+        version: 1,
+        nests: nests.map(({ id, slug, path }) => ({ id, slug, path })),
+      }),
+    );
+    saver.setNests(nests);
+    await write("b.txt", "old", 1);
+    const [from, to] = [nest(0).rootPath, nest(1).rootPath];
+    const plan = await planContentTransfer("move", from, "a.txt", to, "b.txt", {
+      ifTaken: "replace",
+    });
+    const authority = "local-scripted";
+    await executeContentTransfer(plan, { confirmed: true, planId: plan.id, authority });
+    await passAndSave(0);
+    await passAndSave(0);
+    expect(await saved("b.txt", 1)).toBe("one");
+
+    let steps = 0;
+    await undoChange(from, plan.id, {
+      authority,
+      homePath: home,
+      aroundStep: async (_, run) => {
+        steps += 1;
+        if (steps === 2) {
+          // The file has left this Nest, and the one it replaced isn't back yet.
+          saver.noteChange(nest(1).id);
+          await passAndSave(2 * MINUTE);
+          expect(await saved("b.txt", 1)).toBe("one");
+        }
+        return run();
+      },
+    });
+    expect(steps).toBe(2);
+    await passAndSave(HISTORY_CHECK_MS);
+    expect(await saved("b.txt", 1)).toBe("old");
+    expect(await reasons(1)).toEqual(["startup", "delay"]);
   });
 
   test("after 30m the rest is saved, and the change's files once it ended", async () => {
