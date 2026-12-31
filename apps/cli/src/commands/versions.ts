@@ -76,7 +76,25 @@ const WHAT: Record<VersionsAction, string> = {
 const MONITOR_START_MS = 2 * 60_000;
 
 /** A refusal that's already worded for people. */
-class Refusal extends Error {}
+export class Refusal extends Error {}
+
+export type HistoryNest = { homePath: string; nestRoot: string; facts: NestHistoryFacts };
+
+/** The Nest around `cwd`, or a refusal. `what` is what didn't work, such as "read versions". */
+export async function requireHistoryNest(
+  what: string,
+  { cwd, env }: Pick<VersionsCommandDeps, "cwd" | "env">,
+): Promise<HistoryNest> {
+  const nestRoot = await findNidoNestRoot(cwd);
+  const homePath = nestRoot && (await requireHomePath({ env: { ...env } }));
+  // The monitor only saves the Nests on this list.
+  if (!nestRoot || !homePath || !(await findRegisteredNestAt(homePath, nestRoot))) {
+    throw new Refusal(proposedText.outsideNest(what));
+  }
+  const facts = await readNestHistory(homePath, nestRoot);
+  if (!facts) throw new Refusal(proposedText.nestUnreadable(what));
+  return { homePath, nestRoot, facts };
+}
 
 export async function runVersions(
   action: VersionsAction,
@@ -85,15 +103,7 @@ export async function runVersions(
 ): Promise<boolean> {
   const what = WHAT[action];
   try {
-    const nestRoot = await findNidoNestRoot(deps.cwd);
-    const homePath = nestRoot && (await requireHomePath({ env: { ...deps.env } }));
-    // The monitor only saves the Nests on this list.
-    if (!nestRoot || !homePath || !(await findRegisteredNestAt(homePath, nestRoot))) {
-      throw new Refusal(proposedText.outsideNest(what));
-    }
-    const facts = await readNestHistory(homePath, nestRoot);
-    if (!facts) throw new Refusal(proposedText.nestUnreadable(what));
-    const nest = { homePath, nestRoot, facts };
+    const nest = await requireHistoryNest(what, deps);
     if (action === "on") return await turnOn(nest, options, deps);
     if (action === "off") return await turnOff(nest, deps);
     return await showStatus(nest, options, deps);
@@ -109,13 +119,12 @@ export async function runVersions(
   }
 }
 
-type Nest = { homePath: string; nestRoot: string; facts: NestHistoryFacts };
-
-const commandFor = (command: string, { nest }: VersionsOptions) =>
+/** Adds the `--nest` that was typed, so the command works from the same folder. */
+export const commandFor = (command: string, { nest }: Pick<VersionsOptions, "nest">) =>
   nest === null ? command : `${command} --nest ${nest}`;
 
 async function turnOn(
-  { homePath, nestRoot, facts }: Nest,
+  { homePath, nestRoot, facts }: HistoryNest,
   options: VersionsOptions,
   deps: VersionsCommandDeps,
 ): Promise<boolean> {
@@ -170,7 +179,10 @@ async function hasRoom(
   return (await confirmInTerminal(question, refusal, deps)) === "yes";
 }
 
-async function turnOff({ nestRoot, facts }: Nest, deps: VersionsCommandDeps): Promise<boolean> {
+async function turnOff(
+  { nestRoot, facts }: HistoryNest,
+  deps: VersionsCommandDeps,
+): Promise<boolean> {
   if (!isHistoryOn(facts.settings)) {
     deps.print(proposedText.alreadyOff(facts.nestName));
     return true;
@@ -181,7 +193,7 @@ async function turnOff({ nestRoot, facts }: Nest, deps: VersionsCommandDeps): Pr
 }
 
 async function showStatus(
-  { homePath, nestRoot, facts }: Nest,
+  { homePath, nestRoot, facts }: HistoryNest,
   options: VersionsOptions,
   deps: VersionsCommandDeps,
 ): Promise<boolean> {

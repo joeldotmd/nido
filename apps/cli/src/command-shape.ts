@@ -2,6 +2,7 @@ import { DAEMON_ACTIONS } from "./commands/daemon-status.js";
 import { NEST_ACTIONS } from "./commands/nests.js";
 import { SETTINGS_ACTION_NAMES } from "./commands/settings.js";
 import { TRASH_ACTIONS } from "./commands/trash.js";
+import { LOOK_BACK_ACTIONS } from "./commands/versions-look-back.js";
 import { VERSIONS_ACTIONS } from "./commands/versions.js";
 import { WEB_SERVICE_ACTIONS, type WebServiceAction } from "./commands/web-service.js";
 
@@ -17,7 +18,7 @@ export const AREAS: Readonly<
   settings: SETTINGS_ACTION_NAMES,
   catalog: ["refresh"],
   trash: TRASH_ACTIONS,
-  versions: VERSIONS_ACTIONS,
+  versions: [...LOOK_BACK_ACTIONS, ...VERSIONS_ACTIONS],
 };
 
 /** Each service Nido runs and the actions that manage it. Its name alone starts it. */
@@ -51,6 +52,8 @@ export const ACTION_WORDS: readonly string[] = [
   "restart",
   "uninstall",
   "pair",
+  "show",
+  "diff",
   "on",
   "off",
 ];

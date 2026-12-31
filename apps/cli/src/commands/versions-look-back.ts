@@ -1,0 +1,448 @@
+/** `nido versions list`, `show` and `diff`. They only read. */
+import { decodeText, fileErrorCode, plainFileErrorReason } from "@nido/core";
+import {
+  compareFiles,
+  type ComparedFile,
+  currentFileToCompare,
+  type DifferentFile,
+  findFileAt,
+  findItemVersions,
+  findVersions,
+  folderOwnerName,
+  type FoundVersion,
+  isHistoryOn,
+  listDeletedItems,
+  listDifferentFiles,
+  lookBackText,
+  type NestVersions,
+  newestPath,
+  openVersioningForReading,
+  readNestVersions,
+  readSavedContent,
+  savedFileToCompare,
+  type VersioningReader,
+  VersioningError,
+} from "@nido/core/versioning";
+import { displayPagedOutput } from "../ui/pager.js";
+import { resultsOutput } from "../ui/results-output.js";
+import { danger, heading, path as pathStyle, secondary, warning } from "../ui/style.js";
+import { relativeNestPath } from "./content-catalog.js";
+import {
+  deletedEntry,
+  type FileDifference,
+  differenceLines,
+  distinctIds,
+  fileEntry,
+  folderEntry,
+  isNidoFile,
+  nestEntry,
+  shortId,
+  textLines,
+  timeline,
+  versionLines,
+} from "./versions-view.js";
+import { commandFor, type HistoryNest, Refusal, requireHistoryNest } from "./versions.js";
+
+export const LOOK_BACK_ACTIONS = ["list", "show", "diff"] as const;
+
+/** Paths are as typed. */
+export type LookBack =
+  | { action: "list"; path: string | undefined; deleted: boolean; limit: number }
+  | { action: "show"; version: string; path: string | undefined }
+  /** `against` is `current`, `previous` or the beginning of a version's ID. */
+  | { action: "diff"; version: string; path: string | undefined; against: string };
+
+export type LookBackDeps = {
+  cwd: string;
+  env: Readonly<Record<string, string | undefined>>;
+  /** The Nest named with `--nest`, for the commands it says to run. */
+  nest: string | null;
+  /** Writes exactly this, for a file as it was. */
+  write: (content: string | Uint8Array) => void;
+  /** Prints the lines, or opens the pager in a terminal that they don't fit in. */
+  page: (
+    lines: string[],
+    options: { headerLines?: string[]; startAt: "top" | "bottom" },
+  ) => Promise<unknown>;
+  printError: (line: string) => void;
+  /** Whether the output is a terminal. */
+  isTerminal: boolean;
+  closed?: AbortSignal;
+  timeZone?: string;
+};
+
+type Opened = HistoryNest & { reader: VersioningReader; versions: NestVersions };
+
+/** Larger text takes too long to read in a terminal. */
+const TERMINAL_MAX_BYTES = 10 * 1024 ** 2;
+/** Each file starts a few Git processes. */
+const MAX_COMPARED_FILES = 100;
+
+export async function runLookBack(request: LookBack, deps: LookBackDeps): Promise<boolean> {
+  try {
+    const nest = await requireHistoryNest("read versions", deps);
+    const reader = await openVersioningForReading(nest.homePath);
+    const versions = await readNestVersions(reader, nest.facts.nestId).catch((error: unknown) => {
+      // Nothing was ever saved in this Home.
+      if (error instanceof VersioningError && error.code === "versions-missing") {
+        return { main: [], "device-only": [] };
+      }
+      throw error;
+    });
+    const opened = { ...nest, reader, versions };
+    if (request.action === "list") await list(opened, request, deps);
+    else if (request.action === "show") await show(opened, request, deps);
+    else await diff(opened, request, deps);
+    return true;
+  } catch (error) {
+    deps.printError(danger(await failureText(error)));
+    return false;
+  }
+}
+
+async function failureText(error: unknown): Promise<string> {
+  if (!(error instanceof VersioningError)) {
+    return error instanceof Error ? error.message : String(error);
+  }
+  if (error.code !== "versions-private") return lookBackText.unreadable(error.code);
+  return lookBackText.private(error.path === undefined ? null : await folderOwnerName(error.path));
+}
+
+/** The Nest path, or undefined for the Nest itself. */
+function nestPath(
+  { nestRoot }: HistoryNest,
+  typed: string | undefined,
+  what: string,
+  { cwd }: LookBackDeps,
+): string | undefined {
+  if (typed === undefined) return undefined;
+  try {
+    const path = relativeNestPath(nestRoot, typed, cwd);
+    return path === "." ? undefined : path;
+  } catch {
+    throw new Refusal(lookBackText.outsideNest(what));
+  }
+}
+
+const allVersions = ({ main, "device-only": deviceOnly }: NestVersions): FoundVersion[] =>
+  [
+    ...main.map((version): FoundVersion => ({ version, history: "main" })),
+    ...deviceOnly.map((version): FoundVersion => ({ version, history: "device-only" })),
+  ].sort((a, b) =>
+    a.version.time < b.version.time ? 1 : a.version.time > b.version.time ? -1 : 0,
+  );
+
+async function list(
+  nest: Opened,
+  request: Extract<LookBack, { action: "list" }>,
+  deps: LookBackDeps,
+): Promise<void> {
+  const { versions, facts } = nest;
+  const path = nestPath(nest, request.path, `list versions of \`${request.path}\``, deps);
+  const turnOn = isHistoryOn(facts.settings) ? null : commandFor("nido versions on", deps);
+  const show = async <One>(
+    all: readonly One[],
+    entry: (one: One) => Parameters<typeof timeline>[0][number],
+    count: (shown: number, total: number) => string,
+    notes: string[] = [],
+  ) => {
+    const shown = all.slice(0, request.limit);
+    const title = heading(request.deleted ? "Deleted items" : "Versions");
+    await deps.page(
+      [...timeline(shown.map(entry), deps.timeZone), ...notes.flatMap((note) => ["", note])],
+      {
+        headerLines: [
+          path === undefined ? title : `${title}  ${pathStyle(path)}`,
+          secondary(count(shown.length, all.length)),
+          "",
+        ],
+        startAt: "bottom",
+      },
+    );
+  };
+  const say = (line: string) => deps.page([secondary(line)], { startAt: "top" });
+
+  const all = allVersions(versions);
+  if (all.length === 0) return void (await say(lookBackText.noVersions(facts.nestName, turnOn)));
+  if (request.deleted) {
+    const isWanted = (one: string) =>
+      path === undefined || one === path || one.startsWith(`${path}/`);
+    const deleted = listDeletedItems(versions).filter((item) => isWanted(item.path));
+    if (deleted.length > 0) await show(deleted, deletedEntry, lookBackText.deletedItems);
+    else await say(lookBackText.noDeletedItems(request.path ?? facts.nestName));
+    return;
+  }
+  if (path === undefined) return show(all, nestEntry, lookBackText.versions);
+
+  const item = findItemVersions(versions, { path });
+  if (!item) await say(lookBackText.noVersions(request.path ?? path, turnOn));
+  else if (item.kind === "folder") await show(item.versions, folderEntry, lookBackText.versions);
+  else {
+    const notes = item.hasDuplicateId ? [warning(lookBackText.sameId)] : [];
+    if (item.earlier) {
+      const { path: before, history, deletedIn } = item.earlier;
+      const deletion = versions[history].find(({ id }) => id === deletedIn);
+      const last = deletion?.parents[0];
+      if (last !== undefined) {
+        notes.push(secondary(lookBackText.earlierItem(before, shortId(last))));
+      }
+    }
+    await show(item.versions, fileEntry, lookBackText.versions, notes);
+  }
+}
+
+function requireVersion({ versions }: Opened, typed: string, deps: LookBackDeps): FoundVersion {
+  if (/^[0-9a-f]{1,3}$/iu.test(typed)) throw new Refusal(lookBackText.shortVersion(typed));
+  const [found, ...others] = findVersions(versions, typed);
+  if (!found) {
+    throw new Refusal(lookBackText.unknownVersion(typed, commandFor("nido versions list", deps)));
+  }
+  if (others.length === 0) return found;
+  const choices = distinctIds([found, ...others].map(({ version }) => version.id));
+  throw new Refusal(
+    [lookBackText.severalVersions(typed), ...choices.map((id) => `  ${id}`)].join("\n"),
+  );
+}
+
+async function show(
+  nest: Opened,
+  request: Extract<LookBack, { action: "show" }>,
+  deps: LookBackDeps,
+): Promise<void> {
+  const found = requireVersion(nest, request.version, deps);
+  const typed = request.path;
+  const what = `show \`${typed}\``;
+  const path = nestPath(nest, typed, what, deps);
+  if (typed === undefined || path === undefined) {
+    return void (await deps.page(versionLines(found, deps.timeZone), { startAt: "top" }));
+  }
+  const at = findFileAt(nest.versions, found, path);
+  if (at.kind === "folder") throw new Refusal(lookBackText.isFolder(what));
+  if (at.kind === "none") throw notInVersion(what, found, at.lastVersion);
+  const { file, history } = at;
+  if (file.path !== path && file.path !== `${path}/page.md`) {
+    deps.printError(secondary(lookBackText.wasAt(typed, file.path)));
+  }
+  const maxBytes = deps.isTerminal ? TERMINAL_MAX_BYTES : Infinity;
+  const { nestId } = nest.facts;
+  const content = await readSavedContent(nest.reader, nestId, history, file, maxBytes);
+  const say = (line: string) => deps.page([line], { startAt: "top" });
+  if (content.kind === "too-large") await say(lookBackText.tooLarge(typed, content.size));
+  else if (!deps.isTerminal) deps.write(content.bytes);
+  else {
+    const text = decodeText(content.bytes);
+    if (text === null) await say(lookBackText.notText(typed, content.bytes.length));
+    else await deps.page(textLines(text), { startAt: "top" });
+  }
+}
+
+const notInVersion = (what: string, { version }: FoundVersion, lastVersion: string | null) =>
+  new Refusal(
+    lookBackText.notInVersion(what, shortId(version.id), lastVersion && shortId(lastVersion)),
+  );
+
+type SideFile = { path: string; id?: string | undefined; content: ComparedFile };
+type SideLookup = SideFile | "folder" | null;
+
+/** The older side first. It's null before the first version. */
+function sidesOf(
+  nest: Opened,
+  target: FoundVersion,
+  against: string,
+  deps: LookBackDeps,
+): { before: FoundVersion | null; after: FoundVersion | "current"; title: string } {
+  const id = shortId(target.version.id);
+  if (against === "current") {
+    return { before: target, after: "current", title: lookBackText.changesBetween(id, null) };
+  }
+  if (against === "previous") {
+    const { history } = target;
+    const [parent] = target.version.parents;
+    const version = nest.versions[history].find((one) => one.id === parent);
+    if (!version) return { before: null, after: target, title: lookBackText.changesInFirst(id) };
+    const title = lookBackText.changesBetween(shortId(version.id), id);
+    return { before: { version, history }, after: target, title };
+  }
+  const other = requireVersion(nest, against, deps);
+  const isOlder = other.version.time < target.version.time;
+  const [before, after] = isOlder ? [other, target] : [target, other];
+  const title = lookBackText.changesBetween(shortId(before.version.id), shortId(after.version.id));
+  return { before, after, title };
+}
+
+function savedSide(nest: Opened, side: FoundVersion, path: string): SideLookup {
+  const at = findFileAt(nest.versions, side, path);
+  if (at.kind !== "file") return at.kind === "folder" ? "folder" : null;
+  const { file, history } = at;
+  const content = savedFileToCompare(nest.reader, nest.facts.nestId, history, file);
+  return { path: file.path, id: file.id, content };
+}
+
+/** The file as it is now. An item with an ID is followed, also when another one has its path. */
+async function currentSide(
+  { nestRoot, versions }: Opened,
+  path: string,
+  before: SideFile | null,
+  what: string,
+): Promise<SideFile | null> {
+  const open = async (place: string | null): Promise<SideFile | null> => {
+    if (place === null) return null;
+    try {
+      const content = await currentFileToCompare(nestRoot, place);
+      return content && { path: place, content };
+    } catch (error) {
+      const isSystem = fileErrorCode(error) !== undefined;
+      const reason = isSystem ? plainFileErrorReason(error) : "it can't be opened";
+      throw new Refusal(lookBackText.cannotOpenCurrent(what, reason));
+    }
+  };
+  // Another item can have the older path by now, so this starts at the one that was typed.
+  const openMoved = () => open(newestPath(versions, path, before?.id));
+  const hasId = before?.id !== undefined;
+  return (
+    (hasId ? await openMoved() : null) ??
+    (await open(path)) ??
+    (await open(`${path}/page.md`)) ??
+    (hasId ? null : await openMoved())
+  );
+}
+
+type Sides = ReturnType<typeof sidesOf>;
+type Pair = { before: SideFile | null; after: SideFile | null };
+
+/** The item at one path. `from` is where the older side has it, if that's known. */
+async function pairAt(
+  nest: Opened,
+  sides: Sides,
+  { path, from = path }: { path: string; from?: string | undefined },
+  what: string,
+): Promise<Pair | "folder" | null> {
+  const old = sides.before === null ? null : savedSide(nest, sides.before, from);
+  const before = old === "folder" ? null : old;
+  let now: SideLookup = null;
+  if (sides.after === "current") now = await currentSide(nest, path, before, what);
+  else now = savedSide(nest, sides.after, path);
+  const after = now === "folder" ? null : now;
+  if (before || after) return { before, after };
+  return old === "folder" || now === "folder" ? "folder" : null;
+}
+
+type ChangedFiles = { files: (() => Promise<Pair | null>)[]; hasNidoFiles: boolean };
+
+/** Every file that differs between two versions. */
+async function differentFiles(
+  { reader, facts, versions }: Opened,
+  before: FoundVersion,
+  after: FoundVersion,
+): Promise<ChangedFiles> {
+  const all = await listDifferentFiles(reader, facts.nestId, versions, before, after);
+  const side = (file: DifferentFile["before"]): SideFile | null =>
+    file && {
+      path: file.path,
+      content: savedFileToCompare(reader, facts.nestId, file.history, file),
+    };
+  const files = all.filter(
+    (one) => ![one.before, one.after].some((file) => file && isNidoFile(file)),
+  );
+  return {
+    files: files.map((one) => async () => ({ before: side(one.before), after: side(one.after) })),
+    hasNidoFiles: files.length < all.length,
+  };
+}
+
+/** The files that one version changed. */
+function filesOfVersion(nest: Opened, { version }: FoundVersion, sides: Sides): ChangedFiles {
+  const isBefore = sides.after !== "current";
+  const files = new Map(
+    version.files
+      .filter((file) => !isNidoFile(file))
+      // One that another item replaced is there twice.
+      .map(({ path, from }) => [path, isBefore ? from : undefined]),
+  );
+  return {
+    files: [...files].map(([path, from]) => async () => {
+      const pair = await pairAt(nest, sides, { path, from }, `compare \`${path}\``);
+      return pair === "folder" ? null : pair;
+    }),
+    hasNidoFiles: version.files.some(isNidoFile),
+  };
+}
+
+async function linesOf({ before, after }: Pair): Promise<string[] | null> {
+  const difference: FileDifference = {
+    before: before?.path ?? null,
+    after: after?.path ?? null,
+    comparison: await compareFiles(before?.content ?? null, after?.content ?? null),
+  };
+  const isSame = difference.comparison.kind === "same" && before?.path === after?.path;
+  return isSame ? null : differenceLines(difference);
+}
+
+async function diff(
+  nest: Opened,
+  request: Extract<LookBack, { action: "diff" }>,
+  deps: LookBackDeps,
+): Promise<void> {
+  const target = requireVersion(nest, request.version, deps);
+  const sides = sidesOf(nest, target, request.against, deps);
+  const what = `compare \`${request.path}\``;
+  const path = nestPath(nest, request.path, what, deps);
+  const show = (title: string, blocks: string[][]) =>
+    deps.page(
+      blocks.flatMap((block, at) => (at === 0 ? block : ["", ...block])),
+      { headerLines: [secondary(title), ""], startAt: "top" },
+    );
+
+  if (path !== undefined) {
+    if (sides.after === "current" && isNidoFile({ path })) {
+      throw new Refusal(lookBackText.cannotCompareNidoFile(what));
+    }
+    // What this version moved here was somewhere else in the one before.
+    const moved = target.version.files.find((file) =>
+      [path, `${path}/page.md`].includes(file.path),
+    );
+    const from = request.against === "previous" ? moved?.from : undefined;
+    const pair = await pairAt(nest, sides, { path, from }, what);
+    if (pair === "folder") throw new Refusal(lookBackText.isFolder(what));
+    if (pair === null) throw notInVersion(what, target, null);
+    return void (await show(sides.title, [(await linesOf(pair)) ?? [lookBackText.noDifferences]]));
+  }
+
+  const { before, after } = sides;
+  const isOther = request.against !== "previous" && before !== null && after !== "current";
+  const { files, hasNidoFiles } = isOther
+    ? await differentFiles(nest, before, after)
+    : filesOfVersion(nest, target, sides);
+  const compared = files.slice(0, MAX_COMPARED_FILES);
+  const blocks: string[][] = [];
+  for (const read of compared) {
+    if (deps.closed?.aborted) return;
+    const pair = await read();
+    const lines = pair && (await linesOf(pair));
+    if (lines) blocks.push(lines);
+  }
+  if (compared.length < files.length) {
+    blocks.push([warning(lookBackText.firstFiles(compared.length, files.length))]);
+  } else if (blocks.length === 0) {
+    const { noDifferences, onlyNidoFilesDiffer } = lookBackText;
+    blocks.push([hasNidoFiles && after !== "current" ? onlyNidoFilesDiffer : noDifferences]);
+  }
+  const id = shortId(target.version.id);
+  await show(after === "current" ? lookBackText.filesOfVersion(id) : sides.title, blocks);
+}
+
+/** Runs it in this process's folder, setting the exit code when it fails. */
+export async function lookBack(request: LookBack, nest: string | null): Promise<void> {
+  const { write, closed } = resultsOutput();
+  const ok = await runLookBack(request, {
+    cwd: process.cwd(),
+    env: process.env,
+    nest,
+    write,
+    closed,
+    page: displayPagedOutput,
+    printError: (line) => console.error(line),
+    isTerminal: Boolean(process.stdout.isTTY),
+  });
+  if (!ok) process.exitCode = 1;
+}

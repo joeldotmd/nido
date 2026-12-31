@@ -92,6 +92,9 @@ nido find [name] --text <text> [--regex] [--match-case]
 nido read <path>
 nido read --id <id>
 nido history [path]
+nido versions list [path] [--deleted] [--limit <n>]
+nido versions show <version> [path]
+nido versions diff <version> [path] [--against current|previous|<version>]
 ```
 
 When the path is omitted for inspect/list/tree, these commands target the current directory. `read` requires an
@@ -124,7 +127,7 @@ Commands that need the Nido Home, and `nido setup`:
 - `nido nest adopt [folder]` makes an existing folder a Nest: it shows what it would write, `nest.json`, a missing `inbox/` or `archive/` (an existing one in any capitals counts), and the Home's list entry, then asks the person to type the Nest's slug. `nido nest unregister <name>` takes a Nest off the Home's list the same way and deletes no files. Both run Core's `adoptNest` and `unregisterNest`, which make every check before writing and refuse an account that doesn't own the Home. `--dry-run` writes nothing, works for any account, and starts with a line saying when the real run would be refused. There's no `--yes`.
 - `nido delete <path>` and `nido trash empty` delete for good. They ask Yes or No in a terminal, with No selected, and with no terminal delete nothing and say what to run. There's no `--yes`.
 - `nido versions on` asks Yes or No, with No selected, before a large first version. Without a terminal it changes nothing and names `--yes`, which skips the question but never the check for enough disk space.
-- Text about version history comes from Core: `history-texts.ts` in `packages/core/src/versioning/` has the approved texts, and `history-texts-proposed.ts` those still to be approved.
+- Text about version history comes from Core: `history-texts.ts` in `packages/core/src/versioning/` has the approved texts, and `history-texts-proposed.ts` and `look-back-texts-proposed.ts` those still to be approved.
 - Add or remove a Nest only through Core's `adoptNest` and `unregisterNest`, as `nido nest adopt`, `nido nest unregister` and `nido setup` do. Never write `home.json` entries directly.
 - Never ask a question without a terminal. Stop instead, and say what to run.
 - Exit with failure when setup couldn't continue, and with success when it finished or the user chose to stop.
@@ -216,6 +219,16 @@ nido monitor <install|status|stop|restart|uninstall>
 - Show history as a timeline with readable local dates and times, never raw ISO timestamps: oldest at the top, newest at the bottom, also when not paged. Interactive paging opens at the bottom.
 - Each event line has a bold action and the content icon and name, with the full path on the next line: directory prefixes secondary, the filename at normal intensity, move arrows in the shared accent style.
 - Use friendly source labels: `Nido` for changes Nido made, `Background monitor` for what the background monitor found, and `Catalog refresh` for what any other catalog refresh found, such as `nido catalog refresh` or the refresh before a read. Don't leak internal names such as `daemon` into ordinary history output.
+
+`versions list`, `show` and `diff`:
+
+- `versions list` uses the timeline, order, limit and pager of `history`. When the limit leaves some out, the line below the heading says so.
+- Show 8 characters of a version's ID. Accept any beginning of at least 4 that fits one version.
+- A path means the item. If a version has no file at that path, follow the item to where it was. The path of a page's folder means its `page.md`.
+- `versions show <version> <path>` writes the exact bytes when the output isn't a terminal. In a terminal, a file that isn't text gets one line with its size.
+- `versions diff` puts the older side first. Lines start with `+` or `-`, and color only adds to these signs. It shows three unchanged lines around each change.
+- Without a path, `versions diff --against <version>` compares every file that differs between the two versions. Against the current files, it compares the files that the version changed, and the first line says so.
+- Leave the files in `.nido` out. Lists give their number, and `diff` says when nothing else differs.
 
 Interactive history paging is based on rendered terminal height, not a fixed event count. If history fits in the current TTY, print normally. If it exceeds the visible terminal rows, open Nido's pager with the newest history visible at the bottom, keep the History header visible, support arrow keys, PgUp/PgDn, Home/End (plus `j`/`k`, space/`b`, `g`/`G`), and exit with `q`, Esc, or Ctrl-C. Long lines must count wrapped terminal rows when deciding whether paging is needed. Piped/non-TTY output must remain ordinary non-interactive text. The default history data cap is the latest 100 events; `--limit` remains the explicit override.
 

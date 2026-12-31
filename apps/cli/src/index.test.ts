@@ -1066,10 +1066,56 @@ describe("@nido/cli", () => {
     expect(errors).toEqual([
       "Unable to run `nido versions off`: `--yes` is only for `nido versions on`.",
       "Unable to run `nido versions on`: `--excluded` is only for `nido versions status`.",
-      "Unable to run `nido versions start`: this action does not exist. Use `on`, `off` or `status`.",
+      "Unable to run `nido versions start`: this action does not exist. Use `list`, `show`, `diff`, `on`, `off` or `status`.",
     ]);
     expect(calls).toHaveLength(3);
     expect(exitCode).toBe(1);
+  });
+
+  it("routes versions list, show and diff, with IDs and paths as typed", async () => {
+    const calls: unknown[] = [];
+    const errors: string[] = [];
+    const cli = createCli(
+      testDeps({
+        lookBack: (request, nest) => void calls.push([request, nest]),
+        enterNest: async () => true,
+        printError: (message: string) => void errors.push(message),
+      }),
+    );
+    const run = async (...argv: string[]) => {
+      cli.unsetMatchedCommand();
+      cli.parse(["bun", "nido", "versions", ...argv, "--color", "never"], { run: false });
+      await cli.runMatchedCommand();
+    };
+    await run("list");
+    await run("list", "--deleted", "notes", "--limit", "5", "-n", "work");
+    await run("show", "12345678");
+    await run("show", "1234e567", "007");
+    await run("diff", "a1b2c3d4", "a.md");
+    await run("diff", "a1b2c3d4", "--against", "00001234");
+    const path = undefined;
+    expect(calls).toEqual([
+      [{ action: "list", path, deleted: false, limit: 100 }, null],
+      [{ action: "list", path: "notes", deleted: true, limit: 5 }, "work"],
+      [{ action: "show", version: "12345678", path }, null],
+      [{ action: "show", version: "1234e567", path: "007" }, null],
+      [{ action: "diff", version: "a1b2c3d4", path: "a.md", against: "current" }, null],
+      [{ action: "diff", version: "a1b2c3d4", path, against: "00001234" }, null],
+    ]);
+
+    await run("show");
+    await run("list", "a.md", "b.md");
+    await run("status", "a.md");
+    await run("show", "a1b2c3d4", "--against", "previous");
+    await run("list", "--limit", "0");
+    expect(errors).toEqual([
+      "Usage: `nido versions show <version> [path]`",
+      "Usage: `nido versions list [path]`",
+      "Usage: `nido versions status`",
+      "Unable to run `nido versions show`: `--against` is only for `nido versions diff`.",
+      "--limit must be an integer >= 1.",
+    ]);
+    expect(calls).toHaveLength(6);
   });
 
   it("routes trash add, list, restore and empty, and refuses any other action", async () => {
@@ -1922,6 +1968,11 @@ describe("@nido/cli", () => {
       seen: () => "versions:status:true",
     },
     {
+      flag: "--deleted",
+      run: (flag, word) => ["versions", "list", flag, word],
+      seen: (word) => `look-back:${word}:true`,
+    },
+    {
       flag: "--trashed",
       run: (flag, word) => ["delete", flag, word],
       seen: (word) => `delete:${word}:true`,
@@ -1990,6 +2041,9 @@ describe("@nido/cli", () => {
         },
         versions: (action, options) => {
           calls.push(`versions:${action}:${options.excluded}`);
+        },
+        lookBack: (request) => {
+          if (request.action === "list") calls.push(`look-back:${request.path}:${request.deleted}`);
         },
         delete: (path, options) => {
           calls.push(`delete:${path}:${options.trashed}`);

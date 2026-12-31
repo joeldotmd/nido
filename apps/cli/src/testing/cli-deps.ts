@@ -54,6 +54,7 @@ export function testDeps(overrides: Partial<CliDeps> = {}): CliDeps {
     trashRestore: () => {},
     trashEmpty: () => {},
     versions: () => {},
+    lookBack: () => {},
     delete: () => {},
     finishHumanOutput: () => {},
     printError: () => {},
