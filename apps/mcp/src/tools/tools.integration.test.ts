@@ -108,11 +108,17 @@ test("adds a next step to Core and system errors", () => {
     ],
     [
       new ContentReadError("invalid", "it isn't a regular file"),
-      "it isn't a regular file. Tell the user what failed and why",
+      "it isn't a regular file. Tell the user what failed and show them this error",
     ],
     [{ code: "EPERM" }, "permission denied. Tell the user which path you couldn't read"],
-    [{ code: "EIO" }, "the drive couldn't be read. Tell the user what failed and why"],
-    [{ code: "UNKNOWN" }, "an unexpected error (UNKNOWN). Tell the user what failed and why"],
+    [
+      { code: "EIO" },
+      "the drive couldn't be read. Tell the user what failed and show them this error",
+    ],
+    [
+      { code: "UNKNOWN" },
+      "an unexpected error (UNKNOWN). Tell the user what failed and show them this error",
+    ],
   ];
   for (const [error, reason] of cases) {
     expect(toolError("read `file`", error).message).toBe(`Unable to read \`file\`: ${reason}.`);
@@ -197,7 +203,7 @@ describe("list_directory", () => {
       `Unable to list \`${file}\`: the path points to a file. Use \`read_file\` to read it.`,
     );
     expect(await failure(run(listDirectoryTool, { path: "src" }))).toBe(
-      "Unable to list `src`: the path is relative. Use an absolute path from `list_roots`.",
+      "Unable to list `src`: the path is relative. Give an absolute path that starts with a root's path from `list_roots`.",
     );
   });
 });
@@ -262,12 +268,12 @@ describe("read_file", () => {
     const large = join(dir, "large.png");
     await writeFile(large, Buffer.concat([data, Buffer.alloc(4 * 1024 * 1024)]));
     expect(await failure(run(readFileTool, { path: large }))).toBe(
-      `Unable to read \`${large}\`: the image exceeds the 4 MB limit. Tell the user the image is too large to view.`,
+      `Unable to read \`${large}\`: the image is larger than 4 MB. Tell the user it's too large to view.`,
     );
     const broken = join(dir, "broken.png");
     await writeFile(broken, Buffer.from([0, 1, 2]));
     expect(await failure(run(readFileTool, { path: broken }))).toBe(
-      `Unable to read \`${broken}\`: the file contains a NUL byte or invalid UTF-8. Tell the user you can't read it as text.`,
+      `Unable to read \`${broken}\`: the file is binary or not valid UTF-8. Tell the user you can't read it as text.`,
     );
   });
 
@@ -313,7 +319,7 @@ describe("read_file", () => {
   test("gives valid guidance for empty and one-line files", async () => {
     const empty = join(shop, "debug.log");
     expect(await failure(run(readFileTool, { path: empty, startLine: 1 }))).toBe(
-      `Unable to read \`${empty}\`: the file is empty. Tell the user it has no lines.`,
+      `Unable to read \`${empty}\`: the file is empty.`,
     );
     const single = join(shop, "README.md");
     expect(await failure(run(readFileTool, { path: single, startLine: 2 }))).toBe(

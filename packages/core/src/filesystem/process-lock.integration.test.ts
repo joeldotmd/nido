@@ -248,3 +248,24 @@ describe("a file system that refuses", () => {
     expect(error).toMatchObject({ code: "EPERM" });
   });
 });
+
+test("a lock of another computer stays held, although its process isn't found here", async () => {
+  const text = `${JSON.stringify({ ...JSON.parse(lockJson(process.pid, "gone")), computer: "b" })}\n`;
+  await writeFile(lockPath(), text);
+  const from = (computer: string) => ({
+    fs: nodeFileSystem,
+    timeoutMs: 200,
+    details: { computer },
+    isElsewhere: (lock: unknown) =>
+      typeof lock === "object" && lock !== null && Reflect.get(lock, "computer") !== computer,
+  });
+  expect(await takeProcessLock(lockPath(), from("a"))).toBeNull();
+  expect(await readFile(lockPath(), "utf8")).toBe(text);
+
+  const release = await takeProcessLock(lockPath(), { ...from("b"), timeoutMs: 3000 });
+  expect(JSON.parse(await readFile(lockPath(), "utf8"))).toMatchObject({
+    pid: process.pid,
+    computer: "b",
+  });
+  await release?.();
+});

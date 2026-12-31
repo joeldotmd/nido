@@ -154,6 +154,42 @@ describe("Page title changes", () => {
   });
 });
 
+describe("Copies", () => {
+  const copy: OriginalChange = { kind: "copy", path: "work/notes (2)", nestName };
+  const inWork = { item: inNest("work/notes (2)") };
+
+  it("says Undo moves the copy to trash for the first time", () => {
+    const changed = undoFailedText({ code: "changed" }, copy, "Undo");
+    expect(changed.description).toBe(
+      "“notes (2)” couldn’t be moved to trash because some files have changed since you made the copy.",
+    );
+    expect(undoFailedText({ code: "incomplete" }, copy, "Undo", false, inWork).description).toBe(
+      "“notes (2)” is still in `work` because the move to trash stopped partway.",
+    );
+    expect(undoUnconfirmedText(copy, "Undo", true, { item: inTrash }).description).toBe(
+      "“notes (2)” is in the trash.",
+    );
+    expect(undoOfflineText(copy, "Undo", "dropped").description).toBe(
+      "Once you’re back online, the app will check whether “notes (2)” went to trash.",
+    );
+    const earlier = { code: "unfinished", cause: "earlier-undo" } as const;
+    expect(undoFailedText(earlier, copy, "Undo").title).toBe("Couldn’t move “notes (2)” to trash");
+  });
+
+  it("names the destination when a name conflict prevents Redo from restoring the copy", () => {
+    expect(undoFailedText({ code: "refused", cause: "name-taken" }, copy, "Redo").description).toBe(
+      "“notes (2)” couldn’t be restored to `work` because an item with that name already exists there.",
+    );
+  });
+
+  it("says both the copy and the item it replaced are in the trash", () => {
+    const places = { item: inTrash, replaced: inTrash };
+    expect(undoFailedText({ code: "incomplete" }, copy, "Undo", true, places).description).toBe(
+      "“notes (2)” and the item it replaced are both in the trash.",
+    );
+  });
+});
+
 describe("Undo · move", () => {
   it.each<[keyof typeof CASES, string, string]>([
     [

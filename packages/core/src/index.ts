@@ -7,6 +7,7 @@ export {
   listNestSummaries,
   nestDisplayName,
   type NestDetailsFileSystem,
+  readNestMetadata,
 } from "./nests/nest-details.js";
 export {
   adoptNest,

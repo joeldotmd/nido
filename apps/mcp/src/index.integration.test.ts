@@ -110,7 +110,7 @@ test("returns the same results for two MCP versions and exits when stdin closes"
   for (const { code, answers } of [older, newest]) {
     expect(code).toBe(0);
     const [connected, tools, skills, roots, image, missing, invalid, badPattern] = answers;
-    expect(connected?.instructions?.length).toBeLessThanOrEqual(4_096);
+    expect(connected?.instructions?.length).toBeLessThanOrEqual(2_048);
     const opening = connected?.instructions?.slice(0, 512);
     expect(opening).toContain("call `search` first");
     expect(opening).toContain("Open the best few results before you answer.");

@@ -4,9 +4,14 @@ import { nodeFileSystem } from "../filesystem/filesystem.js";
 import { HISTORY_RELATIVE_PATH } from "./catalog-state.js";
 import { CatalogEventSchema, type CatalogEvent } from "./catalog-types.js";
 
+/** How far a history was read. `objectKey` tells whether it's still the same file. */
+export type HistoryPlace = { offset: number; objectKey: string | null };
+
 export type HistoryTail = {
   /** Events appended since the last read, or `reset` when the history shrank or was replaced. */
   read(): Promise<CatalogEvent[] | "reset">;
+  /** Where the next read starts. Store it to go on from there later. */
+  place(): HistoryPlace;
 };
 
 const NEWLINE = 0x0a;
@@ -31,14 +36,12 @@ async function readFrom(path: string, start: number, end: number): Promise<Uint8
 }
 
 /**
- * Starts at the current end and returns only complete new lines. Partial lines wait for the next
- * read.
+ * Starts at `from`, or at the current end, and returns only complete new lines. Partial lines wait
+ * for the next read.
  */
-export async function openHistoryTail(nestRoot: string): Promise<HistoryTail> {
+export async function openHistoryTail(nestRoot: string, from?: HistoryPlace): Promise<HistoryTail> {
   const path = join(nestRoot, HISTORY_RELATIVE_PATH);
-  const start = await nodeFileSystem.describe(path);
-  let offset = Number(start?.size ?? 0);
-  let objectKey = start?.objectKey ?? null;
+  let { offset, objectKey } = from ?? (await currentEnd(path));
 
   async function read(): Promise<CatalogEvent[] | "reset"> {
     const details = await nodeFileSystem.describe(path);
@@ -65,5 +68,10 @@ export async function openHistoryTail(nestRoot: string): Promise<HistoryTail> {
     return events;
   }
 
-  return { read };
+  return { read, place: () => ({ offset, objectKey }) };
+}
+
+async function currentEnd(path: string): Promise<HistoryPlace> {
+  const details = await nodeFileSystem.describe(path);
+  return { offset: Number(details?.size ?? 0), objectKey: details?.objectKey ?? null };
 }

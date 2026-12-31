@@ -319,7 +319,9 @@ const settingsShape = {
   "files.dragAndDrop": z
     .boolean()
     .default(true)
-    .describe("Drag files and folders to move them. Drop a file on a folder to move it there."),
+    .describe(
+      "Drag files and folders to move them. Hold Alt (Option on a Mac) while dragging to copy instead.",
+    ),
   "files.duplicateNames": z
     .enum(DUPLICATE_NAMES_VALUES)
     .default("ask")
@@ -329,6 +331,12 @@ const settingsShape = {
   "trash.retention": TrashRetentionSchema.default("30-days").describe(
     `How long items stay in the trash before Nido deletes them permanently: 7-days, 30-days, 90-days, 1-year, never, or a custom time such as { "amount": 12, "unit": "hours" }, with a whole number from ${TRASH_RETENTION_AMOUNT_LIMITS.min} to ${TRASH_RETENTION_AMOUNT_LIMITS.max} and hours, days, weeks, or months. A week is 7 days and a month is 30 days. Applies to items already in the trash.`,
   ),
+  "versionHistory.readableByOtherAccounts": z
+    .boolean()
+    .default(false)
+    .describe(
+      "Allow other accounts to read versions. Includes versions of files they can't open in the Nest.",
+    ),
   "explorer.sortOrder": SortOrderSchema.default(DEFAULT_SORT_ORDER).describe(
     "How folders list their items: by name, modified, created, kind, or size; ascending or descending; folders first, last, or mixed.",
   ),

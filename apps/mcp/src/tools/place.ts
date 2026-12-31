@@ -24,7 +24,9 @@ export class PlaceError extends Error {}
 /** Resolves symlinks before looking for the Nest. */
 export async function placeAt(path: string): Promise<Place> {
   if (!isAbsolute(path))
-    throw new PlaceError("the path is relative. Use an absolute path from `list_roots`");
+    throw new PlaceError(
+      "the path is relative. Give an absolute path that starts with a root's path from `list_roots`",
+    );
   const real = await realpath(path);
   const isFolder = (await stat(real)).isDirectory();
   const parent = isFolder ? real : dirname(real);
@@ -70,7 +72,7 @@ function errorReason(error: unknown, missing: string): string {
   if (error instanceof FolderWithoutPageError)
     return "the folder has no page. Use `list_directory` to see what's inside";
   if (error instanceof LinePastEndError) {
-    if (error.totalLines === 0) return "the file is empty. Tell the user it has no lines";
+    if (error.totalLines === 0) return "the file is empty";
     if (error.totalLines === 1) return "the file has only one line. Set `startLine` to 1";
     return `\`startLine\` is past the end of the file. Choose a line from 1 to ${error.totalLines}`;
   }
@@ -91,5 +93,5 @@ function errorReason(error: unknown, missing: string): string {
     return missing;
   const reason = error instanceof ContentReadError ? error.reason : plainFileErrorReason(error);
   if (isPermissionError(error)) return `${reason}. Tell the user which path you couldn't read`;
-  return `${reason}. Tell the user what failed and why`;
+  return `${reason}. Tell the user what failed and show them this error`;
 }

@@ -197,6 +197,20 @@ describe("Unfinished moves", firstPageTest, () => {
     await findToast("Moved resources/samples/notes.txt to archive/notes.txt");
   });
 
+  it("reports a completed copy after the page reloads mid-copy", async () => {
+    const copy = { ...stoppedMove, operation: "copy" as const };
+    const { answers } = answerTransfers(listOf([runningAt(copy, "copying")]));
+    server.use(
+      http.get("/v1/nests/:nestId/copies/:id", () =>
+        HttpResponse.json({ ...completePreview, to: "archive/notes.txt" } satisfies MovePreview),
+      ),
+    );
+    renderNido(nest);
+    await findToast("Copying resources/samples/notes.txt to archive/notes.txt");
+    answers.list = listOf([]);
+    await findToast("Copied resources/samples/notes.txt to archive/notes.txt");
+  });
+
   it("says how a move from before the reload ended under StrictMode, which mounts twice", async () => {
     configure({ reactStrictMode: true });
     try {

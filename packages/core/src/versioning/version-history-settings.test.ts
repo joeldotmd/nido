@@ -29,7 +29,7 @@ function parsed(value: unknown): {
 describe("parseVersionHistorySettings", () => {
   test("gives every default when nothing is set", () => {
     const settings: VersionHistorySettings = {
-      mode: null,
+      enabled: false,
       saveDelayMinutes: 2,
       maximumDelayMinutes: 10,
       sizeLimitBytes: 50 * MB,
@@ -66,7 +66,7 @@ describe("parseVersionHistorySettings", () => {
   test("reads every setting, and a list replaces the default list", () => {
     expect(
       parseVersionHistorySettings({
-        mode: "own-git",
+        enabled: true,
         saveDelayMinutes: 10,
         maximumDelayMinutes: 60,
         sizeLimitMB: 10,
@@ -79,7 +79,7 @@ describe("parseVersionHistorySettings", () => {
       }),
     ).toEqual({
       settings: {
-        mode: "own-git",
+        enabled: true,
         saveDelayMinutes: 10,
         maximumDelayMinutes: 60,
         sizeLimitBytes: 10 * MB,
@@ -105,8 +105,8 @@ describe("parseVersionHistorySettings", () => {
   });
 
   test.each([
-    ["mode", "managed"],
-    ["mode", null],
+    ["enabled", "true"],
+    ["enabled", null],
     ["saveDelayMinutes", 0],
     ["saveDelayMinutes", 61],
     ["saveDelayMinutes", 1.5],
@@ -210,7 +210,7 @@ describe("parseVersionHistorySettings", () => {
 
 test("a Nest's record keeps its version history settings, also when one is wrong", () => {
   const record = { version: 1, id: createId(), displayName: "Work", purpose: "work" };
-  const versionHistory = { mode: "managed", later: true };
+  const versionHistory = { enabled: "later", later: true };
   expect(NestMetadataSchema.parse({ ...record, versionHistory })).toMatchObject({ versionHistory });
   expect(NestMetadataSchema.safeParse(record).success).toBe(true);
 });

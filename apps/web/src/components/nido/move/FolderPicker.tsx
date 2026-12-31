@@ -10,7 +10,7 @@ import { TreeStatusRow } from "../SidebarTree";
 import { useSidebarRows, type SidebarRow } from "../use-sidebar-rows";
 import { useWorkspace } from "../workspace-context";
 import { useNavRowHeight } from "../use-nav-row-height";
-import { NEST_TOP, seenPath, type SeenPath } from "@/api/readings";
+import { NEST_TOP, pickedPlace, type PickedPlace } from "@/api/readings";
 
 /** The Nest's top, then its folders a level below it. */
 type PickerRow = { type: "top"; depth: 0 } | SidebarRow;
@@ -32,28 +32,40 @@ const openAndEmpty = (rows: PickerRow[], index: number) => {
 /**
  * The Move dialog's Destination: the Nest's folders as a tree under the Nest's top, opened at
  * `selected`. Each folder's listing loads when it's opened. Once the picked folder first shows, it
- * scrolls into view, and takes focus only if the dialog itself still has it.
+ * scrolls into view, and takes focus only if the dialog itself still has it. With `blocksOf`, it
+ * lists single-file pages too, and until a place is picked it opens at that page.
  */
 export function FolderPicker({
   selected,
   onSelect,
   canPick = () => true,
+  blocksOf,
   labelledBy,
   className,
 }: {
-  selected: string;
-  /** Pass the selected folder and the reading from its list. */
-  onSelect(folder: SeenPath): void;
+  selected: string | null;
+  /** Pass the selected place and the reading from its list. */
+  onSelect(place: PickedPlace): void;
   /**
    * Whether the folder at `path` can be selected. Disabled folders appear dimmed and stay closed.
    */
   canPick?(path: string): boolean;
+  /** Path of the page whose blocks move. It appears dimmed, but the pages in it can be picked. */
+  blocksOf?: string;
   labelledBy: string;
   className?: string;
 }) {
   const { nest } = useWorkspace();
-  const [openPaths, setOpenPaths] = useState(() => openToShow(selected));
-  const folders = useSidebarRows(nest.id, openPaths, { foldersOnly: true });
+  const [openPaths, setOpenPaths] = useState(() =>
+    // A page picked for blocks can be one file, with nothing to open.
+    blocksOf === undefined
+      ? openToShow(selected ?? ".")
+      : new Set(selected === "." ? [] : ancestorPaths(selected ?? blocksOf)),
+  );
+  const folders = useSidebarRows(nest.id, openPaths, {
+    foldersOnly: true,
+    singleFilePages: blocksOf !== undefined,
+  });
   const rows: PickerRow[] = [
     { type: "top", depth: 0 },
     ...folders.map((row) => ({ ...row, depth: row.depth + 1 })),
@@ -77,17 +89,18 @@ export function FolderPicker({
       return next;
     });
 
-  const selectedIndex = rows.findIndex(
+  const shownFirst = selected ?? blocksOf ?? ".";
+  const firstIndex = rows.findIndex(
     (row) =>
-      (row.type === "top" && selected === ".") ||
-      (row.type === "item" && row.item.path === selected),
+      (row.type === "top" && shownFirst === ".") ||
+      (row.type === "item" && row.item.path === shownFirst),
   );
   const shown = useRef(false);
   const listId = useId();
   useEffect(() => {
-    if (shown.current || selectedIndex === -1) return;
+    if (shown.current || firstIndex === -1) return;
     shown.current = true;
-    virtualizer.scrollToIndex(selectedIndex, { align: "center" });
+    virtualizer.scrollToIndex(firstIndex, { align: "center" });
     // Drawn once scrolled to; the dialog keeps focus on itself until then.
     requestAnimationFrame(() => {
       const list = document.getElementById(listId);
@@ -95,7 +108,7 @@ export function FolderPicker({
       if (!dialog || document.activeElement !== dialog) return;
       list?.querySelector<HTMLElement>("[aria-pressed=true]")?.focus();
     });
-  }, [selectedIndex, virtualizer, listId]);
+  }, [firstIndex, virtualizer, listId]);
 
   const [first] = folders;
   const loading = first?.type === "loading" && first.depth === 0;
@@ -165,10 +178,12 @@ export function FolderPicker({
                     rowClassName={
                       canPick(row.item.path) ? undefined : "opacity-50 hover:bg-transparent"
                     }
-                    onClick={() => onSelect(seenPath(row.item))}
+                    onClick={() => onSelect(pickedPlace(row.item))}
                     expand={
                       // Opened, a folder with no folders inside has nothing to show or hide.
-                      openAndEmpty(rows, virtualRow.index) || !canPick(row.item.path)
+                      openAndEmpty(rows, virtualRow.index) ||
+                      !row.item.canContain ||
+                      (blocksOf === undefined && !canPick(row.item.path))
                         ? undefined
                         : {
                             open: row.open,
