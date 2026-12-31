@@ -5,6 +5,7 @@ import { readNestIdAndName, readNestMetadata } from "../nests/nest-details.js";
 import { readHistoryState } from "./history-state.js";
 import { type HistoryStatus, readHistoryStatus } from "./history-status.js";
 import { missingFolder } from "./save-file-list.js";
+import { LIMITED_SAVE_MAX_PATHS } from "./changed-paths.js";
 import {
   parseVersionHistorySettings,
   type SettingWarning,
@@ -30,8 +31,12 @@ export type NestHistoryFacts = {
    * histories, or before the first version. The status then still has their number.
    */
   repositories: string[] | null;
-  /** Files the monitor can't read. Null when this account can't open the histories. */
-  unreadFiles: string[] | null;
+  /** What the monitor can't read. Null when this account can't open the histories. */
+  unread: {
+    paths: string[];
+    /** False with a folder among them, or when the monitor left some out. */
+    isEveryFile: boolean;
+  } | null;
 };
 
 /** Null when `nest.json` can't be read. */
@@ -59,6 +64,20 @@ export async function readNestHistory(
     repositories:
       state?.repositories.filter((path) => settings.repositories.get(path) !== "save-files") ??
       null,
-    unreadFiles: state?.unread ?? null,
+    unread: state && {
+      paths: state.unread,
+      isEveryFile: await isEveryFile(nestRoot, state.unread),
+    },
   };
+}
+
+async function isEveryFile(nestRoot: string, paths: readonly string[]): Promise<boolean> {
+  if (paths.length >= LIMITED_SAVE_MAX_PATHS) return false;
+  for (const path of paths) {
+    const found = await nodeFileSystem
+      .describe(join(nestRoot, ...path.split("/")))
+      .catch(() => null);
+    if (found?.kind !== "file") return false;
+  }
+  return true;
 }

@@ -374,18 +374,29 @@ describe("nido versions status", () => {
       "Some files aren't being saved because the `monitor` account can't read them. Check their permissions.",
     ]);
     const state = { log: null, rules: "", lastWholeSaveAt: NOW.toISOString(), repositories: [] };
-    const unread = ["notes/taxes.md", "notes/budget.md"];
-    await write(
-      home,
-      `.nido/versioning/nests/${nestId}/state.json`,
-      JSON.stringify({ schema: "nido.history-state.v1", ...state, unread }),
-    );
+    const useUnread = (...unread: string[]) =>
+      write(
+        home,
+        `.nido/versioning/nests/${nestId}/state.json`,
+        JSON.stringify({ schema: "nido.history-state.v1", ...state, unread }),
+      );
+    await write(nest, "notes/taxes.md", "one");
+    await write(nest, "notes/budget.md", "two");
+    await useUnread("notes/taxes.md", "notes/budget.md");
     expect(await status()).toEqual([
       saved,
       "2 files aren't being saved because the `monitor` account can't read them. Check their permissions:",
       "  notes/taxes.md",
       "  notes/budget.md",
     ]);
+
+    // Nobody knows how many files a closed folder has, or how many didn't fit in the list.
+    const some =
+      "Some files aren't being saved because the `monitor` account can't read them. Check their permissions:";
+    await useUnread("notes");
+    expect(await status()).toEqual([saved, some, "  notes"]);
+    await useUnread(...Array.from({ length: 300 }, () => "notes/taxes.md"));
+    expect((await status())[1]).toBe(some);
     await useStatus({ state: "paused", pause: { code: "read-denied" } });
     expect(await status()).toEqual([
       "Version history paused: the `monitor` account can't open every folder in `Personal`. Check the permissions of your Nest's folder.",

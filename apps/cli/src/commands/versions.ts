@@ -393,7 +393,7 @@ function stateLine(
 
 function noticeLines(
   homePath: string,
-  { nestName, unreadFiles }: NestHistoryFacts,
+  { nestName, unread }: NestHistoryFacts,
   { notices }: HistoryStatus,
   saver: string | null,
 ): string[] {
@@ -409,9 +409,10 @@ function noticeLines(
     if (code === "no-room-to-pack" && neededBytes !== undefined && freeBytes !== undefined) {
       return [noRoomToPackText(nestName, neededBytes - freeBytes)];
     }
-    if (code === "files-unreadable" && unreadFiles?.length !== 0) {
-      const files = (unreadFiles ?? []).map((path) => `  ${path}`);
-      return [filesUnreadableText(unreadFiles?.length ?? null, saver), ...files];
+    if (code === "files-unreadable" && unread?.paths.length !== 0) {
+      const files = unread?.isEveryFile ? unread.paths.length : null;
+      const paths = (unread?.paths ?? []).map((path) => `  ${path}`);
+      return [filesUnreadableText(files, saver, unread !== null), ...paths];
     }
     return historyNoticeText(code) ?? [];
   });
