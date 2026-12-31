@@ -104,7 +104,7 @@ export const Replaced: Story = {
   name: "File replaced on upload",
   args: { shown: { toast: "replaced", button: "Undo" } },
   play: async () => {
-    await says("Uploaded “budget.xlsx” to “Docs”. The old one is in the trash.")();
+    await says("Replaced “budget.xlsx” in “Docs”")();
     await expect(body().getByRole("button", { name: "Undo" })).toBeVisible();
   },
 };

@@ -28,7 +28,7 @@ test("replaces a file on upload and checks its contents after Undo and Redo", as
       .getByRole("button", { name: "Replace" })
       .click();
     const uploaded = page.getByRole("dialog", {
-      name: "Uploaded “notes.txt” to “upload-replace”. The old one is in the trash.",
+      name: "Replaced “notes.txt” in “upload-replace”",
     });
     await expect(uploaded).toBeVisible();
     expect(await readFile(notes, "utf8")).toBe("second");

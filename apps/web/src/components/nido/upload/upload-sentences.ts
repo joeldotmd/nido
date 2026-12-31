@@ -95,20 +95,26 @@ export function uploadedReplacing(
   replaced: readonly string[],
   folderName: string,
 ): { text: string; undoneText: string } {
-  const text = uploaded(
-    landed.map((item) => item.name),
-    folderName,
-  );
-  const [only] = replaced;
-  const one = replaced.length === 1 && only !== undefined;
-  if (one && landed.length === 1 && landed[0]?.outcome === "replaced") {
-    return { text: `${text}. The old one is in the trash.`, undoneText: `Restored \`${only}\`` };
+  const names = landed.map((item) => item.name);
+  const allReplaced = landed.every((item) => item.outcome === "replaced");
+  const count = replaced.length;
+  let text = `${uploaded(names, folderName)}, replacing ${count} existing ${count === 1 ? "item" : "items"}`;
+  if (allReplaced) {
+    text = `Replaced ${what(names)} in ${quoted(folderName)}`;
+  } else if (landed.length === 1 && landed[0]?.outcome === "merged") {
+    text = `Merged ${what(names)} in ${quoted(folderName)}, replacing ${items(count)}`;
   }
-  const old = one ? "replaced item is" : `${replaced.length} replaced items are`;
-  const back = one ? `\`${only}\`` : `${items(replaced.length)} in ${quoted(folderName)}`;
+
+  const [only] = replaced;
+  const back =
+    count === 1 && only !== undefined ? `\`${only}\`` : `${items(count)} in ${quoted(folderName)}`;
+  const undoneText = `Restored ${back}`;
   return {
-    text: `${text}. The ${old} in the trash.`,
-    undoneText: `Restored ${back}. Everything from this upload is in the trash.`,
+    text,
+    undoneText:
+      allReplaced && landed.length === 1
+        ? undoneText
+        : `${undoneText}. Everything from this upload is in the trash.`,
   };
 }
 

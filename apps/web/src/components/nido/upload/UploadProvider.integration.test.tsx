@@ -392,7 +392,7 @@ describe("Upload", () => {
         ),
       );
       await uploadFiles(file("a.txt"));
-      await screen.findByText("Uploaded “a.txt” to “samples”. The old one is in the trash.");
+      await screen.findByText("Replaced “a.txt” in “samples”");
       fireEvent.click(screen.getByRole("button", { name: "Undo" }));
       await screen.findByRole("button", { name: "Redo" });
       expect(document.body.textContent).toContain("Restored resources/samples/a.txt");
