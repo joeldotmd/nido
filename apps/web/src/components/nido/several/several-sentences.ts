@@ -48,17 +48,14 @@ function sharedFolder(paths: readonly string[]): string | null {
   return folders.size === 1 && folder !== undefined ? folder : null;
 }
 
-/**
- * Build the messages for moving or copying several items to a folder, or moving them to trash, and
- * for undoing the action.
- */
+/** Build the result and Undo messages for a group of moves, copies, or moves to trash. */
 export function severalTexts(changes: readonly OriginalChange[]): { done: string; undone: string } {
   const count = itemsText(changes.length);
   const copies = changes.flatMap((change) => (change.kind === "copy" ? [change] : []));
   if (copies.length > 0) {
     const folder = sharedFolder(copies.map(({ path }) => path));
     const to = folder === null ? "" : ` to ${folderText(folder, copies[0]?.nestName ?? "")}`;
-    return { done: `Copied ${count}${to}`, undone: `Moved ${count} to trash` };
+    return { done: `Copied ${count}${to}`, undone: `Moved ${copies.length} copies to trash` };
   }
   const moves = changes.flatMap((change) => ("path" in change ? [] : [change]));
   if (moves.length === 0) {

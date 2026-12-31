@@ -13,7 +13,7 @@ import type { SidebarList } from "./item-drags";
 export type ItemDrop = {
   /** The item the user pressed, with its source list reading when the drag started. */
   item: ItemSummary;
-  /** Every item that goes with it, itself included. */
+  /** All items in the drag, including the one the user pressed. */
   items: readonly ItemSummary[];
   /** The destination folder and its list reading when the user drops the item. */
   folder: ItemSummary;
@@ -30,8 +30,8 @@ export type MoveDropped = (drop: ItemDrop, onLanded: (paths: readonly string[]) 
 
 /**
  * Queue drops alongside moves from the Move dialog so both respect earlier changes in the same
- * Nest. Run copies one at a time so the second copy sees the name the first one took. Several items
- * share one message and one Undo.
+ * Nest. Run copies one at a time so the second copy sees the name the first one took. Show one
+ * message for the group so the user can undo all completed changes at once.
  */
 export function useMoveDropped(): MoveDropped {
   const { nest } = useWorkspace();
@@ -39,7 +39,8 @@ export function useMoveDropped(): MoveDropped {
   return useCallback(
     ({ item, items, folder, list, focused, copy }, onLanded) => {
       const at = folder.path === "." ? NEST_TOP : seenPath(folder);
-      // Items already in the folder stay where they are unless they’re copied.
+      // Skip items already in the destination when moving. When copying, give those items numbered
+      // names.
       const going = outermost(items).filter(({ path }) => copy || parentPath(path) !== folder.path);
       const [only] = going;
       if (!only) return;

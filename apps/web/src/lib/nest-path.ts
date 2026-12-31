@@ -23,8 +23,8 @@ export function canDropInto(item: string, folder: string, copy = false): boolean
 }
 
 /**
- * Check a group. Items already in the folder can stay there while the others move, but no item can
- * go inside itself.
+ * Reject the whole drop if the destination is a selected folder or lies inside one. A move needs at
+ * least one item from another folder. A copy can include items already here.
  */
 export function canDropAllInto(items: readonly string[], folder: string, copy = false): boolean {
   return (

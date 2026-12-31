@@ -30,13 +30,13 @@ const NO_ITEMS: readonly ItemSummary[] = [];
  * Show the folder’s items as cards or a table in Core’s order. Render only the rows visible in
  * `scrollRef`, the page’s scroll container. While the folder loads, use its listing in memory for
  * placeholders. Otherwise, use this tab’s last item count, capped at the number of items that fit
- * in the window. If the count is unknown, fill the window. Drag a card or row to move the item, or
- * the whole selection if it’s part of it. Drop an item from Contents or the sidebar onto a folder to
- * move it there. Drop it on a file or in empty space to move it into the folder on screen. To copy
- * with a mouse or pen, hold Alt (Option on a Mac) as you drop the item. Files from the computer
- * upload to the same destinations. Read trashed folders from the trash and show their contents in a
- * read-only table. Rows can’t open or be dragged. The table has no menus, Add button, or drop
- * targets.
+ * in the window. If the count is unknown, fill the window. Drag a selected card or row to move the
+ * whole selection. Drag an unselected item to move it on its own. Drop an item from Contents or the
+ * sidebar onto a folder to move it there. Drop it on a file or in empty space to move it into the
+ * folder on screen. To copy with a mouse or pen, hold Alt (Option on a Mac) as you drop the item.
+ * Files from the computer upload to the same destinations. Read trashed folders from the trash and
+ * show their contents in a read-only table. Rows can’t open or be dragged. The table has no menus,
+ * Add button, or drop targets.
  */
 export function ContentsMode({
   folder,

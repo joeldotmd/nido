@@ -31,13 +31,13 @@ describe("canDropInto", () => {
 });
 
 describe("canDropAllInto", () => {
-  it("accepts a folder that already holds some of the items but not all", () => {
+  it("allows a move if at least one item comes from another folder and a copy even if all items are already there", () => {
     expect(canDropAllInto(["inbox/a.md", "archive/b.md"], "inbox")).toBe(true);
     expect(canDropAllInto(["inbox/a.md", "inbox/b.md"], "inbox")).toBe(false);
     expect(canDropAllInto(["inbox/a.md", "inbox/b.md"], "inbox", true)).toBe(true);
   });
 
-  it("rejects a folder that’s one of the items or inside one", () => {
+  it("rejects a selected folder and its subfolders as drop targets", () => {
     expect(canDropAllInto(["inbox/a.md", "archive"], "archive")).toBe(false);
     expect(canDropAllInto(["inbox/a.md", "archive"], "archive/2025", true)).toBe(false);
   });

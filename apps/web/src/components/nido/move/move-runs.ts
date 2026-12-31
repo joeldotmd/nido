@@ -67,7 +67,10 @@ export type TakenName = { key: number; path: string; run: MoveOnlyRun };
 /** Callbacks for the Nest that’s currently open. */
 type RunEnds = {
   onDone(run: Run, path: string): void;
-  /** Show where a drop landed. `path` takes the focus if the pressed row had it. */
+  /**
+   * Highlight the items after the drop. If the pressed row had focus, return focus to the row at
+   * `path`.
+   */
   onDropped(dropped: Dropped, path: string): void;
   /** Offer Undo for the replaced item only when the move’s toast can’t offer it. */
   onReplaced(entry: MoveReplaced, withUndo: boolean): void;

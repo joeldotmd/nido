@@ -390,7 +390,8 @@ export function WorkspaceShell({
     },
     [chooseView, explorerPanel, revealExplorerFolders, setLeftTabId, setRightTabId],
   );
-  // Expand the parent folders and highlight the new paths in the list that received the drop.
+  // Highlight the moved items or copies in the sidebar. In Explorer and Pages, expand their parent
+  // folders first.
   const showDropped = useCallback(
     (list: SidebarList, paths: readonly string[]) => {
       const folders = [...new Set(paths.flatMap(ancestorPaths))];
@@ -1290,8 +1291,8 @@ function MaybeMoves({
 }
 
 /**
- * Report the new paths after a folder drop succeeds. For a drop on Trash, use the same action as
- * Move to trash in the menu for one or several items.
+ * Report the new paths for each item moved or copied. For drops on Trash, use the same Move to trash
+ * action as the menu for a single item or a selection.
  */
 function Drags({
   onDropped,

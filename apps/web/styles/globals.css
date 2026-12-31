@@ -1264,8 +1264,8 @@
     box-shadow: inset 0 0 0 1.5px color-mix(in oklch, var(--ring) 85%, transparent);
   }
 
-  /* Briefly tint a row after an upload or drop, like a drop target without its outline. Show the tint
-     over the row’s hover and open backgrounds. */
+  /* After an upload or drop, briefly highlight the row with the drop target’s background color and no
+     outline. Override the hover and open styles so the highlight stays visible. */
   .nido-just-uploaded {
     background-color: color-mix(in oklch, var(--primary) 11%, transparent) !important;
   }

@@ -18,7 +18,7 @@ it("shows a dragged Collection with its first view's icon", () => {
   expect(label?.querySelector("svg")?.innerHTML).toBe(picture);
 });
 
-it("counts several dragged items instead of naming one", () => {
+it("shows the item count when dragging several items", () => {
   render(<DragLabel ref={null} items={[pageSummary("a", true), pageSummary("b", true)]} titled />);
   expect(document.querySelector("[data-drag-label]")?.textContent).toBe("2 items");
 });

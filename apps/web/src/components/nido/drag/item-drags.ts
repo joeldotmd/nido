@@ -23,7 +23,7 @@ export type ListRows = {
   spotAt(element: Element): DropSpot | null;
   /** Returns the item under the pointer, or `null` outside an item row. */
   itemAt(element: Element): ItemSummary | null;
-  /** Dragging a selected item drags the whole selection. */
+  /** Use this list’s selection only if it includes the item being dragged. */
   selection: ItemSelection | null;
   /** Height in pixels of the scroll area at each edge. */
   rowHeight: number;
@@ -61,9 +61,10 @@ export const ItemDragsContext = createContext<ItemDrags | null>(null);
 export const DraggingContext = createContext(false);
 
 /**
- * Register this list and return the paths of the items dragged from it and the destination folder.
- * Use them to fade the items and highlight the folder. Without a drag, `dragged` is empty and
- * `target` is `null`. `copy` is `true` when a drop on the folder would copy the items.
+ * Register the list for drag and drop. Use `dragged` to fade the source rows and `target` to
+ * highlight the destination folder. Only the source list gets the dragged paths. Only the
+ * destination list gets the folder. Without a drag, `dragged` is empty, `target` is `null`, and
+ * `copy` is `false`.
  */
 export function useListDrags(list: DragList, element: HTMLElement | null, rows: ListRows) {
   const drags = useContext(ItemDragsContext);

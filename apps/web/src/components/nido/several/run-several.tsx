@@ -158,9 +158,9 @@ function countTaken(rest: readonly ItemSummary[], names: Set<string>): number {
 
 /**
  * Move or copy items in order using their current names. If a name is taken, offer to reuse the
- * choice for later conflicts. Cancel skips this item and all remaining items. A copy in the item’s
- * own folder always gets a free name, so Replace can’t apply to the original. Return the new path of
- * each finished item by its original path.
+ * choice for later conflicts. Cancel skips this item and all remaining items. When copying into the
+ * same folder, always give the copy a new name, even if the user chose Replace for all conflicts.
+ * Return a map from each successfully moved or copied item’s original path to its new path.
  */
 export async function moveSeveral(
   client: QueryClient,

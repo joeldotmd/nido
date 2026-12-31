@@ -634,7 +634,10 @@ test("copies a file within Contents and a project from Projects into Contents", 
   }
 });
 
-/** Create `budget.txt` and `flights.txt` in a new `folder`, with helpers to drag them together. */
+/**
+ * Create `budget.txt` and `flights.txt` in `folder` and return helpers for selecting and dragging
+ * them together.
+ */
 async function twoFiles(page: Page, nido: { at(...path: string[]): string }, folder: string) {
   const files = ["budget.txt", "flights.txt"];
   await mkdir(nido.at(folder, "into"), { recursive: true });
@@ -666,7 +669,7 @@ async function twoFiles(page: Page, nido: { at(...path: string[]): string }, fol
   };
 }
 
-test("copies two selected files into their own folder, then moves them, undoing each group once", async ({
+test("undoes both copies in one step, then moves the originals and undoes both moves in one step", async ({
   page,
   nido,
 }) => {
@@ -677,7 +680,7 @@ test("copies two selected files into their own folder, then moves them, undoing 
     await expandInExplorer(page, folder);
     const address = page.url();
     await select();
-    // Dropping copies on the folder that holds the originals gives each copy a new name.
+    // Copy both files into their own folder so each copy gets a numbered name.
     await dragTo(explorerItem(page, folder), true);
     const copied = says(`Copied 2 items to ${folder}`);
     await expect(copied).toBeVisible();
@@ -689,7 +692,7 @@ test("copies two selected files into their own folder, then moves them, undoing 
       "flights.txt",
     ]);
     await copied.getByRole("button", { name: "Undo" }).click();
-    await expect(says("Moved 2 items to trash")).toBeVisible();
+    await expect(says("Moved 2 copies to trash")).toBeVisible();
     expect(await filesIn()).toEqual(files);
 
     // The originals stay selected after a copy.
@@ -728,10 +731,11 @@ test("drags two selected files onto Trash and restores both with one Undo", asyn
   }
 });
 
-test("shows the highlight for a moved item under the mouse too", async ({ page, nido }) => {
+test("keeps the same highlight color when the pointer is over the row", async ({ page, nido }) => {
   await page.goto(nido.nestPath);
   await explorerItem(page, "areas").hover();
-  // The highlight lasts only two seconds, so add its class here and compare the rows at once.
+  // The highlight lasts only 2s. Apply the class directly to both rows so the timer can’t expire
+  // before we compare their colors.
   const [hovered, other] = await Promise.all(
     ["areas", "archive"].map((name) =>
       explorerItem(page, name).evaluate((button) => {

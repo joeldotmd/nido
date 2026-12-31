@@ -93,7 +93,7 @@ export const OverFolder: Story = {
   },
 };
 
-/** Every selected row fades and the label counts them. */
+/** Both selected rows fade, and the label beside the pointer reads “2 items”. */
 export const Several: Story = {
   name: "Drag two selected items",
   play: async ({ canvasElement }) => {

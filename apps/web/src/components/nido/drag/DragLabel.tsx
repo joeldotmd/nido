@@ -35,9 +35,8 @@ export function placeDragLabel(element: HTMLElement | null, { x, y, touch }: Dra
 }
 
 /**
- * Show the item’s icon and name beside the pointer, or a count for several items. Use the title in
- * Pages and Projects. Hide this copy from screen readers and let pointer events reach the list
- * underneath.
+ * Show the item’s icon and name for one item or the count for several. Use the title in Pages and
+ * Projects. Hide this copy from screen readers and let pointer events reach the list underneath.
  */
 export function DragLabel({
   items,

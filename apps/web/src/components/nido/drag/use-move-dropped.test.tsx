@@ -76,7 +76,7 @@ describe("useMoveDropped", () => {
     });
   });
 
-  it("moves a selection as one group and reports where each item landed", async () => {
+  it("skips items already in the destination on a move and includes them on a copy", async () => {
     const folder = demoItem("resources");
     const inside = demoItem("resources/samples/notes.txt");
     const [item, parent, there] = [
@@ -106,7 +106,8 @@ describe("useMoveDropped", () => {
     dropped.onLanded(path);
     expect(onLanded).toHaveBeenCalledWith(["resources/archive", "resources/quick-note.md"]);
 
-    // A copy takes them all. A selected folder brings its contents, so they aren’t copied twice.
+    // Include the page already in the destination. The selected folder already includes the selected
+    // file, so skip the separate file copy.
     result.current(
       {
         item,

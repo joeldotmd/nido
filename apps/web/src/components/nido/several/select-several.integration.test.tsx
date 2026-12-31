@@ -434,7 +434,7 @@ describe("Changing several items", () => {
   );
 
   it(
-    "copies items under one Undo and never lets Replace reach an original",
+    "undoes all three copies together and keeps Replace from overwriting the original in the destination",
     firstPageTest,
     async () => {
       serve({ taken: ["archive", "code/quick-note.md"] });
@@ -464,7 +464,7 @@ describe("Changing several items", () => {
       ]);
       const message = await says("Copied 3 items to inbox");
       fireEvent.click(within(message).getByRole("button", { name: "Undo" }));
-      await says("Moved 3 items to trash");
+      await says("Moved 3 copies to trash");
       expect(asked.slice(4)).toEqual(["undo copy-3", "undo copy-2", "undo copy-1"]);
     },
   );

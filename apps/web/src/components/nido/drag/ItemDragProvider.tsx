@@ -86,7 +86,8 @@ const PLUGINS = [PreventSelection];
  * on a Mac) as you drop the item into a folder to copy it. Drops on Trash always move the item.
  * Call `onDrop` for a valid destination or `onTrash` for Trash. Cancel on Escape, when the window
  * loses focus, or when a list or Trash row disappears. Turning off `files.dragAndDrop` cancels the
- * drag and prevents new ones. Dragging a selected item takes every item selected in its list.
+ * drag and prevents new ones. Starting a drag on a selected item includes every selected item in that
+ * list.
  */
 export function ItemDragProvider({
   onDrop,
@@ -109,10 +110,7 @@ type DropHandlers = {
 
 type AddedList = { id: string; list: DragList; element: HTMLElement; rows(): ListRows };
 
-/**
- * The item the user pressed, every item that goes with it, their list, and whether the pressed row
- * had focus.
- */
+/** Track which item the user pressed so we can restore focus to its row after the drop. */
 type Dragging = {
   item: ItemSummary;
   items: readonly ItemSummary[];
@@ -177,7 +175,7 @@ function Drags({ onDrop, onTrash, children }: DropHandlers & { children: ReactNo
     else scroll.stop();
     const spot = under?.spot ?? null;
     const paths = drag.items.map(({ path }) => path);
-    // Keep a dragged folder closed because it can’t be dropped inside itself.
+    // Don’t open a dragged folder or any of its subfolders on hover. None can accept the drop.
     const open = spot?.open;
     hover.over(open && !paths.some((path) => isAtOrInside(open.path, path)) ? open : undefined);
     const copy = copying.current;

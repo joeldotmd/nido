@@ -172,7 +172,7 @@ describe("Sidebar dragging", () => {
     },
   );
 
-  it("drags the whole selection when it starts on a selected item", firstPageTest, async () => {
+  it("drags selected rows together and an unselected row on its own", firstPageTest, async () => {
     await openExplorer();
     await openFolder("inbox", "quick-note.md");
     fireEvent.click(row("quick-note.md"), { ctrlKey: true });
@@ -184,15 +184,15 @@ describe("Sidebar dragging", () => {
     expect(rowBox("archive").classList).toContain("opacity-50");
     expect(rowBox("areas").classList).not.toContain("opacity-50");
     expect(lit()).not.toBeNull();
-    // A selected folder can’t go inside itself, so none of the items can.
+    // The selected folder “archive” can’t accept the group.
     await moveTo(rowBox("archive"));
     expect(lit()).toBeNull();
-    // One of them is already in the folder. The other still moves.
+    // “quick-note.md” is already in “inbox”, but “archive” can still move there.
     await moveTo(rowBox("inbox"));
     expect(lit()).not.toBeNull();
     await letGo();
 
-    // An item outside the selection goes alone and leaves the selection as it is.
+    // Dragging “areas” alone preserves the selection.
     press(row("areas"));
     await moveTo(rowBox("resources"));
     expect(label()?.textContent).toBe("areas");
@@ -727,18 +727,22 @@ describe("Sidebar dragging", () => {
       await waitFor(() => expect(row("notes.txt").closest(".nido-just-uploaded")).not.toBeNull());
     });
 
-    it("drags selected cards together", firstPageTest, async () => {
-      await openContents("resources", "syntax-tour");
-      fireEvent.click(link("syntax-tour"), { ctrlKey: true });
-      fireEvent.click(link("manual-page"), { ctrlKey: true });
-      press(link("syntax-tour"));
-      await moveTo(box("samples"), { altKey: true });
-      expect(label()?.textContent).toBe("2 items");
-      expect(box("manual-page").classList).toContain("opacity-50");
-      expect(screen.getByText("Copy to “samples”")).toBeDefined();
-      await letGo({ altKey: true });
-      expect(drops.map(({ drop }) => [drop.items.length, drop.copy])).toEqual([[2, true]]);
-    });
+    it(
+      "copies both selected cards when the user holds Alt while dropping them",
+      firstPageTest,
+      async () => {
+        await openContents("resources", "syntax-tour");
+        fireEvent.click(link("syntax-tour"), { ctrlKey: true });
+        fireEvent.click(link("manual-page"), { ctrlKey: true });
+        press(link("syntax-tour"));
+        await moveTo(box("samples"), { altKey: true });
+        expect(label()?.textContent).toBe("2 items");
+        expect(box("manual-page").classList).toContain("opacity-50");
+        expect(screen.getByText("Copy to “samples”")).toBeDefined();
+        await letGo({ altKey: true });
+        expect(drops.map(({ drop }) => [drop.items.length, drop.copy])).toEqual([[2, true]]);
+      },
+    );
 
     it("moves items between Contents and the sidebar", firstPageTest, async () => {
       await openContents("resources", "syntax-tour");
