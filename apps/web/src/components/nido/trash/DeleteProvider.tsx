@@ -1,7 +1,15 @@
 import type { DeletePreview, ItemSummary, TrashListItem } from "@nido/core/content-contract";
 import type { TrashShow } from "@nido/core/trash-shows";
 import { useQueryClient, type QueryClient } from "@tanstack/react-query";
-import { createContext, useCallback, useContext, useMemo, useState, type ReactNode } from "react";
+import {
+  createContext,
+  useCallback,
+  useContext,
+  useMemo,
+  useRef,
+  useState,
+  type ReactNode,
+} from "react";
 import { toast } from "@nido/ui";
 import { ApiError, apiGet, apiSend } from "@/api/api-client";
 import { isDeleted, isDeletePreview, isTrashEmptied, trashedIn } from "@/api/api-guards";
@@ -21,6 +29,7 @@ import {
 import { DeleteDialog } from "./DeleteDialog";
 import { deletedText, deleteQuestion, emptiedText, emptyTrashQuestion } from "./delete-text";
 import {
+  checkingText,
   deletedSeveralText,
   deleteSeveralQuestion,
   runningText,
@@ -29,6 +38,7 @@ import {
   unknownText,
 } from "../several/several-sentences";
 import { severalToastId } from "../undo/join-changes";
+import { followShownNest } from "../undo/shown-nest";
 import { trashError } from "./trash-sentences";
 
 /** What deleting a trash entry needs of it: a row of the Trash list, or the entry a page shows. */
@@ -61,8 +71,38 @@ export const DeleteActionsContext = createContext<DeleteActions | null>(null);
 /** Null where items can't be changed, such as in the demo: Delete and "Empty trash" are left out. */
 export const useDeleteActions = () => useContext(DeleteActionsContext);
 
-/** Show progress if deletion takes longer than 1s. */
+/** Show progress if reading the previews or deleting takes longer than 1s. */
 const SLOW_DELETE_MS = 1000;
+
+/** How many previews to read at the same time. */
+const PREVIEWS_AT_ONCE = 4;
+
+/**
+ * Read the preview of each item, a few at a time. If any fail, return the first in list order and
+ * start no more.
+ */
+async function readPreviews(
+  items: readonly ItemSummary[],
+  read: (item: ItemSummary) => Promise<DeletePreview>,
+): Promise<{ previews: DeletePreview[] } | { failed: ItemSummary; error: unknown }> {
+  const previews = new Map<ItemSummary, DeletePreview>();
+  const errors = new Map<ItemSummary, unknown>();
+  const waiting = [...items];
+  const readNext = async (): Promise<void> => {
+    const item = errors.size === 0 ? waiting.shift() : undefined;
+    if (!item) return;
+    try {
+      previews.set(item, await read(item));
+    } catch (error) {
+      errors.set(item, error);
+    }
+    return readNext();
+  };
+  await Promise.all(Array.from({ length: PREVIEWS_AT_ONCE }, readNext));
+  const failed = items.find((item) => errors.has(item));
+  if (failed) return { failed, error: errors.get(failed) };
+  return { previews: items.flatMap((item) => previews.get(item) ?? []) };
+}
 
 const deletedPathsText = (paths: readonly string[]) =>
   paths.length === 1 && paths[0] !== undefined
@@ -72,7 +112,7 @@ const deletedPathsText = (paths: readonly string[]) =>
 /** The question on screen, and what its button does. */
 type Question = {
   title: string;
-  text: string;
+  text: ReactNode;
   returnFocus: HTMLElement | null;
   run(): Promise<void>;
 };
@@ -120,6 +160,9 @@ export function DeleteProvider({ children }: { children: ReactNode }) {
   const { nest, closeTabsWhere } = useWorkspace();
   const queryClient = useQueryClient();
   const [question, setQuestion] = useState<Question | null>(null);
+  // Reading a group’s previews can take seconds. Skip its question if the user asked to delete
+  // something else meanwhile.
+  const lastAsked = useRef("");
 
   const showError = useCallback(
     (id: string, error: unknown, path: string | null) => {
@@ -156,6 +199,7 @@ export function DeleteProvider({ children }: { children: ReactNode }) {
       returnFocus: HTMLElement | null,
       run: (preview: DeletePreview) => Promise<void>,
     ) => {
+      lastAsked.current = toastId;
       let preview: DeletePreview;
       try {
         preview = await readPreview();
@@ -245,6 +289,7 @@ export function DeleteProvider({ children }: { children: ReactNode }) {
   const deleteItems = useCallback(
     async (items: readonly ItemSummary[], returnFocus: HTMLElement | null = null) => {
       const toastId = severalToastId();
+      lastAsked.current = toastId;
       const at = new Map(items.map((item) => [item, freshPath(nest.id, seenPath(item))]));
       const stopped = (item: ItemSummary, left: number, error: unknown) =>
         unreachable(error)
@@ -267,21 +312,24 @@ export function DeleteProvider({ children }: { children: ReactNode }) {
           description: done.length === 0 ? undefined : <MessageLines message={why} />,
           timeout: 0,
         });
-      const previews: DeletePreview[] = [];
-      for (const item of items) {
-        try {
-          previews.push(await readDeletePreview(item));
-        } catch (error) {
-          showStopped(
-            [],
-            nothingDeletedText(trashError(error, item.path, { nestName: nest.displayName })),
-          );
-          return;
-        }
+      const shown = followShownNest(() => toast.close(toastId));
+      const checking = setTimeout(() => {
+        if (!shown.isShown() || lastAsked.current !== toastId) return;
+        toast.add({ id: toastId, title: checkingText(items.length), timeout: 0 });
+      }, SLOW_DELETE_MS);
+      const read = await readPreviews(items, readDeletePreview);
+      clearTimeout(checking);
+      shown.stop();
+      toast.close(toastId);
+      if (!shown.isShown() || lastAsked.current !== toastId) return;
+      if ("failed" in read) {
+        const reason = trashError(read.error, read.failed.path, { nestName: nest.displayName });
+        showStopped([], nothingDeletedText(reason));
+        return;
       }
       setQuestion({
         title: "Delete",
-        text: deleteSeveralQuestion(previews),
+        text: <InlineCodeText message={deleteSeveralQuestion(read.previews)} />,
         returnFocus,
         run: async () => {
           const slow = setTimeout(() => {
@@ -341,6 +389,7 @@ export function DeleteProvider({ children }: { children: ReactNode }) {
       returnFocus: HTMLElement | null = null,
     ) => {
       if (entries.length === 0) return;
+      lastAsked.current = "empty-trash";
       setQuestion({
         title: "Empty trash",
         text: emptyTrashQuestion(entries.length, show),

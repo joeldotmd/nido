@@ -76,8 +76,8 @@ function keepFocusNear(element: HTMLElement, path: string, going: readonly strin
 
 /**
  * Add Move to trash and Delete to the item’s existing key handlers. Ignore shortcuts inside
- * dialogs, in fields within the item, and at the top of the Nest. When the focused item belongs to
- * a selection, both shortcuts act on the whole selection. Delete asks first. Use `place` to keep
+ * dialogs, in fields within the item, and at the top of the Nest. When the list has selected
+ * items, both shortcuts act on those, even if the focused item isn’t one of them. Delete asks first. Use `place` to keep
  * focus in the same list after items disappear.
  */
 export function useItemTrashKeys(
@@ -102,18 +102,24 @@ export function useItemTrashKeys(
       }
       const mac = isMacPlatform();
       const selected = selection?.items ?? [];
-      const group = several && selected.length > 1 && selection?.has(item.path) ? several : null;
+      const group = several && selected.length > 0 ? several : null;
       const going = group ? selected.map(({ path }) => path) : [item.path];
+      const keepFocus = () => {
+        // A focused item outside the selection stays, and keeps the focus.
+        if (going.some((path) => isAtOrInside(item.path, path))) {
+          keepFocusNear(currentTarget, item.path, going);
+        }
+      };
       if (trash && isCommandShortcut(nativeEvent, "items.moveToTrash", mac, appWindow)) {
         event.preventDefault();
         if (event.repeat) return;
-        keepFocusNear(currentTarget, item.path, going);
+        keepFocus();
         if (group) group.moveToTrash(selected);
         else trash.moveToTrash(item);
       } else if (deletes && isCommandShortcut(nativeEvent, "items.delete", mac, appWindow)) {
         event.preventDefault();
         if (event.repeat) return;
-        keepFocusNear(currentTarget, item.path, going);
+        keepFocus();
         if (group) group.deleteItems(selected, currentTarget);
         else deletes.deleteItem(item, currentTarget);
       }

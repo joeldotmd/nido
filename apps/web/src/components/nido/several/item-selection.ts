@@ -1,4 +1,5 @@
 import type { ItemSummary } from "@nido/core/content-contract";
+import { takesTyping } from "@nido/ui";
 import {
   createContext,
   useContext,
@@ -83,8 +84,12 @@ export function useItemSelection(listed: readonly ItemSummary[]): ItemSelection 
   };
 }
 
-/** Prevent the browser from selecting text during Shift+click. */
+/**
+ * Prevent the browser from selecting text during Shift+click, except in a text field such as the
+ * one for renaming.
+ */
 export function stopTextSelection(event: MouseEvent) {
+  if (event.target instanceof Element && takesTyping(event.target)) return;
   if (event.shiftKey && event.button === 0) event.preventDefault();
 }
 

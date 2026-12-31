@@ -7,11 +7,13 @@ import { InlineCodeText } from "../InlineCodeText";
 import { MessageLines } from "../MessageLines";
 import { inLine } from "../move/change-line";
 import { noteMove, type Moved } from "../move/moves-here";
+import { leftText } from "../several/several-sentences";
 import { followShownNest } from "./shown-nest";
 import { undoButtonOptions } from "./undo-button";
 import { joinChanges } from "./join-changes";
 import { addStep, removeStep } from "./undo-list";
 import {
+  failedTitle,
   undoFailedText,
   undoFailureStays,
   undoingText,
@@ -65,18 +67,23 @@ const goes = ({ from, to }: Moved, label: UndoLabel): Moved =>
 const canTryAgain = (end: UndoEnd) =>
   end.state === "not-received" || (end.state === "failed" && end.error.code === "not-signed-in");
 
-/** Offer Undo or Redo for 10s. If the action stopped early, show `why` below the result. */
+/**
+ * Offer Undo or Redo for 10s. If the action stopped early, show `why` below the result and keep the
+ * message open until dismissed.
+ */
 export function showUndoable(
   client: QueryClient,
   change: UndoableChange,
   label: UndoLabel = "Undo",
   why?: string,
 ) {
+  const button = undoButtonOptions({ label, press: () => void undoChange(client, change, label) });
   toast.add({
     id: change.toastId,
     title: <InlineCodeText message={change.text} />,
     description: why && <MessageLines message={why} />,
-    ...undoButtonOptions({ label, press: () => void undoChange(client, change, label) }),
+    ...button,
+    timeout: why === undefined ? button.timeout : 0,
   });
 }
 
@@ -93,7 +100,7 @@ export function showUndoMessage(
   toast.add({
     id: toastId,
     title,
-    description: description && <InlineCodeText message={description} />,
+    description: description && <MessageLines message={description} />,
     timeout: stays ? 0 : undefined,
     actionProps: undefined,
     onClose,
@@ -221,9 +228,19 @@ export async function undoChange(
 }
 
 /**
+ * Why a group stopped partway, and how many items weren’t tried. Leave out a title that says the
+ * whole action failed.
+ */
+const partwayText = ({ title, description }: UndoMessage, label: UndoLabel, left: number) =>
+  [title === failedTitle(label) ? null : title, description, leftText("move", left).trim()]
+    .filter(Boolean)
+    .join("\n");
+
+/**
  * Reverse each change in order and show one toast. If a failure stops the group, put completed
  * changes on the opposite stack and keep any remaining eligible changes together on the original
- * stack. Return whether the entire group finished.
+ * stack. The toast then says what was reversed, what failed, and how many items are left. Return
+ * whether the entire group finished.
  */
 async function undoParts(
   client: QueryClient,
@@ -256,14 +273,15 @@ async function undoParts(
     sayProgress();
   }, SLOW_UNDO_MS);
   const reverse: UndoLabel = label === "Undo" ? "Redo" : "Undo";
-  const { reversed, failure, isWhole } = await inLine(
+  const { reversed, failure, untried, isWhole } = await inLine(
     nestId,
     async () => {
       const done: UndoableChange[] = [];
       let left = parts;
       let failure: ReturnType<typeof endMessage> | null = null;
       let isWhole = true;
-      for (const part of parts) {
+      let untried = 0;
+      for (const [index, part] of parts.entries()) {
         running = part.original;
         lost = false;
         dropped = false;
@@ -289,6 +307,7 @@ async function undoParts(
         if (handled) toast.close(toastId);
         if (handled && (await handled)) continue;
         isWhole = false;
+        untried = parts.length - index - 1;
         if (!handled) failure = endMessage(part, label, end, { lost, dropped });
         break;
       }
@@ -296,17 +315,21 @@ async function undoParts(
       if (left.length > 0) addStep(joinChanges(left, label), label, place);
       const reversed = done.length > 0 ? joinChanges(done, reverse, toastId) : null;
       if (reversed) addStep(reversed, reverse, at);
-      return { reversed, failure, isWhole };
+      return { reversed, failure, untried, isWhole };
     },
     true,
   );
   clearTimeout(slow);
   nest.stop();
   whenReachable(() => refreshAfterMove(client, nestId));
-  if (failure) say(failure.message, failure.stays);
-  else {
+  const why = failure ? partwayText(failure.message, label, untried) : undefined;
+  if (failure && !reversed) {
+    const { message, stays } = failure;
+    const description = [message.description, leftText("move", untried).trim()];
+    say({ ...message, description: description.filter(Boolean).join("\n") }, stays || untried > 0);
+  } else {
     toast.close(toastId);
-    if (reversed && nest.isShown()) showUndoable(client, reversed, reverse);
+    if (reversed && nest.isShown()) showUndoable(client, reversed, reverse, why);
   }
   return isWhole;
 }

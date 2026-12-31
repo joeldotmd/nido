@@ -97,7 +97,7 @@ function destination(change: Extract<OriginalChange, { from: string }>, label: U
 /** Each toast has a title and, when needed, one sentence below it. */
 export type UndoMessage = { title: string; description?: string };
 
-const failedTitle = (label: UndoLabel) => `${label} failed`;
+export const failedTitle = (label: UndoLabel) => `${label} failed`;
 const unfinishedTitle = (label: UndoLabel) => `${label} didn’t finish`;
 const unconfirmedTitle = (label: UndoLabel) => `The app couldn’t tell if ${label} worked`;
 

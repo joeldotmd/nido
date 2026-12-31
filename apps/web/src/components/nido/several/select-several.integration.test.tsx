@@ -1,7 +1,7 @@
 import { compactId } from "@nido/core/addresses";
 import { act, cleanup, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { http, HttpResponse } from "msw";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { toast } from "@nido/ui";
 import { demoAnswers } from "@/demo/demo-answers";
 import { stubElementSize } from "@/test/element-size";
@@ -31,6 +31,17 @@ async function openExplorer() {
 
 const add = (name: string) => fireEvent.click(row(name), { ctrlKey: true });
 
+/** Select every item at the top of the Nest and return their names. */
+function selectAll(): (string | null)[] {
+  add("archive");
+  const last = within(explorer())
+    .getAllByRole("button")
+    .filter((button) => button.dataset.keysPath)
+    .at(-1)!;
+  fireEvent.click(last, { shiftKey: true });
+  return selected();
+}
+
 async function menuOn(name: string, label: string) {
   fireEvent.contextMenu(row(name), { clientX: 10, clientY: 10 });
   return screen.findByRole("menu", { name: label });
@@ -55,7 +66,12 @@ let asked: string[] = [];
  * Reject requests for items in `refused`. For names in `taken`, report a conflict until the request
  * specifies how to resolve it.
  */
-function serve({ refused = [], taken = [] }: { refused?: string[]; taken?: string[] } = {}) {
+function serve({
+  refused = [],
+  taken = [],
+  undoRefused = [],
+}: { refused?: string[]; taken?: string[]; undoRefused?: string[] } = {}) {
+  const undoes = new Map<string, string>();
   const moves = new Map<string, { from: string; to: string; ran: boolean; blocked: boolean }>();
   server.use(
     http.post("/v1/nests/:nestId/trash", async ({ request }) => {
@@ -108,12 +124,18 @@ function serve({ refused = [], taken = [] }: { refused?: string[]; taken?: strin
       if (!body || typeof body !== "object" || !("id" in body) || !("changeId" in body)) {
         return HttpResponse.error();
       }
+      undoes.set(String(body.id), String(body.changeId));
       asked.push(`undo ${String(body.changeId)}`);
       return HttpResponse.json({ id: body.id }, { status: 202 });
     }),
-    http.get("/v1/nests/:nestId/undos/:id", ({ params }) =>
-      HttpResponse.json({ id: params.id, state: "complete", undid: "", steps: [] }),
-    ),
+    http.get("/v1/nests/:nestId/undos/:id", ({ params }) => {
+      const id = String(params.id);
+      if (undoRefused.includes(undoes.get(id) ?? "")) {
+        const error = { code: "refused", message: "Not allowed." };
+        return HttpResponse.json({ id, state: "failed", error });
+      }
+      return HttpResponse.json({ id, state: "complete", undid: "", steps: [] });
+    }),
     http.get("/v1/nests/:nestId/items/delete-preview", ({ request }) => {
       const path = new URL(request.url).searchParams.get("path") ?? "";
       return HttpResponse.json({
@@ -145,6 +167,7 @@ afterEach(() => {
   forgetMoveRuns();
   forgetSteps();
   forgetSeveralQuestions();
+  vi.restoreAllMocks();
   localStorage.clear();
   sessionStorage.clear();
 });
@@ -229,6 +252,18 @@ describe("Selecting several items", () => {
   );
 });
 
+describe("Shift+click in a list", () => {
+  it("selects text in the rename field but not in the rows", firstPageTest, async () => {
+    serve();
+    await openExplorer();
+    // `fireEvent` returns false when the page prevents the browser’s own handling.
+    expect(fireEvent.mouseDown(row("archive"), { shiftKey: true })).toBe(false);
+    pick(await menuOn("archive", "Actions for archive"), "Rename");
+    const field = await within(explorer()).findByRole("textbox", {}, firstPage);
+    expect(fireEvent.mouseDown(field, { shiftKey: true })).toBe(true);
+  });
+});
+
 describe("Changing several items", () => {
   it(
     "moves items to trash in list order and restores them in reverse order with one Undo",
@@ -268,6 +303,118 @@ describe("Changing several items", () => {
     },
   );
 
+  it(
+    "deletes the selected items when the focus is on one just taken out",
+    firstPageTest,
+    async () => {
+      serve();
+      await openExplorer();
+      add("archive");
+      fireEvent.click(row("code"), { shiftKey: true });
+      add("areas");
+      expect(selected()).toEqual(["archive", "code"]);
+      row("areas").focus();
+      fireEvent.keyDown(row("areas"), { key: "Delete", code: "Delete" });
+      await says("Moved 2 items to trash");
+      expect(asked).toEqual(["trash archive", "trash code"]);
+      expect(row("areas")).toHaveFocus();
+    },
+  );
+
+  it("uses a single selected item when the focus is on another", firstPageTest, async () => {
+    serve();
+    await openExplorer();
+    add("archive");
+    row("inbox").focus();
+    fireEvent.keyDown(row("inbox"), { key: "Delete", code: "Delete" });
+    await says("Moved archive to trash");
+    expect(asked).toEqual(["trash archive"]);
+  });
+
+  it(
+    "says what Undo restored, what it couldn’t, and what’s left when it stops partway",
+    firstPageTest,
+    async () => {
+      serve({ undoRefused: ["trash-areas"] });
+      await openExplorer();
+      add("archive");
+      fireEvent.click(row("code"), { shiftKey: true });
+      pick(await menuOn("areas", "3 items"), "Move to trash");
+      const moved = await says("Moved 3 items to trash");
+      const toasts = vi.spyOn(toast, "add");
+      fireEvent.click(within(moved).getByRole("button", { name: "Undo" }));
+      const message = await says("Restored code");
+      expect(asked.slice(3)).toEqual(["undo trash-code", "undo trash-areas"]);
+      expect(message).not.toHaveTextContent("Undo failed");
+      expect(message).toHaveTextContent("“areas” couldn’t be restored");
+      expect(message).toHaveTextContent("The last item stayed where it was.");
+      expect(within(message).getByRole("button", { name: "Redo" })).toBeDefined();
+      expect(toasts).toHaveBeenLastCalledWith(expect.objectContaining({ timeout: 0 }));
+      expect(newestStep(nestId, "Undo")?.changeId).toBe("trash-archive");
+    },
+  );
+
+  it(
+    "reads a few previews at once and shows progress before the question",
+    firstPageTest,
+    async () => {
+      serve();
+      let reading = 0;
+      let most = 0;
+      let release = () => {};
+      const held = new Promise<void>((resolve) => (release = resolve));
+      server.use(
+        http.get("/v1/nests/:nestId/items/delete-preview", async () => {
+          reading += 1;
+          most = Math.max(most, reading);
+          await held;
+          reading -= 1;
+          // Leave the answer to the next handler.
+          return undefined;
+        }),
+      );
+      await openExplorer();
+      const names = selectAll();
+      expect(names.length).toBeGreaterThan(4);
+      fireEvent.keyDown(row(names[0]!), { key: "Delete", code: "Delete", shiftKey: true });
+      await says(`Checking ${names.length} items`);
+      expect(most).toBe(4);
+      expect(screen.queryByRole("dialog", { name: "Delete" })).toBeNull();
+      release();
+      const question = await screen.findByRole("dialog", { name: "Delete" }, firstPage);
+      expect(question).toHaveTextContent(`permanently delete ${names.length} items`);
+      expect(most).toBe(4);
+      await waitFor(() => expect(screen.queryByText(`Checking ${names.length} items`)).toBeNull());
+      expect(asked).toEqual([]);
+    },
+  );
+
+  it("skips a group’s question if another item is deleted meanwhile", firstPageTest, async () => {
+    serve();
+    let release = () => {};
+    const held = new Promise<void>((resolve) => (release = resolve));
+    let read = 0;
+    server.use(
+      http.get("/v1/nests/:nestId/items/delete-preview", async ({ request }) => {
+        if (new URL(request.url).searchParams.get("path") === "code") return undefined;
+        await held;
+        read += 1;
+        return undefined;
+      }),
+    );
+    await openExplorer();
+    add("archive");
+    add("inbox");
+    pick(await menuOn("inbox", "2 items"), "Delete");
+    pick(await menuOn("code", "Actions for code"), "Delete");
+    const question = await screen.findByRole("dialog", { name: "Delete" }, firstPage);
+    expect(question).toHaveTextContent("“code”");
+    release();
+    await waitFor(() => expect(read).toBe(2));
+    await act(() => new Promise((resolve) => setTimeout(resolve, 100)));
+    expect(question).toHaveTextContent("“code”");
+  });
+
   it("deletes nothing when a preview fails", firstPageTest, async () => {
     serve();
     server.use(
@@ -291,8 +438,11 @@ describe("Changing several items", () => {
       await openExplorer();
       add("archive");
       fireEvent.click(row("code"), { shiftKey: true });
+      const toasts = vi.spyOn(toast, "add");
       pick(await menuOn("areas", "3 items"), "Move to trash");
       const message = await says("Moved archive to trash");
+      // The reason stays until dismissed.
+      expect(toasts).toHaveBeenLastCalledWith(expect.objectContaining({ timeout: 0 }));
       expect(message).toHaveTextContent("“areas” couldn’t be moved to trash");
       expect(asked).toEqual(["trash archive", "trash areas"]);
       expect(within(message).getByRole("button", { name: "Undo" })).toBeDefined();
@@ -356,6 +506,25 @@ describe("Changing several items", () => {
     await says("Deleted 2 items");
     expect(asked).toEqual(["delete archive", "delete inbox"]);
     expect(newestStep(nestId, "Undo")).toBeUndefined();
+  });
+
+  it("names three items and counts the rest when many keep their version history", () => {
+    const item = { kind: "file", items: null } as const;
+    const files = Array.from({ length: 30 }, (_, index) => ({
+      ...item,
+      path: `work/${index}.txt`,
+      name: `${index}.txt`,
+      versionHistory: "kept" as const,
+    }));
+    const repo = {
+      ...item,
+      path: "work/repo",
+      name: "repo",
+      versionHistory: "deleted-too",
+    } as const;
+    expect(deleteSeveralQuestion([repo, ...files])).toBe(
+      "This will permanently delete 31 items. The version history for `work/repo` will also be deleted. You can still find earlier versions of `work/0.txt`, `work/1.txt`, `work/2.txt`, and 27 more items in this Nest’s version history.",
+    );
   });
 
   it("names the paths when only some items keep their version history", () => {

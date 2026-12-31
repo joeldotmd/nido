@@ -22,6 +22,9 @@ export const SELECTED = "Selected";
 export const applyToAllText = (others: number) =>
   others === 1 ? "Apply to both name conflicts" : `Apply to all ${others + 1} name conflicts`;
 
+/** Show progress while the app reads what the Delete question needs. */
+export const checkingText = (count: number) => `Checking ${itemsText(count)}`;
+
 export type SeveralKind = "move" | "trash" | "delete";
 
 /** Show progress if the action is still running after 1s. */
@@ -64,7 +67,7 @@ export function severalTexts(changes: readonly OriginalChange[]): { done: string
 }
 
 /** Describe only the items skipped after the action stopped. */
-function leftText(kind: SeveralKind, left: number): string {
+export function leftText(kind: SeveralKind, left: number): string {
   if (left === 0) return "";
   if (kind === "delete") {
     return left === 1
@@ -121,8 +124,8 @@ export function deleteSeveralQuestion(
 }
 
 /**
- * If any folder loses its version history, list the affected paths separately from those whose
- * history is kept.
+ * If any folder loses its version history, name the affected paths separately from those whose
+ * history is kept. Name a few and count the rest so the question fits on a phone.
  */
 function historyText(
   previews: readonly Pick<DeletePreview, "path" | "name" | "versionHistory">[],
@@ -134,12 +137,21 @@ function historyText(
   const deleted = paths("deleted-too");
   const kept = paths("kept");
   if (deleted.length === 0) return kept.length === 0 ? null : VERSION_HISTORY.kept;
-  const lost = `The version history for ${LIST.format(deleted)} will also be deleted.`;
+  const lost = `The version history for ${someOf(deleted)} will also be deleted.`;
   return kept.length === 0
     ? lost
-    : `${lost} You can still find earlier versions of ${LIST.format(kept)} in this Nest’s version history.`;
+    : `${lost} You can still find earlier versions of ${someOf(kept)} in this Nest’s version history.`;
 }
 
 const LIST = new Intl.ListFormat("en");
+
+/** How many paths a question names before it counts the rest. */
+const NAMED = 3;
+
+function someOf(paths: readonly string[]): string {
+  // Name one more instead of “1 more item”.
+  if (paths.length <= NAMED + 1) return LIST.format(paths);
+  return LIST.format([...paths.slice(0, NAMED), `${paths.length - NAMED} more items`]);
+}
 
 export const deletedSeveralText = (count: number) => `Deleted ${itemsText(count)}`;
