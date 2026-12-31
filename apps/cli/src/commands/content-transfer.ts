@@ -314,13 +314,18 @@ export async function runContentTransferCommand(
           },
         ).catch(failed);
       });
-    const runPlan = (plan: ContentTransferPlan, authority: ContentTransferApproval["authority"]) =>
-      runAction(
+    const runPlan = (
+      plan: ContentTransferPlan,
+      authority: ContentTransferApproval["authority"],
+    ) => {
+      const nestRoot = plan.nestRootPath ?? deps.rootPath;
+      return runAction(
         operation === "copy" ? copyAction : moveAction,
         { previewId: plan.id },
         {
-          folder: deps.rootPath,
-          nestRoot: plan.nestRootPath ?? deps.rootPath,
+          // The turn's paths start at `folder`, and this action lists them from the Nest's top.
+          folder: nestRoot,
+          nestRoot,
           keptPlan: () => plan,
           confirmed: true,
           authority,
@@ -328,6 +333,7 @@ export async function runContentTransferCommand(
           inTurn,
         },
       );
+    };
     const ifTaken = transferIfNameTaken(
       operation,
       sourceAbsolute,
