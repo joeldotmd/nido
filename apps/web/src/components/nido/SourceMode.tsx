@@ -42,17 +42,24 @@ const settingMegabytes = (bytes: number) =>
     maximumFractionDigits: 1,
   }).format(bytes / 1_048_576);
 
-/** Why a file's text isn't shown, from the read's size and the limits it was read with. */
-function notShownMessage(read: Exclude<TextRead, { kind: "text" }>) {
+/**
+ * Why a file's text isn't shown, from the read's size and the limits it was read with. `reason` has
+ * a line for each detail.
+ */
+function notShown(read: Exclude<TextRead, { kind: "text" }>): { message: string; reason?: string } {
   const size = formatItemSize(read.size);
   switch (read.kind) {
     case "large":
-      return `This file is over the warning limit (${settingMegabytes(read.limits.warnAboveBytes)}). Opening it may be slow.`;
+      return {
+        message: `This file is over the warning limit (${settingMegabytes(read.limits.warnAboveBytes)}). Opening it may be slow.`,
+      };
     case "too-large":
-      // "in Nido" tells Nido apart from the apps the file can be downloaded to.
-      return `Unable to open this file in Nido: it's ${size}, over the Download-only limit (${settingMegabytes(read.limits.downloadOnlyAboveBytes)}).`;
+      return {
+        message: "File too large.",
+        reason: `File size: ${size}\nDownload-only limit: ${settingMegabytes(read.limits.downloadOnlyAboveBytes)}`,
+      };
     case "binary":
-      return "This file isn't text.";
+      return { message: "This file isn't text." };
   }
 }
 
@@ -141,7 +148,7 @@ export function SourceMode({
       <FileCard
         item={item}
         downloadPath={path}
-        message={notShownMessage(read.data)}
+        {...notShown(read.data)}
         actions={
           read.data.kind === "large" ? (
             <Button onClick={() => setForcedPath(path)}>Open anyway</Button>

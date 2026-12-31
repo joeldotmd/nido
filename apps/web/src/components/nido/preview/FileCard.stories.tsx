@@ -46,7 +46,8 @@ export const Large: Story = {
 export const TooLarge: Story = {
   args: {
     item: demoItem("resources/samples/notes.txt"),
-    message: "Unable to open this file in Nido: it's 60 MB, over the Download-only limit (50 MB).",
+    message: "File too large.",
+    reason: "File size: 60 MB\nDownload-only limit: 50 MB",
   },
 };
 
@@ -54,11 +55,11 @@ export const TooLarge: Story = {
 export const WithReason: Story = {
   args: {
     item: demoItem("resources/samples/sample.pdf"),
-    message: "Unable to show this PDF.",
+    message: "PDF preview failed.",
     reason: "The file is locked with a password.",
   },
   play: async ({ canvas }) => {
-    const message = canvas.getByText("Unable to show this PDF.");
+    const message = canvas.getByText("PDF preview failed.");
     const reason = canvas.getByText("The file is locked with a password.");
     await expect(message.nextElementSibling).toBe(reason);
     await expect(reason).toHaveClass("text-muted-foreground");

@@ -16,6 +16,18 @@ export const SLOW_PREVIEW_TOAST =
 export const renameToastId = (item: Pick<ItemSummary, "id" | "path">) =>
   `moved-${item.id ?? item.path}`;
 
+export const WAITING_TOAST = "Waiting for other changes to finish.";
+
+/** Show this while a move or rename waits for earlier changes or for open pages to save. */
+export const showWaiting = (id: string) =>
+  toast.add({
+    id,
+    title: WAITING_TOAST,
+    description: undefined,
+    timeout: 0,
+    actionProps: undefined,
+  });
+
 const CHECKING_TOAST_ID = "rename-checking";
 
 /**

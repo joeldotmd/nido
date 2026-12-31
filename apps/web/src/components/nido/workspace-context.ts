@@ -68,6 +68,15 @@ export const chatTabKey = (chatId: string) => `/chats/${chatId}`;
 /** The key of the New chat tab, which becomes its chat's tab once the first message makes it. */
 export const NEW_CHAT_TAB_KEY = "/chats/new";
 
+const FIXED_KEYS: readonly string[] = [...Object.values(FIXED_TAB_KEYS), NEW_CHAT_TAB_KEY];
+
+/**
+ * A tab's name in a sentence: in quotes, except Projects, Trash, and New chat, which the app
+ * names. The key decides, so a page called "Trash" keeps its quotes.
+ */
+export const tabNameInSentence = ({ key, label }: Pick<WorkspaceTab, "key" | "label">) =>
+  FIXED_KEYS.includes(key) ? label : `“${label}”`;
+
 /**
  * The item a new tab is asked for: its ID, its path, or both; Projects is
  * `{ id: FIXED_TAB_KEYS.projects }`.

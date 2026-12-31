@@ -29,10 +29,8 @@ export function SealedPageNotice({
     >
       {shown && (
         <AlertDescription>
-          <p>
-            Unable to open links from HTML previews in Nido. Open this file in your browser to
-            enable links.
-          </p>
+          <p>Outside links are disabled.</p>
+          <p>Open the HTML file in your browser to follow links.</p>
           <div className="flex flex-wrap gap-2 pt-1">
             {opensInTab(page) && (
               <Button asChild size="sm" variant="outline">

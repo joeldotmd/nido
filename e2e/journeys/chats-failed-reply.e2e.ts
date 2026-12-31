@@ -89,7 +89,7 @@ test("after a failed start and a reload, Retry gets a reply without duplicating 
 });
 
 for (const { cause, reason } of [
-  { cause: "wrong-path", reason: "Unable to open Fake agent." },
+  { cause: "wrong-path", reason: "Fake agent failed to start." },
   { cause: "sign-in", reason: "Sign-in required. You must sign in to Fake agent to continue." },
   { cause: "quit", reason: "Fake agent quit during startup." },
 ]) {

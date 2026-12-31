@@ -1,6 +1,4 @@
 import type { ItemSummary } from "@nido/core/content-contract";
-import type { MovePreview, MoveReplaced } from "@nido/core/move-review";
-import { useQueryClient } from "@tanstack/react-query";
 import {
   useCallback,
   useEffect,
@@ -11,16 +9,12 @@ import {
   type ReactNode,
 } from "react";
 import { ApiError } from "@/api/api-client";
-import { contentKeys } from "@/api/content-queries";
-import {
-  useMovePreview,
-  useRunMove,
-  useStartMove,
-  type MoveIfTaken,
-  type MoveTo,
-} from "@/api/move-queries";
-import { toast } from "@nido/ui";
+import { useMovePreview, useStartMove, type MoveIfTaken, type MoveTo } from "@/api/move-queries";
+import { seenPath, seenWith } from "@/api/readings";
 import { parentPath } from "@/lib/nest-path";
+import { showTrashed } from "../trash/trash-toasts";
+import { useRestore } from "../trash/use-restore";
+import { useShownNest } from "../undo/shown-nest";
 import { useWorkspace } from "../workspace-context";
 import {
   MoveActionsContext,
@@ -30,37 +24,13 @@ import {
   type RenameState,
   type Renaming,
 } from "./move-actions";
-import {
-  moved,
-  previewError,
-  NAME_HAS_SLASH,
-  renamed,
-  requestError,
-  type MoveError,
-} from "./move-sentences";
-import { movedHere, noteMove, type Moved } from "./moves-here";
-import { showTrashed, trashedToastId } from "../trash/trash-toasts";
-import { useRestore } from "../trash/use-restore";
-import { useShownNest } from "../undo/shown-nest";
-import { showUndoable } from "../undo/undo-toast";
+import { followRuns, forgetTaken, queueRun, SLOW_PREVIEW_MS, useTakenNames } from "./move-runs";
+import { NAME_HAS_SLASH, previewError, requestError } from "./move-sentences";
+import { movedHere } from "./moves-here";
 import { MoveDialog } from "./MoveDialog";
-import { MoveNameTakenDialog, type MoveNameTaken } from "./MoveNameTakenDialog";
-import {
-  closeChecking,
-  renameToastId,
-  showChecking,
-  showMoved,
-  showProgress,
-  showRenamed,
-  showStopped,
-} from "./rename-toasts";
-import { seenPath, seenWith } from "@/api/readings";
-
-/** A rename or move Core is still checking after this long gets the toast that says why. */
-export const SLOW_PREVIEW_MS = 5000;
-
-/** A rename or move still running after this long shows its progress in a toast, in milliseconds. */
-export const SLOW_RUN_MS = 1000;
+import { MoveNameTakenDialog } from "./MoveNameTakenDialog";
+import { closeChecking, showChecking } from "./rename-toasts";
+import { useAfterPress } from "./use-after-press";
 
 type Editing = {
   item: ItemSummary;
@@ -70,33 +40,8 @@ type Editing = {
   busy: boolean;
 };
 
-/**
- * A rename or move to run. A rename comes with its ready preview's `id`, checked in its field; a
- * move comes with none, and is checked as it starts. A move whose new name was taken comes back
- * with the owner's answer, `ifTaken`.
- */
-type Run =
-  | { key: number; item: ItemSummary; rename: true; place: RenamePlace; id: string }
-  | {
-      key: number;
-      item: ItemSummary;
-      rename: false;
-      to: MoveTo;
-      ifTaken?: MoveIfTaken;
-      /** Where the Move dialog gave focus back, for the question when the name is taken. */
-      returnFocus?: HTMLElement | null;
-    };
-
 /** A Move dialog, from its menu's press until it has finished closing. */
 type Moving = { key: number; item: ItemSummary; returnFocus: HTMLElement | null; open: boolean };
-
-/** Whether all that stops a preview is an item with the same name where it's going. */
-function nameTaken(answer: Extract<MovePreview, { state: "blocked" }>): boolean {
-  return (
-    answer.conflicts.length > 0 &&
-    answer.conflicts.every((conflict) => conflict.code === "target-exists")
-  );
-}
 
 /**
  * Gives the items under it Rename, which turns an item's name into a field where it's shown.
@@ -111,6 +56,9 @@ function nameTaken(answer: Extract<MovePreview, { state: "blocked" }>): boolean 
  * first: Keep both, Replace or Cancel. After Replace, the item that was there is in the trash, and
  * a second message says so. Undo on the move message puts both items back. A rename into a taken
  * name stays refused.
+ *
+ * `MoveRuns` runs outside this provider so switching Nests doesn’t interrupt active or queued moves
+ * and renames.
  */
 export function RenameProvider({ children }: { children: ReactNode }) {
   const { nest } = useWorkspace();
@@ -125,18 +73,17 @@ export function RenameProvider({ children }: { children: ReactNode }) {
   const [moveId, setMoveId] = useState<string | null>(null);
   // Each name sent to Core; an answer for an earlier one is dropped.
   const attempt = useRef(0);
-  const [runs, setRuns] = useState<Run[]>([]);
-  const nextRun = useRef(0);
+  // Keep the submitted name and folder in case the rename needs a fresh preview.
+  const sentTo = useRef<MoveTo | null>(null);
+  const nextDialog = useRef(0);
   const [moving, setMoving] = useState<Moving | null>(null);
   const [follow, setFollow] = useState<RenameState["follow"]>(null);
   // The element to focus once the field has gone and it's shown again.
   const focusAfter = useRef<HTMLElement | null>(null);
   // Moves whose new name is taken, waiting in turn for their answer.
-  // Keep the original destination and its reading with each name conflict.
-  const [taken, setTaken] = useState<readonly (MoveNameTaken & { place?: MoveTo })[]>([]);
+  const taken = useTakenNames(nest.id);
   const start = useStartMove(nest.id);
   const preview = useMovePreview(nest.id, moveId);
-  const queryClient = useQueryClient();
   const { offerUndo, dialog: restoreDialog } = useRestore(nest.id);
 
   const close = useCallback(() => {
@@ -166,12 +113,11 @@ export function RenameProvider({ children }: { children: ReactNode }) {
         setEditing({ item, place, returnFocus, error: null, busy: false });
       },
       move: (item, returnFocus) =>
-        setMoving({ key: nextRun.current++, item, returnFocus, open: true }),
+        setMoving({ key: nextDialog.current++, item, returnFocus, open: true }),
       movedHere: (from, to) => movedHere(nest.id, from, to),
     }),
     [nest.id],
   );
-  const onRun = useCallback((run: Moved) => noteMove(nest.id, run), [nest.id]);
 
   const onRename = (name: string) => {
     const shown = current.current;
@@ -182,11 +128,10 @@ export function RenameProvider({ children }: { children: ReactNode }) {
     const folder = parentPath(shown.item.path);
     const sent = ++attempt.current;
     update({ error: null, busy: true });
+    const to = { folder: seenWith(shown.item, folder), name };
+    sentTo.current = to;
     start.mutate(
-      {
-        from: seenPath(shown.item),
-        to: { folder: seenWith(shown.item, folder), name },
-      },
+      { from: seenPath(shown.item), to },
       {
         onSuccess: ({ id }) => {
           if (attempt.current === sent) setMoveId(id);
@@ -231,59 +176,47 @@ export function RenameProvider({ children }: { children: ReactNode }) {
       return;
     }
     if (!answer || answer.state === "planning") return;
-    if (answer.state === "ready") {
-      setRuns((all) => [
-        ...all,
-        {
-          key: nextRun.current++,
-          item: shown.item,
-          rename: true,
-          place: shown.place,
-          id: answer.id,
-        },
-      ]);
+    if (answer.state === "ready" && sentTo.current) {
+      queueRun(nest.id, nest.displayName, {
+        item: shown.item,
+        to: sentTo.current,
+        rename: true,
+        place: shown.place,
+        id: answer.id,
+      });
       close();
       return;
     }
     setMoveId(null);
     update({ busy: false, error: previewError(answer, true, nest.displayName)?.message ?? null });
-  }, [answer, readError, close, nest.displayName]);
+  }, [answer, readError, close, nest.id, nest.displayName]);
 
-  const onTaken = useCallback((run: Run, to: string) => {
-    setRuns((all) => all.filter((other) => other.key !== run.key));
-    const returnFocus = run.rename ? null : run.returnFocus;
-    const place = run.rename ? undefined : run.to;
-    setTaken((waiting) => [...waiting, { key: run.key, item: run.item, to, returnFocus, place }]);
-  }, []);
+  const question = useAfterPress(taken[0] ?? null);
   const answerTaken = (choice: MoveIfTaken | null) => {
-    const question = taken[0];
     if (!question) return;
-    setTaken((waiting) => waiting.filter((one) => one !== question));
-    if (choice === null) return;
-    const { item, to } = question;
-    // Reuse the destination’s original reading so the API can follow a folder that moved while the
-    // question was open. Core picks the new name for Keep both.
-    const place = question.place ?? {
-      folder: seenWith(item, parentPath(to)),
-      name: to.slice(to.lastIndexOf("/") + 1),
-    };
-    setRuns((all) => [
-      ...all,
-      { key: nextRun.current++, item, rename: false, to: place, ifTaken: choice },
-    ]);
+    forgetTaken(nest.id, question);
+    // Keep the original folder reading so the API can find the destination if it moved while the
+    // dialog was open. Core chooses the new name for Keep both.
+    if (choice !== null) {
+      queueRun(nest.id, nest.displayName, { ...question.run, ifTaken: choice });
+    }
   };
 
-  // The item a Replace moved to trash: its own message, with Undo only if the move itself has no
-  // Undo button. Undoing a completed move restores the replaced item too. The Trash list and a tab
-  // open on it read it again.
-  const onReplaced = useCallback(
-    (entry: MoveReplaced, withUndo: boolean) => {
-      if (withUndo) offerUndo(entry);
-      else showTrashed(entry);
-      void queryClient.invalidateQueries({ queryKey: contentKeys.trash(nest.id), exact: true });
-      void queryClient.invalidateQueries({ queryKey: ["item"] });
-    },
-    [nest.id, queryClient, offerUndo],
+  useEffect(
+    () =>
+      followRuns(nest.id, {
+        onDone: (run, path) => {
+          if (run.rename) setFollow({ path, place: run.place });
+          else if (run.dropped) {
+            if (run.dropped.focused) setFollow({ path, place: run.dropped.list });
+            run.dropped.onLanded(path);
+          }
+        },
+        // The item a Replace moved to trash: its own message, with Undo only if the move itself has
+        // no Undo button. Undoing a completed move restores the replaced item too.
+        onReplaced: (entry, withUndo) => (withUndo ? offerUndo : showTrashed)(entry),
+      }),
+    [nest.id, offerUndo],
   );
 
   const renaming: Renaming | null = editing && {
@@ -312,227 +245,28 @@ export function RenameProvider({ children }: { children: ReactNode }) {
             setMoving((shown) => (shown?.key === moving.key ? { ...shown, open } : shown))
           }
           onMove={(to) =>
-            setRuns((all) => [
-              ...all,
-              {
-                key: nextRun.current++,
-                item: moving.item,
-                rename: false,
-                to,
-                returnFocus: moving.returnFocus,
-              },
-            ])
+            queueRun(nest.id, nest.displayName, {
+              item: moving.item,
+              to,
+              rename: false,
+              returnFocus: moving.returnFocus,
+            })
           }
           onClosed={() => setMoving((shown) => (shown?.key === moving.key ? null : shown))}
         />
       ) : null}
-      {runs.map((run) => (
-        <MoveRun
-          key={run.key}
-          nestId={nest.id}
-          nestName={nest.displayName}
-          run={run}
-          onRun={run.rename ? undefined : onRun}
-          onTaken={(to) => onTaken(run, to)}
-          onReplaced={onReplaced}
-          onDone={(to) => {
-            if (to !== null && run.rename) setFollow({ path: to, place: run.place });
-            setRuns((all) => all.filter((other) => other.key !== run.key));
-          }}
-        />
-      ))}
-      <MoveNameTakenDialog question={taken[0] ?? null} onAnswer={answerTaken} />
+      <MoveNameTakenDialog
+        question={
+          question && {
+            key: question.key,
+            item: question.run.item,
+            to: question.path,
+            returnFocus: question.run.returnFocus,
+          }
+        }
+        onAnswer={answerTaken}
+      />
       {restoreDialog}
     </MoveActionsContext>
   );
-}
-
-/**
- * A rename or move, run and followed until it ends. It shows in one toast, the same as an open
- * item's move uses, so one never shows two: the progress once it takes a while, then that it's
- * done or why it stopped. A move is checked first: Core plans it, a toast says so if that takes a
- * while, and a move it refuses says why in the toast. A rename comes checked.
- */
-function MoveRun({
-  nestId,
-  nestName,
-  run,
-  onRun,
-  onTaken,
-  onReplaced,
-  onDone,
-}: {
-  nestId: string;
-  nestName: string;
-  run: Run;
-  /** Called as the run is sent, with where it goes from and to. It returns what forgets it. */
-  onRun?: (run: Moved) => () => void;
-  /** A move with no answer yet whose new place, `to`, has an item with the same name. */
-  onTaken(to: string): void;
-  /**
-   * With the item a Replace moved to trash, once the run has ended. Set `withUndo` if the move
-   * message can’t offer Undo.
-   */
-  onReplaced(entry: MoveReplaced, withUndo: boolean): void;
-  /** With the new path once it's done; null if it stopped. */
-  onDone(to: string | null): void;
-}) {
-  const { item, rename } = run;
-  const toastId = renameToastId(item);
-  const queryClient = useQueryClient();
-  const startMove = useStartMove(nestId);
-  const runMove = useRunMove(nestId);
-  const [id, setId] = useState(run.rename ? run.id : null);
-  const [sent, setSent] = useState(false);
-  // Sent once, even when the effect runs again before `sent` is drawn.
-  const sending = useRef(false);
-  const [ran, setRan] = useState(false);
-  const started = useRef(false);
-  const ended = useRef(false);
-  const [slow, setSlow] = useState(false);
-  // Forgets the run sent, should it stop: it didn't move the item.
-  const forget = useRef<(() => void) | null>(null);
-  // A move's preview is read from its start; a rename's once it runs, its check being done.
-  const preview = useMovePreview(nestId, ran || !rename ? id : null);
-
-  const end = useCallback(
-    (to: string | null, error: MoveError | null) => {
-      if (ended.current) return;
-      ended.current = true;
-      if (error !== null) {
-        forget.current?.();
-        showStopped(toastId, error);
-      }
-      onDone(to);
-    },
-    [toastId, onDone],
-  );
-
-  // A move starts here; a rename started in its field.
-  const to = run.rename ? null : run.to;
-  const ifTaken = run.rename ? undefined : run.ifTaken;
-  useEffect(() => {
-    if (to === null || started.current) return;
-    started.current = true;
-    startMove.mutate(
-      { from: seenPath(item), to, ifTaken },
-      {
-        onSuccess: ({ id }) => setId(id),
-        onError: (error) => end(null, requestError(error, false)),
-      },
-    );
-  }, [to, ifTaken, item, startMove, end]);
-
-  // Core can take a while to check a big folder's links: after a while, the toast says so.
-  useEffect(() => {
-    if (rename || sent) return;
-    const timer = setTimeout(() => showChecking(toastId), SLOW_PREVIEW_MS);
-    return () => clearTimeout(timer);
-  }, [rename, sent, toastId]);
-
-  const answer = ran || !rename ? preview.data : undefined;
-  // The ready preview runs at once: a rename's as it comes, a move's once Core has checked it.
-  const ready = run.rename ? run.id : answer?.state === "ready" ? answer.id : null;
-  useEffect(() => {
-    if (ready === null || sending.current || ended.current) return;
-    sending.current = true;
-    setSent(true);
-    forget.current = onRun?.({ from: item.path, to: answer?.to ?? item.path }) ?? null;
-    runMove.mutate(ready, {
-      onSuccess: () => setRan(true),
-      onError: (error) => end(null, requestError(error, rename)),
-    });
-  }, [ready, answer?.to, item.path, rename, runMove, end, onRun]);
-
-  useEffect(() => {
-    if (!sent) return;
-    const timer = setTimeout(() => setSlow(true), SLOW_RUN_MS);
-    return () => clearTimeout(timer);
-  }, [sent]);
-
-  const lost = preview.error instanceof ApiError && preview.error.kind === "unreachable";
-  const readError = ran || !rename ? preview.error : null;
-  useEffect(() => {
-    if (ended.current || id === null) return;
-    if (readError && !lost) {
-      end(null, requestError(readError, rename));
-      return;
-    }
-    // Until the run's first read, the preview may still say ready.
-    if (!answer || answer.state === "ready" || answer.state === "planning") return;
-    // Sent, the run's answer comes first.
-    if (sent && !ran) return;
-    if (answer.state === "running") {
-      if (slow) showProgress(toastId, answer.progress, rename ? "Rename" : "Move");
-      return;
-    }
-    // Its new name is taken: the move asks before it's sent. A rename stays refused.
-    if (
-      answer.state === "blocked" &&
-      !sent &&
-      !rename &&
-      ifTaken === undefined &&
-      nameTaken(answer)
-    ) {
-      ended.current = true;
-      toast.close(toastId);
-      onTaken(answer.to);
-      return;
-    }
-    const replaced = "replaced" in answer ? answer.replaced : undefined;
-    if (answer.state === "complete") {
-      ended.current = true;
-      const { from, to } = answer;
-      const sentence = rename ? renamed : moved;
-      // Skip Undo when the path hasn’t changed.
-      if (from === to) (rename ? showRenamed : showMoved)(toastId, from, to);
-      else {
-        showUndoable(queryClient, {
-          nestId,
-          toastId,
-          changeId: answer.id,
-          text: sentence(from, to),
-          undoneText: sentence(to, from),
-          original: { kind: rename ? "rename" : "move", from, to, nestName },
-          replaced: replaced !== undefined,
-          replacedToastId: replaced && trashedToastId(replaced),
-        });
-      }
-      if (replaced) onReplaced(replaced, from === to);
-      onDone(answer.to);
-      return;
-    }
-    end(null, previewError(answer, rename, nestName));
-    // A run that stopped after Replace, and couldn't put the item back.
-    if (replaced) onReplaced(replaced, true);
-  }, [
-    id,
-    nestName,
-    sent,
-    ran,
-    answer,
-    readError,
-    lost,
-    slow,
-    rename,
-    ifTaken,
-    toastId,
-    nestId,
-    queryClient,
-    item,
-    end,
-    onTaken,
-    onReplaced,
-    onDone,
-  ]);
-
-  // Gone before it ended, as when the Nest is left: its progress goes too.
-  useEffect(
-    () => () => {
-      if (!ended.current) toast.close(toastId);
-    },
-    [toastId],
-  );
-
-  return null;
 }

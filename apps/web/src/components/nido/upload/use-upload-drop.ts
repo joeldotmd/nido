@@ -1,22 +1,13 @@
 import type { ItemSummary } from "@nido/core/content-contract";
-import { useEffect, useRef, useState, type DragEvent } from "react";
+import { useRef, useState, type DragEvent, type RefObject } from "react";
 import { useFolder } from "@/api/content-queries";
+import { useHoverOpen, type DropSpot } from "../drag/drop-spot";
+import { useEdgeScroll } from "../drag/edge-scroll";
 import { useShowHidden } from "../use-show-hidden";
 import { useWorkspace } from "../workspace-context";
 import { carriesFiles } from "./dropped-files";
 import { holdsItems } from "./picked-files";
 import { useUploads } from "./UploadProvider";
-
-/** How long the pointer stays over a closed folder, with files, before it opens. */
-export const DROP_OPEN_DELAY_MS = 500;
-
-/** Where a drop at one place in an area would upload. */
-export type DropSpot = {
-  /** The folder, folder Page, Project or Nest top the files upload into. */
-  folder: ItemSummary;
-  /** Opens the closed folder under the pointer, once it has stayed there a moment. */
-  open?: { path: string; run(): void } | undefined;
-};
 
 /**
  * Drag and drop to upload over one area. `spotAt` says where a drop on the element under the
@@ -24,24 +15,37 @@ export type DropSpot = {
  * nothing can be uploaded, such as in the demo, nothing is a target. Returns the folder a drop
  * would upload into now, to highlight, and `handlers`, or `captureHandlers`, which take the drag
  * first.
+ *
+ * With `edges`, dragging files within one row of the top or bottom scrolls the list.
  */
-export function useUploadDrop(spotAt: (element: Element) => DropSpot | null) {
+export function useUploadDrop(
+  spotAt: (element: Element) => DropSpot | null,
+  edges?: { list: RefObject<HTMLElement | null>; size: number },
+) {
   const uploads = useUploads();
   const [target, setTarget] = useState<ItemSummary | null>(null);
   // Enters and leaves of the area and everything in it: it's left once they balance.
   const depth = useRef(0);
-  const opening = useRef<{ path: string; timer: number } | null>(null);
-
-  const stopOpening = () => {
-    if (opening.current) window.clearTimeout(opening.current.timer);
-    opening.current = null;
+  const pointer = useRef({ x: 0, y: 0 });
+  const hover = useHoverOpen();
+  const show = (spot: DropSpot | null) => {
+    hover.over(spot?.open);
+    setTarget((current) =>
+      current?.path === spot?.folder.path ? current : (spot?.folder ?? null),
+    );
   };
+  // Check the destination again because the rows moved under the pointer.
+  const scroll = useEdgeScroll(() => {
+    hover.stop();
+    const element = document.elementFromPoint(pointer.current.x, pointer.current.y);
+    show(element && edges?.list.current?.contains(element) ? spotAt(element) : null);
+  });
   const clear = () => {
     depth.current = 0;
-    stopOpening();
+    hover.stop();
+    scroll.stop();
     setTarget(null);
   };
-  useEffect(() => () => stopOpening(), []);
 
   /** The spot under the pointer, or null when a drop there can't upload. */
   const spotFor = (event: DragEvent) =>
@@ -51,28 +55,15 @@ export function useUploadDrop(spotAt: (element: Element) => DropSpot | null) {
 
   const over = (event: DragEvent) => {
     const spot = spotFor(event);
-    if (!spot) {
-      stopOpening();
-      setTarget(null);
-      return;
+    if (uploads && edges?.list.current && carriesFiles(event.dataTransfer)) {
+      pointer.current = { x: event.clientX, y: event.clientY };
+      scroll.at(edges.list.current, event.clientY, edges.size);
     }
+    show(spot);
+    if (!spot) return;
     // Taken, so the drop lands here and the pointer shows a copy.
     event.preventDefault();
     event.dataTransfer.dropEffect = "copy";
-    setTarget((current) => (current?.path === spot.folder.path ? current : spot.folder));
-    if (spot.open?.path !== opening.current?.path) {
-      stopOpening();
-      const open = spot.open;
-      if (open) {
-        opening.current = {
-          path: open.path,
-          timer: window.setTimeout(() => {
-            opening.current = null;
-            open.run();
-          }, DROP_OPEN_DELAY_MS),
-        };
-      }
-    }
   };
 
   const handlers = {

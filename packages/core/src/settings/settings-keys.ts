@@ -314,6 +314,10 @@ const settingsShape = {
     .describe(
       "Glob patterns for items to hide, matched against the path inside the Nest, such as **/*.log. A pattern that matches a folder hides everything in it. Your list replaces the default list.",
     ),
+  "files.dragAndDrop": z
+    .boolean()
+    .default(true)
+    .describe("Drag files and folders to move them. Drop a file on a folder to move it there."),
   "files.duplicateNames": z
     .enum(DUPLICATE_NAMES_VALUES)
     .default("ask")
