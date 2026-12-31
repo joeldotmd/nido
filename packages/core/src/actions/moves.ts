@@ -10,11 +10,11 @@ const MOVES = {
 
 export const MOVE_ACTIONS = [
   // For both `move` and `recover`, the move right covers updating links in other pages.
-  { name: "move", ...MOVES },
+  { name: "move", ...MOVES, turn: "alone" },
   { name: "move preview", ...MOVES, changes: false },
   { name: "move edits", ...MOVES, changes: false },
   { name: "move status", ...MOVES, changes: false },
-  { name: "copy", ...MOVES, feature: "copy", rights: ["read", "create"] },
+  { name: "copy", ...MOVES, feature: "copy", rights: ["read", "create"], turn: "alone" },
   { name: "copy preview", ...MOVES, feature: "copy", rights: ["read", "create"], changes: false },
   { name: "copy edits", ...MOVES, feature: "copy", rights: ["read", "create"], changes: false },
   { name: "copy status", ...MOVES, feature: "copy", rights: ["read", "create"], changes: false },

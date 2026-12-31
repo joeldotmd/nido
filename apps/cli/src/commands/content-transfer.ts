@@ -1,15 +1,21 @@
 import * as prompt from "@clack/prompts";
 import {
-  executeContentTransfer,
-  planContentTransfer,
+  copyAction,
+  copyPreviewAction,
+  moveAction,
+  movePreviewAction,
   restoreNameTakenText,
+  runAction,
   transferIfNameTaken,
   TrashError,
+  type ContentTransferApproval,
   type ContentTransferExecutionResult,
   type ContentTransferIfTaken,
   type ContentTransferOperation,
   type ContentTransferPlan,
   type DuplicateNames,
+  type executeContentTransfer,
+  type planContentTransfer,
   type TrashEntry,
   type TransferLinkResult,
 } from "@nido/core";
@@ -27,6 +33,7 @@ import { askRestoreIfTaken } from "./trash.js";
 import { transferFailures, type AskedTransfer } from "./transfer-failure.js";
 import { recoverCommand, savedHomeNestName } from "./recover-command.js";
 import { undoLine } from "./undo.js";
+import { inTurn } from "../nest-turn.js";
 import { getCliIcons, iconValue, type CliIconMode } from "../ui/icons.js";
 import {
   accent,
@@ -286,15 +293,42 @@ export async function runContentTransferCommand(
     const sourceName = basename(sourceAbsolute);
     if (!sourceName) throw new Error("Transfer source must name a file or directory");
 
-    const plan = deps.plan ?? planContentTransfer;
+    const leaveLinksIn = (options.leaveLinksIn ?? []).map((left) =>
+      resolve(deps.sourceCwd ?? process.cwd(), left),
+    );
     const planWith = (ifTaken: ContentTransferIfTaken | undefined) =>
-      plan(operation, dirname(sourceAbsolute), sourceName, deps.rootPath, targetPath, {
-        leaveLinks: options.leaveLinks === true,
-        leaveLinksIn: (options.leaveLinksIn ?? []).map((left) =>
-          resolve(deps.sourceCwd ?? process.cwd(), left),
-        ),
-        ifTaken,
+      new Promise<ContentTransferPlan>((keepPlan, failed) => {
+        runAction(
+          operation === "copy" ? copyPreviewAction : movePreviewAction,
+          {
+            from: sourceName,
+            to: targetPath,
+            ifTaken,
+            leaveLinks: options.leaveLinks,
+            leaveLinksIn,
+          },
+          {
+            folder: deps.rootPath,
+            sourceFolder: dirname(sourceAbsolute),
+            keepPlan,
+            plan: deps.plan,
+          },
+        ).catch(failed);
       });
+    const runPlan = (plan: ContentTransferPlan, authority: ContentTransferApproval["authority"]) =>
+      runAction(
+        operation === "copy" ? copyAction : moveAction,
+        { previewId: plan.id },
+        {
+          folder: deps.rootPath,
+          nestRoot: plan.nestRootPath ?? deps.rootPath,
+          keptPlan: () => plan,
+          confirmed: true,
+          authority,
+          execute: deps.execute,
+          inTurn,
+        },
+      );
     const ifTaken = transferIfNameTaken(
       operation,
       sourceAbsolute,
@@ -325,11 +359,7 @@ export async function runContentTransferCommand(
         printConflicts(transferPlan, asked, deps);
         return false;
       }
-      const result = await (deps.execute ?? executeContentTransfer)(transferPlan, {
-        confirmed: true,
-        planId: transferPlan.id,
-        authority: "local-cli",
-      });
+      const result = await runPlan(transferPlan, "local-cli");
       if (result.status !== "complete") return await printExecutionResult(result, deps, asked);
       printReplaced(result.replaced, deps);
       deps.print(`Moved \`${sourcePath}\` to \`${typedTarget(targetPath, transferPlan)}\``);
@@ -366,12 +396,7 @@ export async function runContentTransferCommand(
       authority = "local-interactive";
     }
 
-    const execute = deps.execute ?? executeContentTransfer;
-    const result = await execute(transferPlan, {
-      confirmed: true,
-      planId: transferPlan.id,
-      authority,
-    });
+    const result = await runPlan(transferPlan, authority);
     deps.print("");
     const roots = { source: transferPlan.sourceRootPath, target: transferPlan.targetRootPath };
     return await printExecutionResult(result, { ...deps, roots }, asked);

@@ -1,16 +1,22 @@
 import { posix, relative, resolve, sep } from "node:path";
 import {
+  copyAction,
+  copyPreviewAction,
   createId,
-  executeContentTransfer,
-  planContentTransfer,
+  moveAction,
+  movePreviewAction,
   readTransferProgress,
   resolveContentPath,
+  runAction,
   transferIfNameTaken,
   type ApiErrorBody,
   type ContentTransferConflict,
   type ContentTransferExecutionResult,
   type ContentTransferIfTaken,
   type ContentTransferOperation,
+  type ContentTransferPlan,
+  type executeContentTransfer,
+  type planContentTransfer,
   type RegisteredNest,
 } from "@nido/core";
 import {
@@ -21,6 +27,7 @@ import {
   type MovePreviewEdits,
 } from "@nido/core/move-review";
 import type { FastifyInstance, FastifyReply } from "fastify";
+import { takeTurn } from "./action-turn.js";
 import { errorReply } from "./error-reply.js";
 import type { KeptIdMaps } from "./kept-id-maps.js";
 import {
@@ -303,16 +310,7 @@ function registerOperationRoutes(
 ): void {
   const copy = operation === "copy";
   const base = `/v1/nests/:nestId/${copy ? "copies" : "moves"}`;
-  const {
-    homePath,
-    previews,
-    movingNests,
-    moves,
-    counts,
-    idMaps,
-    plan = planContentTransfer,
-    execute = executeContentTransfer,
-  } = options;
+  const { homePath, previews, movingNests, moves, counts, idMaps, plan, execute } = options;
   const keptPreview = (nestId: string, id: string) => {
     const preview = previews.get(nestId, id);
     return preview?.operation === operation ? preview : undefined;
@@ -372,12 +370,25 @@ function registerOperationRoutes(
             // The plan's own ID is the preview's. A move asks for no other, but any would get its
             // own. Core requests a fresh ID for each copied item that already has one.
             const ids = [id];
-            const planned = await plan(operation, nest.rootPath, from, nest.rootPath, to, {
-              idFactory: () => ids.shift() ?? createId(),
-              leaveLinks: body.leaveLinks === true,
-              leaveLinksIn,
-              ifTaken: noReplace ? undefined : ifTaken,
-            });
+            const kept: { plan?: ContentTransferPlan } = {};
+            const planned = await runAction(
+              copy ? copyPreviewAction : movePreviewAction,
+              {
+                from,
+                to,
+                leaveLinks: body.leaveLinks,
+                leaveLinksIn,
+                ifTaken: noReplace ? undefined : ifTaken,
+              },
+              {
+                folder: nest.rootPath,
+                idFactory: () => ids.shift() ?? createId(),
+                keepPlan: (made) => {
+                  kept.plan = made;
+                },
+                plan,
+              },
+            );
             if (noReplace && planned.status === "conflict") {
               throw new PathLogError(
                 "reading-stale",
@@ -388,9 +399,9 @@ function registerOperationRoutes(
             // execution still protects both paths.
             if (counts.label(nest.id) !== reading && tries < PLAN_TRIES) continue;
             // Keep both moves it to the first free "name (2)".
-            preview.to = planned.targetPath;
+            preview.to = planned.to;
             preview.reading = reading;
-            preview.plan = planned;
+            preview.plan = kept.plan;
             return;
           }
         })().catch((error: unknown) => {
@@ -446,6 +457,7 @@ function registerOperationRoutes(
           const message = copy ? ANOTHER_RUNNING_FOR_COPY : ANOTHER_MOVE_RUNNING;
           return sendError(reply, 409, "move-running", message);
         }
+        const asked = askedBy(request);
         // Taken before anything awaits, so two runs sent at once can't both start.
         movingNests.add(nest.id);
         const run: MoveRun = {};
@@ -463,31 +475,37 @@ function registerOperationRoutes(
             return false;
           }
         };
-        void moves
-          .run(
-            nest.id,
-            async () => {
-              if (!unchanged(source) || !unchanged(target)) throw pathsChanged(operation);
-              return counts.during(
-                nest.id,
-                () =>
-                  execute(planned, { confirmed: true, planId: planned.id, ...askedBy(request) }),
-                {
+        let finished: string | undefined;
+        void runAction(
+          copy ? copyAction : moveAction,
+          { previewId: planned.id },
+          {
+            folder: nest.rootPath,
+            nestRoot: nest.rootPath,
+            keptPlan: (id) => (id === planned.id ? planned : undefined),
+            confirmed: true,
+            ...asked,
+            execute,
+            // The destination can appear in listings before the transfer finishes.
+            // An upload there could interrupt the transfer, so protect both paths until it ends.
+            inTurn: async (turn, task) => {
+              const { value, label } = await takeTurn(moves, nest.id, turn, async () => {
+                if (!unchanged(source) || !unchanged(target)) throw pathsChanged(operation);
+                return counts.during(nest.id, task, {
                   after: () => idMaps.forget(nest.id),
                   changes: (result) => transferChanges(operation, source, target, result),
                   failed: unsureUnlessNothing(...touchedBy(operation, source, target)),
-                },
-              );
+                });
+              });
+              finished = label;
+              return value;
             },
-            // Wait for uploads into either path, then hold new uploads until the move or copy
-            // finishes. The destination can appear in listings before then. An upload there could
-            // interrupt the transfer.
-            [source, target],
-          )
+          },
+        )
           .then(
-            ({ value, label }) => {
-              run.result = value;
-              run.label = label;
+            (result) => {
+              run.result = result;
+              run.label = finished;
             },
             (error: unknown) => {
               run.error = error;

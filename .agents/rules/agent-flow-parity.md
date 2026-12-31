@@ -31,9 +31,11 @@ The interface and protocol can look different, but both flows must use the same:
 
 When you add or change a CLI command, add or update its entry in `apps/cli/src/command-actions.ts`. For API routes, keep `apps/api/src/action-routes.ts` up to date except for the three open routes. See “Adding a route” in `authentication-authorization.md`. Add new actions to `packages/core/src/actions/` or, for Chats, to `packages/chats/src/contract/actions.ts`.
 
-If an action is defined in `packages/core/src/action-runs/`, use `runAction` in every client. The client must build the action context because `runAction` checks only the input. Never let a request set the context's folder, Nest, or home-wide settings directly.
+If an action is defined in `packages/core/src/action-runs/`, use `runAction` in every client. The client must build the action context because `runAction` checks only the input. A person's confirmation comes from the client through the context, never from the action's input. Never let a request set the context's folder, Nest, or home-wide settings directly.
 
 Use `defineWritingAction` for actions that change files. Set `turn` in the action's facts to `together` if it can run alongside other `together` changes in the same Nest. Otherwise, set it to `alone` and supply the paths the action moves or creates. Take one turn for the whole action. Never take a turn inside the Core functions it calls. Each client must supply `inTurn` in the context. The API uses `NestQueue`. CLI commands use `apps/cli/src/nest-turn.ts` and run immediately without waiting.
+
+Preview a move or copy outside `inTurn`. Use `keepPlan` to store Core's plan in the client. Pass only the preview ID as input to the run action and return the stored plan through `keptPlan`. Never send the plan to the caller or accept a plan from the caller.
 
 ## Incremental Proving Slices
 
