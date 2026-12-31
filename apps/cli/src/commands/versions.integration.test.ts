@@ -229,13 +229,12 @@ test("off keeps the settings, and the last status no longer counts", async () =>
   await useHistory({ enabled: true, warningLimitGB: 8 });
   await useStatus({});
   await lock({});
-  const off = printed(
-    "Version history is off for `Personal`. Your existing versions won't be deleted.",
+  expect(await run("off")).toEqual(
+    printed("Version history is off for `Personal`. Your existing versions won't be deleted."),
   );
-  expect(await run("off")).toEqual(off);
   expect(await savedSettings()).toEqual({ enabled: false, warningLimitGB: 8 });
   expect(await run("off")).toEqual(printed("Version history is already off for `Personal`."));
-  expect(await run("status")).toEqual(off);
+  expect(await run("status")).toEqual(printed("Version history is off for `Personal`."));
 });
 
 test("a folder that isn't in a Nest of the Home is refused", async () => {
