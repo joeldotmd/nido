@@ -224,6 +224,7 @@ async function trySave(
       keep: keepRule(kind, list, settings, paths, inMain),
       describe: describeListed(nestRoot, wanted, settings, changedRecords),
       now: context.now(),
+      freeBytes: context.freeBytes,
       signal,
       onProgress: input.onProgress,
     });

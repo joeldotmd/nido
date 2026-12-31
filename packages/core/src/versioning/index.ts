@@ -1,4 +1,10 @@
 // Reading saved versions. Everything that writes is in `versioning-write.ts`.
+export {
+  type FirstVersionRoom,
+  firstVersionRoom,
+  type FreeBytes,
+  freeBytesAt,
+} from "./disk-space.js";
 export { HISTORY_BRANCH, openHistoryForReading } from "./history-store.js";
 export { type HistoryStatus, readHistoryStatus } from "./history-status.js";
 export { historyNoticeText, historyPauseText, otherWriterText } from "./history-texts.js";

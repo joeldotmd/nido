@@ -5,6 +5,7 @@ import { findGitProgram, type GitProgramProbe } from "../git/git-program.js";
 import { createGitRunner, type GitRunner } from "../git/git-runner.js";
 import { assertSafeHomePath } from "../setup/filesystem/path-safety.js";
 import type { DeviceIdentity } from "./device-identity.js";
+import type { FreeBytes } from "./disk-space.js";
 import { ensureOwnFolder, ensureOwnText, PRIVATE_FOLDER, READABLE_FOLDER } from "./own-access.js";
 import { VersioningError, versioningFailure } from "./versioning-errors.js";
 import { historyFolders, versioningRoot } from "./versioning-paths.js";
@@ -13,7 +14,12 @@ import { historyFolders, versioningRoot } from "./versioning-paths.js";
 export type VersioningReader = { homePath: string; git: GitRunner };
 
 /** What saving to a Home's histories needs. */
-export type VersioningContext = VersioningReader & { device: DeviceIdentity; now: () => Date };
+export type VersioningContext = VersioningReader & {
+  device: DeviceIdentity;
+  now: () => Date;
+  /** `freeBytesAt` when left out. */
+  freeBytes?: FreeBytes | undefined;
+};
 
 export type OpenVersioningForReadingOptions = {
   /** How Git is looked up. Tests pass a fake system. */
@@ -31,7 +37,7 @@ export type HistoryAccess = {
 };
 
 export type OpenVersioningOptions = OpenVersioningForReadingOptions &
-  HistoryAccess & { device: DeviceIdentity; now?: () => Date };
+  HistoryAccess & { device: DeviceIdentity; now?: () => Date; freeBytes?: FreeBytes | undefined };
 
 async function assertHome(homePath: string): Promise<void> {
   try {
@@ -88,5 +94,10 @@ export async function openVersioning(
 ): Promise<VersioningContext> {
   const reader = await openVersioningForReading(homePath, options);
   await prepareHistoryFolders(homePath, options);
-  return { ...reader, device: options.device, now: options.now ?? (() => new Date()) };
+  return {
+    ...reader,
+    device: options.device,
+    now: options.now ?? (() => new Date()),
+    freeBytes: options.freeBytes,
+  };
 }

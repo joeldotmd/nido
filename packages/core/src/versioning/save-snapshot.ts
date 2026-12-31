@@ -8,6 +8,7 @@ import { measureRegularFile, NotRegularFileError } from "../filesystem/regular-f
 import { GitCommandError } from "../git/git-errors.js";
 import { DEFAULT_GIT_TIMEOUT_MS, withSignal, type GitRunner } from "../git/git-runner.js";
 import { createId } from "../utils/id.js";
+import { freeBytesAt, SPACE_TO_KEEP_BYTES, type FreeBytes } from "./disk-space.js";
 import { HISTORY_BRANCH, syncBranch, syncObjectFolders } from "./history-store.js";
 import { sameFileFacts, type FileFacts, type SaveWarning } from "./save-file-list.js";
 import { VersioningError, versioningFailure } from "./versioning-errors.js";
@@ -29,6 +30,8 @@ export type SnapshotInput = {
   /** A file as it is now, or null when it's gone or is no longer a file or a symlink. */
   describe: (path: string) => Promise<FileFacts | null>;
   now: Date;
+  /** `freeBytesAt` when left out. */
+  freeBytes?: FreeBytes | undefined;
   /**
    * Cancels everything before `write`. That one always runs to its end, or the caller couldn't
    * tell whether the version exists.
@@ -200,6 +203,47 @@ async function hashPaths(
 }
 
 /**
+ * The size of the wanted files that differ from the index. Git first compares the content of files
+ * that only look changed, such as after the index was built again. It writes no objects.
+ */
+async function changedBytes(
+  git: GitRunner,
+  at: GitTarget,
+  wanted: ReadonlyMap<string, FileFacts>,
+): Promise<number> {
+  const run = { ...at, timeoutMs: WRITE_TIMEOUT_MS };
+  await git.run(["update-index", "-q", "--refresh"], { ...run, okExitCodes: [0, 1] });
+  const inIndex = new Set(splitNul((await git.run(["ls-files", "-z"], run)).stdout));
+  const args = ["diff-files", "--name-only", "-z"];
+  const changed = new Set(splitNul((await git.run(args, run)).stdout));
+  let bytes = 0;
+  for (const [path, { size }] of wanted) {
+    if (!inIndex.has(path) || changed.has(path)) bytes += size;
+  }
+  return bytes;
+}
+
+/** Call it before anything is written. When the free space isn't known, there's room. */
+async function assertRoom(
+  git: GitRunner,
+  at: GitTarget,
+  wanted: ReadonlyMap<string, FileFacts>,
+  freeBytes: FreeBytes,
+): Promise<void> {
+  const path = dirname(at.gitDir);
+  const free = await freeBytes(path);
+  if (free === null) return;
+  const fits = (bytes: number) => free - bytes >= SPACE_TO_KEEP_BYTES;
+  let all = 0;
+  for (const { size } of wanted.values()) all += size;
+  // Usually there's room for every file, and Git doesn't have to look which ones changed.
+  if (fits(all)) return;
+  const needed = await changedBytes(git, at, wanted);
+  if (fits(needed)) return;
+  throw new VersioningError("storage-full", { path, detail: `${needed} to save, ${free} free` });
+}
+
+/**
  * Return false if the index is missing. Preserve its modification time when copying it.
  * Git rechecks files as new as the index. A newer timestamp on the copy could hide a
  * same-size edit made just after the last save.
@@ -293,6 +337,8 @@ export async function prepareSnapshot(input: SnapshotInput): Promise<PreparedSna
       }
       if (!ready) await git.run(["read-tree", last], bare);
     }
+
+    await assertRoom(git, at, input.wanted, input.freeBytes ?? freeBytesAt);
 
     // Hash, then look at every file again. One that changed meanwhile is hashed again.
     const kept = new Set<string>();
