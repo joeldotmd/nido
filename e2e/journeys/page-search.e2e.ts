@@ -32,6 +32,8 @@ test("[[ and letters find a Page; Enter links to it with its path and ID, and th
   const found = search(page).getByRole("option", { name: "Quokka packing list.md" });
   await expect(found).toHaveAttribute("aria-selected", "true");
   await expect(found).toContainText("inbox/search-brackets");
+  // With the default Surface style, the Page behind the list is blurred.
+  await expect(search(page)).toHaveCSS("backdrop-filter", /^blur\((?!0px)/);
 
   await page.keyboard.press("Enter");
   await expect(search(page)).toBeHidden();

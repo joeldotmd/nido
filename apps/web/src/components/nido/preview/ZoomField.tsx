@@ -1,4 +1,6 @@
-import { useId, useState, type KeyboardEvent } from "react";
+import { useMenuSurface } from "@nido/ui";
+import { useId, useLayoutEffect, useRef, useState, type KeyboardEvent } from "react";
+import { createPortal } from "react-dom";
 import { cn } from "@/lib/utils";
 import { clampScale, zoomPercent, type FitMode } from "./zoom-math";
 
@@ -18,6 +20,17 @@ export const ZOOM_PRESETS: readonly ZoomPreset[] = [
 function typedScale(text: string): number | null {
   const match = text.trim().match(/^(\d+(?:\.\d+)?)\s*%?$/);
   return match ? clampScale(Number(match[1]) / 100) : null;
+}
+
+/**
+ * The area floating controls sit in, or null when `field` is in a docked bar. A docked bar isn't
+ * positioned, so it's never the field's offset parent.
+ */
+function floatingArea(field: HTMLElement | null): Element | null {
+  const bar = field?.offsetParent;
+  return bar instanceof HTMLElement && bar.matches("[data-preview-controls]")
+    ? bar.offsetParent
+    : null;
 }
 
 /**
@@ -41,12 +54,38 @@ export function ZoomField({
   onOpenChange(open: boolean): void;
 }) {
   const listId = useId();
+  const surface = useMenuSurface();
   const [draft, setDraft] = useState<string | null>(null);
   const [open, setOpenState] = useState(false);
   const [active, setActive] = useState<number | null>(null);
+  const [area, setArea] = useState<Element | null>(null);
+  const fieldRef = useRef<HTMLDivElement>(null);
+  const listRef = useRef<HTMLUListElement>(null);
   const shown = `${zoomPercent(scale)}%`;
 
+  // Outside the bar, the list doesn't follow the field by itself, and the bar can resize while it's
+  // open.
+  useLayoutEffect(() => {
+    const field = fieldRef.current;
+    const list = listRef.current;
+    if (!open || !area || !field || !list) return;
+    const place = () => {
+      const from = area.getBoundingClientRect();
+      const at = field.getBoundingClientRect();
+      list.style.left = `${at.left + at.width / 2 - from.left - area.clientLeft}px`;
+      const top = at.top - from.top - area.clientTop;
+      list.style.bottom = listAbove ? `${area.clientHeight - top}px` : "";
+      list.style.top = listAbove ? "" : `${top + at.height}px`;
+    };
+    place();
+    const observer = new ResizeObserver(place);
+    observer.observe(area);
+    if (field.offsetParent) observer.observe(field.offsetParent);
+    return () => observer.disconnect();
+  }, [open, area, listAbove]);
+
   function setOpen(next: boolean) {
+    setArea(next ? floatingArea(fieldRef.current) : null);
     setOpenState(next);
     if (!next) setActive(null);
     onOpenChange(next);
@@ -106,8 +145,40 @@ export function ZoomField({
     }
   }
 
+  const list = (
+    <ul
+      {...surface}
+      ref={listRef}
+      id={listId}
+      role="listbox"
+      aria-label="Zoom presets"
+      hidden={!open}
+      className={cn(
+        "rounded-surface absolute left-1/2 z-10 min-w-28 -translate-x-1/2 border-(length:--menu-border-width) border-(--menu-edge) p-(--viewer-list-padding) shadow-(--menu-shadow)",
+        listAbove ? "bottom-full mb-(--viewer-list-offset)" : "top-full mt-(--viewer-list-offset)",
+        surface.className,
+      )}
+    >
+      {presets.map((preset, index) => (
+        <li
+          key={preset.label}
+          id={`${listId}-${index}`}
+          role="option"
+          aria-selected={active === index}
+          // The field keeps focus, so the list stays open until a preset is picked.
+          onPointerDown={(event) => event.preventDefault()}
+          onClick={() => apply(preset)}
+          onPointerEnter={() => setActive(index)}
+          className="rounded-control aria-selected:bg-accent aria-selected:text-accent-foreground cursor-default px-(--viewer-option-padding-x) py-(--viewer-option-padding-y) text-sm"
+        >
+          {preset.label}
+        </li>
+      ))}
+    </ul>
+  );
+
   return (
-    <div className="relative">
+    <div ref={fieldRef} className="relative">
       <input
         role="combobox"
         aria-label="Zoom level"
@@ -136,34 +207,9 @@ export function ZoomField({
         }}
         className="rounded-control hover:bg-accent h-(--control-size) w-16 border-(length:--control-border-width) border-transparent bg-transparent text-center text-sm tabular-nums outline-none focus-visible:border-(--field-edge-active)"
       />
-      <ul
-        id={listId}
-        role="listbox"
-        aria-label="Zoom presets"
-        hidden={!open}
-        className={cn(
-          "nido-floating-surface rounded-surface absolute left-1/2 z-10 min-w-28 -translate-x-1/2 p-(--viewer-list-padding)",
-          listAbove
-            ? "bottom-full mb-(--viewer-list-offset)"
-            : "top-full mt-(--viewer-list-offset)",
-        )}
-      >
-        {presets.map((preset, index) => (
-          <li
-            key={preset.label}
-            id={`${listId}-${index}`}
-            role="option"
-            aria-selected={active === index}
-            // The field keeps focus, so the list stays open until a preset is picked.
-            onPointerDown={(event) => event.preventDefault()}
-            onClick={() => apply(preset)}
-            onPointerEnter={() => setActive(index)}
-            className="rounded-control aria-selected:bg-accent aria-selected:text-accent-foreground cursor-default px-(--viewer-option-padding-x) py-(--viewer-option-padding-y) text-sm"
-          >
-            {preset.label}
-          </li>
-        ))}
-      </ul>
+      {/* Glass can't blur the page from inside another glass surface, so over a file the list opens
+          beside the bar, not in it. */}
+      {area ? createPortal(list, area) : list}
     </div>
   );
 }

@@ -166,6 +166,56 @@ export const HeadingsOpen: Story = {
 };
 export const HeadingsOpenDark: Story = { ...HeadingsOpen, ...dark };
 
+/** What the menus' shared tokens give inside `menu`, so a new glass value needs no change here. */
+function menuGlass(menu: HTMLElement) {
+  const sample = document.createElement("div");
+  sample.style.background = "var(--glass-fill, var(--popover))";
+  sample.style.backdropFilter = "blur(var(--glass-blur))";
+  menu.append(sample);
+  const { backgroundColor, backdropFilter } = getComputedStyle(sample);
+  sample.remove();
+  return { backgroundColor, backdropFilter };
+}
+
+/** The menu and the headings beside it look the same in each Surface style. */
+export const HeadingsSurface: Story = {
+  tags: ["!autodocs"],
+  args: { keys: ["ArrowDown", "ArrowRight"] },
+  play: async () => {
+    const six = await waitFor(() => within(blocks()).getByRole("group", { name: "Headings" }));
+    const headings = within(blocks()).getByRole("option", { name: "Headings" });
+    const menu = headings.closest<HTMLElement>(".rounded-menu")!;
+    // Inside the menu's glass, the headings couldn't blur the page.
+    await expect(menu.contains(six)).toBe(false);
+    const row = headings.getBoundingClientRect();
+    const side = six.getBoundingClientRect();
+    await expect(Math.round(side.top - row.top)).toBe(-5);
+    await expect(Math.round(side.left - row.right)).toBe(6);
+    const root = document.documentElement;
+    const before = root.dataset.surface;
+    const look = (element: HTMLElement) => {
+      const { backgroundColor, backdropFilter, color } = getComputedStyle(element);
+      return { backgroundColor, backdropFilter, color };
+    };
+    try {
+      for (const surface of ["glass", "solid", "dark-glass"]) {
+        root.dataset.surface = surface;
+        await waitFor(() => expect(menu.classList.contains("dark")).toBe(surface === "dark-glass"));
+        // Read it outside waitFor, which runs again on every change to the page.
+        const glass = menuGlass(menu);
+        await waitFor(() => expect(look(menu)).toMatchObject(glass));
+        // An opaque color has no alpha part.
+        const seeThrough = /rgba|\//.test(look(menu).backgroundColor);
+        await expect(seeThrough).toBe(surface !== "solid");
+        await waitFor(() => expect(look(six)).toEqual(look(menu)));
+      }
+    } finally {
+      if (before === undefined) delete root.dataset.surface;
+      else root.dataset.surface = before;
+    }
+  },
+};
+
 /** "/hea": each heading directly, without the "Headings" row. */
 export const Filtered: Story = {
   args: { typed: "hea" },

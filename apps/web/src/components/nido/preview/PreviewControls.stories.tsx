@@ -198,6 +198,37 @@ export const DarkGlass: Story = {
   },
 };
 
+/** The zoom list blurs the file behind it, as the other menus do, and stays at the field. */
+export const ZoomListSurface: Story = {
+  render: OverBlack.render,
+  play: async ({ canvas }) => {
+    const field = canvas.getByRole("combobox", { name: "Zoom level" });
+    await userEvent.click(field);
+    const list = canvas.getByRole("listbox", { name: "Zoom presets" });
+    const toolbar = canvas.getByRole("toolbar", { name: "Preview controls" });
+    // Inside the bar's glass, the list couldn't blur the file.
+    await expect(toolbar.contains(list)).toBe(false);
+    const sample = document.createElement("li");
+    sample.style.background = "var(--glass-fill, var(--popover))";
+    sample.style.backdropFilter = "blur(var(--glass-blur))";
+    list.append(sample);
+    const { backgroundColor, backdropFilter } = getComputedStyle(sample);
+    sample.remove();
+    await expect(backdropFilter).not.toBe("blur(0px)");
+    await expect(getComputedStyle(list).backgroundColor).toBe(backgroundColor);
+    await expect(getComputedStyle(list).backdropFilter).toBe(backdropFilter);
+    const center = (element: HTMLElement) => {
+      const { left, width } = element.getBoundingClientRect();
+      return left + width / 2;
+    };
+    // The list follows a bar that has just moved a frame later.
+    await waitFor(() => expect(Math.abs(center(list) - center(field))).toBeLessThanOrEqual(1));
+    const gap = field.getBoundingClientRect().top - list.getBoundingClientRect().bottom;
+    await expect(gap).toBeGreaterThan(0);
+    await expect(gap).toBeLessThan(20);
+  },
+};
+
 /** In the Dark theme, glass follows it. */
 export const DarkTheme: Story = {
   globals: { theme: "dark" },

@@ -1,6 +1,7 @@
 import {
   cn,
   UiIcon,
+  useMenuSurface,
   useOnScreenKeyboard,
   useOnScreenKeyboardBottom,
   usePortalContainer,
@@ -15,6 +16,7 @@ import {
   useState,
   useSyncExternalStore,
   type ReactNode,
+  type RefObject,
 } from "react";
 import { createPortal } from "react-dom";
 import { useAppWindow } from "../app-window";
@@ -232,6 +234,7 @@ function OpenMenu({ editor, state }: { editor: Editor; state: SlashMenuState }) 
   const phone = useOnScreenKeyboard();
   const bottom = useOnScreenKeyboardBottom();
   const container = usePortalContainer() ?? document.body;
+  const surface = useMenuSurface();
   const baseId = useId();
   const filtered = state.query.trim() !== "";
   /** The rows, in the order the arrow keys go through them. */
@@ -339,6 +342,8 @@ function OpenMenu({ editor, state }: { editor: Editor; state: SlashMenuState }) 
     });
   }, [phone, state]);
 
+  /** The "Headings" row, for the six at its side. */
+  const headingsRef = useRef<HTMLDivElement>(null);
   // On a phone the Page scrolls so the "/" stays in sight above the menu.
   const panelRef = useRef<HTMLDivElement>(null);
   useTypedInSight(editor, phone, panelRef, state.rect, place.open);
@@ -394,11 +399,8 @@ function OpenMenu({ editor, state }: { editor: Editor; state: SlashMenuState }) 
       ];
     }
     return (
-      <div key={row.id} role="none" className="relative">
+      <div key={row.id} ref={headingsRef} role="none">
         {view}
-        {place.open ? (
-          <SideHeadings onNoRoom={() => setNoRoom(true)}>{headingRows(false)}</SideHeadings>
-        ) : null}
       </div>
     );
   };
@@ -471,26 +473,39 @@ function OpenMenu({ editor, state }: { editor: Editor; state: SlashMenuState }) 
       aria-label="Block menu"
       data-slot="slash-menu"
       data-shape="desktop"
-      className="bg-popover text-popover-foreground rounded-menu z-50 flex min-w-[236px] flex-col border-(length:--menu-border-width) border-(--menu-edge) p-(--menu-padding) shadow-(--menu-shadow)"
+      className="z-50"
       style={{ position: "fixed", left: 0, top: 0, visibility: "hidden" }}
       onMouseDown={keepFocus}
       onPointerDown={keepFocus}
     >
-      {rows.length === 0
-        ? empty
-        : filtered
-          ? rows.map(rowView)
-          : groups.map((group, at) => {
-              const first = groups.slice(0, at).reduce((sum, each) => sum + each.length, 0);
-              return [
-                at > 0 ? <Separator key={`line-${at}`} /> : null,
-                ...group.map((row, offset) => rowView(row, first + offset)),
-              ];
-            })}
+      <div {...surface} role="none" className={cn(PANEL, "min-w-[236px]", surface.className)}>
+        {rows.length === 0
+          ? empty
+          : filtered
+            ? rows.map(rowView)
+            : groups.map((group, at) => {
+                const first = groups.slice(0, at).reduce((sum, each) => sum + each.length, 0);
+                return [
+                  at > 0 ? <Separator key={`line-${at}`} /> : null,
+                  ...group.map((row, offset) => rowView(row, first + offset)),
+                ];
+              })}
+      </div>
+      {/* Glass can't blur the page from inside another glass surface, so the headings are beside the
+          panel, not in it. */}
+      {place.open && !noRoom && headingsAt >= 0 ? (
+        <SideHeadings row={headingsRef} onNoRoom={() => setNoRoom(true)}>
+          {headingRows(false)}
+        </SideHeadings>
+      ) : null}
     </div>,
     container,
   );
 }
+
+/** The edge, padding and shadow the menu and its headings share. */
+const PANEL =
+  "rounded-menu flex flex-col border-(length:--menu-border-width) border-(--menu-edge) p-(--menu-padding) shadow-(--menu-shadow)";
 
 /** The light gray patch the six headings open on, in place under "Headings". */
 const PATCH =
@@ -500,18 +515,37 @@ const PATCH =
  * The six headings beside the "Headings" row, lined up with its top, on its right. Where they
  * don't fit there they call `onNoRoom`, before they show.
  */
-function SideHeadings({ children, onNoRoom }: { children: ReactNode; onNoRoom: () => void }) {
+function SideHeadings({
+  row,
+  children,
+  onNoRoom,
+}: {
+  row: RefObject<HTMLElement | null>;
+  children: ReactNode;
+  onNoRoom: () => void;
+}) {
   const ref = useRef<HTMLDivElement>(null);
+  const surface = useMenuSurface();
   useLayoutEffect(() => {
     const element = ref.current;
-    if (element && element.getBoundingClientRect().right > window.innerWidth) onNoRoom();
+    const menu = element?.parentElement;
+    if (!element || !menu || !row.current) return;
+    // The panel no longer holds the headings, so line them up with their row here.
+    const top = row.current.getBoundingClientRect().top - menu.getBoundingClientRect().top;
+    element.style.top = `${top - 5}px`;
+    if (element.getBoundingClientRect().right > window.innerWidth) onNoRoom();
   });
   return (
     <div
+      {...surface}
       ref={ref}
       role="group"
       aria-label={HEADINGS_ROW.name}
-      className="bg-popover text-popover-foreground rounded-menu absolute start-full -top-[5px] z-50 ms-1.5 flex min-w-max flex-col border-(length:--menu-border-width) border-(--menu-edge) p-(--menu-padding) font-normal shadow-(--menu-shadow)"
+      className={cn(
+        PANEL,
+        "absolute start-full ms-[calc(--spacing(1.5)-var(--menu-padding)-var(--menu-border-width))] min-w-max font-normal",
+        surface.className,
+      )}
     >
       {children}
     </div>
