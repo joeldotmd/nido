@@ -1022,6 +1022,8 @@ describe("the lookup files", () => {
       builds += 1;
       throw new Error("failed");
     };
+    // Large enough to count on Windows.
+    await write("long.txt", randomBytes(20_000).toString("hex"));
     await passAndSave(0);
     await passAndSave(HISTORY_CHECK_MS);
     expect(builds).toBe(1);
