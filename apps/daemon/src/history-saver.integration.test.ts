@@ -490,6 +490,29 @@ describe("when a save can't be made", () => {
     expect(saves).toHaveLength(before + 1);
   });
 
+  test("a change in the way doesn't make it forget a file that couldn't be read", async () => {
+    await passAndSave(0);
+    const unreadable = { path: "a.txt", reason: "unreadable" } as const;
+    adjust = (result) =>
+      result.status === "done" ? { ...result, warnings: [unreadable] } : result;
+    await change("a.txt", "two");
+    await passAndSave(2 * MINUTE);
+    adjust = (result) =>
+      result.status === "done"
+        ? { ...result, heldBack: [{ id: createId(), paths: ["a.txt"] }] }
+        : result;
+    await change("b.txt", "one");
+    await passAndSave(2 * MINUTE);
+    const notices = [{ code: "files-unreadable" }];
+    expect((await status())?.notices).toEqual(notices);
+    adjust = (result) => result;
+    const before = saves.length;
+    await passAndSave(MINUTE);
+    await passAndSave(2 * MINUTE);
+    expect(saves[before]?.paths).toContain("a.txt");
+    expect((await status())?.notices).toEqual([]);
+  });
+
   test("a failed refresh keeps the changes, and the third one brings a whole save", async () => {
     await passAndSave(0);
     beforeRefresh = () => {

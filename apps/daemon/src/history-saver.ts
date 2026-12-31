@@ -416,13 +416,12 @@ export function createHistorySaver(options: HistorySaverOptions): HistorySaver {
       ({ path, reason }) => reason === "changing" && path.startsWith(".nido/"),
     );
     if (nest.hasOldRecords) nest.unsaved = addChange(nest.unsaved, clock());
-    const unread = [
-      ...new Set(
-        result.warnings.flatMap(({ path, reason }) =>
-          reason === "unreadable" && path !== "." ? [path] : [],
-        ),
-      ),
-    ].slice(0, LIMITED_SAVE_MAX_PATHS);
+    const unreadNow = result.warnings.flatMap(({ path, reason }) =>
+      reason === "unreadable" && path !== "." ? [path] : [],
+    );
+    // A change that was in the way can hide that a file from before still isn't saved.
+    const unreadBefore = result.heldBack.length > 0 ? (nest.state?.unread ?? []) : [];
+    const unread = [...new Set([...unreadNow, ...unreadBefore])].slice(0, LIMITED_SAVE_MAX_PATHS);
     nest.unreadTries = unread.length > 0 ? nest.unreadTries + 1 : 0;
     nest.unreadCheckAt = clock() + retryDelayMs(nest.unreadTries);
     if (kind === "whole") {
