@@ -17,7 +17,7 @@ import { holdsItems } from "./upload/picked-files";
 import { UploadDropOverlay } from "./upload/UploadDropOverlay";
 import { EmptySpaceMenu, FolderAddButton } from "./upload/UploadMenus";
 import { useUploadDrop } from "./upload/use-upload-drop";
-import { viewportClass } from "./viewport";
+import { pageViewportClass } from "./viewport";
 import type { LayoutMode } from "./workspace-types";
 import { useWorkspace } from "./workspace-context";
 
@@ -91,7 +91,7 @@ export function ContentsMode({
   const dropPath = drop.target?.path ?? null;
 
   const view = (
-    <div className={cn(viewportClass, "flex min-h-full flex-col")} {...drop.handlers}>
+    <div className={cn(pageViewportClass, "flex min-h-full flex-col")} {...drop.handlers}>
       <ContentsHeader title={title} titleLength={titleLength} top={top} />
 
       {listing.isError && !drawPlaceholders ? (

@@ -23,12 +23,15 @@ export const showsHandles = (editor: Editor) =>
 export const HANDLE_WIDTH = 18;
 export const HANDLE_HEIGHT = 24;
 
+/** The width of the "+" left of the handle. */
+export const ADD_WIDTH = 18;
+
 /** Horizontal gap beside the text and extra space for the “Not saved” marker. */
 const GAP = 3;
 const NOT_SAVED = 14;
 
 /** Allow the pointer to reach into the left margin and just above or below the page. */
-const MARGIN = 40;
+const MARGIN = 56;
 const REACH = 24;
 
 /** Use the code label height as the maximum first-line height for blocks without text. */
@@ -118,11 +121,15 @@ const isNotSaved = (state: EditorState, { from, to }: Blocks) =>
   });
 
 /**
- * Align handles in the margin beside the first line. If that line has scrolled out of view, keep
+ * Find where a block's "+" and handle start. Align them in the margin beside the first line. If that line has scrolled out of view, keep
  * the handle beside the visible part of the block, except for a table. Return null if the handle
- * won't fit.
+ * won't fit. `adds` is false where the margin has room for the handle but not for the "+", as in a
+ * narrow window.
  */
-export function handleSpot(view: EditorView, blocks: Blocks): { left: number; top: number } | null {
+export function handleSpot(
+  view: EditorView,
+  blocks: Blocks,
+): { left: number; top: number; adds: boolean } | null {
   const line = firstLine(view, blocks.from);
   const box = boxAt(view, blocks.from);
   if (line === null || box === null) return null;
@@ -135,7 +142,9 @@ export function handleSpot(view: EditorView, blocks: Blocks): { left: number; to
   if (top < paneTop || top + HANDLE_HEIGHT > paneBottom) return null;
   const gap = GAP + (isNotSaved(view.state, blocks) ? NOT_SAVED : 0);
   const { left } = view.dom.getBoundingClientRect();
-  return { left: Math.max(left - gap - HANDLE_WIDTH, paneLeft), top };
+  const adds = left - GAP - HANDLE_WIDTH - ADD_WIDTH >= paneLeft;
+  const width = HANDLE_WIDTH + (adds ? ADD_WIDTH : 0);
+  return { left: Math.max(left - gap - width, paneLeft), top, adds };
 }
 
 const pickedBlocksKey = new PluginKey<Blocks | null>("nidoPickedBlocks");

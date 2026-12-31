@@ -32,7 +32,7 @@ import { holdsItems } from "./upload/picked-files";
 import { UploadDropOverlay } from "./upload/UploadDropOverlay";
 import { useUploadDrop } from "./upload/use-upload-drop";
 import { useShowHidden } from "./use-show-hidden";
-import { viewportClass } from "./viewport";
+import { pageViewportClass } from "./viewport";
 import { useWorkspace } from "./workspace-context";
 
 function PageContent({
@@ -156,7 +156,7 @@ export function PageMode({
 
   if (kept) {
     return (
-      <article className={viewportClass}>
+      <article className={pageViewportClass}>
         {top}
         <div className={textClass}>{item ? <KeptPageContent item={item} /> : null}</div>
       </article>
@@ -165,7 +165,7 @@ export function PageMode({
 
   return (
     // Taken before the editor sees it: a file drop there uploads and doesn't change the Page.
-    <article className={viewportClass} {...drop.captureHandlers}>
+    <article className={pageViewportClass} {...drop.captureHandlers}>
       {top}
       {area}
       <div className={textClass}>
