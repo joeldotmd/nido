@@ -11,7 +11,7 @@ import {
 } from "@nido/core";
 import { z } from "zod";
 import { hiddenRules } from "./hidden.js";
-import { PAGES_TIME_MS, pagesAt, PageSchema } from "./page-details.js";
+import { foundPageAt, PAGES_TIME_MS, pagesAt, PageSchema } from "./page-details.js";
 import { missingRoot, toolError } from "./place.js";
 import { rootNamed, rootsIn } from "./roots.js";
 import { defineTool, timeLeft, type ToolContext } from "./tool.js";
@@ -78,7 +78,7 @@ function mergeResults(places: readonly { root: Root; items: readonly RankedItem[
 async function resultsFor(
   found: readonly FoundItem[],
   until: number,
-  { foundPages }: ToolContext,
+  context: ToolContext,
 ): Promise<{ results: z.output<typeof ResultSchema>[]; notLookedUp: number }> {
   let notLookedUp = 0;
   const pages = new Map<RankedItem, z.output<typeof PageSchema>>();
@@ -97,10 +97,19 @@ async function resultsFor(
   }
   // A copy keeps the original page's ID. Use paths to tell them apart.
   const withId = Map.groupBy(pages.values(), ({ id }) => id);
-  const results = found.map(({ root, item }) => {
+  // Keep the saved path while the page there still has this ID. Otherwise,
+  // `fetch` could open a different copy for an earlier search result.
+  const ownId = async (id: string, path: string) => {
+    if (withId.get(id)?.length !== 1) return false;
+    const saved = context.foundPages.get(id);
+    if (saved !== undefined && saved !== path && (await foundPageAt(id, context))) return false;
+    context.foundPages.set(id, path);
+    return true;
+  };
+  const resultFor = async ({ root, item }: FoundItem) => {
     const page = pages.get(item);
-    const id = page?.id !== undefined && withId.get(page.id)?.length === 1 ? page.id : null;
-    if (id !== null) foundPages.set(id, join(root.path, item.filePath));
+    const isOwn = page?.id !== undefined && (await ownId(page.id, join(root.path, item.filePath)));
+    const id = isOwn ? page.id : undefined;
     return {
       id: id ?? `${root.name}:${item.path}`,
       ...(page && { kind: page.kind }),
@@ -109,8 +118,8 @@ async function resultsFor(
       path: join(root.path, item.path),
       snippet: item.snippet,
     };
-  });
-  return { results, notLookedUp };
+  };
+  return { results: await Promise.all(found.map(resultFor)), notLookedUp };
 }
 
 export const searchTool = defineTool({

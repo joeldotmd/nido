@@ -10,7 +10,7 @@ import {
 } from "@nido/core";
 import { z } from "zod";
 import { imageTooLarge, MAX_FILE_BYTES, MAX_IMAGE_BYTES, unreadableText } from "./file-read.js";
-import { pageAt, PageWithChildrenSchema, pageWithChildrenAt } from "./page-details.js";
+import { foundPageAt, PageWithChildrenSchema, pageWithChildrenAt } from "./page-details.js";
 import {
   absolutePath,
   missingResult,
@@ -46,17 +46,9 @@ async function fileFor(id: string, context: ToolContext): Promise<Found | null> 
   return { place, rootPath };
 }
 
-/** A page can move after `search` finds it. Check the ID of the page at the saved path. */
-async function foundPageFor(id: string, { foundPages }: ToolContext): Promise<Found | null> {
-  const path = foundPages.get(id);
-  if (path === undefined) return null;
-  try {
-    const place = await placeAt(path);
-    const page = await pageAt(place, place.path);
-    return page?.id === id ? { place, rootPath: place.folder } : null;
-  } catch {
-    return null;
-  }
+async function foundPageFor(id: string, context: ToolContext): Promise<Found | null> {
+  const place = await foundPageAt(id, context);
+  return place && { place, rootPath: place.folder };
 }
 
 async function pageFor(id: string, { findHome, idMaps }: ToolContext): Promise<Found | null> {
@@ -74,7 +66,7 @@ async function pageFor(id: string, { findHome, idMaps }: ToolContext): Promise<F
 export const fetchTool = defineTool({
   name: "fetch",
   description:
-    "Read a result by its ID from `search`. For a Nest page, the result includes its kind and any pages it contains. A page's own ID stays the same when the page is moved or renamed.",
+    "Read a result by its ID from `search`. A page's own ID stays the same when the page is moved or renamed. For a Nest page, the result includes the page kind, title, and ID if available. `page.children` lists up to 100 child pages. If the page has more than 100 children, `page.childrenTruncated` is true. Use `list_directory` on the page folder to list the child pages.",
   input: z.strictObject({ id: z.string() }),
   output: OutputSchema,
   run: async ({ id }, context) => {

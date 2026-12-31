@@ -1,6 +1,7 @@
 import { findItemByPath, findItemsByPath, listItems, type ItemSummary } from "@nido/core";
 import { z } from "zod";
-import { absolutePath, type Place } from "./place.js";
+import { absolutePath, placeAt, type Place } from "./place.js";
+import type { ToolContext } from "./tool.js";
 
 export const PageSchema = z.object({
   kind: z.enum(["page", "project"]),
@@ -28,6 +29,19 @@ export function pageDetails({ kind, role, title, name, id }: ItemSummary): Page 
 export async function pageAt(place: Place, path: string): Promise<Page | null> {
   if (!place.inNest || !path.toLowerCase().endsWith(".md")) return null;
   return pageDetails(await findItemByPath(place.folder, path));
+}
+
+/** If a page moves after `search` finds it, another page may take its place. */
+export async function foundPageAt(id: string, { foundPages }: ToolContext): Promise<Place | null> {
+  const path = foundPages.get(id);
+  if (path === undefined) return null;
+  try {
+    const place = await placeAt(path);
+    const page = await pageAt(place, place.path);
+    return page?.id === id ? place : null;
+  } catch {
+    return null;
+  }
 }
 
 /** Each search reserves this much of its time limit for page lookups. */

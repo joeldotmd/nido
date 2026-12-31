@@ -601,6 +601,27 @@ describe("fetch", () => {
     expect(both.map(({ id }) => id).sort()).toEqual(["work:camp", "work:copy"]);
   });
 
+  test("opens the right copy when separate searches find the same page ID", async () => {
+    const context = contextWith();
+    const id = "0199f3a2-0000-7000-8000-0000000000aa";
+    await write(work, {
+      "twin/page.md": page("Twin original", id, "Quillwort."),
+      "twin-copy/page.md": page("Twin copy", id, "Bogbean."),
+    });
+    const found = async (query: string) =>
+      (await run(searchTool, { query }, context)).results.map((result) => result.id);
+    const title = async (found: string) => (await run(fetchTool, { id: found }, context)).title;
+    expect(await found("quillwort")).toEqual([id]);
+    expect(await found("bogbean")).toEqual(["work:twin-copy"]);
+    expect(await found("quillwort")).toEqual([id]);
+    expect(await title(id)).toBe("Twin original");
+    expect(await title("work:twin-copy")).toBe("Twin copy");
+    // Once the first page is gone, the next search can use the page ID for the copy.
+    await rm(join(work, "twin"), { recursive: true });
+    expect(await found("bogbean")).toEqual([id]);
+    expect(await title(id)).toBe("Twin copy");
+  });
+
   test("reads pages by ID even after a move and files by root and path", async () => {
     const context = contextWith();
     expect(await run(fetchTool, { id: GARDEN_ID }, context)).toEqual({
