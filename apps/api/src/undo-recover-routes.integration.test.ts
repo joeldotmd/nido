@@ -7,6 +7,7 @@ import {
   createId,
   executeContentTransfer,
   planContentTransfer,
+  recoverUndo,
   takeNestTurn,
   undoChange,
   type UndoAnswer,
@@ -152,6 +153,33 @@ describe("finishing an undo that stopped", () => {
     }
     expect(await ended(one, id)).toMatchObject({ id, state: "complete", undid: changeId });
   });
+});
+
+describe("when another program is finishing the same undo", () => {
+  test("reports the undo as running and takes over if the other program stops", async () => {
+    const id = await killed(one, await move(one, "moved.md"));
+    const lock = join(one.root, `.nido/transactions/undos/${id}.recovering`);
+    await writeFile(lock, "");
+
+    expect((await recover(one, id)).status).toBe(202);
+    await Bun.sleep(1000);
+    expect(await state(one, id)).toMatchObject({ state: "running" });
+
+    await rm(lock);
+    expect((await ended(one, id)).state).toBe("complete");
+  }, 60_000);
+
+  test("reports completion no matter which program finishes first", async () => {
+    const id = await killed(one, await move(one, "moved.md"));
+    const held = await takeNestTurn(one.root, { kind: "alone" }, { what: "change" });
+    expect((await recover(one, id)).status).toBe(202);
+    const other = recoverUndo(one.root, id, { authority: "local-cli", homePath });
+    await held.release();
+
+    await Promise.allSettled([other]);
+    expect((await ended(one, id)).state).toBe("complete");
+    expect(await recover(one, id)).toEqual(refused(404, "undo-not-found"));
+  }, 60_000);
 });
 
 describe("refusing to finish an undo", () => {

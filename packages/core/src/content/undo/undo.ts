@@ -11,7 +11,7 @@ import { refreshNestCatalog, type CatalogIntent } from "../catalog.js";
 import { ensureManagedDirectory } from "../catalog-state.js";
 import { claimChange, isChangeRunning, releaseChange } from "../change-runner.js";
 import { recoverContentTransfer } from "../transfer-recovery.js";
-import { lockRecovery } from "../transfer-runner.js";
+import { lockRecovery, StillRunningError } from "../transfer-runner.js";
 import { findChange, UNDO_RECORDS_RELATIVE_DIR } from "./change-lookup.js";
 import {
   checkChange,
@@ -535,7 +535,7 @@ async function recoverJournal(
   const { id } = journal;
   // Keep this error consistent with `recoverContentTransfer`.
   if (await isChangeRunning(journal)) {
-    throw new Error(`Unable to recover "${id}": it's still running.`);
+    throw new StillRunningError(id);
   }
   const nests = await journalNests(nestRoot, journal, options.homePath);
   const context: UndoContext = {

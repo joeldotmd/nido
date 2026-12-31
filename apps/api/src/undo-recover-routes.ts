@@ -1,8 +1,10 @@
+import { setTimeout } from "node:timers/promises";
 import {
   EarlierUndoInterrupted,
   journalRelativePath,
   readUnfinishedUndo,
   runAction,
+  StillRunningError,
   undoRecoverAction,
   type ApiErrorBody,
   type UndoStarted,
@@ -21,6 +23,9 @@ type UndoRecoverRouteOptions = {
   undos: KeptUndos;
   run: RunUndo;
 };
+
+/** Time between checks while another program finishes the undo. */
+const RETRY_MS = 500;
 
 const paramsSchema = {
   type: "object",
@@ -65,9 +70,22 @@ export function registerUndoRecoverRoute(
         if (unfinished.running) return sendError(reply, 409, "undo-running");
         const { undoes: changeId, pendingMove } = unfinished;
         const kept = undos.start(nest.id, id);
-        await run({ nest, kept, changeId, pendingMove }, (context) =>
-          runAction(undoRecoverAction, { id }, { ...context, ...askedBy(request) }),
-        );
+        await run({ nest, kept, changeId, pendingMove }, async (context) => {
+          for (;;) {
+            try {
+              return await runAction(
+                undoRecoverAction,
+                { id },
+                { ...context, ...askedBy(request) },
+              );
+            } catch (error) {
+              // Another program may have started recovery while we waited for our turn.
+              // Retry to get its result or take over if it stops.
+              if (!(error instanceof StillRunningError)) throw error;
+              await setTimeout(RETRY_MS);
+            }
+          }
+        });
         const started: UndoStarted = { id };
         return reply.code(202).send(started);
       }),

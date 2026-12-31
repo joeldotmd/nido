@@ -19,7 +19,12 @@ import {
   linkEditedSourcePaths,
   updateTransferLinks,
 } from "./transfer-links.js";
-import { claimTransfer, lockRecovery, releaseTransfer } from "./transfer-runner.js";
+import {
+  claimTransfer,
+  lockRecovery,
+  releaseTransfer,
+  StillRunningError,
+} from "./transfer-runner.js";
 import { absoluteFromSnapshot, verifySnapshotAt } from "./transfer-snapshot.js";
 import {
   TransferRecordError,
@@ -150,7 +155,7 @@ export async function recoverContentTransfer(
     }
     const tx = await loadRecord(fs, nestRootPath, id);
     if (await isChangeRunning(tx)) {
-      throw new Error(`Unable to recover "${id}": it's still running.`);
+      throw new StillRunningError(id);
     }
     return await recoverClaimed(fs, tx, now);
   } finally {

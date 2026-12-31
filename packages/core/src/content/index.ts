@@ -162,6 +162,7 @@ export {
   recoverUndo,
   undoChange,
 } from "./undo/undo.js";
+export { StillRunningError } from "./transfer-runner.js";
 export { undoText } from "./undo/undo-text.js";
 export {
   EarlierUndoInterrupted,

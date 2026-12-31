@@ -44,8 +44,12 @@ export async function releaseTransfer(
   }
 }
 
-function stillRunning(id: string): Error {
-  return new Error(`Unable to recover "${id}": it's still running.`);
+/** The change or its recovery may still be running. */
+export class StillRunningError extends Error {
+  constructor(id: string) {
+    super(`Unable to recover "${id}": it's still running.`);
+    this.name = "StillRunningError";
+  }
 }
 
 /**
@@ -76,7 +80,7 @@ export async function lockRecovery(
       // Being written right now, or cut short: either way, not ours to take.
     }
     if (holder === null || typeof holder.pid !== "number" || (await isProcessRunning(holder))) {
-      throw stillRunning(id);
+      throw new StillRunningError(id);
     }
     // Recheck ownership before removal. Two recoveries racing over a stale lock could still remove
     // a replacement between this read and unlink.
@@ -84,5 +88,5 @@ export async function lockRecovery(
       await fs.removeFile(path).catch(() => undefined);
     }
   }
-  throw stillRunning(id);
+  throw new StillRunningError(id);
 }
