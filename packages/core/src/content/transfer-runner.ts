@@ -44,6 +44,11 @@ export async function releaseTransfer(
   }
 }
 
+/**
+ * Give the process time to write its identity. After 1m, assume it crashed.
+ */
+const UNREADABLE_LOCK_AGE_MS = 60_000;
+
 /** The change or its recovery may still be running. */
 export class StillRunningError extends Error {
   constructor(id: string) {
@@ -77,11 +82,16 @@ export async function lockRecovery(
     try {
       holder = held === null ? null : (JSON.parse(held) as ProcessIdentity);
     } catch {
-      // Being written right now, or cut short: either way, not ours to take.
+      // The process may still be writing its identity or may have crashed mid-write.
     }
-    if (holder === null || typeof holder.pid !== "number" || (await isProcessRunning(holder))) {
-      throw new StillRunningError(id);
+    let isHeld = true;
+    if (typeof holder?.pid === "number") {
+      isHeld = await isProcessRunning(holder);
+    } else if (held !== null) {
+      const { mtimeMs = Date.now() } = (await fs.describe(path)) ?? {};
+      isHeld = Date.now() - mtimeMs < UNREADABLE_LOCK_AGE_MS;
     }
+    if (isHeld) throw new StillRunningError(id);
     // Recheck ownership before removal. Two recoveries racing over a stale lock could still remove
     // a replacement between this read and unlink.
     if ((await fs.readText(path).catch(() => null)) === held) {

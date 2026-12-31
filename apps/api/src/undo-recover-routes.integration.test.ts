@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { existsSync } from "node:fs";
-import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, rm, utimes, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
@@ -158,14 +158,44 @@ describe("finishing an undo that stopped", () => {
 describe("when another program is finishing the same undo", () => {
   test("reports the undo as running and takes over if the other program stops", async () => {
     const id = await killed(one, await move(one, "moved.md"));
+    const journal = join(one.root, `.nido/transactions/undos/${id}.json`);
+    const script = `
+      const { currentProcessIdentity } = await import(process.argv[1]);
+      console.log(JSON.stringify(await currentProcessIdentity()));
+      setInterval(() => {}, 1000);
+    `;
+    const core = import.meta.resolve("@nido/core");
+    const other = Bun.spawn([process.execPath, "-e", script, core], { stdout: "pipe" });
+    try {
+      const { value } = await other.stdout.getReader().read();
+      const runner: unknown = JSON.parse(new TextDecoder().decode(value));
+      const held = await takeNestTurn(one.root, { kind: "alone" }, { what: "change" });
+      expect((await recover(one, id)).status).toBe(202);
+      const stopped: object = JSON.parse(await readFile(journal, "utf8"));
+      await writeFile(journal, JSON.stringify({ ...stopped, runner }));
+      await held.release();
+
+      await Bun.sleep(1000);
+      const seen = await reading(one);
+      await Bun.sleep(1500);
+      expect(await state(one, id)).toMatchObject({ state: "running" });
+      // Logging the same move again would invalidate earlier listings.
+      expect(await reading(one)).toBe(seen);
+    } finally {
+      other.kill();
+      await other.exited;
+    }
+    expect((await ended(one, id)).state).toBe("complete");
+  }, 60_000);
+
+  test("finishes the undo once an empty recovery lock is 1m old", async () => {
+    const id = await killed(one, await move(one, "moved.md"));
     const lock = join(one.root, `.nido/transactions/undos/${id}.recovering`);
     await writeFile(lock, "");
+    const old = new Date(Date.now() - 61_000);
+    await utimes(lock, old, old);
 
     expect((await recover(one, id)).status).toBe(202);
-    await Bun.sleep(1000);
-    expect(await state(one, id)).toMatchObject({ state: "running" });
-
-    await rm(lock);
     expect((await ended(one, id)).state).toBe("complete");
   }, 60_000);
 

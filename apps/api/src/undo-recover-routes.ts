@@ -82,7 +82,10 @@ export function registerUndoRecoverRoute(
               // Another program may have started recovery while we waited for our turn.
               // Retry to get its result or take over if it stops.
               if (!(error instanceof StillRunningError)) throw error;
-              await setTimeout(RETRY_MS);
+              // Each retry logs the pending move's paths again and invalidates earlier listings.
+              // Check only the journal while the other process is running.
+              do await setTimeout(RETRY_MS);
+              while ((await readUnfinishedUndo(nest.rootPath, id).catch(() => null))?.running);
             }
           }
         });
