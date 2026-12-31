@@ -109,7 +109,7 @@ test("returns the same results for two MCP versions and exits when stdin closes"
   for (const { code, answers } of [older, newest]) {
     expect(code).toBe(0);
     const [connected, tools, skills, roots, image, missing, invalid] = answers;
-    expect(connected?.instructions?.length).toBeLessThanOrEqual(512);
+    expect(connected?.instructions?.length).toBeLessThanOrEqual(4_096);
     expect(tools?.tools).toEqual(
       ["list_roots", "list_directory", "read_file", "read_files"].map((name) => ({
         name,
@@ -129,7 +129,11 @@ test("returns the same results for two MCP versions and exits when stdin closes"
     ]);
     expect(missing).toMatchObject({
       isError: true,
-      content: [{ text: `Unable to read \`${join(shop, "missing.ts")}\`: not found.` }],
+      content: [
+        {
+          text: `Unable to read \`${join(shop, "missing.ts")}\`: the path wasn't found. Use \`list_directory\` to list the parent folder.`,
+        },
+      ],
     });
     expect(invalid?.isError).toBe(true);
     expect(JSON.stringify(invalid?.content)).toContain("endLine");

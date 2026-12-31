@@ -630,7 +630,7 @@ export function createCli(deps: CliDeps) {
     });
 
   cli
-    .command("mcp [action]", "Let connected apps read your files")
+    .command("mcp [action]", "Allow connected apps to use your files")
     .example("claude mcp add --scope user nido -- nido mcp")
     .example("codex mcp add nido -- nido mcp")
     .action((action: string | undefined) => {

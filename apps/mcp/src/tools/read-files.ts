@@ -9,7 +9,7 @@ import {
   TextFieldsSchema,
 } from "./file-read.js";
 import { PageSchema, pageAt } from "./page-details.js";
-import { errorReason, PlaceError, placeAt } from "./place.js";
+import { toolError, PlaceError, placeAt } from "./place.js";
 import { defineTool, type ToolImage } from "./tool.js";
 
 const MAX_FILES = 20;
@@ -37,7 +37,7 @@ function numbered(content: string, startLine: number): string {
 export const readFilesTool = defineTool({
   name: "read_files",
   description:
-    "Read up to 20 files in one call, each whole or from startLine to endLine. Text comes back with line numbers. If a file can't be read, its entry says why and the others still come back.",
+    "When you need several files, read up to 20 in one call. Give each file's absolute path and optionally its `startLine` and `endLine`. The tool numbers the lines of text and reports errors separately for each file.",
   input: z.strictObject({ files: z.array(LinesInputSchema).min(1).max(MAX_FILES) }),
   output: z.object({
     files: z.array(FileSchema),
@@ -62,7 +62,7 @@ export const readFilesTool = defineTool({
         if (read.kind === "image") {
           if (imageBytes + read.fields.size > MAX_IMAGES_BYTES) {
             throw new PlaceError(
-              "this image would exceed the 8 MB image limit for this call. Read it separately",
+              "this image would put the total over 8 MB of images. Read it separately with `read_file`",
             );
           }
           imageBytes += read.fields.size;
@@ -70,7 +70,7 @@ export const readFilesTool = defineTool({
         } else {
           if (read.bytes > left) {
             throw new PlaceError(
-              "this file would exceed the 1 MB text limit for this call. Read it separately",
+              "this file would put the total over 1 MB of text. Read it separately with `read_file`",
             );
           }
           textBytes += read.bytes;
@@ -80,7 +80,7 @@ export const readFilesTool = defineTool({
         }
         files.push(file);
       } catch (error) {
-        files.push({ path, error: errorReason(error) });
+        files.push({ path, error: toolError(`read \`${path}\``, error).message });
       }
     }
     const failed = files.filter(({ error }) => error !== undefined).length;

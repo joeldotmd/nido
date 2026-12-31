@@ -10,7 +10,7 @@ import {
 } from "@nido/core";
 import { z } from "zod";
 import { PageSchema, pageDetails } from "./page-details.js";
-import { absolutePath, errorReason, PlaceError, placeAt, type Place } from "./place.js";
+import { absolutePath, toolError, PlaceError, placeAt, type Place } from "./place.js";
 import { defineTool } from "./tool.js";
 
 const MAX_ENTRIES = 1_000;
@@ -72,7 +72,7 @@ async function entryFor(place: Place, { name, path, kind, isFolder, page }: List
 export const listDirectoryTool = defineTool({
   name: "list_directory",
   description:
-    "List what is directly inside a folder, by absolute path. In a Nest, each page also has its kind, title and ID.",
+    "Give the folder's absolute path to list its immediate contents. In a Nest, each page entry includes its kind, title, and ID if available. If `truncated` is true, the list is incomplete.",
   input: z.strictObject({
     path: z.string(),
     maxEntries: z.int().min(1).max(MAX_ENTRIES).optional(),
@@ -86,14 +86,15 @@ export const listDirectoryTool = defineTool({
   run: async ({ path, maxEntries = MAX_ENTRIES }) => {
     try {
       const place = await placeAt(path);
-      if (!place.isFolder) throw new PlaceError("the path doesn't point to a folder");
+      if (!place.isFolder)
+        throw new PlaceError("the path points to a file. Use `read_file` to read it");
       const listed = (await listedIn(place)).filter(({ name }) => !isNidoName(name));
       const shown = listed.slice(0, maxEntries);
       const entries = await Promise.all(shown.map((item) => entryFor(place, item)));
       const totalEntries = listed.length;
       return { answer: { path, entries, totalEntries, truncated: totalEntries > shown.length } };
     } catch (error) {
-      throw new Error(`Unable to list \`${path}\`: ${errorReason(error)}.`);
+      throw toolError(`list \`${path}\``, error);
     }
   },
 });
