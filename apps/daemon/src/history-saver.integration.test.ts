@@ -780,7 +780,7 @@ describe("housekeeping", () => {
   });
 
   test("tells when there's no room to pack, and when the histories are over the limit", async () => {
-    await useHistory({ ...NIDO_HISTORY, warningLimitGB: 0.000001 });
+    await useHistory({ ...HISTORY_ON, warningLimitGB: 0.000001 });
     await passAndSave(0);
     freeBytes = 1000;
     shift = DAY;
@@ -793,7 +793,7 @@ describe("housekeeping", () => {
       { code: "no-room-to-pack", neededBytes: sizeBytes, freeBytes: 1000 },
     ]);
     freeBytes = null;
-    await useHistory(NIDO_HISTORY);
+    await useHistory(HISTORY_ON);
     await passAndSave(MINUTE);
     await pass(0);
     expect((await status())?.notices).toEqual([]);
