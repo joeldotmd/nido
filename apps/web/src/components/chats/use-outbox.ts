@@ -6,6 +6,7 @@ import {
   type Outbox,
   type UnsentMessage,
 } from "@nido/chats/client";
+import type { SendMessageAnswer, SendMessageBody } from "@nido/chats/contract";
 import { reasonOf } from "@nido/chats/screens";
 import { useEffect, useMemo, useSyncExternalStore } from "react";
 import { ApiError } from "@/api/api-client";
@@ -53,7 +54,7 @@ const refusal = (error: unknown): string | null =>
     : reasonOf(error);
 
 const flush = (outbox: Outbox, host: ChatsHost) =>
-  outbox.flush(({ chatId, key, text }) => sendMessage(host, chatId, key, text), refusal);
+  outbox.flush(({ chatId, key, text }) => sendMessage(host, chatId, { key, text }), refusal);
 
 const useMessages = (outbox: Outbox) =>
   useSyncExternalStore(outbox.subscribe, () => outbox.messages());
@@ -66,21 +67,28 @@ export function useOutbox(nestId: string, host: ChatsHost, chatId: string) {
   const actions = useMemo(
     () => ({
       /**
-       * Save the message if the server doesn't respond. Reject on other errors or if
-       * the browser can't save it.
+       * If the server doesn't respond, save text-only messages in the browser to send
+       * later. Reject if the browser can't save the message or another error occurs.
+       * To keep messages in order, try to send older messages waiting in this chat
+       * before sending a message with files.
+       * If sending files fails, reject. The text and files stay in the box,
+       * and the error appears below it.
        */
-      async send({ key, text }: Pick<UnsentMessage, "key" | "text">): Promise<void> {
+      async send(body: SendMessageBody): Promise<SendMessageAnswer | undefined> {
+        const { key, text, files } = body;
         const message = { chatId, key, text };
         // Queue new messages behind earlier ones in the same chat.
         const others = outbox.messages();
         if (others.some((each) => each.chatId === chatId && each.failure === null)) {
-          if (outbox.add(message)) return void flush(outbox, host);
+          if (files) await flush(outbox, host);
+          else if (outbox.add(message)) return void flush(outbox, host);
         }
         try {
-          await sendMessage(host, chatId, key, text);
+          return await sendMessage(host, chatId, body);
         } catch (error) {
           const lost = error instanceof ApiError && error.kind === "unreachable";
-          if (!lost || !outbox.add(message)) throw error;
+          if (!lost || files || !outbox.add(message)) throw error;
+          return undefined;
         }
       },
       remove: (key: string) => outbox.remove(key),

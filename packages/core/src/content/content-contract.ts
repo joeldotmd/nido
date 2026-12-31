@@ -202,6 +202,8 @@ export type ApiErrorBody = {
       uploadRefusal?: UploadRefusal;
       /** The folder name derived from the page title. */
       folderName?: string;
+      /** IDs of unavailable uploads for `attachment-not-found`. */
+      attachments?: string[];
     };
 };
 

@@ -2593,6 +2593,7 @@ describe("a message with files", () => {
     const { key } = await sendFiles(chat, "First", [file]);
     await expect(sendFiles(chat, "Second", [file])).rejects.toMatchObject({
       code: "attachment-not-found",
+      attachments: [file.id],
     });
     // Undo send frees the upload.
     await chat.takeBack(key);
