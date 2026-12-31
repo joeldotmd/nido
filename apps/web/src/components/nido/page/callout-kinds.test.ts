@@ -13,6 +13,7 @@ import {
 } from "./callout-kinds";
 import { pageDocumentToTiptap, type PageLinks } from "./page-document-to-tiptap";
 import { pageEditsSince } from "./page-edits";
+import { startOf } from "./page-save";
 import { pageExtensions } from "./page-schema";
 import { PageTyping } from "./page-typing";
 
@@ -209,6 +210,58 @@ describe("turning a callout into a quote", () => {
       },
     ]);
   });
+});
+
+describe("the first body paragraph after converting a callout", () => {
+  /** Return the edits for both body paragraphs after conversion. The first contains `words`. */
+  function sent(words: string, title: string, change: typeof turnIntoQuote) {
+    const page = calloutPage("note", title);
+    page.text = words;
+    page.blocks[1]!.children[0] = {
+      ...p("b1.0", words),
+      range: { start: 0, end: words.length },
+    };
+    const shown = editing(page);
+    const start = shown.state.doc;
+    const { written } = startOf(page, start, { nestId: "nest", path: "notes.md", id: "page" });
+    shown.view.dispatch(change(shown.state, calloutAt(shown)));
+    const [edit] = pageEditsSince(start, shown.state.doc, (node) => written.get(node));
+    const made = edit!.blocks.flatMap((each) =>
+      each.kind === "new" && each.data.type === "quote" ? each.children : [each],
+    );
+    undo(shown.state, shown.view.dispatch);
+    expect(shown.state.doc.eq(start)).toBe(true);
+    shown.destroy();
+    return made.slice(title === "" ? 0 : 1);
+  }
+  const kept = { kind: "keep", key: "b1.0" };
+  const last = { kind: "keep", key: "b1.1" };
+  const written = (value: string) => ({
+    kind: "new",
+    data: { type: "paragraph", inline: [{ type: "text", value }] },
+    continues: null,
+    children: [],
+  });
+
+  it.each(["3. Boxes", "12) Boxes", "1.", "+", "[Boxes]: here"])(
+    "rewrites “%s” so it stays a paragraph",
+    (words) => {
+      expect(sent(words, "Title", turnIntoQuote)).toEqual([written(words), last]);
+      expect(sent(words, "Title", turnIntoBlocks)).toEqual([written(words), last]);
+      expect(sent(words, "", turnIntoQuote)).toEqual([written(words), last]);
+      // Without a title, the paragraph takes the callout's place.
+      const inPlace = { ...written(words), continues: "b1" };
+      expect(sent(words, "", turnIntoBlocks)).toEqual([inPlace, last]);
+    },
+  );
+
+  it.each(["Boxes", "3.5 meters", "-5 degrees", "2027 plans"])(
+    "keeps the original block key for “%s”",
+    (words) => {
+      expect(sent(words, "Title", turnIntoQuote)).toEqual([kept, last]);
+      expect(sent(words, "Title", turnIntoBlocks)).toEqual([kept, last]);
+    },
+  );
 });
 
 /** The Page's blocks, by type, with their text; a callout as its kind, title and body. */

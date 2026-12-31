@@ -10,6 +10,7 @@ import type { NidoContentKind } from "./workspace-types";
 export type ContentsPlaceholder = {
   name: string | null;
   kind: NidoContentKind | null;
+  layout?: ItemSummary["collectionLayout"];
   nameLength: number;
 };
 
@@ -26,6 +27,7 @@ export function contentsPlaceholders(
     return children.map((child) => ({
       name: child.name,
       kind: contentKind(child),
+      layout: child.collectionLayout,
       nameLength: roundLength(child.name.length),
     }));
   }

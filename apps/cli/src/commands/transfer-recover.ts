@@ -1,10 +1,13 @@
 import {
   keptPathText,
-  listUnfinishedTransfers,
-  listUnfinishedUndos,
-  recoverContentTransfer,
+  recoverAction,
+  recoverListAction,
   recoverUndo,
+  runAction,
   UndoError,
+  type listUnfinishedTransfers,
+  type listUnfinishedUndos,
+  type recoverContentTransfer,
   type UnfinishedTransfer,
   type UnfinishedUndo,
   type UnreadableTransfer,
@@ -14,6 +17,7 @@ import { formatHistoryTimestamp, requireNestRoot } from "./content-catalog.js";
 import { formatCliPath } from "./content-format.js";
 import { field, printExecutionResult, type TransferResultDeps } from "./content-transfer.js";
 import { recoverLine, stepLine, undoHomePath, undoLine } from "./undo.js";
+import { inTurn } from "../nest-turn.js";
 import { getCliIcons, iconValue, type CliIconMode } from "../ui/icons.js";
 import { command, danger, heading, secondary, successStrong } from "../ui/style.js";
 
@@ -114,20 +118,17 @@ export async function runRecoverCommand(
   id: string | undefined,
   deps: RecoverCommandDeps,
 ): Promise<boolean> {
+  const { nestRootPath, list, listUndos, recover } = deps;
+  const context = { folder: nestRootPath, nestRoot: nestRootPath };
   try {
     if (id === undefined) {
-      const canReadTransfers = printUnfinished(
-        await (deps.list ?? listUnfinishedTransfers)(deps.nestRootPath),
-        deps,
-      );
-      const canReadUndos = printUnfinishedUndos(
-        await (deps.listUndos ?? listUnfinishedUndos)(deps.nestRootPath),
-        deps,
-      );
+      const unfinished = await runAction(recoverListAction, {}, { ...context, list, listUndos });
+      const canReadTransfers = printUnfinished(unfinished.transfers, deps);
+      const canReadUndos = printUnfinishedUndos(unfinished.undos, deps);
       return canReadTransfers && canReadUndos;
     }
     if (await finishUndo(id, deps)) return true;
-    const result = await (deps.recover ?? recoverContentTransfer)(deps.nestRootPath, id);
+    const result = await runAction(recoverAction, { id }, { ...context, recover, inTurn });
     if (result.status === "interrupted" && result.recovery === "rolled-back") {
       const icons = getCliIcons(deps.iconMode);
       const removed = result.keptPaths ? "" : ", so what it copied was removed";

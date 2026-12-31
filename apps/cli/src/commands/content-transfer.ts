@@ -1,15 +1,20 @@
 import * as prompt from "@clack/prompts";
 import {
-  executeContentTransfer,
-  planContentTransfer,
-  restoreNameTakenText,
+  copyAction,
+  copyPreviewAction,
+  moveAction,
+  movePreviewAction,
+  runAction,
   transferIfNameTaken,
   TrashError,
+  type ContentTransferApproval,
   type ContentTransferExecutionResult,
   type ContentTransferIfTaken,
   type ContentTransferOperation,
   type ContentTransferPlan,
   type DuplicateNames,
+  type executeContentTransfer,
+  type planContentTransfer,
   type TrashEntry,
   type TransferLinkResult,
 } from "@nido/core";
@@ -24,8 +29,10 @@ import { basename, dirname, resolve } from "node:path";
 import { formatCliPath, formatDiscoveryEntryInline, type CliPlatform } from "./content-format.js";
 import { cliSettings } from "./content-view.js";
 import { askRestoreIfTaken } from "./trash.js";
+import { nameTakenText, transferFailures, type AskedTransfer } from "./transfer-failure.js";
 import { recoverCommand, savedHomeNestName } from "./recover-command.js";
 import { undoLine } from "./undo.js";
+import { inTurn } from "../nest-turn.js";
 import { getCliIcons, iconValue, type CliIconMode } from "../ui/icons.js";
 import {
   accent,
@@ -83,7 +90,11 @@ export function field(label: string, value: string): string {
   return `${secondary(`${label}:`.padEnd(14))}${value}`;
 }
 
-function printPlan(plan: ContentTransferPlan, deps: TransferCommandDeps): void {
+function printPlan(
+  plan: ContentTransferPlan,
+  asked: AskedTransfer,
+  deps: TransferCommandDeps,
+): void {
   const icons = getCliIcons(deps.iconMode);
   deps.print(field("Operation", plan.operation === "copy" ? "Copy" : "Move"));
   if (plan.source) {
@@ -119,16 +130,16 @@ function printPlan(plan: ContentTransferPlan, deps: TransferCommandDeps): void {
     );
   } else {
     deps.print(field("Status", dangerStrong(iconValue(icons.warning, "Blocked"))));
-    printConflicts(plan, deps);
+    printConflicts(plan, asked, deps);
   }
 }
 
-function printConflicts(plan: ContentTransferPlan, deps: Pick<TransferResultDeps, "printError">) {
-  for (const conflict of plan.conflicts) {
-    deps.printError(
-      danger(`Conflict: ${conflict.code}: ${conflict.message} [${formatCliPath(conflict.path)}]`),
-    );
-  }
+function printConflicts(
+  { conflicts }: Pick<ContentTransferPlan, "conflicts">,
+  asked: AskedTransfer,
+  deps: Pick<TransferResultDeps, "printError">,
+): void {
+  transferFailures(conflicts, asked).forEach((line) => deps.printError(danger(line)));
 }
 
 /** A move's link edits for `--dry-run`: every edit, by file, then what the edits won't fix. */
@@ -220,6 +231,8 @@ function typedTarget(typed: string, plan: ContentTransferPlan): string {
 export async function printExecutionResult(
   result: ContentTransferExecutionResult,
   deps: TransferResultDeps,
+  /** Recovery skips the checks that can block a new move or copy, so it omits this argument. */
+  asked?: AskedTransfer,
 ): Promise<boolean> {
   const icons = getCliIcons(deps.iconMode);
   // Done or not, the item a Replace moved to trash is still there.
@@ -240,9 +253,10 @@ export async function printExecutionResult(
 
   if (result.status === "blocked") {
     deps.printError(dangerStrong(iconValue(icons.warning, "Transfer blocked")));
-    for (const conflict of result.conflicts) {
-      deps.printError(danger(`  ${conflict.code}: ${conflict.message}`));
-    }
+    const lines = asked
+      ? transferFailures(result.conflicts, asked)
+      : result.conflicts.map(({ message }) => message);
+    lines.forEach((line) => deps.printError(danger(`  ${line}`)));
     return false;
   }
 
@@ -272,20 +286,54 @@ export async function runContentTransferCommand(
   deps: TransferCommandDeps,
   options: TransferCliOptions = {},
 ): Promise<boolean> {
+  const sourceAbsolute = resolve(deps.sourceCwd ?? process.cwd(), sourcePath);
+  const asked = { operation, typedPath: sourcePath, absolutePath: sourceAbsolute };
   try {
-    const sourceAbsolute = resolve(deps.sourceCwd ?? process.cwd(), sourcePath);
     const sourceName = basename(sourceAbsolute);
     if (!sourceName) throw new Error("Transfer source must name a file or directory");
 
-    const plan = deps.plan ?? planContentTransfer;
+    const leaveLinksIn = (options.leaveLinksIn ?? []).map((left) =>
+      resolve(deps.sourceCwd ?? process.cwd(), left),
+    );
     const planWith = (ifTaken: ContentTransferIfTaken | undefined) =>
-      plan(operation, dirname(sourceAbsolute), sourceName, deps.rootPath, targetPath, {
-        leaveLinks: options.leaveLinks === true,
-        leaveLinksIn: (options.leaveLinksIn ?? []).map((left) =>
-          resolve(deps.sourceCwd ?? process.cwd(), left),
-        ),
-        ifTaken,
+      new Promise<ContentTransferPlan>((keepPlan, failed) => {
+        runAction(
+          operation === "copy" ? copyPreviewAction : movePreviewAction,
+          {
+            from: sourceName,
+            to: targetPath,
+            ifTaken,
+            leaveLinks: options.leaveLinks,
+            leaveLinksIn,
+          },
+          {
+            folder: deps.rootPath,
+            sourceFolder: dirname(sourceAbsolute),
+            keepPlan,
+            plan: deps.plan,
+          },
+        ).catch(failed);
       });
+    const runPlan = (
+      plan: ContentTransferPlan,
+      authority: ContentTransferApproval["authority"],
+    ) => {
+      const nestRoot = plan.nestRootPath ?? deps.rootPath;
+      return runAction(
+        operation === "copy" ? copyAction : moveAction,
+        { previewId: plan.id },
+        {
+          // The turn's paths start at `folder`, and this action lists them from the Nest's top.
+          folder: nestRoot,
+          nestRoot,
+          keptPlan: () => plan,
+          confirmed: true,
+          authority,
+          execute: deps.execute,
+          inTurn,
+        },
+      );
+    };
     const ifTaken = transferIfNameTaken(
       operation,
       sourceAbsolute,
@@ -298,7 +346,7 @@ export async function runContentTransferCommand(
     // shows the plan, with its conflict.
     const taken = transferPlan.conflicts.find((conflict) => conflict.code === "target-exists");
     if (taken && !ifTaken && !options.dryRun) {
-      const line = restoreNameTakenText(taken.path);
+      const line = nameTakenText(taken.path);
       if (!deps.interactive) {
         deps.printError(danger(`Unable to ${operation} \`${sourcePath}\`: ${line}`));
         deps.printError(danger("Add `--keep-both` or `--replace`."));
@@ -313,22 +361,18 @@ export async function runContentTransferCommand(
     const immediate = operation === "move" && !options.dryRun;
     if (immediate) {
       if (transferPlan.status !== "ready") {
-        printConflicts(transferPlan, deps);
+        printConflicts(transferPlan, asked, deps);
         return false;
       }
-      const result = await (deps.execute ?? executeContentTransfer)(transferPlan, {
-        confirmed: true,
-        planId: transferPlan.id,
-        authority: "local-cli",
-      });
-      if (result.status !== "complete") return await printExecutionResult(result, deps);
+      const result = await runPlan(transferPlan, "local-cli");
+      if (result.status !== "complete") return await printExecutionResult(result, deps, asked);
       printReplaced(result.replaced, deps);
       deps.print(`Moved \`${sourcePath}\` to \`${typedTarget(targetPath, transferPlan)}\``);
       await printUndo(result, deps);
       return true;
     }
 
-    printPlan(transferPlan, deps);
+    printPlan(transferPlan, asked, deps);
     if (transferPlan.status !== "ready") return false;
     if (transferPlan.links) printLinks(transferPlan, deps);
 
@@ -357,17 +401,10 @@ export async function runContentTransferCommand(
       authority = "local-interactive";
     }
 
-    const execute = deps.execute ?? executeContentTransfer;
-    const result = await execute(transferPlan, {
-      confirmed: true,
-      planId: transferPlan.id,
-      authority,
-    });
+    const result = await runPlan(transferPlan, authority);
     deps.print("");
-    return await printExecutionResult(result, {
-      ...deps,
-      roots: { source: transferPlan.sourceRootPath, target: transferPlan.targetRootPath },
-    });
+    const roots = { source: transferPlan.sourceRootPath, target: transferPlan.targetRootPath };
+    return await printExecutionResult(result, { ...deps, roots }, asked);
   } catch (error) {
     // Replace's move to trash failed: its sentence says why, and nothing moved.
     if (error instanceof TrashError) {

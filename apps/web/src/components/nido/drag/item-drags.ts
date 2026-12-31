@@ -1,10 +1,20 @@
 import type { ItemSummary } from "@nido/core/content-contract";
 import type { TrashShow } from "@nido/core/trash-shows";
-import { createContext, useContext, useEffect, useLayoutEffect, useRef } from "react";
+import {
+  createContext,
+  useContext,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  type RefObject,
+} from "react";
 import type { DropSpot } from "./drop-spot";
 
-/** Sidebar lists that can start or receive a drag. */
-export type DragList = "explorer" | "pages" | "projects";
+/** Sidebar lists where a drag can start or end. */
+export type SidebarList = "explorer" | "pages" | "projects";
+
+/** Lists where a drag can start or end. Each panel can show a different folder in Contents. */
+export type DragList = SidebarList | "contents";
 
 /** The current rows and scroll area of a registered list. */
 export type ListRows = {
@@ -14,14 +24,17 @@ export type ListRows = {
   itemAt(element: Element): ItemSummary | null;
   /** Height in pixels of the scroll area at each edge. */
   rowHeight: number;
+  /** The element that scrolls when the list itself doesn’t, such as the page in Contents. */
+  scrollRef?: RefObject<HTMLElement | null>;
 };
 
-/** Identify the folder or Trash row to highlight, including which list it belongs to. */
-export type DropTarget = { folder: ItemSummary; list: DragList } | { trash: TrashShow };
+/** Identify the folder or Trash row to highlight and the list element that contains it. */
+export type DropTarget =
+  { folder: ItemSummary; list: DragList; element: HTMLElement } | { trash: TrashShow };
 
 export type ItemDrags = {
   /** The item and its source list when the drag started. */
-  dragged: { item: ItemSummary; list: DragList } | null;
+  dragged: { item: ItemSummary; list: DragList; element: HTMLElement } | null;
   target: DropTarget | null;
   /** Registers a list for dragging and dropping. Call the returned function to unregister it. */
   addList(list: DragList, element: HTMLElement, rows: () => ListRows): () => void;
@@ -41,8 +54,9 @@ export const ItemDragsContext = createContext<ItemDrags | null>(null);
 export const DraggingContext = createContext(false);
 
 /**
- * Registers the list and returns the paths to fade and highlight in this list. Both are `null` when
- * dragging is unavailable, including in the demo.
+ * Register this list and return the dragged item’s path and the destination folder. Use them to
+ * fade the item and highlight the folder. Both values are `null` when dragging is unavailable,
+ * including in the demo.
  */
 export function useListDrags(list: DragList, element: HTMLElement | null, rows: ListRows) {
   const drags = useContext(ItemDragsContext);
@@ -55,9 +69,10 @@ export function useListDrags(list: DragList, element: HTMLElement | null, rows: 
     if (addList && element) return addList(list, element, () => latest.current);
   }, [addList, list, element]);
   const target = drags?.target;
+  const dragged = drags?.dragged;
   return {
-    dragged: drags?.dragged?.list === list ? drags.dragged.item.path : null,
-    target: target && "folder" in target && target.list === list ? target.folder.path : null,
+    dragged: dragged && dragged.element === element ? dragged.item.path : null,
+    target: target && "folder" in target && target.element === element ? target.folder : null,
   };
 }
 

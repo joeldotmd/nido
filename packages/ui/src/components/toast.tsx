@@ -1,6 +1,6 @@
 import { Toast as ToastPrimitive } from "@base-ui/react/toast";
 import type { NidoSettings } from "@nido/core/settings-contract";
-import { useLayoutEffect, type CSSProperties } from "react";
+import { useCallback, useLayoutEffect, useRef, type CSSProperties, type ReactNode } from "react";
 import { cn } from "../cn";
 import { buttonVariants } from "./button";
 import { UiIcon } from "../icons/UiIcon";
@@ -11,11 +11,12 @@ import { useOnScreenKeyboard, useOnScreenKeyboardTop } from "../on-screen-keyboa
  * here.
  *
  * Show a toast with `toast.add({ title })`. Adding again with the same `id` updates that toast in
- * place and starts its time again. `actionProps` puts a button below the text on the right. Set
- * `timeout: 0` to show a close button and keep the toast open until someone acts on it or closes it.
- * Use `type: "error"` for an error icon or `type: "done"` for a checkmark. For `type: "choice"`,
- * pass `data: { choices, onPoint }`. Each button has an outline so no choice looks like the
- * default. `onPoint` runs when the pointer or focus enters or leaves the toast.
+ * place and starts its time again. Use `actionProps` for a single button. It sits on the right
+ * beside the last line of text if there’s room, or below the text otherwise. Set `timeout: 0` to
+ * show a close button and keep the toast open until someone acts on it or closes it. Use `type:
+ * "error"` for an error icon or `type: "done"` for a checkmark. For `type: "choice"`, pass `data: {
+ * choices, onPoint }`. Each button has an outline so no choice looks like the default. `onPoint`
+ * runs when the pointer or focus enters or leaves the toast.
  */
 const toast = ToastPrimitive.createToastManager();
 
@@ -161,12 +162,104 @@ function ToastText() {
   );
 }
 
-function ToastAction() {
+/** Align the error icon or checkmark with the first line of text. */
+function iconOf(type: string | undefined) {
+  if (type === "error") {
+    return (
+      <UiIcon
+        icon="ui.status.error"
+        size={20}
+        className="text-status-error-foreground mt-px self-start"
+      />
+    );
+  }
+  if (type === "done") {
+    return (
+      <UiIcon icon="ui.status.done" size={16} className="mt-[calc((1lh-1rem)/2)] self-start" />
+    );
+  }
+  return null;
+}
+
+/**
+ * Set `data-one-line` on the box while the button sits beside the only line of text. CSS can’t tell,
+ * so this measures where the button lands, on each render and whenever the box changes size. It
+ * skips React state so the toast opens at its final height. What depends on it needs
+ * `transition-none`, because reduced motion gives everything a 1ms transition.
+ */
+function useOneLine() {
+  const boxRef = useRef<HTMLDivElement>(null);
+  const buttonRef = useRef<HTMLDivElement>(null);
+  const measure = useCallback(() => {
+    const button = buttonRef.current;
+    if (!button) return;
+    // Beside the first line, the button is at most 7px down. Anywhere else, it’s a full line down.
+    const oneLine = button.offsetTop < button.offsetHeight / 2;
+    boxRef.current?.toggleAttribute("data-one-line", oneLine);
+  }, []);
+  useLayoutEffect(measure);
+  useLayoutEffect(() => {
+    const box = boxRef.current;
+    if (!box || typeof ResizeObserver === "undefined") return;
+    const resize = new ResizeObserver(measure);
+    resize.observe(box);
+    return () => resize.disconnect();
+  }, [measure]);
+  return { boxRef, buttonRef };
+}
+
+/**
+ * Keep the last text element inline so the button can float to its right or wrap below it. Center
+ * the button vertically beside a single line. For longer messages, start the button 7px below the
+ * top of the last line to leave space below the line above.
+ */
+function ToastTextWithAction({ icon, closes }: { icon: ReactNode; closes: boolean }) {
+  const { boxRef, buttonRef } = useOneLine();
   return (
-    <ToastPrimitive.Action
-      data-slot="toast-action"
-      className={cn(buttonVariants({ variant: "outline", size: "sm" }))}
-    />
+    <div
+      ref={boxRef}
+      className={cn(
+        "group/box flex min-w-0 flex-1 gap-(--toast-gap) transition-none",
+        // Lowers one line of text to the center of the button, which moves back up by as much.
+        "[--text-down:calc((var(--control-height-sm)_-_1lh)_/_2)] data-one-line:[translate:0_var(--text-down)]",
+      )}
+    >
+      {icon}
+      <div className="relative flow-root min-w-0 flex-1 wrap-anywhere">
+        {/* Keeps the first line clear of Close. */}
+        {closes ? (
+          <span className="float-right h-lh w-[calc(var(--toast-gap)+1.125rem)]" aria-hidden />
+        ) : null}
+        <ToastPrimitive.Title
+          render={<p />}
+          data-slot="toast-title"
+          className="inline has-[+[data-slot=toast-description]]:mb-1 has-[+[data-slot=toast-description]]:block has-[+[data-slot=toast-description]]:font-semibold"
+        />
+        <ToastPrimitive.Description
+          render={<div />}
+          data-slot="toast-description"
+          className="text-muted-foreground inline"
+        />
+        {/* This invisible spacer makes the last line 5px taller, so a button that wraps starts 12px
+            below the text. */}
+        <span
+          aria-hidden
+          className="inline-block h-[calc(1lh+5px)] w-0 align-top transition-none group-data-one-line/box:h-lh"
+        />
+        {closes ? (
+          <ToastClose className="absolute top-0 right-0 mt-[calc((1lh-var(--control-height-sm))/2)]" />
+        ) : null}
+        <div
+          ref={buttonRef}
+          className="relative float-right mt-[7px] ml-(--toast-gap) flex transition-none group-data-one-line/box:top-[calc(-1*var(--text-down))] group-data-one-line/box:mt-0"
+        >
+          <ToastPrimitive.Action
+            data-slot="toast-action"
+            className={cn(buttonVariants({ variant: "outline", size: "sm" }))}
+          />
+        </div>
+      </div>
+    </div>
   );
 }
 
@@ -175,11 +268,14 @@ function ToastAction() {
  * center the × on the first line (1lh) and align it with the right edge of the content
  * without letting the larger hit area make the toast taller.
  */
-function ToastClose() {
+function ToastClose({ className }: { className?: string }) {
   return (
     <ToastPrimitive.Close
       data-slot="toast-close"
-      className="nido-motion-fast rounded-icon-button hover:bg-accent focus-visible:ring-ring my-[calc((1lh-var(--control-height-sm))/2)] -mr-[calc((var(--control-height-sm)-1.125rem)/2)] inline-flex size-(--control-height-sm) shrink-0 items-center justify-center self-start outline-none focus-visible:ring-(length:--focus-ring-width)"
+      className={cn(
+        "nido-motion-fast rounded-icon-button hover:bg-accent focus-visible:ring-ring my-[calc((1lh-var(--control-height-sm))/2)] -mr-[calc((var(--control-height-sm)-1.125rem)/2)] inline-flex size-(--control-height-sm) shrink-0 items-center justify-center self-start outline-none focus-visible:ring-(length:--focus-ring-width)",
+        className,
+      )}
     >
       <UiIcon icon="ui.action.close" />
       <span className="sr-only">Close</span>
@@ -256,27 +352,16 @@ function ToastList({ edge, side }: { edge: Edge; side: Side }) {
             </div>
           </ToastContent>
         ) : shown.type === "error" || shown.actionProps ? (
-          // Give the action its own row so it doesn’t take space away from the text. Errors use this
-          // layout even without an action.
-          <ToastContent className="flex-col items-stretch gap-2.5">
-            <div className="flex items-center gap-(--toast-gap)">
-              {shown.type === "error" ? (
-                <UiIcon
-                  icon="ui.status.error"
-                  size={20}
-                  className="text-status-error-foreground mt-px self-start"
-                />
-              ) : shown.type === "done" ? (
-                <UiIcon icon="ui.status.done" size={16} />
-              ) : null}
-              <ToastText />
-              {shown.timeout === 0 ? <ToastClose /> : null}
-            </div>
+          <ToastContent>
             {shown.actionProps ? (
-              <div className="flex flex-wrap justify-end gap-2">
-                <ToastAction />
-              </div>
-            ) : null}
+              <ToastTextWithAction icon={iconOf(shown.type)} closes={shown.timeout === 0} />
+            ) : (
+              <>
+                {iconOf(shown.type)}
+                <ToastText />
+                {shown.timeout === 0 ? <ToastClose /> : null}
+              </>
+            )}
           </ToastContent>
         ) : (
           <ToastContent>

@@ -30,13 +30,18 @@ function createReadingPlace(scroller: HTMLElement) {
     hold(clicked?: Element) {
       remember(clicked ? [clicked] : elementsInMiddle(scroller));
     },
-    /** Restore the anchor. Return false if no saved element remains. */
-    keep(): boolean {
+    /**
+     * Restore the anchor. Return false if no saved element remains.
+     * Pass the previous scroll position as `from` when the chat can shrink.
+     * The browser may already have scrolled to the new end. Adjusting the
+     * current position would scroll by the same distance again.
+     */
+    keep(from?: number): boolean {
       const left = held.filter(({ element }) => element.isConnected);
       const text = left[0];
       if (!text) return false;
       const moved = topOf(text.element) - text.top;
-      if (Math.abs(moved) >= 1) scroller.scrollTop += moved;
+      if (Math.abs(moved) >= 1) scroller.scrollTop = (from ?? scroller.scrollTop) + moved;
       remember(left.map(({ element }) => element));
       return true;
     },

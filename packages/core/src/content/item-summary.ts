@@ -53,6 +53,9 @@ export function itemSummary({
   const title = titled ? (head?.title ?? titleFromName(named)) : null;
   const hasMedia = kind === "file" || pageRepresentation === "standalone-markdown";
   const media = hasMedia ? mediaInfoFor(entry.name) : undefined;
+  // Only a page folder shows as a Collection.
+  const collectionLayout =
+    pageRepresentation === "page-container" ? (head?.collectionLayout ?? undefined) : undefined;
   const issues: ItemSummary["issues"] = [];
   if ("entryKind" in entry && entry.entryKind === "invalid-reference") {
     issues.push({ code: "invalid-reference", message: entry.error });
@@ -75,12 +78,13 @@ export function itemSummary({
     path: entry.path,
     id,
     ...(pageRepresentation ? { pageRepresentation } : {}),
+    collectionLayout,
     role: head?.role ?? null,
     size: folderBacked || details.size === undefined ? null : Number(details.size),
     modifiedAt: isoTime(details.mtimeMs ?? 0),
     createdAt: details.birthtimeMs ? isoTime(details.birthtimeMs) : null,
     mediaType: media?.mediaType ?? null,
-    ...itemModes({ kind, pageRepresentation, collection: head?.collection ?? false }, media),
+    ...itemModes({ kind, pageRepresentation, collection: collectionLayout !== undefined }, media),
     canContain: folderBacked,
     repository: "repository" in entry && entry.repository ? { kind: "git" } : null,
     hidden: hidden ?? { gitIgnored: false, revealedBy: null },

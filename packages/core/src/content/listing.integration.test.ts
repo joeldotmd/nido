@@ -221,6 +221,32 @@ describe("listing items", () => {
     expect(await title()).toBe("Garden Shed");
   });
 
+  test("a Collection's item has its first view's layout, which follows the file", async () => {
+    const root = join(dir, "first-view");
+    await mkdir(join(root, "tasks"), { recursive: true });
+    await mkdir(join(root, "notes"), { recursive: true });
+    const block = `nido:\n  schema: nido.page.v1\n  id: ${createId()}\n  collection:\n    views:\n`;
+    const board = "      - {name: Board, layout: board}\n";
+    const list = "      - {name: Everything, layout: list}\n";
+    const page = join(root, "tasks", "page.md");
+    await writeFile(page, `---\n${block}${board}${list}---\n# Tasks\n`);
+    await writeFile(join(root, "notes", "page.md"), "# Notes\n");
+    // A Markdown file never shows as a Collection, whatever it says.
+    await writeFile(join(root, "loose.md"), `---\n${block}${board}---\nText\n`);
+    const headCache = createPageHeadCache();
+    const layouts = async () =>
+      Object.fromEntries(
+        (await listItems(root, ".", { headCache })).items.map((entry) => [
+          entry.name,
+          entry.collectionLayout,
+        ]),
+      );
+    expect(await layouts()).toEqual({ tasks: "board", notes: undefined, "loose.md": undefined });
+    await writeFile(page, `---\n${block}${list}${board}---\n# Tasks\n`);
+    expect((await layouts()).tasks).toBe("list");
+    expect((await findItemByPath(root, "tasks")).collectionLayout).toBe("list");
+  });
+
   test("lists symlinks and references without following them", async () => {
     const listing = await listItems(nest.path, "resources");
 

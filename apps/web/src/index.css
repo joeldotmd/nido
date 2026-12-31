@@ -210,6 +210,22 @@
   background: linear-gradient(var(--find-mark), var(--find-mark)) var(--canvas);
 }
 
+/* Only these syntax colors and broken links can fall below 4.5:1 on search highlights. */
+.nido-page-match:is(.nido-syntax-comment, .nido-syntax-keyword, .nido-syntax-operator),
+.cm-searchMatch :is(.nido-syntax-comment, .nido-syntax-keyword, .nido-syntax-operator),
+:is(.nido-syntax-comment, .nido-syntax-keyword, .nido-syntax-operator) .cm-searchMatch,
+.nido-link-broken .nido-page-match {
+  color: var(--foreground);
+}
+.nido-link-broken.nido-page-match {
+  color: var(--foreground);
+  text-decoration-color: var(--destructive-text);
+}
+/* Chat search marks sit outside the reply, so they cannot set its text color directly. */
+::highlight(nido-find-text) {
+  color: var(--foreground);
+}
+
 /*
  * The chat highlights from `match-marks.ts` sit above the text. Blending colors only the
  * background, so the text stays as readable as it would over a background highlight.

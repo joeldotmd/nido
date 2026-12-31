@@ -14,8 +14,7 @@ import {
   usePortalContainer,
 } from "@nido/ui";
 import type { IconRoleId } from "@nido/core/icon-roles";
-import { closeHistory } from "@tiptap/pm/history";
-import { TextSelection, type EditorState, type Transaction } from "@tiptap/pm/state";
+import type { EditorState, Transaction } from "@tiptap/pm/state";
 import type { Editor } from "@tiptap/react";
 import { Fragment, useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
@@ -37,7 +36,6 @@ import {
   showsHandles,
 } from "./block-handle";
 import { AddBlock } from "./AddBlock";
-import { turnIntoQuote } from "./callout-kinds";
 import type { WrittenAs } from "./page-edits";
 import { addBlockBeside, inCallout } from "./slash-menu";
 import {
@@ -56,8 +54,6 @@ type BlockAction = {
   label: string;
   icon: IconRoleId;
   variant?: "destructive";
-  /** Hide actions for other block types. Disable actions that apply but can't run here. */
-  only?: string;
 } & (
   | { run: (state: EditorState, blocks: Blocks) => Transaction | null }
   /** Copy to the clipboard without editing the page. */
@@ -66,19 +62,6 @@ type BlockAction = {
 
 /** Menu groups in display order. */
 const GROUPS: BlockAction[][] = [
-  [
-    {
-      label: "Turn into quote",
-      icon: "nido.block.quote",
-      only: "callout",
-      run: (state, blocks) => {
-        if (inPair(state, blocks)) return null;
-        const transaction = closeHistory(turnIntoQuote(state, blocks.from));
-        const start = transaction.doc.resolve(blocks.from + 1);
-        return transaction.setSelection(TextSelection.near(start));
-      },
-    },
-  ],
   [
     {
       label: "Move up",
@@ -100,20 +83,14 @@ const GROUPS: BlockAction[][] = [
 
 type Row = { action: BlockAction; offered: boolean };
 
-/** Show type-specific actions only for a single block of that type. */
-function rowsFor(state: EditorState, blocks: Blocks): Row[][] {
-  const { from, to } = blocks;
-  const node = state.doc.nodeAt(from);
-  const kind = node !== null && from + node.nodeSize === to ? node.type.name : null;
-  return GROUPS.map((group) =>
-    group
-      .filter(({ only }) => only === undefined || only === kind)
-      .map((action) => ({
-        action,
-        offered: "copies" in action ? canCopyPages() : action.run(state, blocks) !== null,
-      })),
-  ).filter((group) => group.length > 0);
-}
+/** Disable the actions that can't run here. */
+const rowsFor = (state: EditorState, blocks: Blocks): Row[][] =>
+  GROUPS.map((group) =>
+    group.map((action) => ({
+      action,
+      offered: "copies" in action ? canCopyPages() : action.run(state, blocks) !== null,
+    })),
+  );
 
 /** The current block type and the types available in Turn into. */
 type Types = { current: SlashBlockRow; groups: SlashRow[][]; offered: boolean };
@@ -364,7 +341,7 @@ export function BlockHandle({
               types={types}
               onPick={(row) => {
                 const blocks = pickedBlocks(editor.state);
-                if (blocks !== null) turnInto(editor, blocks, row);
+                if (blocks !== null) turnInto(editor, blocks, row, writtenAs);
               }}
             />
           )}

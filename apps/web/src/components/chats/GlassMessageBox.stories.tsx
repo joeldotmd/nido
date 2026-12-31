@@ -3,7 +3,7 @@ import { isTimelineWindow } from "@nido/chats/contract/guards";
 import { BoxFiles, ChatView, MessageBox, type BoxFile } from "@nido/chats/screens";
 import type { Meta, StoryObj } from "@storybook/react-vite";
 import { useRef, useState } from "react";
-import { expect, userEvent, waitFor, within } from "storybook/test";
+import { expect, screen, userEvent, waitFor, within } from "storybook/test";
 import answers from "@/demo/chats-answers.json";
 import { StoryRouter, withWorkspace } from "../../../.storybook/story-router";
 import { WorkspacePage } from "../nido/WorkspacePage";
@@ -40,13 +40,7 @@ function ChatWithBox({
             hasFiles={files.length > 0}
             above={
               files.length > 0 ? (
-                <BoxFiles
-                  files={files}
-                  tooMany={false}
-                  mostFiles={10}
-                  mostBytes={20 * 1_048_576}
-                  onRemove={() => {}}
-                />
+                <BoxFiles files={files} mostBytes={20 * 1_048_576} onRemove={() => {}} />
               ) : undefined
             }
             onSend={async () => setText("")}
@@ -147,7 +141,7 @@ export const Solid: Story = {
   },
 };
 
-/** The red error message for a refused file stays readable as a reply scrolls behind the glass. */
+/** When a file is too large, only its square appears in the glass message box. */
 export const RefusedFile: Story = {
   args: {
     draft: "Which one is newer?",
@@ -165,13 +159,11 @@ export const RefusedFile: Story = {
   play: async ({ canvasElement }) => {
     const { box } = parts(canvasElement);
     await waitFor(() => expect(getComputedStyle(box).backdropFilter).toBe("blur(10px)"));
-    const patch = within(box).getByRole("alert").parentElement!;
-    // The browser reports an opaque patch as rgb(…) and a translucent one as rgba(…).
-    await expect(getComputedStyle(patch).backgroundColor).toMatch(/^rgb\(/);
+    await expect(within(box).getByRole("group", { name: /^holiday\.mov/ })).toBeVisible();
   },
 };
 
-/** On phones, the error stays inside the message box even when a long file name has no spaces. */
+/** The tooltip fits on a phone screen even when a long file name has no spaces. */
 export const RefusedLongName: Story = {
   args: {
     files: [
@@ -186,10 +178,15 @@ export const RefusedLongName: Story = {
   globals: { viewport: { value: "phone" } },
   play: async ({ canvasElement }) => {
     const { box } = parts(canvasElement);
-    const patch = within(box).getByRole("alert").parentElement!;
-    await waitFor(() =>
-      expect(patch.getBoundingClientRect().right).toBeLessThan(box.getBoundingClientRect().right),
-    );
-    await expect(patch.scrollWidth).toBeLessThanOrEqual(patch.clientWidth);
+    within(box)
+      .getByRole("group", { name: /^Quarterly_report/ })
+      .focus();
+    const tooltip = await screen.findByRole("tooltip");
+    await waitFor(() => {
+      const { left, right } = tooltip.getBoundingClientRect();
+      expect(left).toBeGreaterThanOrEqual(0);
+      expect(right).toBeLessThanOrEqual(window.innerWidth);
+    });
+    await expect(tooltip.scrollWidth).toBeLessThanOrEqual(tooltip.clientWidth);
   },
 };

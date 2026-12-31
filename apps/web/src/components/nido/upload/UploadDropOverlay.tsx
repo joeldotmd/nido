@@ -4,19 +4,26 @@ import { createPortal } from "react-dom";
 /** How far the highlight sits inside the area it covers. */
 const INSET = 8;
 
+const ACTIONS = {
+  upload: { icon: "ui.action.upload-files", label: "Upload to" },
+  move: { icon: "ui.action.move", label: "Move to" },
+} as const;
+
 /**
- * Says where files dragged over `area` would upload, on a label at the bottom of the part of it
- * that's on screen. With `highlight` the area is highlighted too; without it, something inside is,
- * such as a folder's card. The drag goes through the overlay to what's under it.
+ * Show the move or upload destination at the bottom of the visible part of `area`. Set `highlight`
+ * for a drop on the whole area. Otherwise the destination card or row highlights itself. Let
+ * pointer events reach the items underneath.
  */
 export function UploadDropOverlay({
   area,
   folderName,
   highlight,
+  action = "upload",
 }: {
   area: HTMLElement | null;
   folderName: string;
   highlight: boolean;
+  action?: "upload" | "move";
 }) {
   if (!area) return null;
   const { top, left, width, height } = area.getBoundingClientRect();
@@ -31,8 +38,8 @@ export function UploadDropOverlay({
       ) : null}
       <div className="absolute inset-x-0 bottom-6 flex justify-center">
         <span className="bg-primary text-primary-foreground text-control shadow-nido-floating rounded-control inline-flex items-center gap-(--drop-label-gap) px-(--drop-label-padding-x) py-(--drop-label-padding-y) font-medium">
-          <UiIcon icon="ui.action.upload-files" size="text" className="text-current" />
-          Upload to “{folderName}”
+          <UiIcon icon={ACTIONS[action].icon} size="text" className="text-current" />
+          {ACTIONS[action].label} “{folderName}”
         </span>
       </div>
     </div>,

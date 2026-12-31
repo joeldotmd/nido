@@ -2,7 +2,7 @@ import type { ItemSummary } from "@nido/core/content-contract";
 import type { MoveReplaced } from "@nido/core/move-review";
 import { useSyncExternalStore } from "react";
 import type { MoveIfTaken, MoveTo } from "@/api/move-queries";
-import type { DragList } from "../drag/item-drags";
+import type { SidebarList } from "../drag/item-drags";
 import { saveOpenPages } from "../page/save-open-pages";
 import { followShownNest, isNestShown } from "../undo/shown-nest";
 import { toast } from "@nido/ui";
@@ -16,7 +16,7 @@ export const SLOW_PREVIEW_MS = 5000;
 /** Details the sidebar needs to highlight the moved row and restore focus. */
 export type Dropped = {
   /** The sidebar list that received the drop. */
-  list: DragList;
+  list: SidebarList;
   /** Restore focus to the moved row only if it had focus when the drag started. */
   focused: boolean;
   /** Called with the new path if the Nest is still open when the move finishes. */

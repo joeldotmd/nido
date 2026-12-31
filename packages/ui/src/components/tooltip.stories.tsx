@@ -172,6 +172,57 @@ export const PressAndHoldLink: Story = {
   },
 };
 
+/** With `tapOpens`, tapping File opens the tooltip. Tapping Remove still activates the button. */
+export const TapOpens: Story = {
+  render: () => (
+    <Tooltip>
+      <TooltipTrigger asChild tapOpens>
+        <div role="group" aria-label="File" tabIndex={0} className="flex gap-2 border p-4">
+          File
+          <Button size="sm" onClick={pressed}>
+            Remove
+          </Button>
+        </div>
+      </TooltipTrigger>
+      <TooltipContent>The reason</TooltipContent>
+    </Tooltip>
+  ),
+  play: async ({ canvasElement }) => {
+    pressed.mockClear();
+    const body = within(document.body);
+    const file = within(canvasElement).getByRole("group", { name: "File" });
+    fireEvent.pointerDown(file, touch(10, 10));
+    fireEvent.pointerUp(file, touch(10, 10));
+    await expect(fireEvent.touchEnd(file)).toBe(false);
+    await waitFor(() => expect(body.getByRole("tooltip")).toBeVisible());
+    fireEvent.pointerDown(document.body, touch());
+    await waitFor(() => expect(body.queryByRole("tooltip")).toBeNull());
+
+    // A second tap on the file closes its tooltip.
+    const tap = () => {
+      fireEvent.pointerDown(file, touch(10, 10));
+      fireEvent.pointerUp(file, touch(10, 10));
+    };
+    tap();
+    await body.findByRole("tooltip");
+    tap();
+    await waitFor(() => expect(body.queryByRole("tooltip")).toBeNull());
+
+    const remove = within(file).getByRole("button", { name: "Remove" });
+    fireEvent.pointerDown(remove, touch(10, 10));
+    fireEvent.pointerUp(remove, touch(10, 10));
+    await expect(fireEvent.touchEnd(remove)).toBe(true);
+    fireEvent.click(remove, { detail: 1 });
+    await expect(pressed).toHaveBeenCalledOnce();
+
+    // Scrolling isn't a tap.
+    fireEvent.pointerDown(file, touch(10, 10));
+    fireEvent.pointerMove(file, touch(40, 10));
+    fireEvent.pointerUp(file, touch(40, 10));
+    await expect(body.queryByRole("tooltip")).toBeNull();
+  },
+};
+
 /** Scrolling prevents the tooltip from opening whether the pointer moves or the browser cancels the press. */
 export const NoTooltipWhileScrolling: Story = {
   play: async ({ canvasElement }) => {

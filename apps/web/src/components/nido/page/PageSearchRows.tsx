@@ -45,7 +45,12 @@ export function PageSearchRows({
       onPointerMove={onPoint && (() => onPoint(index))}
       onClick={() => onPick(page)}
     >
-      <ItemIcon kind={contentKind(page)} name={page.name} className="text-muted-foreground" />
+      <ItemIcon
+        kind={contentKind(page)}
+        name={page.name}
+        layout={page.collectionLayout}
+        className="text-muted-foreground"
+      />
       <span className="flex min-w-0 flex-col">
         <span className="truncate">{page.name}</span>
         <span className="text-sub text-muted-foreground truncate">

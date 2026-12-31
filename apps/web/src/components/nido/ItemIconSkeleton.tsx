@@ -1,3 +1,4 @@
+import type { ViewLayout } from "@nido/core/fields-contract";
 import { ItemIcon } from "./ItemIcon";
 import { BoxSkeleton } from "./TextSkeleton";
 import type { NidoContentKind } from "./workspace-types";
@@ -9,13 +10,17 @@ import type { NidoContentKind } from "./workspace-types";
 export function ItemIconSkeleton({
   kind,
   name,
+  layout,
   size,
 }: {
   kind: NidoContentKind | null;
   name: string | null;
+  layout?: ViewLayout;
   size?: number;
 }) {
-  if (kind !== null && name !== null) return <ItemIcon kind={kind} name={name} size={size} />;
+  if (kind !== null && name !== null) {
+    return <ItemIcon kind={kind} name={name} layout={layout} size={size} />;
+  }
   return (
     <BoxSkeleton
       className="rounded-small size-(--file-icon-size) shrink-0"
