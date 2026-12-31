@@ -83,6 +83,7 @@ export function createHistoryHousekeeper(options: {
       const { neededBytes, freeBytes } = result;
       nest.noRoom = { neededBytes, freeBytes };
       wait(nest);
+      if (result.packed) nest.size = null;
       publish(nest);
       return;
     }
