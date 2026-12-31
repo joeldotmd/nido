@@ -23,6 +23,7 @@ import {
   isHistoryOn,
   listExcludedPages,
   measureFirstVersion,
+  missingFolder,
   MONITOR_STOPPED_TEXT,
   type NestHistoryFacts,
   NestSettingsError,
@@ -74,6 +75,9 @@ const WHAT: Record<VersionsAction, string> = {
 
 /** The monitor takes its lock, and tries again, well within this time. */
 const MONITOR_START_MS = 2 * 60_000;
+
+/** The monitor notices a changed `nest.json` within 5 seconds. Until then, the status is an old one. */
+const SETTINGS_NOTICED_MS = 10_000;
 
 /** A refusal that's already worded for people. */
 class Refusal extends Error {}
@@ -135,11 +139,13 @@ async function turnOn(
   if (size && !(await hasRoom(size.bytes, homePath, options, deps))) return deps.interactive;
   await turnNestHistory(nestRoot, "on");
 
-  const problem = saverProblem(
-    { ...facts, settingsChangedAt: deps.now().getTime() },
-    await deps.monitor(homePath),
-    deps.now(),
-  );
+  const folder = await missingFolder(nestRoot, settings);
+  const problem =
+    saverProblem(
+      { ...facts, settingsChangedAt: deps.now().getTime() },
+      await deps.monitor(homePath),
+      deps.now(),
+    ) ?? (folder === null ? null : [savePauseText({ code: "private-folder-missing", folder })]);
   const isSaving = size !== null && problem === null;
   deps.print(historyOnText(nestName) + (isSaving ? ` ${firstVersionText(size)}` : ""));
   for (const line of problem ?? []) deps.print(warning(line));
@@ -235,8 +241,12 @@ export function statusLines(
   const { status, writer } = facts;
   const problem = saverProblem(facts, monitor, now);
   if (problem) return problem.map(warning);
-  // Until the monitor has the lock, the status is an old one.
-  if (!status || writer.status === "none") {
+  // Until the monitor has the lock and has seen the settings, the status is an old one.
+  const isOutdated =
+    status !== null &&
+    facts.settingsChangedAt > Date.parse(status.updatedAt) &&
+    now.getTime() - facts.settingsChangedAt < SETTINGS_NOTICED_MS;
+  if (!status || writer.status === "none" || isOutdated) {
     return [status?.lastSavedAt ? proposedText.savingSoon : proposedText.starting];
   }
   const lines = [stateLine(facts, status, now), ...noticeLines(facts, status).map(warning)];

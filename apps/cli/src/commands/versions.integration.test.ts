@@ -201,6 +201,17 @@ describe("nido versions on", () => {
     );
   });
 
+  test("says that a private folder is missing, and not that it saves", async () => {
+    await useHistory({ deviceOnlyFolders: ["diary"] });
+    await lock({});
+    expect(await run("on", { yes: true })).toEqual(
+      printed(
+        "Version history is on for `Personal`.",
+        "Version history paused: private folder `diary` not found. Restore the folder, or update your private folders.",
+      ),
+    );
+  });
+
   test("a Nest with versions from before isn't counted again", async () => {
     await useStatus({});
     deps.measure = () => Promise.reject(new Error("It may not count"));
@@ -290,6 +301,15 @@ describe("nido versions status", () => {
     expect(await status()).toEqual([
       "Version history paused: private folder `diary` not found. Restore the folder, or update your private folders.",
     ]);
+  });
+
+  test("a status from before the settings changed isn't told as the current one", async () => {
+    const before = new Date(NOW.getTime() - 60_000).toISOString();
+    await useStatus({ updatedAt: before });
+    expect(await status()).toEqual(["There are unsaved changes, saving soon."]);
+    // By then the monitor has seen the change, and had nothing new to say.
+    deps.now = () => new Date(NOW.getTime() + 15_000);
+    expect(await status()).toEqual(["All changes saved 3 minutes ago."]);
   });
 
   test("tells about sizes, pages that are left out and repositories", async () => {
