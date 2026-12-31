@@ -11,11 +11,12 @@ import { useWorkspace } from "./workspace-context";
 
 /**
  * A link that opens `item`, as Contents mode's cards and rows do: in the current tab, or in a new
- * tab (not the browser's) on Ctrl+click or ⌘+click, a middle-click, the right-click menu's "Open
- * in new tab", or with `editor.openInNewTab` on. Its right-click menu also has the item's other
- * actions, in More actions' order, Copy link among them.
- * Where items can be moved, F2 and the menu's Rename turn its name into a field, in its place, and
- * its keys move it to trash and delete it (`useItemTrashKeys()`).
+ * tab (not the browser's) on Ctrl+click or ⌘+click, a middle-click, the right-click menu's "Open in
+ * new tab", or with `editor.openInNewTab` on. Its right-click menu also has the item's other
+ * actions, in More actions' order, Copy link among them. Mark the link with `data-entry-main` so a
+ * drag can start on the link itself. Where items can be moved, F2 and the menu's Rename turn its
+ * name into a field, in its place, and its keys move it to trash and delete it
+ * (`useItemTrashKeys()`).
  */
 export function ItemLink({
   item,
@@ -50,6 +51,7 @@ export function ItemLink({
           {...handlers}
           {...key}
           ref={focusRef}
+          data-entry-main=""
           hidden={renaming !== null}
           className={className}
         >

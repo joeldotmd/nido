@@ -152,6 +152,7 @@ export function ContentsTable({
   onShowDetails,
   showType = true,
   dropPath = null,
+  draggedPath = null,
   readOnly = false,
   titles = false,
 }: {
@@ -160,8 +161,10 @@ export function ContentsTable({
   scrollRef: RefObject<HTMLElement | null>;
   onShowDetails(item: ItemSummary): void;
   showType?: boolean;
-  /** The folder files dragged in would upload into, highlighted when it's one of the rows. */
+  /** Highlight the folder’s row if a drop would move or upload items into it. */
   dropPath?: string | null;
+  /** Fade the row for the item being dragged. */
+  draggedPath?: string | null;
   readOnly?: boolean;
   titles?: boolean;
 }) {
@@ -208,6 +211,7 @@ export function ContentsTable({
               className={cn(
                 "nido-rename-row relative h-(--contents-row-height)",
                 item.path === dropPath && "nido-drop-target",
+                item.path === draggedPath && "opacity-50",
               )}
             >
               <TableCell data-nido-part="list-cell" className="pl-(--contents-row-padding-start)">

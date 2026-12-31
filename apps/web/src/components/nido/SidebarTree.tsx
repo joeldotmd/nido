@@ -181,7 +181,7 @@ export function SidebarTree({
     },
     rowHeight,
   });
-  const dropPath = drop.target?.path ?? drags.target;
+  const dropPath = drop.target?.path ?? drags.target?.path ?? null;
   // Highlight the destination folder and its visible contents together.
   const dropStart =
     dropPath === null || dropPath === "."

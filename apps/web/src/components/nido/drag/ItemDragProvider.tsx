@@ -32,6 +32,7 @@ import {
   type DropTarget,
   type ItemDrags,
   type ListRows,
+  type SidebarList,
 } from "./item-drags";
 import type { ItemDrop } from "./use-move-dropped";
 
@@ -79,8 +80,8 @@ const SENSORS = [
 const PLUGINS = [PreventSelection];
 
 /**
- * Track drags across Explorer, Pages, and Projects even if the original row scrolls out of view.
- * With a mouse or pen, drag the row directly. On a touch screen, hold the row until its menu opens,
+ * Track mouse, pen, and touch drags across Explorer, Pages, Projects, and Contents even if the
+ * original card or row scrolls out of view. On a touch screen, hold the item until its menu opens,
  * then move your finger to close the menu and start dragging. Call `onDrop` for a valid destination
  * or `onTrash` for Trash. Cancel on Escape, when the window loses focus, or when a list or Trash
  * row disappears. Turning off `files.dragAndDrop` cancels the drag and prevents new ones.
@@ -101,10 +102,10 @@ export function ItemDragProvider({
 
 type DropHandlers = { onDrop(drop: ItemDrop): void; onTrash(item: ItemSummary): void };
 
-type AddedList = { list: DragList; element: HTMLElement; rows(): ListRows };
+type AddedList = { id: string; list: DragList; element: HTMLElement; rows(): ListRows };
 
 /** The source item, its list, and whether its row had focus when the drag started. */
-type Dragging = { item: ItemSummary; list: DragList; focused: boolean };
+type Dragging = { item: ItemSummary; list: DragList; element: HTMLElement; focused: boolean };
 
 /** For touch, set `held` when the row’s menu opens. Only then can this press start a drag. */
 type Pressed = Dragging & { rows: AddedList["rows"]; touch: boolean; held: boolean };
@@ -153,14 +154,16 @@ function Drags({ onDrop, onTrash, children }: DropHandlers & { children: ReactNo
     const found = spotUnderPointer();
     const trash = found?.trash ? { trash: found.trash } : null;
     const under = found?.added ? found : null;
-    if (under) scroll.at(under.added.element, pointer.current.y, under.added.rows().rowHeight);
+    const rows = under?.added.rows();
+    const scroller = rows?.scrollRef ? rows.scrollRef.current : under?.added.element;
+    if (rows && scroller) scroll.at(scroller, pointer.current.y, rows.rowHeight);
     else scroll.stop();
     const spot = under?.spot ?? null;
     // Keep the dragged folder closed because it can’t be dropped inside itself.
     hover.over(spot?.open && !isAtOrInside(spot.open.path, drag.item.path) ? spot.open : undefined);
     const next: DropTarget | null =
       under && spot && canDropInto(drag.item.path, spot.folder.path)
-        ? { folder: spot.folder, list: under.added.list }
+        ? { folder: spot.folder, list: under.added.list, element: under.added.element }
         : trash;
     targetNow.current = next;
     setTarget((current) => (sameTarget(current, next) ? current : next));
@@ -225,8 +228,9 @@ function Drags({ onDrop, onTrash, children }: DropHandlers & { children: ReactNo
           setTarget(null);
           if (!drag || event.canceled || !target) return;
           const { item, focused } = drag;
-          if ("trash" in target) drop.current.onTrash(item);
-          else drop.current.onDrop({ item, focused, ...target });
+          if ("trash" in target) return drop.current.onTrash(item);
+          const { folder } = target;
+          drop.current.onDrop({ item, folder, focused, list: shownIn(target.list, drag.list) });
         },
       }),
       [cancel, hover, look, scroll],
@@ -274,13 +278,14 @@ function Drags({ onDrop, onTrash, children }: DropHandlers & { children: ReactNo
   // Cancel the drag when the Nest or drag setting changes.
   useEffect(() => cancel, [cancel, nest.id, enabled]);
 
+  const listCount = useRef(0);
   const addList = useCallback<ItemDrags["addList"]>(
     (list, element, rows) => {
-      const added = { list, element, rows };
-      setLists((all) => [...all, added]);
+      const one = { id: `${list}-${(listCount.current += 1)}`, list, element, rows };
+      setLists((all) => [...all, one]);
       return () => {
         cancel();
-        setLists((all) => all.filter((one) => one !== added));
+        setLists((all) => all.filter((other) => other !== one));
       };
     },
     [cancel],
@@ -309,7 +314,7 @@ function Drags({ onDrop, onTrash, children }: DropHandlers & { children: ReactNo
     const focused =
       active !== null && element.contains(active) && rows().itemAt(active)?.path === item.path;
     const touch = event.pointerType === "touch";
-    pressed.current = { item, list, focused, rows, touch, held: false };
+    pressed.current = { item, list, element, focused, rows, touch, held: false };
     return true;
   }, []);
   const held = useCallback(() => pressed.current?.held ?? false, []);
@@ -339,11 +344,15 @@ function Drags({ onDrop, onTrash, children }: DropHandlers & { children: ReactNo
       <DraggingContext value={dragged !== null}>{children}</DraggingContext>
       {enabled
         ? lists.map((added) => (
-            <DraggedList key={added.list} added={added} press={press} held={held} />
+            <DraggedList key={added.id} added={added} press={press} held={held} />
           ))
         : null}
       {dragged ? (
-        <DragLabel ref={label} item={dragged.item} titled={dragged.list !== "explorer"} />
+        <DragLabel
+          ref={label}
+          item={dragged.item}
+          titled={dragged.list === "pages" || dragged.list === "projects"}
+        />
       ) : null}
     </ItemDragsContext>
   );
@@ -358,7 +367,16 @@ const pointOf = (event: PointerEvent): DragPoint => ({
 function sameTarget(a: DropTarget | null, b: DropTarget | null): boolean {
   if (a === null || b === null) return a === b;
   if ("trash" in a || "trash" in b) return "trash" in a && "trash" in b && a.trash === b.trash;
-  return a.list === b.list && a.folder.path === b.folder.path;
+  return a.element === b.element && a.folder.path === b.folder.path;
+}
+
+/**
+ * Show the moved item in the sidebar list that received the drop. For a drop in Contents, use the
+ * sidebar list the item came from. If the drag also started in Contents, use Explorer.
+ */
+function shownIn(list: DragList, from: DragList): SidebarList {
+  if (list !== "contents") return list;
+  return from === "contents" ? "explorer" : from;
 }
 
 /**
@@ -377,7 +395,7 @@ function DraggedList({
     () => ({ press: (event) => press(event, added), held }),
     [added, press, held],
   );
-  useDraggable({ id: added.list, element: added.element, data });
+  useDraggable({ id: added.id, element: added.element, data });
   useEffect(() => keepFromScrolling(added.element, data), [added.element, data]);
   return null;
 }
@@ -416,8 +434,8 @@ function keepFromScrolling(list: HTMLElement, { press, held }: ListData): () => 
 }
 
 /**
- * A drag can start on the main row button or the space beside it. Ignore other controls and rows
- * being renamed.
+ * A drag can start on the button or link that opens the item, or the space beside it. Ignore other
+ * controls and rows being renamed.
  */
 function startsDrag(element: Element): boolean {
   const control = element.closest("button, a, input, textarea");

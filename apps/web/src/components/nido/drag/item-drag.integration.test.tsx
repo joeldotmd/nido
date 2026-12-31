@@ -7,6 +7,7 @@ import { demoAnswers } from "@/demo/demo-answers";
 import { stubElementSize } from "@/test/element-size";
 import { server } from "@/test/msw-server";
 import { firstPage, firstPageTest, renderNido } from "@/test/render-nido";
+import { demoItem } from "../../../../.storybook/demo-items";
 import { DEFAULT_SETTING_SOURCES, DEFAULT_SETTING_VALUES } from "@/test/settings-defaults";
 import type { SettingsStreamState } from "@/settings/settings-stream";
 import { resetShowHiddenForTests } from "../use-show-hidden";
@@ -540,6 +541,106 @@ describe("Sidebar dragging", () => {
       expect(drops.map(({ drop }) => [drop.item.path, drop.folder.path, drop.list])).toEqual([
         ["inbox/quick-note.md", "projects/software-project", "projects"],
       ]);
+    });
+  });
+
+  describe("Contents", () => {
+    const panel = () => document.getElementById("workspace-tabpanel")!;
+    const link = (name: string, area = panel()) => within(area).getByRole("link", { name });
+    const box = (name: string, area = panel()) =>
+      link(name, area).closest<HTMLElement>("[data-drop-path]")!;
+    const dropped = () =>
+      drops.map(({ drop }) => [drop.item.path, drop.folder.path, drop.list] as const);
+
+    async function openContents(path: string, first: string) {
+      const app = renderNido(`${nest}/d/${path}-${compactId(demoItem(path).id ?? "")}`);
+      await screen.findByRole("heading", { level: 1, name: path }, firstPage);
+      await within(panel()).findByRole("link", { name: first }, firstPage);
+      await within(explorer()).findByRole("button", { name: "inbox" }, firstPage);
+      return app;
+    }
+
+    it("moves an item into a folder in both grid and list layouts", firstPageTest, async () => {
+      const app = await openContents("resources", "syntax-tour");
+      const address = app.state.location.pathname;
+      const drag = async () => {
+        press(link("syntax-tour"));
+        await moveTo(box("syntax-tour"));
+        expect(label()?.textContent).toBe("syntax-tour");
+        expect(box("syntax-tour").classList).toContain("opacity-50");
+        // The item is already in this folder, so dragging it over itself shows no destination.
+        expect(lit()).toBeNull();
+        expect(screen.queryByText(/^Move to/)).toBeNull();
+        await moveTo(box("samples"));
+        expect(lit()).toBe(box("samples"));
+        expect(screen.getByText("Move to “samples”")).toBeDefined();
+        await letGo();
+        expect(screen.queryByText("Move to “samples”")).toBeNull();
+      };
+      await drag();
+      fireEvent.click(screen.getByRole("button", { name: "List" }));
+      await within(panel()).findByRole("table");
+      await drag();
+      expect(dropped()).toEqual([
+        ["resources/syntax-tour", "resources/samples", "explorer"],
+        ["resources/syntax-tour", "resources/samples", "explorer"],
+      ]);
+      expect(seenPath(drops[0]!.drop.item).seen).toBe("demo.0");
+      expect(app.state.location.pathname).toBe(address);
+      // Explorer opens the folder and highlights the moved item.
+      act(() => drops[1]!.land("resources/samples/notes.txt"));
+      await waitFor(() => expect(row("notes.txt").closest(".nido-just-uploaded")).not.toBeNull());
+    });
+
+    it("moves items between Contents and the sidebar", firstPageTest, async () => {
+      await openContents("resources", "syntax-tour");
+      await openFolder("inbox", "quick-note.md");
+      press(row("quick-note.md"));
+      await moveTo(box("manual-page"));
+      expect(lit()).toBe(box("manual-page"));
+      // Dropping on a file moves the item into the folder on screen, just like dropping between
+      // cards.
+      await moveTo(box("health.nido-ref"));
+      expect(screen.getByText("Move to “resources”")).toBeDefined();
+      expect(box("health.nido-ref").classList).not.toContain("nido-drop-target");
+      await letGo();
+
+      press(link("syntax-tour"));
+      await moveTo(rowBox("areas"));
+      expect(explorer().contains(lit())).toBe(true);
+      expect(screen.queryByText(/^Move to/)).toBeNull();
+      await letGo();
+      expect(dropped()).toEqual([
+        ["inbox/quick-note.md", "resources", "explorer"],
+        ["resources/syntax-tour", "areas", "explorer"],
+      ]);
+      expect(seenPath(drops[0]!.drop.folder).seen).toBe("demo.0");
+    });
+
+    it("shows the destination only in the panel under the pointer", firstPageTest, async () => {
+      await openContents("resources", "syntax-tour");
+      fireEvent.contextMenu(row("inbox"), { clientX: 10, clientY: 10 });
+      fireEvent.click(await screen.findByRole("menuitem", { name: "Open in…" }));
+      fireEvent.click(await screen.findByRole("menuitem", { name: "Right panel" }));
+      const side = await screen.findByRole("complementary", { name: "Right panel" });
+      await within(side).findByRole("link", { name: "quick-note.md" });
+      press(link("syntax-tour"));
+      await moveTo(box("quick-note.md", side));
+      expect(screen.getAllByText(/^Move to/).map((one) => one.textContent)).toEqual([
+        "Move to “inbox”",
+      ]);
+      expect(box("syntax-tour").classList).toContain("opacity-50");
+      await letGo();
+      expect(dropped()).toEqual([["resources/syntax-tour", "inbox", "explorer"]]);
+    });
+
+    it("doesn’t start a drag on a card’s menu button", firstPageTest, async () => {
+      await openContents("resources", "syntax-tour");
+      press(within(panel()).getByRole("button", { name: "More actions for syntax-tour" }));
+      await moveTo(box("samples"));
+      expect(label()).toBeNull();
+      await letGo();
+      expect(drops).toEqual([]);
     });
   });
 
