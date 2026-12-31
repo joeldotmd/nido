@@ -6,6 +6,8 @@ import {
 } from "@nido/core";
 import {
   allSavedText,
+  alreadyOffText,
+  alreadyOnText,
   excludedPagesText,
   firstVersionProgressText,
   firstVersionQuestion,
@@ -20,22 +22,28 @@ import {
   historyOnText,
   historyPauseText,
   type HistoryStatus,
-  isHistoryOn,
   listExcludedPages,
   measureFirstVersion,
   missingFolder,
+  MONITOR_NOT_INSTALLED_TEXT,
   MONITOR_STOPPED_TEXT,
   type NestHistoryFacts,
   NestSettingsError,
   noRoomForFirstVersionText,
   noRoomToPackText,
   otherWriterText,
+  ownGitText,
+  ownRepositoriesText,
   pauseForSettings,
   proposedNoticeText,
   proposedPauseText,
   proposedText,
   readNestHistory,
+  SAVE_FAILED_TEXT,
   savePauseText,
+  SAVING_NOW_TEXT,
+  startingText,
+  turnedOffText,
   turnNestHistory,
   unsavedText,
 } from "@nido/core/versioning";
@@ -124,8 +132,8 @@ async function turnOn(
   deps: VersionsCommandDeps,
 ): Promise<boolean> {
   const { nestName, settings, status } = facts;
-  if (isHistoryOn(settings)) {
-    deps.print(proposedText.alreadyOn(nestName));
+  if (settings.enabled) {
+    deps.print(alreadyOnText(nestName));
     const problem = saverProblem(facts, await deps.monitor(homePath), deps.now());
     for (const line of problem ?? []) deps.print(warning(line));
     return true;
@@ -149,7 +157,7 @@ async function turnOn(
   const isSaving = size !== null && problem === null;
   deps.print(historyOnText(nestName) + (isSaving ? ` ${firstVersionText(size)}` : ""));
   for (const line of problem ?? []) deps.print(warning(line));
-  if (existsSync(join(nestRoot, ".git"))) deps.print(secondary(proposedText.ownGit(nestName)));
+  if (existsSync(join(nestRoot, ".git"))) deps.print(secondary(ownGitText(nestName)));
   return true;
 }
 
@@ -177,12 +185,12 @@ async function hasRoom(
 }
 
 async function turnOff({ nestRoot, facts }: Nest, deps: VersionsCommandDeps): Promise<boolean> {
-  if (!isHistoryOn(facts.settings)) {
-    deps.print(proposedText.alreadyOff(facts.nestName));
+  if (!facts.settings.enabled) {
+    deps.print(alreadyOffText(facts.nestName));
     return true;
   }
   await turnNestHistory(nestRoot, "off");
-  deps.print(historyOffText(facts.nestName));
+  deps.print(turnedOffText(facts.nestName));
   return true;
 }
 
@@ -192,7 +200,7 @@ async function showStatus(
   deps: VersionsCommandDeps,
 ): Promise<boolean> {
   // A Nest that was turned off keeps its last status.
-  if (!isHistoryOn(facts.settings)) {
+  if (!facts.settings.enabled) {
     deps.print(historyOffText(facts.nestName));
     return true;
   }
@@ -224,11 +232,13 @@ function saverProblem(
       ? [proposedText.namelessWriter]
       : [otherWriterText(deviceName), forgottenWriterText(deviceName)];
   }
-  if (state === "not-installed") return [proposedText.monitorNotInstalled];
+  if (state === "not-installed") return [MONITOR_NOT_INSTALLED_TEXT];
   if (state !== "running") return [MONITOR_STOPPED_TEXT];
   // It has no lock and so no status to say why in. It can't write there, most likely.
   const since = Math.max(settingsChangedAt, Date.parse(health?.startedAt ?? "") || 0);
-  return now.getTime() - since > MONITOR_START_MS ? [proposedPauseText("write-denied")] : null;
+  return now.getTime() - since > MONITOR_START_MS
+    ? [proposedPauseText("write-denied") ?? SAVE_FAILED_TEXT]
+    : null;
 }
 
 /** What `nido versions status` prints for a Nest that has version history on. */
@@ -247,7 +257,7 @@ export function statusLines(
     facts.settingsChangedAt > Date.parse(status.updatedAt) &&
     now.getTime() - facts.settingsChangedAt < SETTINGS_NOTICED_MS;
   if (!status || writer.status === "none" || isOutdated) {
-    return [status?.lastSavedAt ? proposedText.savingSoon : proposedText.starting];
+    return [status?.lastSavedAt ? proposedText.savingSoon : startingText(facts.nestName)];
   }
   const lines = [stateLine(facts, status, now), ...noticeLines(facts, status).map(warning)];
   if (status.excludedPages > 0) {
@@ -255,7 +265,7 @@ export function statusLines(
     lines.push(excludedPagesText(status.excludedPages, command));
   }
   const repositories = facts.repositories?.length ?? status.repositories;
-  if (repositories > 0) lines.push(proposedText.repositories(repositories));
+  if (repositories > 0) lines.push(ownRepositoriesText(repositories, facts.repositories !== null));
   for (const path of facts.repositories ?? []) lines.push(`  ${path}`);
   if (writer.status === "this-computer" && writer.pid !== monitor.health?.pid) {
     lines.push(secondary(proposedText.otherAccountSaves));
@@ -267,7 +277,9 @@ function stateLine(facts: NestHistoryFacts, status: HistoryStatus, now: Date): s
   const { state, pause, firstVersion, lastSavedAt, nextSaveAt } = status;
   if (state === "paused" && pause) {
     if (pause.code !== "private-folder-missing") {
-      return warning(historyPauseText(pause.code) ?? proposedPauseText(pause.code));
+      return warning(
+        historyPauseText(pause.code) ?? proposedPauseText(pause.code) ?? SAVE_FAILED_TEXT,
+      );
     }
     // It may be back since. The next save then goes on.
     const folder = facts.missingPrivateFolder;
@@ -275,12 +287,12 @@ function stateLine(facts: NestHistoryFacts, status: HistoryStatus, now: Date): s
   }
   if (state === "saving") {
     if (firstVersion) return firstVersionProgressText(firstVersion);
-    return lastSavedAt === null ? proposedText.starting : proposedText.savingNow;
+    return lastSavedAt === null ? startingText(facts.nestName) : SAVING_NOW_TEXT;
   }
   if (state === "saved" && lastSavedAt !== null) {
     return allSavedText(durationWords(Math.max(0, now.getTime() - Date.parse(lastSavedAt))));
   }
-  if (lastSavedAt === null) return proposedText.starting;
+  if (lastSavedAt === null) return startingText(facts.nestName);
   const wait = nextSaveAt === null ? 0 : Date.parse(nextSaveAt) - now.getTime();
   return wait > 0 ? unsavedText(Math.max(1, Math.round(wait / 60_000))) : proposedText.savingSoon;
 }

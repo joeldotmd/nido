@@ -4,12 +4,7 @@ import { hostname, tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { createId, type DaemonHealth } from "@nido/core";
 import { temporaryLocatorEnv, useTemporaryHome } from "@nido/core/testing";
-import {
-  HISTORY_OFF_MODE,
-  HISTORY_ON_MODE,
-  type HistoryStatus,
-  measureFirstVersion,
-} from "@nido/core/versioning";
+import { type HistoryStatus, measureFirstVersion } from "@nido/core/versioning";
 import { configureCliColor } from "../ui/style.js";
 import {
   runVersions,
@@ -37,7 +32,8 @@ const write = async (folder: string, path: string, content: string) => {
   await writeFile(file, content);
 };
 const nestFile = () => join(nest, ".nido", "nest.json");
-const mode = async () => Object(JSON.parse(await readFile(nestFile(), "utf8"))).versionHistory;
+const savedSettings = async () =>
+  Object(JSON.parse(await readFile(nestFile(), "utf8"))).versionHistory;
 
 async function useHistory(versionHistory: unknown): Promise<void> {
   const record = { version: 1, id: nestId, displayName: "Personal", purpose: "personal" };
@@ -139,7 +135,7 @@ describe("nido versions on", () => {
     expect(await run("on")).toEqual(
       printed("Version history is on for `Personal`. Saving the first version: 2 files (1 KB)."),
     );
-    expect(await mode()).toEqual({ mode: HISTORY_ON_MODE });
+    expect(await savedSettings()).toEqual({ enabled: true });
     expect(await run("on")).toEqual(printed("Version history is already on for `Personal`."));
     deps.monitor = async () => ({ state: "stopped", health: null });
     expect(await run("on")).toEqual(
@@ -159,7 +155,7 @@ describe("nido versions on", () => {
       },
     };
     expect(await run("on")).toEqual(printed());
-    expect(await mode()).toBeUndefined();
+    expect(await savedSettings()).toBeUndefined();
     answer = true;
     expect((await run("on")).out[0]).toBe(
       "Version history is on for `Personal`. Saving the first version: 11,544 files (1.4 GB).",
@@ -174,9 +170,9 @@ describe("nido versions on", () => {
         "Unable to turn on version history: confirmation requires a terminal. The first version needs up to 1.4 GB. Run `nido versions on --yes --nest personal` to turn it on without asking.",
       ),
     );
-    expect(await mode()).toBeUndefined();
+    expect(await savedSettings()).toBeUndefined();
     expect((await run("on", { yes: true })).ok).toBe(true);
-    expect(await mode()).toEqual({ mode: HISTORY_ON_MODE });
+    expect(await savedSettings()).toEqual({ enabled: true });
   });
 
   test("without enough room it refuses, also with `--yes`", async () => {
@@ -186,7 +182,7 @@ describe("nido versions on", () => {
         "Unable to turn on version history: not enough disk space. Free up at least 1.4 GB, then try again.",
       ),
     );
-    expect(await mode()).toBeUndefined();
+    expect(await savedSettings()).toBeUndefined();
   });
 
   test("says what keeps the first version waiting, and that the Nest's Git stays", async () => {
@@ -196,7 +192,7 @@ describe("nido versions on", () => {
       printed(
         "Version history is on for `Personal`.",
         MONITOR_STOPPED,
-        "`Personal` also has its own Git repository. Version history works separately and doesn't change it.",
+        "`Personal` is also a Git repository. Your commits and branches won't be affected.",
       ),
     );
   });
@@ -219,23 +215,25 @@ describe("nido versions on", () => {
   });
 
   test("settings with a mistake that could expose private files stay off", async () => {
-    await useHistory({ mode: HISTORY_OFF_MODE, deviceOnlyFolders: "private" });
+    await useHistory({ enabled: false, deviceOnlyFolders: "private" });
     expect(await run("on", { yes: true })).toEqual(
       refused(
         "Unable to turn on version history: `.nido/nest.json` has errors. Fix them, then try again.",
       ),
     );
-    expect(await mode()).toMatchObject({ mode: HISTORY_OFF_MODE });
+    expect(await savedSettings()).toMatchObject({ enabled: false });
   });
 });
 
 test("off keeps the settings, and the last status no longer counts", async () => {
-  await useHistory({ mode: HISTORY_ON_MODE, warningLimitGB: 8 });
+  await useHistory({ enabled: true, warningLimitGB: 8 });
   await useStatus({});
   await lock({});
-  const off = printed("Version history is off for `Personal`.");
+  const off = printed(
+    "Version history is off for `Personal`. Your existing versions won't be deleted.",
+  );
   expect(await run("off")).toEqual(off);
-  expect(await mode()).toEqual({ mode: HISTORY_OFF_MODE, warningLimitGB: 8 });
+  expect(await savedSettings()).toEqual({ enabled: false, warningLimitGB: 8 });
   expect(await run("off")).toEqual(printed("Version history is already off for `Personal`."));
   expect(await run("status")).toEqual(off);
 });
@@ -251,7 +249,7 @@ test("a folder that isn't in a Nest of the Home is refused", async () => {
 
 describe("nido versions status", () => {
   beforeEach(async () => {
-    await useHistory({ mode: HISTORY_ON_MODE });
+    await useHistory({ enabled: true });
     await lock({});
   });
   const status = async () => (await run("status")).out;
@@ -287,7 +285,7 @@ describe("nido versions status", () => {
     [
       "a failure",
       { state: "paused", pause: { code: "git-timeout" } },
-      "Version history paused: the last save didn't work. Trying again soon.",
+      "Unable to save the latest changes. Trying again soon.",
     ],
   ])("says how it is: %s", async (_, changes, line) => {
     await useStatus(changes);
@@ -295,7 +293,7 @@ describe("nido versions status", () => {
   });
 
   test("names the missing private folder from the settings", async () => {
-    await useHistory({ mode: HISTORY_ON_MODE, deviceOnlyFolders: ["kept", "diary"] });
+    await useHistory({ enabled: true, deviceOnlyFolders: ["kept", "diary"] });
     await mkdir(join(nest, "kept"));
     await useStatus({ state: "paused", pause: { code: "private-folder-missing" } });
     expect(await status()).toEqual([
@@ -343,7 +341,10 @@ describe("nido versions status", () => {
         repositories: ["code/one", "code/two"],
       }),
     );
-    expect(await status()).toEqual([...lines, "  code/one", "  code/two"]);
+    const listed = lines.map((line) =>
+      line.replace("own Git repositories.", "own Git repositories:"),
+    );
+    expect(await status()).toEqual([...listed, "  code/one", "  code/two"]);
   });
 
   test("says who else saves, or that nobody does", async () => {
@@ -374,7 +375,9 @@ describe("nido versions status", () => {
 
   test("a monitor that never starts saving isn't reported as about to", async () => {
     await rm(join(home, ".nido", "versioning"), { recursive: true });
-    expect(await status()).toEqual(["The first version will be saved soon."]);
+    expect(await status()).toEqual([
+      "Version history is on for `Personal`. The first version will start saving in a few seconds.",
+    ]);
     deps.now = () => new Date(NOW.getTime() + 10 * 60_000);
     expect((await status())[0]).toStartWith("Version history paused: the background monitor can't");
   });

@@ -10,6 +10,8 @@ export { HISTORY_BRANCH, openHistoryForReading } from "./history-store.js";
 export { type HistoryStatus, readHistoryStatus } from "./history-status.js";
 export {
   allSavedText,
+  alreadyOffText,
+  alreadyOnText,
   excludedPagesText,
   firstVersionProgressText,
   firstVersionQuestion,
@@ -20,10 +22,17 @@ export {
   historyOffText,
   historyOnText,
   historyPauseText,
+  MONITOR_NOT_INSTALLED_TEXT,
   MONITOR_STOPPED_TEXT,
   noRoomForFirstVersionText,
   noRoomToPackText,
   otherWriterText,
+  ownGitText,
+  ownRepositoriesText,
+  SAVE_FAILED_TEXT,
+  SAVING_NOW_TEXT,
+  startingText,
+  turnedOffText,
   unsavedText,
 } from "./history-texts.js";
 export { proposedNoticeText, proposedPauseText, proposedText } from "./history-texts-proposed.js";
