@@ -1,3 +1,4 @@
+import { z } from "zod";
 import type { DeviceIdentity } from "./device-identity.js";
 import type { SaveFileList } from "./save-file-list.js";
 import { historyOf, pathAndFolders, type HistoryKind, type SkipRule } from "./save-rules.js";
@@ -147,4 +148,66 @@ export function buildSaveMessage(
   }
   for (const files of save.left) add("Left", JSON.stringify(files));
   return `${oneLine(text.name ?? "") || DEFAULT_NAME}\n\n${lines.join("\n")}\n`;
+}
+
+/** What a version's message says. `reason` is missing when Nido didn't write it. */
+export type SavedText = {
+  name: string;
+  reason?: string;
+  save?: string;
+  device?: string;
+  deviceName?: string;
+  client?: string;
+  note?: string;
+  changes: VersionChange[];
+  /** Files that a rule removed, by the file or the folder the rule left out. */
+  left: { rule: string; path: string }[];
+  movedToDeviceOnly: number;
+};
+
+function parseJson(text: string): unknown {
+  try {
+    return JSON.parse(text);
+  } catch {
+    return undefined;
+  }
+}
+
+const LeftSchema = z.union([
+  z.object({ rule: z.literal("moved-to-device-only"), count: z.number().int().min(0) }),
+  z.object({ rule: z.string(), path: z.string().min(1) }),
+]);
+
+/** Reads what `buildSaveMessage` wrote. It skips lines it doesn't know, such as a newer Nido's. */
+export function parseSaveMessage(message: string): SavedText {
+  const [name = "", ...rest] = message.trim().split("\n");
+  const text: SavedText = { name: name.trim(), changes: [], left: [], movedToDeviceOnly: 0 };
+  // Only the last paragraph counts, and only when all of it is Nido's.
+  const lines = rest
+    .slice(rest.lastIndexOf("") + 1)
+    .map((line) => /^Nido-([\w-]+): (.*)$/u.exec(line));
+  if (rest.length === 0 || lines.includes(null)) return text;
+  for (const line of lines) {
+    const [, key, value = ""] = line ?? [];
+    const change = text.changes.at(-1);
+    if (key === "Reason") text.reason = value;
+    else if (key === "Save") text.save = value;
+    else if (key === "Device") text.device = value;
+    else if (key === "Device-Name") text.deviceName = value;
+    else if (key === "Client") text.client = value;
+    else if (key === "Note") text.note = value;
+    else if (key === "Change") {
+      const [id = "", ...outcome] = value.split(" ");
+      text.changes.push({ id, outcome: outcome.join(" ") });
+    } else if (key === "Action" && change) change.action = value;
+    else if ((key === "From" || key === "To") && change) {
+      const path = parseJson(value);
+      if (typeof path === "string") change[key === "From" ? "from" : "to"] = path;
+    } else if (key === "Left") {
+      const left = LeftSchema.safeParse(parseJson(value)).data;
+      if (left && "count" in left) text.movedToDeviceOnly += left.count;
+      else if (left) text.left.push(left);
+    }
+  }
+  return text;
 }

@@ -1,5 +1,11 @@
 import { describe, expect, test } from "bun:test";
-import { buildSaveMessage, leftFiles, textFor, type SaveText } from "./save-message.js";
+import {
+  buildSaveMessage,
+  leftFiles,
+  parseSaveMessage,
+  textFor,
+  type SaveText,
+} from "./save-message.js";
 import type { FileFacts } from "./save-file-list.js";
 import type { SkipRule } from "./save-rules.js";
 import { defaultVersionHistorySettings } from "./version-history-settings.js";
@@ -180,4 +186,41 @@ describe("leftFiles", () => {
       { rule: "size-limit", path: "Journal/big.bin" },
     ]);
   });
+});
+
+describe("parseSaveMessage", () => {
+  test("reads back what a save wrote, with line breaks in names and paths", () => {
+    const change = { id: changeId, outcome: "complete", action: "move", from: "a\nb", to: "c" };
+    const text = buildSaveMessage(
+      { reason: "change", name: "Moved `a`", client: "cli", note: "One\ntwo", changes: [change] },
+      {
+        id,
+        device,
+        left: [
+          { rule: "size-limit", path: "big\n.bin" },
+          { rule: "moved-to-device-only", count: 3 },
+        ],
+      },
+    );
+    expect(parseSaveMessage(text)).toEqual({
+      name: "Moved `a`",
+      reason: "change",
+      save: id,
+      device: device.id,
+      deviceName: "studio",
+      client: "cli",
+      note: "One two",
+      changes: [change],
+      left: [{ rule: "size-limit", path: "big\n.bin" }],
+      movedToDeviceOnly: 3,
+    });
+  });
+
+  test.each(["Snapshot", "", "Snapshot\n\nNido-Reason: delay\nand more\n", "Nido-Reason: delay"])(
+    "finds nothing of Nido's in %j",
+    (text) => {
+      const nothing = { changes: [], left: [], movedToDeviceOnly: 0 };
+      expect(parseSaveMessage(text)).toEqual({ name: text.split("\n")[0] ?? "", ...nothing });
+    },
+  );
 });
