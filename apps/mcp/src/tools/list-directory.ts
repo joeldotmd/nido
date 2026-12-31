@@ -1,4 +1,5 @@
 import { stat } from "node:fs/promises";
+import { basename } from "node:path";
 import {
   DEFAULT_HIDDEN_RULES,
   DEFAULT_SORT_ORDER,
@@ -32,7 +33,10 @@ type Listed = Pick<ItemSummary, "name" | "path"> & {
 
 async function listedIn(place: Place): Promise<Listed[]> {
   if (place.inNest) {
-    const { parent, items } = await listItems(place.folder, place.path, { hidden: SHOW_HIDDEN });
+    const { parent, items } = await listItems(place.folder, place.path, {
+      hidden: SHOW_HIDDEN,
+      includeRepositoryInternal: true,
+    });
     return items.map((item) => ({
       ...item,
       isFolder: item.canContain,
@@ -88,6 +92,8 @@ export const listDirectoryTool = defineTool({
       const place = await placeAt(path);
       if (!place.isFolder)
         throw new PlaceError("the path points to a file. Use `read_file` to read it");
+      if ([basename(place.folder), ...place.path.split("/")].some((name) => isNidoName(name)))
+        throw new PlaceError("`list_directory` skips `.nido`. Choose a folder outside `.nido`");
       const listed = (await listedIn(place)).filter(({ name }) => !isNidoName(name));
       const shown = listed.slice(0, maxEntries);
       const entries = await Promise.all(shown.map((item) => entryFor(place, item)));
