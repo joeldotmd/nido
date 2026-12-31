@@ -8,7 +8,8 @@ import { seenPath } from "@/api/readings";
 import { toast } from "@nido/ui";
 import { trashedToastId } from "../trash/trash-toasts";
 import { followShownNest, isNestShown } from "../undo/shown-nest";
-import { showUndoable } from "../undo/undo-toast";
+import { recordChange } from "../undo/undo-list";
+import { showUndoable, type UndoableChange } from "../undo/undo-toast";
 import { askTaken, runEnds, SLOW_PREVIEW_MS, useStartedRuns, type StartedRun } from "./move-runs";
 import { moved, previewError, renamed, requestError, type MoveError } from "./move-sentences";
 import { noteMove } from "./moves-here";
@@ -169,23 +170,26 @@ function MoveRun({ started }: { started: StartedRun }) {
       const { from, to } = answer;
       const same = from === to;
       const sentence = rename ? renamed : moved;
-      if (!isNestShown(nestId)) toast.close(toastId);
-      // Another window may have moved the item into this folder before the drop took effect.
-      else if (same && !run.rename && run.dropped) toast.close(toastId);
       // Skip Undo when the path hasn’t changed.
-      else if (same) (rename ? showRenamed : showMoved)(toastId, from, to);
-      else {
-        showUndoable(queryClient, {
-          nestId,
-          toastId,
-          changeId: answer.id,
-          text: sentence(from, to),
-          undoneText: sentence(to, from),
-          original: { kind: rename ? "rename" : "move", from, to, nestName },
-          replaced: replaced !== undefined,
-          replacedToastId: replaced && trashedToastId(replaced),
-        });
-      }
+      const undoable: UndoableChange | null = same
+        ? null
+        : {
+            nestId,
+            toastId,
+            changeId: answer.id,
+            text: sentence(from, to),
+            undoneText: sentence(to, from),
+            original: { kind: rename ? "rename" : "move", from, to, nestName },
+            replaced: replaced !== undefined,
+            replacedToastId: replaced && trashedToastId(replaced),
+          };
+      // Record the move even if the user switched Nests so they can undo it when they return.
+      if (undoable) recordChange(undoable);
+      if (!isNestShown(nestId)) toast.close(toastId);
+      else if (undoable) showUndoable(queryClient, undoable);
+      // Another window may have moved the item into this folder before the drop took effect.
+      else if (!run.rename && run.dropped) toast.close(toastId);
+      else (rename ? showRenamed : showMoved)(toastId, from, to);
       if (replaced) runEnds(nestId)?.onReplaced(replaced, same);
       end(to, null);
       return;

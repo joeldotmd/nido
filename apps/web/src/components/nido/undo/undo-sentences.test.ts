@@ -118,6 +118,42 @@ describe("An earlier undo in the way", () => {
   });
 });
 
+describe("Page title changes", () => {
+  const title: OriginalChange = { kind: "title", from: "Plans A/B", to: "Trips 1/2", nestName };
+
+  it("keeps both full titles, including slashes, in Undo and Redo failures", () => {
+    expect(undoFailedText({ code: "changed" }, title, "Undo").description).toBe(
+      "“Trips 1/2” couldn’t be renamed back to “Plans A/B” because the app couldn’t match the page to its saved title and folder name.",
+    );
+    expect(undoFailedText({ code: "changed" }, title, "Redo").description).toBe(
+      "“Plans A/B” couldn’t be renamed to “Trips 1/2” because the app couldn’t match the page to its saved title and folder name.",
+    );
+  });
+
+  it("asks which title the page has even when its folder is known", () => {
+    const places = { item: inNest("work/plans") };
+    expect(undoFailedText({ code: "incomplete" }, title, "Undo", false, places)).toEqual({
+      title: "Undo didn’t finish",
+      description:
+        "Check whether the page title changed back to “Plans A/B” or is still “Trips 1/2”.",
+    });
+    expect(undoFailedText({ code: "incomplete" }, title, "Redo", false, places)).toEqual({
+      title: "Redo didn’t finish",
+      description: "Check whether the page title changed to “Trips 1/2” or is still “Plans A/B”.",
+    });
+    expect(undoUnconfirmedText(title, "Undo", true, places)).toEqual({
+      title: "The app couldn’t tell if Undo worked",
+      description:
+        "The connection dropped, so check whether the page title changed back to “Plans A/B”.",
+    });
+    expect(undoUnconfirmedText(title, "Redo", true, places)).toEqual({
+      title: "The app couldn’t tell if Redo worked",
+      description:
+        "The connection dropped, so check whether the page title changed to “Trips 1/2”.",
+    });
+  });
+});
+
 describe("Undo · move", () => {
   it.each<[keyof typeof CASES, string, string]>([
     [

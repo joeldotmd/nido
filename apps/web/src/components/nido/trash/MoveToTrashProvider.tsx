@@ -14,7 +14,7 @@ import { sayIfWaiting } from "../move/move-runs";
 import { followShownNest } from "../undo/shown-nest";
 import { useWorkspace } from "../workspace-context";
 import { trashError } from "./trash-sentences";
-import { useRestore } from "./use-restore";
+import { useRestore, useRestoreForUndo } from "./use-restore";
 
 /** Move to trash, for an item's menus. */
 export type TrashActions = { moveToTrash(item: ItemSummary): void };
@@ -36,7 +36,8 @@ const failedToastId = (item: ItemSummary) => `trashed-${item.id ?? item.path}`;
 export function MoveToTrashProvider({ children }: { children: ReactNode }) {
   const { nest } = useWorkspace();
   const queryClient = useQueryClient();
-  const { offerUndo, dialog } = useRestore(nest.id);
+  const { restore, offerUndo, dialog } = useRestore(nest.id);
+  useRestoreForUndo(nest.id, restore);
 
   const moveToTrash = useCallback(
     async (item: ItemSummary, isShown: () => boolean) => {
@@ -50,7 +51,7 @@ export function MoveToTrashProvider({ children }: { children: ReactNode }) {
             isTrashed,
           ),
         );
-        if (isShown()) offerUndo(entry);
+        offerUndo(entry, isShown());
         // A tab open on it reads it again, and shows it under the red bar.
         if (item.id)
           void queryClient.invalidateQueries({ queryKey: contentKeys.itemById(item.id) });

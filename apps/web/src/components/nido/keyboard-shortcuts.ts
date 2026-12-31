@@ -10,13 +10,14 @@ import { isMacPlatform } from "./use-show-hidden";
 type Modifier = "primary" | "control" | "alt" | "shift";
 
 /**
- * A key that runs a command: a physical key (`KeyboardEvent.code`) and the modifiers pressed with
- * it. `appWindow` keys work only in an app window (`useAppWindow()`), since a browser tab keeps
- * them for itself. A key with a `system` works only on macOS (`mac`) or only elsewhere (`other`).
- * With `passes`, the browser handles the key if the command returns false.
+ * Match `code` and the exact modifiers. A shortcut with `letter` follows the typed character on
+ * layouts that produce printable ASCII. `appWindow` reserves a shortcut for the app window, and
+ * `system` limits it to macOS (`mac`) or other systems (`other`). With `passes`, the browser
+ * handles the key if the command returns `false`.
  */
 type Shortcut = {
   code: string;
+  letter?: string;
   modifiers: readonly Modifier[];
   appWindow?: true;
   system?: "mac" | "other";
@@ -24,14 +25,19 @@ type Shortcut = {
 };
 
 /**
- * The shortcuts that run a command, keyed by the command's ID, so the Keyboard shortcuts section
- * can list and change them once it exists. Each names a physical key, so it stays on the same key
- * whatever the keyboard layout, and the modifiers pressed with it, exactly: no other modifier may
- * be down. AltGr, which Windows reports as Ctrl+Alt, never matches Alt (`pressesShortcut`), so
- * the characters it types always come through. A command can have several
- * keys; an app window's keys come on top of the others, which keep working there.
+ * Group shortcuts by command ID. App windows add shortcuts to the ones available in browser tabs.
+ * Match modifiers exactly and leave AltGr combinations available for typing, even when Windows
+ * reports Ctrl+Alt.
  */
 export const COMMAND_SHORTCUTS = {
+  // Follow the letters because German keyboards swap Z and Y. Check Undo before `tabs.close`
+  // because French keyboards put Z on the physical W key. Otherwise Ctrl+Z could close the tab in
+  // an app window.
+  "changes.undo": [{ code: "KeyZ", letter: "z", modifiers: ["primary"], passes: true }],
+  "changes.redo": [
+    { code: "KeyZ", letter: "z", modifiers: ["primary", "shift"], passes: true },
+    { code: "KeyY", letter: "y", modifiers: ["primary"], system: "other", passes: true },
+  ],
   "layout.toggleMaximize": [{ code: "Backslash", modifiers: ["primary"] }],
   "tabs.close": [
     { code: "KeyW", modifiers: ["alt"] },
@@ -243,6 +249,15 @@ if (typeof window !== "undefined") {
 }
 
 /**
+ * For a letter shortcut, compare the typed character if it’s printable ASCII other than space.
+ * Otherwise, use the physical key code.
+ */
+const isKeyOf = ({ key, code }: KeyboardEvent, shortcut: Shortcut) =>
+  shortcut.letter !== undefined && /^[!-~]$/.test(key)
+    ? key.toLowerCase() === shortcut.letter
+    : code === shortcut.code;
+
+/**
  * Whether `event` presses `shortcut`: its key with its modifiers and no others. Off a Mac, a
  * Ctrl+Alt key pressed with the right Alt key is AltGr, and none.
  */
@@ -250,7 +265,7 @@ function pressesShortcut(event: KeyboardEvent, shortcut: Shortcut, mac: boolean)
   const ctrl = usesModifier(shortcut, "control") || (!mac && usesModifier(shortcut, "primary"));
   const meta = mac && usesModifier(shortcut, "primary");
   return (
-    event.code === shortcut.code &&
+    isKeyOf(event, shortcut) &&
     event.ctrlKey === ctrl &&
     event.metaKey === meta &&
     event.altKey === usesModifier(shortcut, "alt") &&
@@ -373,6 +388,17 @@ export const inDialog = (target: EventTarget | null) =>
     target.closest('dialog, [role="dialog"], [role="alertdialog"]') !== null);
 
 /**
+ * Toasts use the dialog role but leave the app interactive. Allow shortcuts in a toast only when no
+ * other dialog is open.
+ */
+const inToast = (target: EventTarget | null) =>
+  target instanceof Element &&
+  target.closest('[data-slot="toast"]') !== null &&
+  document.querySelector(
+    'dialog[open], [role="dialog"]:not([data-slot="toast"]), [role="alertdialog"]',
+  ) === null;
+
+/**
  * A command a shortcut runs, given the key pressed. It returns false when it had nothing to do,
  * so the browser can handle `appWindow` and `passes` keys. For example, Ctrl+W closes the app
  * window when no tabs are open.
@@ -402,7 +428,7 @@ export function useCommandShortcuts(commands: Partial<Record<ShortcutCommand, Sh
         const run = commands[command];
         const shortcut = run && pressedShortcut(event, command, mac, appWindow);
         if (!shortcut) continue;
-        if (inDialog(event.target)) {
+        if (inDialog(event.target) && !inToast(event.target)) {
           if (shortcut.appWindow) event.preventDefault();
         } else if (event.repeat) {
           if (!passed) event.preventDefault();
