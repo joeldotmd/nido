@@ -1,5 +1,6 @@
 import { createHash } from "node:crypto";
 import { join, posix, resolve } from "node:path";
+import { isPermissionError } from "../filesystem/file-errors.js";
 import { nodeFileSystem, type FileSystem } from "../filesystem/filesystem.js";
 import { isInternal } from "./catalog-items.js";
 import type { ItemListing, ItemSummary, SortOrder } from "./content-contract.js";
@@ -12,6 +13,7 @@ import { loadIdentityRecords } from "./item-identity-records.js";
 import { itemSummary } from "./item-summary.js";
 import {
   detailsRevision,
+  headFrom,
   readPageHead,
   type PageHead,
   type PageHeadCache,
@@ -83,7 +85,8 @@ export function isCollectionFolder(
 /**
  * Reads one item's details and, for a page, its head. A one-file page also reads whether its
  * folder is a Collection, which gives it a title. Null when the item went away after the folder
- * was read.
+ * was read. With `keepLocked`, a permission error leaves the page in the list without
+ * the title or ID from its frontmatter.
  */
 export async function listedItem(
   root: string,
@@ -93,6 +96,7 @@ export async function listedItem(
   headCache: PageHeadCache | undefined,
   idMap?: IdMap,
   collectionFolders: CollectionFolders = new Map(),
+  { keepLocked = false }: { keepLocked?: boolean } = {},
 ): Promise<ListedItem | null> {
   const details = await fs.describe(join(root, entry.path));
   if (!details) return null;
@@ -105,7 +109,10 @@ export async function listedItem(
     if (!pageDetails) return null;
     // A Page folder's revision changes when its page.md does.
     if (pageDetails !== details) revision += `|${detailsRevision(pageDetails)}`;
-    head = await readPageHead(pagePath, pageDetails, fs, headCache);
+    head = await readPageHead(pagePath, pageDetails, fs, headCache).catch((error: unknown) => {
+      if (keepLocked && isPermissionError(error)) return headFrom("", true);
+      throw error;
+    });
   }
   const inCollection =
     "kind" in entry &&
@@ -162,7 +169,9 @@ export async function listItems(
   // Inside `.nido` and `.git`, items keep the path form.
   const collectionFolders: CollectionFolders = new Map();
   const listedAt = async (entry: ListedEntry, from: ListItemsFileSystem) => {
-    const item = await listedItem(root, entry, ids, from, headCache, idMap, collectionFolders);
+    const item = await listedItem(root, entry, ids, from, headCache, idMap, collectionFolders, {
+      keepLocked: true,
+    });
     if (!item || !internal) return item;
     return { ...item, summary: { ...item.summary, id: null } };
   };

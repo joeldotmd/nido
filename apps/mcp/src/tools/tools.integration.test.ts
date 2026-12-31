@@ -153,6 +153,41 @@ describe("list_directory", () => {
     ]);
   });
 
+  test("lists `.git` in a Nest and rejects `.nido` in a Nest or the Home", async () => {
+    const repository = join(nest, "code");
+    await writeGitRepository(repository);
+    const names = async (path: string) =>
+      (await run(listDirectoryTool, { path })).answer.entries.map(({ name }) => name);
+    expect(await names(repository)).toContain(".git");
+    expect(await names(join(repository, ".git"))).toContain("HEAD");
+    for (const path of [join(nest, ".nido"), join(homePath, ".nido")]) {
+      expect(await failure(run(listDirectoryTool, { path }))).toBe(
+        `Unable to list \`${path}\`: \`list_directory\` skips \`.nido\`. Choose a folder outside \`.nido\`.`,
+      );
+    }
+  });
+
+  // Skip if this account can read files even when all permissions are off.
+  test.skipIf(!canLockFolders)("lists the folder and reads a locked page's parent", async () => {
+    const folder = join(nest, "locked-page");
+    await mkdir(folder);
+    await writeFile(join(folder, "page.md"), "Open.\n");
+    await writeFile(join(folder, "locked.md"), "secret", { mode: 0o000 });
+    const listed = (await run(listDirectoryTool, { path: folder })).answer.entries;
+    expect(listed).toContainEqual({
+      name: "locked.md",
+      type: "file",
+      page: { kind: "page", title: "locked.md" },
+    });
+    const { answer } = await run(readFileTool, { path: folder });
+    expect(answer.content).toBe("Open.\n");
+    expect(answer.page?.children).toEqual([
+      { title: "locked.md", path: join(folder, "locked.md") },
+    ]);
+    // Remove the locked page so a later test can read every file in the Nest.
+    await rm(folder, { recursive: true });
+  });
+
   test("flags truncated lists and rejects files and relative paths", async () => {
     const cut = await run(listDirectoryTool, { path: shop, maxEntries: 2 });
     expect(cut.answer).toMatchObject({ totalEntries: 6, truncated: true });
@@ -185,6 +220,24 @@ describe("read_file", () => {
     };
     expect((await run(readFileTool, { path })).answer).toEqual(expected);
     expect((await run(readFileTool, { path: join(nest, "garden") })).answer).toEqual(expected);
+  });
+
+  test("returns up to 100 child pages only when the read starts at line 1", async () => {
+    const folder = join(nest, "many");
+    await mkdir(folder);
+    await writeFile(join(folder, "page.md"), "one\ntwo\n");
+    const add = (index: number) => writeFile(join(folder, `${index}.md`), "");
+    for (let index = 1; index <= 100; index++) await add(index);
+    const pageFrom = async (startLine?: number) =>
+      (await run(readFileTool, { path: folder, startLine })).answer.page;
+    const all = await pageFrom();
+    expect(all?.children).toHaveLength(100);
+    expect(all?.childrenTruncated).toBeUndefined();
+    await add(101);
+    const cut = await pageFrom(1);
+    expect(cut?.children).toHaveLength(100);
+    expect(cut?.childrenTruncated).toBe(true);
+    expect(await pageFrom(2)).toEqual({ kind: "page", title: "Many" });
   });
 
   test("returns the requested lines and the next line number", async () => {
