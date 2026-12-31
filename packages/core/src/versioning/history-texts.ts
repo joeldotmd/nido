@@ -90,10 +90,14 @@ export function historyNoticeText(code: string): readonly string[] | null {
   ];
 }
 
-/** The files follow on lines of their own. Null when this account can't see which ones they are. */
-export function filesUnreadableText(files: number | null, account: string | null): string {
+/** `files` is null when nobody knows how many. With `areListed`, they follow on their own lines. */
+export function filesUnreadableText(
+  files: number | null,
+  account: string | null,
+  areListed: boolean,
+): string {
   if (files === null) {
-    return `Some files aren't being saved because ${saver(account)} can't read them. Check their permissions.`;
+    return `Some files aren't being saved because ${saver(account)} can't read them. Check their permissions${areListed ? ":" : "."}`;
   }
   return files === 1
     ? `1 file isn't being saved because ${saver(account)} can't read it. Check its permissions:`

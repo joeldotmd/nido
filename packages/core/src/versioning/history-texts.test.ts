@@ -89,7 +89,7 @@ test("a file or folder without access names who can fix it", () => {
   expect(texts.nestFileBusyText(what)).toBe(
     "Unable to turn on version history: another program is changing `.nido/nest.json`. Run the command again in a few seconds.",
   );
-  expect(texts.filesUnreadableText(1, null)).toBe(
+  expect(texts.filesUnreadableText(1, null, true)).toBe(
     "1 file isn't being saved because the background monitor can't read it. Check its permissions:",
   );
 });
