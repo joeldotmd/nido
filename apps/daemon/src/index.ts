@@ -11,6 +11,7 @@ import {
   uninstallDaemonForHome,
 } from "./api.js";
 import { chatsServiceLaunch } from "./chats-service.js";
+import { wordIndexLaunch } from "./word-index.js";
 
 const COMMANDS = ["run", "install", "uninstall", "stop", "status"];
 
@@ -51,6 +52,7 @@ async function main(): Promise<void> {
       trashPurgeIntervalMs,
       heartbeatMs,
       chatsService: chatsServiceLaunch(homePath),
+      wordIndex: wordIndexLaunch(homePath),
     });
     return;
   }

@@ -8,7 +8,7 @@ Persistence belongs to the capability that owns the data. Adapters do not write 
 
 Nido is local-first and currently centers heavily on filesystem/Markdown state plus Nido-managed metadata.
 
-Future persistence may include SQLite or other local stores where approved.
+The Chats index and Nest word indexes use SQLite. Both are derived from files.
 
 Do not claim a database is authoritative until the product/implementation says it is.
 
