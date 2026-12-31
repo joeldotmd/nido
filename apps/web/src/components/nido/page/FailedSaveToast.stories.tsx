@@ -40,7 +40,7 @@ const meta = {
       story: { inline: false, iframeHeight: 200 },
       description: {
         component:
-          'A save that failed: today\'s toast with an error icon, the title "“{name}” couldn’t be saved" and one line under it. A failed save tried again counts down to its next try (2, 5, 15, then every 30 seconds), and says "Trying again…" while the try is on its way. A save the server\'s permissions block gives that reason and is tried again on the same timer. A read-only file offers "Save anyway" under the text on the right, as an outline button; it isn\'t tried again until the page changes. A block Core refuses keeps its words, tagged "Conflict" when it changed elsewhere or "Not saved" when the safety check refused it, and the rest saves. The toast stays until it\'s closed or a save goes through.',
+          'A save that failed: today\'s toast with an error icon, the title "“{name}” couldn’t be saved" and one line under it. A failed save tried again counts down to its next try (2, 5, 15, then every 30 seconds), and says "Trying again…" while the try is on its way. A save the server\'s permissions block gives that reason and is tried again on the same timer. For a read-only file, the outlined Save anyway button appears on the right. The app won’t try again automatically until you edit the page. A block Core refuses keeps its words, tagged "Conflict" when it changed elsewhere or "Not saved" when the safety check refused it, and the rest saves. The toast stays until it\'s closed or a save goes through.',
       },
     },
   },
@@ -99,7 +99,9 @@ export const NotPermitted: Story = {
   },
 };
 
-/** A read-only file: "Save anyway" under the text, on the right. */
+/**
+ * For a read-only file, Save anyway appears to the right of the error message when there’s room.
+ */
 export const ReadOnly: Story = {
   args: { line: READ_ONLY, readOnly: true },
   play: async () => {
