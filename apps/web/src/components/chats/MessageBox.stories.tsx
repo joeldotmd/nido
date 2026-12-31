@@ -737,7 +737,8 @@ export const DictationModelFactsLargeFont: Story = {
   globals: { viewport: { value: "tablet" } },
   args: { dictation: twoModels() },
   beforeEach: () => {
-    document.documentElement.style.fontSize = "24px";
+    // The card then fits beside the menu in the corner but not in its final place, by at least 60px each.
+    document.documentElement.style.fontSize = "22px";
     return () => document.documentElement.style.removeProperty("font-size");
   },
   play: async ({ canvasElement }) => {
