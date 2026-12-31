@@ -137,6 +137,58 @@ export function nestSteps(versions: NestVersions): NestStep[] {
   });
 }
 
+/**
+ * Whether a folder had files, going back step by step from the newest. It goes through the steps
+ * only once, because a Nest can have tens of thousands.
+ */
+export class FoldersBack {
+  /** How many files each folder has, with everything inside. */
+  private readonly counts = new Map<string, number>();
+  /** What each step added and removed, the oldest first. */
+  private readonly changes: { added: string[]; removed: string[] }[] = [];
+
+  constructor(steps: readonly NestStep[]) {
+    const files = new Map<string, HistoryKind>();
+    for (const { files: changed, isNewStart } of steps) {
+      const before = new Set<string>();
+      const remove = (path: string) => {
+        if (files.delete(path)) before.add(path);
+      };
+      if (isNewStart) for (const [path, history] of files) if (history === "main") remove(path);
+      for (const { file } of changed) {
+        if (file.from !== undefined) remove(file.from);
+        if (file.what === "deleted") remove(file.path);
+      }
+      const added: string[] = [];
+      for (const { file, history } of changed.filter(isLive)) {
+        // Removed and added again changes nothing.
+        if (!before.delete(file.path) && !files.has(file.path)) added.push(file.path);
+        files.set(file.path, history);
+      }
+      this.changes.push({ added, removed: [...before] });
+    }
+    for (const path of files.keys()) this.count(path, 1);
+  }
+
+  has(folder: string): boolean {
+    return (this.counts.get(folder) ?? 0) > 0;
+  }
+
+  /** Goes back to before the newest step that's left. */
+  back(): void {
+    const { added = [], removed = [] } = this.changes.pop() ?? {};
+    for (const path of added) this.count(path, -1);
+    for (const path of removed) this.count(path, 1);
+  }
+
+  private count(path: string, by: number): void {
+    for (let end = path.lastIndexOf("/"); end > 0; end = path.lastIndexOf("/", end - 1)) {
+      const folder = path.slice(0, end);
+      this.counts.set(folder, (this.counts.get(folder) ?? 0) + by);
+    }
+  }
+}
+
 /** The files that the Nest had after the first `count` steps, each as it was last changed. */
 export function filesAfter(
   steps: readonly NestStep[],
