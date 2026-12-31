@@ -15,7 +15,7 @@ import {
 } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
-import { runAction, searchAction } from "../action-runs/index.js";
+import { runAction, searchAction, searchTextAction } from "../action-runs/index.js";
 import { nodeGitRepositoryService } from "./git-repository.js";
 import { nodeFileSystem } from "../filesystem/filesystem.js";
 import { FOLDER_HIDDEN_RULES } from "./item-search.js";
@@ -75,6 +75,8 @@ const SAMPLE: Record<string, string> = {
   "東京.txt": "東京都の天気\n",
   "copied.txt": "tool\u200Bbox and ship\u200B\u200Bment\n",
   "λόγος.txt": "Ο ΛΟΓΟΣ\n",
+  "λόγοι.txt": "Οι λόγοι\n",
+  "old.txt": "ſet in 5 µs\n",
   "empty.md": "",
 };
 
@@ -103,7 +105,20 @@ const QUERIES = {
     '"beans" OR *',
     "nido.page.v1",
   ],
-  "other scripts": ["год", "го", "новый год", "ничего", "京", "東京", "天気 都", "λογος", "λογοσ"],
+  "other scripts": [
+    "год",
+    "го",
+    "новый год",
+    "ничего",
+    "京",
+    "東京",
+    "天気 都",
+    "λογος",
+    "λογοσ",
+    "λογοι",
+    "μs",
+    "set",
+  ],
 };
 const SOME_QUERIES = ["beans", "apple tree", "sesion", "ai", "button", "c++", "v1.2.3", "(apple"];
 
@@ -138,6 +153,12 @@ async function changeIndex(change: (db: Database) => void): Promise<void> {
   const db = new Database(indexPath, { readwrite: true });
   change(db);
   db.close();
+}
+
+async function registerNest(): Promise<void> {
+  await mkdir(join(nest, ".nido"));
+  const nests = [{ id: NEST_ID, slug: "sample", path: "nests/sample" }];
+  await writeFile(join(home, ".nido", "home.json"), JSON.stringify({ version: 1, nests }));
 }
 
 async function writeSample(): Promise<void> {
@@ -361,4 +382,74 @@ test("repository search returns the same results with and without the index", as
   });
   const { items } = await runAction(searchAction, { query: "walnut" }, { folder, homePath: home });
   expect(items.map(({ path }) => path)).toEqual(["empty.md"]);
+});
+
+/** Include partial words, punctuation, skipped frontmatter, several scripts and short queries. */
+const TEXTS = [
+  "ggleBu",
+  "return total(cart) +",
+  "ount_al",
+  "sesión de",
+  "schema: nido.page",
+  "itle: El jar",
+  "год нач",
+  "東京都の",
+  "λόγος",
+  "set in",
+  "bean\ud835",
+  "ai",
+  "missing",
+];
+
+const textAnswer = (text: string, input: object, homePath?: string) =>
+  runAction(searchTextAction, { text, ...input }, { folder: nest, homePath, nestRoot: nest });
+
+test.each<[string, object, string[]?]>([
+  ["items", {}],
+  ["exact case", { caseSensitive: true }],
+  ["files", { files: { folder: "." }, before: 1 }],
+  ["files in a subfolder", { files: { folder: "tasks" } }],
+  ["included files", { files: { folder: ".", include: ["**/page.md"] }, maxFiles: 1 }],
+  ["regular expressions", { regex: true }, ["bean|total"]],
+])(
+  "text search returns the same results for %s with and without the index",
+  async (_kind, input, texts = TEXTS) => {
+    await registerNest();
+    await writeSample();
+    await write("sample.txt", "\0binary");
+    await write("photo.png", "\0beans");
+    await write("text.png", "schema: nido.page");
+    await update();
+    const answers = (homePath?: string) =>
+      Promise.all(texts.map((text) => textAnswer(text, input, homePath)));
+    expect(await answers(home)).toEqual(await answers());
+  },
+);
+
+test("text search skips files the index rules out but reads new and changed files", async () => {
+  await registerNest();
+  await writeSample();
+  await update();
+  const beansIn = async () => {
+    const { files } = await textAnswer("beans", { files: { folder: "." } }, home);
+    return files.map(({ path }) => path);
+  };
+  expect(await beansIn()).toEqual(["garden/page.md"]);
+  // Remove only the index entry. Reading the file would still find "beans".
+  await changeIndex((db) => {
+    db.run("DELETE FROM text WHERE rowid = (SELECT id FROM files WHERE path = 'garden/page.md')");
+  });
+  expect(await beansIn()).toEqual([]);
+  await write("garden/page.md", "more beans");
+  await write("added.md", "beans");
+  expect(await beansIn()).toEqual(["added.md", "garden/page.md"]);
+});
+
+test("text search still reports unreadable files after indexing", async () => {
+  await registerNest();
+  await writeSample();
+  await update();
+  await chmod(join(nest, "notes.md"), 0);
+  const input = { files: { folder: "." } };
+  expect(await textAnswer("beans", input, home)).toEqual(await textAnswer("beans", input));
 });

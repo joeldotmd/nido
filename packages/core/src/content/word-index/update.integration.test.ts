@@ -91,7 +91,7 @@ const files = () =>
   );
 
 describe("updateWordIndex", () => {
-  test("indexes text and titles but skips the nido block in frontmatter", async () => {
+  test("indexes the nido block separately from page text and titles", async () => {
     await write(
       "garden/page.md",
       "---\nnido:\n  id: zebrafish\ntitle: Garden\ntags: [judías]\n---\nPlanta las judías en mayo.\n",
@@ -108,11 +108,14 @@ describe("updateWordIndex", () => {
       { path: "binary.txt", title: null },
       { path: "cart.ts", title: null },
       { path: "garden/page.md", title: "Garden" },
+      // Plain text search reads this .png directly because it contains text.
+      { path: "photo.png", title: null },
     ]);
     expect(await found("judias")).toEqual(["garden/page.md"]);
     expect(await found("properties:judias")).toEqual(["garden/page.md"]);
     expect(await found("addup")).toEqual(["cart.ts"]);
-    expect(await found("zebrafish")).toEqual([]);
+    expect(await found("{properties body} : zebrafish")).toEqual([]);
+    expect(await found("left_out : zebrafish")).toEqual(["garden/page.md"]);
     expect(await found("beans")).toEqual([]);
   });
 
@@ -329,8 +332,8 @@ describe("removeOldWordIndexes", () => {
     await ensureWordIndexFolder(home);
     const folder = dirname(path);
     const gone = NEST_ID.replace(/1$/u, "2");
-    const kept = [`${NEST_ID}.v1.sqlite`, `${NEST_ID}.v2.sqlite`, "notes.sqlite"];
-    const removed = [`${NEST_ID}.v0.sqlite`, `${NEST_ID}.v0.sqlite-wal`, `${gone}.v1.sqlite`];
+    const kept = [`${NEST_ID}.v2.sqlite`, `${NEST_ID}.v3.sqlite`, "notes.sqlite"];
+    const removed = [`${NEST_ID}.v1.sqlite`, `${NEST_ID}.v1.sqlite-wal`, `${gone}.v2.sqlite`];
     for (const name of [...kept, ...removed]) await writeFile(join(folder, name), "");
     await removeOldWordIndexes(home, (id) => id === NEST_ID);
     for (const name of kept) expect(existsSync(join(folder, name))).toBe(true);

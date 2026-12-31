@@ -2,10 +2,17 @@ import type { Database } from "bun:sqlite";
 import type { IndexableFile } from "./indexable-files.js";
 import { folded } from "../name-search.js";
 import { textParts } from "../text-parts.js";
-import { listWords, wordsAreListed } from "./schema.js";
+import { FOLDED_FURTHER, listWords, wordsAreListed } from "./schema.js";
 
-/** Keep the stamp even for binary files so we can skip them on the next update. */
-export type ReadFile = { path: string; stamp: string; text: string | null };
+/** Keep every stamp so we can skip unchanged files on the next update. */
+export type ReadFile = {
+  path: string;
+  stamp: string;
+  /** Null for binary files. */
+  text: string | null;
+  /** Keep the file stamp but leave its words out of the index. */
+  readDirectly?: boolean;
+};
 
 const OLD_WORDS_SINCE = "old-words-since";
 
@@ -14,7 +21,7 @@ const isMarkdown = (path: string) => /\.md$/iu.test(path);
 /** FTS5 can treat separators such as zero-width spaces as part of a word. */
 const indexed = (text: string) => folded(text).replace(/[^\p{ASCII}\p{L}\p{N}]+/gu, " ");
 
-const NO_PROPERTIES = { title: null, properties: "" };
+const NO_PROPERTIES = { title: null, properties: "", leftOut: "" };
 
 export class WordIndexWriter {
   readonly #db: Database;
@@ -61,21 +68,28 @@ export class WordIndexWriter {
 
   put(files: readonly ReadFile[]): void {
     if (files.length === 0) return;
-    const addFile = this.#db.query<{ id: number }, [string, string, string | null, number | null]>(
-      "INSERT INTO files (path, stamp, title, length) VALUES (?, ?, ?, ?) RETURNING id",
+    const addFile = this.#db.query<
+      { id: number },
+      [string, string, string | null, number | null, boolean]
+    >(
+      "INSERT INTO files (path, stamp, title, length, read_directly) VALUES (?, ?, ?, ?, ?) RETURNING id",
     );
-    const addText = this.#db.query("INSERT INTO text (rowid, properties, body) VALUES (?, ?, ?)");
+    const addText = this.#db.query(
+      "INSERT INTO text (rowid, properties, body, left_out) VALUES (?, ?, ?, ?)",
+    );
     this.#write(() => {
-      for (const { path, stamp, text } of files) {
+      for (const { path, stamp, text, readDirectly = false } of files) {
         // Use a fresh ID because FTS5 can retain entries for the previous contents.
         this.#removeFile(path);
-        const { title, properties, body } =
+        const { title, properties, body, leftOut } =
           this.#inNest && text !== null && isMarkdown(path)
             ? textParts(text)
             : { ...NO_PROPERTIES, body: text ?? "" };
         const length = text === null ? null : properties.length + body.length;
-        const row = addFile.get(path, stamp, title, length);
-        if (row && text !== null) addText.run(row.id, indexed(properties), indexed(body));
+        const words = [properties, body, leftOut].map(indexed);
+        const isDirect = readDirectly || words.some((part) => FOLDED_FURTHER.test(part));
+        const row = addFile.get(path, stamp, title, length, isDirect);
+        if (row && text !== null && !isDirect) addText.run(row.id, ...words);
       }
     });
   }
