@@ -20,7 +20,7 @@ const OutputSchema = z.object({
 export const readFileTool = defineTool({
   name: "read_file",
   description:
-    "Read a file by its absolute path. Use `startLine` and `endLine` to select lines, starting at 1. Omit both to view an image. For a Nest page, you can give the folder or its `page.md` path. The result includes the page kind, title, and ID if available. When the read starts at line 1, `page.children` lists up to 100 child pages. If the page has more than 100 children, `page.childrenTruncated` is true. Use `list_directory` on the page folder to list the child pages. When `startLine` is greater than 1, the result omits `page.children`.",
+    "Read a file by its absolute path. Use `startLine` and `endLine` to select lines, starting at 1. Leave out both to view an image. For a Nest page, you can give the folder or its `page.md` path. The result includes the page kind, title, and ID if available. When the read starts at line 1, `page.children` lists up to 100 child pages. If the page has more than 100 children, `page.childrenTruncated` is true. Use `list_directory` on the page folder to list the child pages. When `startLine` is greater than 1, the result leaves out `page.children`.",
   input: LinesInputSchema,
   output: OutputSchema,
   run: async ({ path, startLine, endLine }) => {

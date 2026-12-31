@@ -292,7 +292,7 @@ const COMMAND_HELP: Record<
     arguments: [["<action>", "Web app action"]],
   },
   mcp: {
-    description: "Allow apps like Claude Code and Codex to read your files.",
+    description: "Allow apps on this computer to read your files.",
     usage: "nido mcp",
   },
   settings: {

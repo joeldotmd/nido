@@ -58,9 +58,7 @@ export async function readFileAt(
       { folder },
     );
     if (read.kind === "too-large")
-      throw new PlaceError(
-        "the image exceeds the 4 MB limit. Tell the user the image is too large to view",
-      );
+      throw new PlaceError("the image is larger than 4 MB. Tell the user it's too large to view");
     if (read.kind === "image") {
       const { path, mediaType, size, data } = read;
       return { kind: "image", path, fields: { mediaType, size }, image: { mediaType, data } };
@@ -74,7 +72,7 @@ export async function readFileAt(
   );
   if (lines.kind !== "text")
     throw new PlaceError(
-      "the file contains a NUL byte or invalid UTF-8. Tell the user you can't read it as text",
+      "the file is binary or not valid UTF-8. Tell the user you can't read it as text",
     );
   const cutLines = new Set(lines.cutLines);
   const content = lines.text

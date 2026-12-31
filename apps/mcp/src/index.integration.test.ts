@@ -109,7 +109,7 @@ test("returns the same results for two MCP versions and exits when stdin closes"
   for (const { code, answers } of [older, newest]) {
     expect(code).toBe(0);
     const [connected, tools, skills, roots, image, missing, invalid] = answers;
-    expect(connected?.instructions?.length).toBeLessThanOrEqual(4_096);
+    expect(connected?.instructions?.length).toBeLessThanOrEqual(2_048);
     expect(tools?.tools).toEqual(
       ["list_roots", "list_directory", "read_file", "read_files"].map((name) => ({
         name,
