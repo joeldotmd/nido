@@ -24,6 +24,7 @@ import { basename, dirname, resolve } from "node:path";
 import { formatCliPath, formatDiscoveryEntryInline, type CliPlatform } from "./content-format.js";
 import { cliSettings } from "./content-view.js";
 import { askRestoreIfTaken } from "./trash.js";
+import { transferFailures, type AskedTransfer } from "./transfer-failure.js";
 import { recoverCommand, savedHomeNestName } from "./recover-command.js";
 import { undoLine } from "./undo.js";
 import { getCliIcons, iconValue, type CliIconMode } from "../ui/icons.js";
@@ -83,7 +84,11 @@ export function field(label: string, value: string): string {
   return `${secondary(`${label}:`.padEnd(14))}${value}`;
 }
 
-function printPlan(plan: ContentTransferPlan, deps: TransferCommandDeps): void {
+function printPlan(
+  plan: ContentTransferPlan,
+  asked: AskedTransfer,
+  deps: TransferCommandDeps,
+): void {
   const icons = getCliIcons(deps.iconMode);
   deps.print(field("Operation", plan.operation === "copy" ? "Copy" : "Move"));
   if (plan.source) {
@@ -119,16 +124,16 @@ function printPlan(plan: ContentTransferPlan, deps: TransferCommandDeps): void {
     );
   } else {
     deps.print(field("Status", dangerStrong(iconValue(icons.warning, "Blocked"))));
-    printConflicts(plan, deps);
+    printConflicts(plan, asked, deps);
   }
 }
 
-function printConflicts(plan: ContentTransferPlan, deps: Pick<TransferResultDeps, "printError">) {
-  for (const conflict of plan.conflicts) {
-    deps.printError(
-      danger(`Conflict: ${conflict.code}: ${conflict.message} [${formatCliPath(conflict.path)}]`),
-    );
-  }
+function printConflicts(
+  { conflicts }: Pick<ContentTransferPlan, "conflicts">,
+  asked: AskedTransfer,
+  deps: Pick<TransferResultDeps, "printError">,
+): void {
+  transferFailures(conflicts, asked).forEach((line) => deps.printError(danger(line)));
 }
 
 /** A move's link edits for `--dry-run`: every edit, by file, then what the edits won't fix. */
@@ -220,6 +225,8 @@ function typedTarget(typed: string, plan: ContentTransferPlan): string {
 export async function printExecutionResult(
   result: ContentTransferExecutionResult,
   deps: TransferResultDeps,
+  /** Recovery skips the checks that can block a new move or copy, so it omits this argument. */
+  asked?: AskedTransfer,
 ): Promise<boolean> {
   const icons = getCliIcons(deps.iconMode);
   // Done or not, the item a Replace moved to trash is still there.
@@ -240,9 +247,10 @@ export async function printExecutionResult(
 
   if (result.status === "blocked") {
     deps.printError(dangerStrong(iconValue(icons.warning, "Transfer blocked")));
-    for (const conflict of result.conflicts) {
-      deps.printError(danger(`  ${conflict.code}: ${conflict.message}`));
-    }
+    const lines = asked
+      ? transferFailures(result.conflicts, asked)
+      : result.conflicts.map(({ message }) => message);
+    lines.forEach((line) => deps.printError(danger(`  ${line}`)));
     return false;
   }
 
@@ -272,6 +280,7 @@ export async function runContentTransferCommand(
   deps: TransferCommandDeps,
   options: TransferCliOptions = {},
 ): Promise<boolean> {
+  const asked = { operation, typedPath: sourcePath };
   try {
     const sourceAbsolute = resolve(deps.sourceCwd ?? process.cwd(), sourcePath);
     const sourceName = basename(sourceAbsolute);
@@ -313,7 +322,7 @@ export async function runContentTransferCommand(
     const immediate = operation === "move" && !options.dryRun;
     if (immediate) {
       if (transferPlan.status !== "ready") {
-        printConflicts(transferPlan, deps);
+        printConflicts(transferPlan, asked, deps);
         return false;
       }
       const result = await (deps.execute ?? executeContentTransfer)(transferPlan, {
@@ -321,14 +330,14 @@ export async function runContentTransferCommand(
         planId: transferPlan.id,
         authority: "local-cli",
       });
-      if (result.status !== "complete") return await printExecutionResult(result, deps);
+      if (result.status !== "complete") return await printExecutionResult(result, deps, asked);
       printReplaced(result.replaced, deps);
       deps.print(`Moved \`${sourcePath}\` to \`${typedTarget(targetPath, transferPlan)}\``);
       await printUndo(result, deps);
       return true;
     }
 
-    printPlan(transferPlan, deps);
+    printPlan(transferPlan, asked, deps);
     if (transferPlan.status !== "ready") return false;
     if (transferPlan.links) printLinks(transferPlan, deps);
 
@@ -364,10 +373,8 @@ export async function runContentTransferCommand(
       authority,
     });
     deps.print("");
-    return await printExecutionResult(result, {
-      ...deps,
-      roots: { source: transferPlan.sourceRootPath, target: transferPlan.targetRootPath },
-    });
+    const roots = { source: transferPlan.sourceRootPath, target: transferPlan.targetRootPath };
+    return await printExecutionResult(result, { ...deps, roots }, asked);
   } catch (error) {
     // Replace's move to trash failed: its sentence says why, and nothing moved.
     if (error instanceof TrashError) {
