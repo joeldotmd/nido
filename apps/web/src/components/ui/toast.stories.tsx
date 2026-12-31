@@ -1,7 +1,9 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
+import type { ReactNode } from "react";
 import { expect, fn, userEvent, waitFor, within } from "storybook/test";
 import { InlineCode } from "@/components/nido/code/InlineCode";
 import { Button, Input, Toaster, toast, type ToastPosition } from "@nido/ui";
+import { MessageLines } from "@/components/nido/MessageLines";
 
 const moved = (to: string) => (
   <>
@@ -125,65 +127,241 @@ export const TopLeft: Story = {
   },
 };
 
+/** Combine text fragments on the same line into one rectangle per visible line. */
+function linesOf(element: Element): DOMRect[] {
+  const range = document.createRange();
+  range.selectNodeContents(element);
+  const lines: DOMRect[] = [];
+  for (const box of range.getClientRects()) {
+    const last = lines.at(-1);
+    if (last && centerOf(box) < last.bottom && centerOf(box) > last.top) {
+      const left = Math.min(last.left, box.left);
+      const right = Math.max(last.right, box.right);
+      lines[lines.length - 1] = new DOMRect(left, last.top, right - left, last.height);
+    } else lines.push(box);
+  }
+  return lines;
+}
+
+const centerOf = (box: DOMRect) => box.top + box.height / 2;
+
 /** The × lines up with the first line of text, and the text stops short of it. */
 async function expectCloseInCorner(shown: HTMLElement) {
   const title = shown.querySelector("[data-slot=toast-title]");
   const icon = shown.querySelector("[data-slot=toast-close] svg");
   if (!title || !icon) throw new Error("The toast has no title or no Close.");
-  const text = document.createRange();
-  text.selectNodeContents(title);
-  const line = parseFloat(getComputedStyle(title).lineHeight);
+  const [text] = linesOf(title);
+  if (!text) throw new Error("The toast title has no visible text.");
   const mark = icon.getBoundingClientRect();
-  const firstLine = title.getBoundingClientRect().top + line / 2;
+  const firstLine = centerOf(text);
   await expect(Math.abs(mark.top + mark.height / 2 - firstLine)).toBeLessThan(1);
-  await expect(text.getBoundingClientRect().right).toBeLessThan(mark.left);
+  await expect(text.right).toBeLessThan(mark.left);
 }
 
-/** Check that Undo sits below the text on the right even when the toast closes automatically. */
+/**
+ * Measure the toast, each line of text, the action button, and the Close icon if present. Exclude
+ * the right padding when finding the content edge.
+ */
+async function partsOf(action: string) {
+  const shown = await within(document.body).findByRole("dialog");
+  const content = shown.querySelector("[data-slot=toast-content]");
+  if (!content) throw new Error("The toast has no content container.");
+  const lines = [
+    ...shown.querySelectorAll("[data-slot=toast-title], [data-slot=toast-description]"),
+  ].flatMap(linesOf);
+  const last = lines.at(-1);
+  const probe = content.appendChild(document.createElement("div"));
+  probe.style.cssText = "position: absolute; width: 1lh; height: var(--control-height-sm)";
+  const { width: lineHeight, height: small } = probe.getBoundingClientRect();
+  probe.remove();
+  if (!last) throw new Error("The toast has no visible text to measure.");
+  return {
+    toast: shown.getBoundingClientRect(),
+    button: within(shown).getByRole("button", { name: action }).getBoundingClientRect(),
+    small,
+    lineHeight,
+    lines,
+    last,
+    end: content.getBoundingClientRect().right - parseFloat(getComputedStyle(content).paddingRight),
+    close: shown.querySelector("[data-slot=toast-close] svg")?.getBoundingClientRect(),
+  };
+}
+
+/**
+ * Check that the button keeps its standard small height and the toast has equal padding above and
+ * below its contents. With one line, the button and text should share a vertical center. With
+ * multiple lines, the button should start 7px below the top of the last line.
+ */
+async function expectBeside(count: number, action = "Undo") {
+  const { toast: box, button, small, lineHeight, lines, last, end, close } = await partsOf(action);
+  await expect(lines).toHaveLength(count);
+  await expect(button.height).toBeCloseTo(small, 0);
+  await expect(button.left - last.right).toBeGreaterThanOrEqual(8);
+  // On a single line, Close takes the rightmost spot if present. Otherwise the action button sits
+  // at the right edge.
+  await expect(count === 1 && close ? close.right : button.right).toBeCloseTo(end, 0);
+  if (count === 1 && close) await expect(button.right).toBeLessThan(close.left);
+  await expectEvenLines(lines);
+  const topOf = (line: DOMRect) => centerOf(line) - lineHeight / 2;
+  if (count === 1) await expect(Math.abs(centerOf(button) - centerOf(last))).toBeLessThan(1.5);
+  else await expect(Math.abs(button.top - topOf(last) - 7)).toBeLessThan(1.5);
+  const above = (count === 1 ? button.top : topOf(lines[0] ?? last)) - box.top;
+  await expect(Math.abs(box.bottom - button.bottom - above)).toBeLessThan(1.5);
+}
+
+/** The button is below the last of `count` lines, at the right edge. */
+async function expectBelow(count: number, action = "Undo") {
+  const { toast: box, button, small, lines, last, end } = await partsOf(action);
+  await expect(lines).toHaveLength(count);
+  await expect(button.height).toBeCloseTo(small, 0);
+  await expect(button.top - last.bottom).toBeGreaterThanOrEqual(8);
+  await expect(button.top - last.bottom).toBeLessThanOrEqual(16);
+  await expect(button.right).toBeCloseTo(end, 0);
+  await expect(last.right).toBeLessThanOrEqual(end + 0.5);
+  await expect(box.bottom - button.bottom).toBeGreaterThanOrEqual(8);
+  await expectEvenLines(lines);
+}
+
+/** Check that the lines stay evenly spaced when the button shares the last line. */
+async function expectEvenLines(lines: DOMRect[]) {
+  const steps = lines
+    .slice(1)
+    .map((line, index) => centerOf(line) - centerOf(lines[index] ?? line));
+  for (const step of steps) await expect(Math.abs(step - (steps[0] ?? step))).toBeLessThan(1.5);
+}
+
+type ToastOptions = Parameters<typeof toast.add>[0];
+const showUndo = (title: ReactNode, options: ToastOptions = {}) =>
+  toast.add({ id: "undo", title, actionProps: { children: "Undo" }, timeout: 10_000, ...options });
+
+const phone = { viewport: { value: "phone" } };
+
+/** The message and Undo fit on one line. */
 export const WithAction: Story = {
-  name: "Undo below the text",
+  name: "Undo on the same line as the message",
   play: async () => {
-    toast.add({
-      id: "short",
-      title: moved("archive"),
-      actionProps: { children: "Undo" },
-      timeout: 10_000,
-    });
-    const shown = await within(document.body).findByRole("dialog");
-    const button = within(shown).getByRole("button", { name: "Undo" }).getBoundingClientRect();
-    const title = shown.querySelector("[data-slot=toast-title]");
-    const content = shown.querySelector("[data-slot=toast-content]");
-    if (!title || !content) throw new Error("The toast is missing its title or content container.");
-    const text = title.getBoundingClientRect();
-    await expect(button.top).toBeGreaterThanOrEqual(text.bottom);
-    await expect(button.right).toBeCloseTo(text.right, 0);
-    // Check that the title fills the space between the left and right padding.
-    const { paddingLeft, paddingRight } = getComputedStyle(content);
-    const box = content.getBoundingClientRect();
-    await expect(text.left).toBeCloseTo(box.left + parseFloat(paddingLeft), 0);
-    await expect(text.right).toBeCloseTo(box.right - parseFloat(paddingRight), 0);
-    await expect(shown.querySelector("[data-slot=toast-close]")).toBeNull();
+    showUndo("Moved 3 items to trash");
+    await expectBeside(1);
+    await expect(document.querySelector("[data-slot=toast-close]")).toBeNull();
   },
 };
 export const WithActionDark: Story = {
   ...WithAction,
-  name: "Undo below the text (dark)",
+  name: "Undo on the same line as the message (dark)",
   globals: { theme: "dark" },
 };
 export const WithActionPhone: Story = {
   ...WithAction,
-  name: "Undo below the text (phone)",
-  globals: { viewport: { value: "phone" } },
+  name: "Undo on the same line as the message (phone)",
+  globals: phone,
 };
 export const WithActionSharp: Story = {
   ...WithAction,
-  name: "Undo below the text (Sharp)",
+  name: "Undo on the same line as the message (Sharp)",
   globals: { styleTemplate: "lyra" },
 };
-export const WithActionSharpPhone: Story = {
+export const WithActionLarge: Story = {
   ...WithAction,
-  name: "Undo below the text (Sharp, phone)",
-  globals: { styleTemplate: "lyra", viewport: { value: "phone" } },
+  name: "Undo on the same line as the message (Large)",
+  globals: { size: "large" },
+};
+
+/** There’s room for Undo at the end of the second line. */
+export const BesideSecondLine: Story = {
+  name: "Undo beside the second line",
+  play: async () => {
+    showUndo("Moved boarding-pass-from-lisbon-to-porto.pdf to travel receipts");
+    await expectBeside(2);
+  },
+};
+export const BesideSecondLinePhone: Story = {
+  ...BesideSecondLine,
+  name: "Undo beside the second line (phone)",
+  globals: phone,
+};
+export const BesideSecondLineSharp: Story = {
+  ...BesideSecondLine,
+  name: "Undo beside the second line (Sharp)",
+  globals: { styleTemplate: "lyra" },
+};
+
+/** The second line fills the row, so Undo goes below it on the right. */
+export const BelowTwoLines: Story = {
+  name: "Undo below two full lines",
+  play: async () => {
+    showUndo(
+      "Moved boarding-pass-from-lisbon-to-porto.pdf to receipts from our summer 2026 trip to Portugal",
+    );
+    await expectBelow(2);
+  },
+};
+export const BelowTwoLinesDark: Story = {
+  ...BelowTwoLines,
+  name: "Undo below two full lines (dark)",
+  globals: { theme: "dark" },
+};
+export const BelowTwoLinesSharp: Story = {
+  ...BelowTwoLines,
+  name: "Undo below two full lines (Sharp)",
+  globals: { styleTemplate: "lyra" },
+};
+
+/** The message fits on one line, but Undo needs its own row. */
+export const BelowOneLine: Story = {
+  name: "Undo below one full line",
+  play: async () => {
+    showUndo("Moved boarding-pass-final.pdf to summer receipts");
+    await expectBelow(1);
+  },
+};
+
+/** A long file name wraps inside the toast even without spaces. */
+export const LongName: Story = {
+  name: "Undo with a long file name",
+  play: async () => {
+    showUndo("boarding_pass_".repeat(8));
+    const { lines, end } = await partsOf("Undo");
+    await expect(lines.length).toBeGreaterThan(2);
+    for (const line of lines) await expect(line.right).toBeLessThanOrEqual(end + 0.5);
+  },
+};
+
+/** Undo lines up with the description below the title. */
+export const BesideSentence: Story = {
+  name: "Undo beside the description",
+  play: async () => {
+    showUndo("Moved to trash", { description: "It stays there for 30 days." });
+    await expectBeside(2);
+  },
+};
+export const BesideSentencePhone: Story = {
+  ...BesideSentence,
+  name: "Undo beside the description (phone)",
+  globals: phone,
+};
+
+/** Undo sits beside the path after an explicit line break. */
+export const BesideLastMessageLine: Story = {
+  name: "Undo beside a path after a line break",
+  play: async () => {
+    showUndo(<MessageLines message={"Moved 2 items to trash from\n`Docs/receipts`"} />);
+    await expectBeside(2);
+  },
+};
+
+/** The error icon, message, Retry, and Close all fit on one line. */
+export const ErrorBesideButton: Story = {
+  name: "Retry and Close beside the error message",
+  play: async () => {
+    showUndo("Upload failed", { type: "error", timeout: 0, actionProps: { children: "Retry" } });
+    await expectBeside(1, "Retry");
+    await expectCloseInCorner(await within(document.body).findByRole("dialog"));
+  },
+};
+export const ErrorBesideButtonSharpPhone: Story = {
+  ...ErrorBesideButton,
+  name: "Retry and Close beside the error message (Sharp, phone)",
+  globals: { styleTemplate: "lyra", ...phone },
 };
 
 /** With `actionProps`, a button; with `timeout: 0`, it stays until it's acted on or closed. */
@@ -391,9 +569,8 @@ export const AboveKeyboardLeft: Story = {
 };
 
 /**
- * An error: an icon in the error color first, its line under the title, and its button, if it has
- * one, under the text on the right as an outline button, on a phone too. It stays until it's
- * closed.
+ * The error icon appears beside the title. Save anyway lines up with the reason below the title,
+ * and Close stays in the top right corner. The toast stays open until dismissed.
  */
 export const ErrorToast: Story = {
   play: async () => {
@@ -406,18 +583,7 @@ export const ErrorToast: Story = {
       actionProps: { children: "Save anyway" },
     });
     const shown = await within(document.body).findByRole("dialog");
-    const button = within(shown).getByRole("button", { name: "Save anyway" });
-    const close = shown.querySelector("[data-slot=toast-close]");
-    await expect(close).not.toBeNull();
-    // The button sits under the text; the close button beside the title.
-    await expect(button.getBoundingClientRect().top).toBeGreaterThan(
-      (close?.getBoundingClientRect().bottom ?? Infinity) - 1,
-    );
-    // Align the action button’s right edge with the ×, excluding the padding around it.
-    await expect(button.getBoundingClientRect().right).toBeCloseTo(
-      close?.querySelector("svg")?.getBoundingClientRect().right ?? 0,
-      0,
-    );
+    await expectBeside(2, "Save anyway");
     await expectCloseInCorner(shown);
     await expect(shown.querySelector("svg")).not.toBeNull();
     const title = within(shown).getByText("“Trip plan” couldn’t be saved");
