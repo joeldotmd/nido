@@ -728,6 +728,25 @@ test("drags two selected files onto Trash and restores both with one Undo", asyn
   }
 });
 
+test("shows the highlight for a moved item under the mouse too", async ({ page, nido }) => {
+  await page.goto(nido.nestPath);
+  await explorerItem(page, "areas").hover();
+  // The highlight lasts only two seconds, so add its class here and compare the rows at once.
+  const [hovered, other] = await Promise.all(
+    ["areas", "archive"].map((name) =>
+      explorerItem(page, name).evaluate((button) => {
+        const row = button.closest(".nido-focus-row")!;
+        row.classList.add("nido-just-uploaded");
+        for (const fade of row.getAnimations()) fade.finish();
+        const shown = getComputedStyle(row).backgroundColor;
+        return { shown, isHovered: row.matches(":hover") };
+      }),
+    ),
+  );
+  expect([hovered?.isHovered, other?.isHovered]).toEqual([true, false]);
+  expect(hovered?.shown).toBe(other?.shown);
+});
+
 test("moves a file into a folder by touch in Contents", layout, async ({ page, nido }) => {
   const folder = "touch-contents-journey";
   await mkdir(nido.at(folder, "into"), { recursive: true });
