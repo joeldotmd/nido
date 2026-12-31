@@ -32,7 +32,7 @@ export const PAGE_ACTIONS = [
   { name: "text restore", ...EDITS, rights: ["create", "edit"], turn: "steps" },
   // Moving blocks edits the source page, creates or edits destination pages and can update links
   // elsewhere.
-  { name: "move blocks", ...EDITS, rights: ["create", "edit"] },
+  { name: "move blocks", ...EDITS, rights: ["create", "edit"], turn: "alone" },
   // Changing the title can also rename the page's folder.
   { name: "rename", ...EDITS, rights: ["edit", "move"], turn: "alone" },
   { name: "convert", ...EDITS, runsIn: "folder" },
