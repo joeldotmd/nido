@@ -466,6 +466,83 @@ describe("Sidebar dragging", () => {
     },
   );
 
+  describe("Projects", () => {
+    const projects = () => screen.getByRole("navigation", { name: "Projects" });
+    const project = (name: string) => within(projects()).getByRole("button", { name });
+    const box = (name: string) => project(name).closest<HTMLElement>("[data-drop-path]")!;
+
+    async function openProjects(state?: SettingsStreamState) {
+      const app = renderNido(nest, state);
+      fireEvent.click(await screen.findByRole("tab", { name: "Projects" }, firstPage));
+      const nav = await screen.findByRole("navigation", { name: "Projects" }, firstPage);
+      await within(nav).findByRole("button", { name: "General Project" }, firstPage);
+      return app;
+    }
+
+    it(
+      "moves a project into another project and then to the top of the Nest",
+      firstPageTest,
+      async () => {
+        await openProjects();
+        press(project("General Project"));
+        await moveTo(box("General Project"));
+        expect(label()?.textContent).toBe("General Project");
+        expect(box("General Project").classList).toContain("opacity-50");
+        expect(lit()).toBeNull();
+        await moveTo(box("Software Project"));
+        expect(lit()).toBe(box("Software Project"));
+        await letGo();
+        expect(box("General Project").classList).not.toContain("opacity-50");
+
+        // You can still drag a project after filtering the list.
+        fireEvent.change(screen.getByRole("textbox", { name: "Search projects" }), {
+          target: { value: "general" },
+        });
+        await waitFor(() => expect(within(projects()).queryByText("Software Project")).toBeNull());
+        press(project("General Project"));
+        await moveTo(projects());
+        expect(lit()).toBe(projects());
+        await letGo();
+        expect(drops.map(({ drop }) => [drop.item.path, drop.folder.path, drop.list])).toEqual([
+          ["projects/general-project", "projects/software-project", "projects"],
+          ["projects/general-project", ".", "projects"],
+        ]);
+        expect(seenPath(drops[0]!.drop.item).seen).toBe("demo.0");
+      },
+    );
+
+    it("highlights the moved project and scrolls it into view", firstPageTest, async () => {
+      await openProjects();
+      const scrolled = vi.spyOn(Element.prototype, "scrollIntoView");
+      press(project("General Project"));
+      await moveTo(box("Software Project"));
+      await letGo();
+      act(() => drops[0]!.land("projects/general-project"));
+      const tinted = () => projects().querySelector(".nido-just-uploaded");
+      await waitFor(() => expect(tinted()).not.toBeNull());
+      expect(box("General Project").contains(tinted())).toBe(true);
+      expect(scrolled.mock.contexts).toEqual([box("General Project")]);
+      await waitFor(() => expect(tinted()).toBeNull(), { timeout: 4000 });
+    });
+
+    it("moves a file from Explorer into the project it lands on", firstPageTest, async () => {
+      localStorage.setItem("nido.rightPanel.open", "true");
+      await openExplorer(
+        settings(true, { left: ["explorer", "pages", "chats"], right: ["projects", "details"] }),
+      );
+      await screen.findByRole("navigation", { name: "Projects" }, firstPage);
+      await within(projects()).findByRole("button", { name: "Software Project" });
+      await openFolder("inbox", "quick-note.md");
+      press(row("quick-note.md"));
+      await moveTo(box("Software Project"));
+      expect(lit()).toBe(box("Software Project"));
+      await letGo();
+      expect(drops.map(({ drop }) => [drop.item.path, drop.folder.path, drop.list])).toEqual([
+        ["inbox/quick-note.md", "projects/software-project", "projects"],
+      ]);
+    });
+  });
+
   it("stops waiting after 10s for a hidden item to appear", firstPageTest, async () => {
     await openExplorer();
     await openFolder("resources", "samples");
