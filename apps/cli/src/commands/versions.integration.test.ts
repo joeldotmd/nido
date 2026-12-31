@@ -1,0 +1,373 @@
+import { afterEach, beforeEach, describe, expect, test } from "bun:test";
+import { mkdir, mkdtemp, readFile, realpath, rm, utimes, writeFile } from "node:fs/promises";
+import { hostname, tmpdir } from "node:os";
+import { dirname, join } from "node:path";
+import { createId, type DaemonHealth } from "@nido/core";
+import { temporaryLocatorEnv, useTemporaryHome } from "@nido/core/testing";
+import {
+  HISTORY_OFF_MODE,
+  HISTORY_ON_MODE,
+  type HistoryStatus,
+  measureFirstVersion,
+} from "@nido/core/versioning";
+import { configureCliColor } from "../ui/style.js";
+import {
+  runVersions,
+  type VersionsAction,
+  type VersionsCommandDeps,
+  type VersionsOptions,
+} from "./versions.js";
+
+const GB = 1024 ** 3;
+const NOW = new Date("2026-11-10T09:30:00.000Z");
+const MONITOR_STOPPED =
+  "Version history paused: the background monitor isn't running. Run `nido daemon restart` to continue.";
+
+let root: string;
+let home: string;
+let nest: string;
+let nestId: string;
+let env: Record<string, string>;
+/** What each test changes about the computer. */
+let deps: Partial<VersionsCommandDeps>;
+
+const write = async (folder: string, path: string, content: string) => {
+  const file = join(folder, ...path.split("/"));
+  await mkdir(dirname(file), { recursive: true });
+  await writeFile(file, content);
+};
+const nestFile = () => join(nest, ".nido", "nest.json");
+const mode = async () => Object(JSON.parse(await readFile(nestFile(), "utf8"))).versionHistory;
+
+async function useHistory(versionHistory: unknown): Promise<void> {
+  const record = { version: 1, id: nestId, displayName: "Personal", purpose: "personal" };
+  await write(nest, ".nido/nest.json", JSON.stringify({ ...record, versionHistory }, null, 2));
+  await utimes(nestFile(), NOW, NOW);
+}
+
+const health = (pid: number, startedAt = NOW): DaemonHealth => ({
+  schema: "nido.daemon-health.v1",
+  homePath: home,
+  pid,
+  state: "running",
+  startedAt: startedAt.toISOString(),
+  updatedAt: startedAt.toISOString(),
+  nests: [],
+});
+/** This process stands in for the monitor. */
+const running = async () => ({ state: "running" as const, health: health(process.pid) });
+
+const lock = (changes: Record<string, unknown>) =>
+  write(
+    home,
+    ".nido/versioning/writer.lock",
+    JSON.stringify({
+      token: "one",
+      pid: process.pid,
+      startedAt: NOW.toISOString(),
+      computer: new Bun.CryptoHasher("sha256")
+        .update(`${process.platform}\0${hostname()}`)
+        .digest("hex"),
+      deviceId: createId(),
+      deviceName: "studio",
+      ...changes,
+    }),
+  );
+
+const useStatus = (changes: Partial<HistoryStatus>) =>
+  write(
+    home,
+    `.nido/versioning/status/${nestId}.json`,
+    JSON.stringify({
+      schema: "nido.history-status.v1",
+      nestId,
+      updatedAt: NOW.toISOString(),
+      state: "saved",
+      lastSavedAt: "2026-11-10T09:27:00.000Z",
+      unsavedSince: null,
+      nextSaveAt: null,
+      pause: null,
+      notices: [],
+      ...changes,
+    }),
+  );
+
+beforeEach(async () => {
+  configureCliColor("never");
+  root = await realpath(await mkdtemp(join(tmpdir(), "nido-cli-versions-")));
+  home = join(root, "home");
+  nest = join(home, "nests", "personal");
+  nestId = createId();
+  const nests = [{ id: nestId, slug: "personal", path: "nests/personal" }];
+  await write(home, ".nido/home.json", JSON.stringify({ version: 1, nests }));
+  await useHistory(undefined);
+  env = await useTemporaryHome(temporaryLocatorEnv(join(root, "config")), home);
+  deps = {};
+});
+afterEach(() => rm(root, { recursive: true, force: true }));
+
+async function run(action: VersionsAction, options: Partial<VersionsOptions> = {}) {
+  const out: string[] = [];
+  const err: string[] = [];
+  const ok = await runVersions(
+    action,
+    { yes: false, excluded: false, nest: null, ...options },
+    {
+      cwd: nest,
+      env,
+      print: (line) => out.push(line),
+      printError: (line) => err.push(line),
+      interactive: false,
+      confirm: () => Promise.reject(new Error("It may not ask")),
+      now: () => NOW,
+      freeBytes: async () => 100 * GB,
+      measure: async () => ({ files: 11_544, bytes: 1.4 * GB }),
+      monitor: running,
+      ...deps,
+    },
+  );
+  return { ok, out, err };
+}
+const printed = (...out: string[]) => ({ ok: true, out, err: [] });
+const refused = (...err: string[]) => ({ ok: false, out: [], err });
+
+describe("nido versions on", () => {
+  test("counts what a save would take, and turns it on", async () => {
+    await write(nest, "a.txt", "one");
+    await write(nest, "node_modules/b.txt", "two");
+    deps.measure = measureFirstVersion;
+    expect(await run("on")).toEqual(
+      printed("Version history is on for `Personal`. Saving the first version: 2 files (1 KB)."),
+    );
+    expect(await mode()).toEqual({ mode: HISTORY_ON_MODE });
+    expect(await run("on")).toEqual(printed("Version history is already on for `Personal`."));
+  });
+
+  test("asks before a large first version, and No changes nothing", async () => {
+    const asked: string[] = [];
+    let answer = false;
+    deps = {
+      interactive: true,
+      freeBytes: async () => 7.45 * GB,
+      confirm: async (line) => {
+        asked.push(line);
+        return answer;
+      },
+    };
+    expect(await run("on")).toEqual(printed());
+    expect(await mode()).toBeUndefined();
+    answer = true;
+    expect((await run("on")).out[0]).toBe(
+      "Version history is on for `Personal`. Saving the first version: 11,544 files (1.4 GB).",
+    );
+    const question = "The first version needs up to 1.4 GB. You have 7.4 GB free. Continue?";
+    expect(asked).toEqual([question, question]);
+  });
+
+  test("without a terminal it stops and names `--yes`, which works", async () => {
+    expect(await run("on", { nest: "personal" })).toEqual(
+      refused(
+        "Unable to turn on version history: confirmation requires a terminal. The first version needs up to 1.4 GB. Run `nido versions on --yes --nest personal` to turn it on without asking.",
+      ),
+    );
+    expect(await mode()).toBeUndefined();
+    expect((await run("on", { yes: true })).ok).toBe(true);
+    expect(await mode()).toEqual({ mode: HISTORY_ON_MODE });
+  });
+
+  test("without enough room it refuses, also with `--yes`", async () => {
+    deps.freeBytes = async () => 1 * GB;
+    expect(await run("on", { yes: true })).toEqual(
+      refused(
+        "Unable to turn on version history: not enough disk space. Free up at least 1.4 GB, then try again.",
+      ),
+    );
+    expect(await mode()).toBeUndefined();
+  });
+
+  test("says what keeps the first version waiting, and that the Nest's Git stays", async () => {
+    await mkdir(join(nest, ".git"));
+    deps.monitor = async () => ({ state: "stopped", health: null });
+    expect(await run("on", { yes: true })).toEqual(
+      printed(
+        "Version history is on for `Personal`.",
+        MONITOR_STOPPED,
+        "`Personal` also has its own Git repository. Version history works separately and doesn't change it.",
+      ),
+    );
+  });
+
+  test("a Nest with versions from before isn't counted again", async () => {
+    await useStatus({});
+    deps.measure = () => Promise.reject(new Error("It may not count"));
+    expect(await run("on")).toEqual(printed("Version history is on for `Personal`."));
+  });
+
+  test("settings with a mistake that could expose private files stay off", async () => {
+    await useHistory({ mode: HISTORY_OFF_MODE, deviceOnlyFolders: "private" });
+    expect(await run("on", { yes: true })).toEqual(
+      refused(
+        "Unable to turn on version history: `.nido/nest.json` has errors. Fix them, then try again.",
+      ),
+    );
+    expect(await mode()).toMatchObject({ mode: HISTORY_OFF_MODE });
+  });
+});
+
+test("off keeps the settings, and the last status no longer counts", async () => {
+  await useHistory({ mode: HISTORY_ON_MODE, warningLimitGB: 8 });
+  await useStatus({});
+  await lock({});
+  const off = printed("Version history is off for `Personal`.");
+  expect(await run("off")).toEqual(off);
+  expect(await mode()).toEqual({ mode: HISTORY_OFF_MODE, warningLimitGB: 8 });
+  expect(await run("off")).toEqual(printed("Version history is already off for `Personal`."));
+  expect(await run("status")).toEqual(off);
+});
+
+test("a folder that isn't in a Nest of the Home is refused", async () => {
+  deps.cwd = root;
+  expect(await run("status")).toEqual(
+    refused(
+      "Unable to check version history: the current path isn't inside a registered Nido Nest.",
+    ),
+  );
+});
+
+describe("nido versions status", () => {
+  beforeEach(async () => {
+    await useHistory({ mode: HISTORY_ON_MODE });
+    await lock({});
+  });
+  const status = async () => (await run("status")).out;
+
+  test.each<[string, Partial<HistoryStatus>, string]>([
+    ["saved", {}, "All changes saved 3 minutes ago."],
+    [
+      "waiting",
+      { state: "unsaved", nextSaveAt: "2026-11-10T09:31:20.000Z" },
+      "There are unsaved changes, saving in about 1 minute.",
+    ],
+    ["due", { state: "unsaved" }, "There are unsaved changes, saving soon."],
+    ["saving", { state: "saving" }, "There are unsaved changes, saving now."],
+    [
+      "the first version",
+      {
+        state: "saving",
+        lastSavedAt: null,
+        firstVersion: {
+          files: 4200,
+          totalFiles: 11_544,
+          bytes: GB / 2,
+          totalBytes: Math.round(1.4 * GB),
+        },
+      },
+      "Saving the first version: 4,200 of 11,544 files (0.5 of 1.4 GB).",
+    ],
+    [
+      "a pause",
+      { state: "paused", pause: { code: "storage-full" } },
+      "Version history paused: not enough disk space. Free up at least 500 MB to continue.",
+    ],
+    [
+      "a failure",
+      { state: "paused", pause: { code: "git-timeout" } },
+      "Version history paused: the last save didn't work. Trying again soon.",
+    ],
+  ])("says how it is: %s", async (_, changes, line) => {
+    await useStatus(changes);
+    expect(await status()).toEqual([line]);
+  });
+
+  test("names the missing private folder from the settings", async () => {
+    await useHistory({ mode: HISTORY_ON_MODE, deviceOnlyFolders: ["kept", "diary"] });
+    await mkdir(join(nest, "kept"));
+    await useStatus({ state: "paused", pause: { code: "private-folder-missing" } });
+    expect(await status()).toEqual([
+      "Version history paused: private folder `diary` not found. Restore the folder, or update your private folders.",
+    ]);
+  });
+
+  test("tells about sizes, pages that are left out and repositories", async () => {
+    await useStatus({
+      excludedPages: 41,
+      repositories: 2,
+      notices: [
+        { code: "history-large", sizeBytes: Math.floor(5.2 * GB), limitBytes: 5 * GB },
+        { code: "no-room-to-pack", neededBytes: 3 * GB, freeBytes: 1 * GB },
+        { code: "history-set-aside", place: "nests/one.git.damaged-1" },
+      ],
+    });
+    const lines = [
+      "All changes saved 3 minutes ago.",
+      "Saved versions of `Personal` are using 5.2 GB of disk space, more than your 5 GB warning limit.",
+      "Unable to compress the saved versions of `Personal` because there's not enough disk space. Free up at least 2 GB.",
+      "The version history was damaged, so a new one was started. The old one is in `.nido/versioning/nests/one.git.damaged-1` in your Home.",
+      "41 pages aren't being saved because a `.gitignore` file excludes them. Run `nido versions status --excluded` to see them.",
+      "2 folders aren't being saved because they have their own Git repositories.",
+    ];
+    expect(await status()).toEqual(lines);
+
+    // An account that can open the histories also sees which folders.
+    const state = { log: null, rules: "", lastWholeSaveAt: NOW.toISOString() };
+    await write(
+      home,
+      `.nido/versioning/nests/${nestId}/state.json`,
+      JSON.stringify({
+        schema: "nido.history-state.v1",
+        ...state,
+        repositories: ["code/one", "code/two"],
+      }),
+    );
+    expect(await status()).toEqual([...lines, "  code/one", "  code/two"]);
+  });
+
+  test("says who else saves, or that nobody does", async () => {
+    await useStatus({});
+    await lock({ computer: "another" });
+    expect(await status()).toEqual([
+      "Versions are already being saved on `studio`. To save them here instead, stop Nido on `studio`.",
+      "No longer using `studio`? Delete `.nido/versioning/writer.lock`.",
+    ]);
+    await lock({ computer: "another", deviceName: null });
+    expect(await status()).toEqual([
+      "Versions are already being saved on another device. To save them here instead, stop Nido on that device.",
+    ]);
+    await write(home, ".nido/versioning/writer.lock", "{");
+    expect((await status())[0]).toStartWith("Version history paused: unable to tell whether");
+
+    await lock({});
+    deps.monitor = async () => ({ state: "stopped", health: null });
+    expect(await status()).toEqual([
+      "All changes saved 3 minutes ago.",
+      "Versions are being saved by another account on this computer.",
+    ]);
+    await rm(join(home, ".nido", "versioning", "writer.lock"));
+    expect(await status()).toEqual([MONITOR_STOPPED]);
+    deps.monitor = async () => ({ state: "not-installed", health: null });
+    expect((await status())[0]).toEndWith("Run `nido daemon install` to continue.");
+  });
+
+  test("a monitor that never starts saving isn't reported as about to", async () => {
+    await rm(join(home, ".nido", "versioning"), { recursive: true });
+    expect(await status()).toEqual(["The first version will be saved soon."]);
+    deps.now = () => new Date(NOW.getTime() + 10 * 60_000);
+    expect((await status())[0]).toStartWith("Version history paused: the background monitor can't");
+  });
+
+  test("`--excluded` lists each page under the file that excludes it", async () => {
+    expect((await run("status", { excluded: true })).out).toEqual([
+      "No pages in `Personal` are excluded by a `.gitignore` file.",
+    ]);
+    await write(nest, ".gitignore", "drafts/\n");
+    await write(nest, "drafts/one.md", "1");
+    await write(nest, "notes/.gitignore", "old*\n");
+    await write(nest, "notes/old plan.md", "1");
+    expect((await run("status", { excluded: true })).out).toEqual([
+      "Excluded by `.gitignore`:",
+      "  drafts/one.md",
+      "Excluded by `notes/.gitignore`:",
+      "  notes/old plan.md",
+    ]);
+  });
+});

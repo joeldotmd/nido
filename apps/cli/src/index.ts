@@ -46,6 +46,7 @@ import { undoCommand } from "./commands/undo";
 import { renameCommand } from "./commands/rename";
 import { deleteCommand } from "./commands/delete";
 import { trashAdd, trashEmpty, trashList, trashRestore } from "./commands/trash";
+import { versions } from "./commands/versions";
 import { linksBroken } from "./commands/links";
 import { useHome } from "./commands/home";
 import { enterNest } from "./commands/nest-target";
@@ -166,6 +167,7 @@ const cli = createCli({
   trashList,
   trashRestore,
   trashEmpty,
+  versions,
   delete: deleteCommand,
   linksBroken,
   refreshCatalog: contentCatalogRefresh,

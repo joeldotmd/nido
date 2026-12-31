@@ -1,7 +1,7 @@
 import type { ActionName } from "@nido/core/actions";
 
 /** These commands print help when run alone. */
-export const COMMAND_GROUPS: readonly string[] = ["settings", "create", "trash"];
+export const COMMAND_GROUPS: readonly string[] = ["settings", "create", "trash", "versions"];
 
 export const COMMAND_ALIASES: Readonly<Record<string, string>> = {
   monitor: "daemon",
@@ -79,5 +79,8 @@ export const COMMAND_ACTIONS: Readonly<Record<string, ActionName | readonly Acti
   "trash list": "trash list",
   "trash restore": ["trash restore", "trash add"],
   "trash empty": "trash empty",
+  "versions on": "versions on",
+  "versions off": "versions off",
+  "versions status": "versions status",
   delete: ["delete", "trash delete", "delete preview", "fields change", "collection change"],
 };

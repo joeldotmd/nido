@@ -6,7 +6,7 @@ Ask what the command works on.
 
 - **Content in a Nest** (a file, folder, Page or Project, or a list of them): one word.
   `nido read`, `nido move`, `nido pages`. It takes paths or `--id`, and `--nest`.
-- **An area of Nido** (the Home, a Nest, settings, the catalog, the trash): a group, the
+- **An area of Nido** (the Home, a Nest, settings, the catalog, the trash, version history): a group, the
   area and then an action. `nido settings set`, `nido catalog refresh`. Typed alone, it prints
   its help and exits 0.
 - **A service Nido runs** (the Web app, the background monitor): its name alone starts it

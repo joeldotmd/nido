@@ -57,6 +57,7 @@ const TOP_LEVEL_COMMANDS = [
   ["recover [id]", "Finish an interrupted move, copy or undo"],
   ["undo <id>", "Undo a change by its ID"],
   ["trash <action> [path]", "Manage the current Nest's trash"],
+  ["versions <action>", "Turn the current Nest's version history on or off, or see its status"],
   ["delete <path>", "Delete an item permanently"],
   ["delete <kind> <path> <name>", "Delete a field or a view"],
   null,
@@ -372,6 +373,19 @@ const COMMAND_HELP: Record<
       ["<action>", "add, list, restore, or empty"],
       ["empty", "Delete all items in the trash permanently"],
       ["[path]", "For add: the item to move to trash. For restore: where the item was"],
+    ],
+  },
+  versions: {
+    description: "Turn the current Nest's version history on or off, or see its status.",
+    usage: [
+      "nido versions on [...flags]",
+      "nido versions off [...flags]",
+      "nido versions status [...flags]",
+    ].join("\n"),
+    arguments: [
+      ["on", "Start saving versions of the Nest's files"],
+      ["off", "Stop saving versions"],
+      ["status", "Show whether all changes are saved"],
     ],
   },
 };

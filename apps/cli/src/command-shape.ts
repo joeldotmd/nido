@@ -2,6 +2,7 @@ import { DAEMON_ACTIONS } from "./commands/daemon-status.js";
 import { NEST_ACTIONS } from "./commands/nests.js";
 import { SETTINGS_ACTION_NAMES } from "./commands/settings.js";
 import { TRASH_ACTIONS } from "./commands/trash.js";
+import { VERSIONS_ACTIONS } from "./commands/versions.js";
 import { WEB_SERVICE_ACTIONS, type WebServiceAction } from "./commands/web-service.js";
 
 // What each command is, by `.agents/rules/cli-commands.md`. `command-shape.test.ts` checks the
@@ -9,13 +10,14 @@ import { WEB_SERVICE_ACTIONS, type WebServiceAction } from "./commands/web-servi
 
 /** Each area of Nido and its actions: `nido <area> <action>`. */
 export const AREAS: Readonly<
-  Record<"home" | "nest" | "settings" | "catalog" | "trash", readonly string[]>
+  Record<"home" | "nest" | "settings" | "catalog" | "trash" | "versions", readonly string[]>
 > = {
   home: ["use"],
   nest: NEST_ACTIONS,
   settings: SETTINGS_ACTION_NAMES,
   catalog: ["refresh"],
   trash: TRASH_ACTIONS,
+  versions: VERSIONS_ACTIONS,
 };
 
 /** Each service Nido runs and the actions that manage it. Its name alone starts it. */
@@ -49,6 +51,8 @@ export const ACTION_WORDS: readonly string[] = [
   "restart",
   "uninstall",
   "pair",
+  "on",
+  "off",
 ];
 
 export type AreaOrService = keyof typeof AREAS | keyof typeof SERVICES;
