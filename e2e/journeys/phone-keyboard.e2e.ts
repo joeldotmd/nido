@@ -1,6 +1,6 @@
 import { mkdir, writeFile } from "node:fs/promises";
 import type { Locator, Page } from "@playwright/test";
-import { endOf, openPage } from "../support/page-typing.js";
+import { endOf, openPage, saved } from "../support/page-typing.js";
 import { closeSidebarOverlay, openInExplorer, settled } from "../support/workspace.js";
 import { chatsTest, expect, layout, test } from "../support/fixtures.js";
 
@@ -143,6 +143,105 @@ for (const kind of KINDS) {
       await keyboard.close();
       await expect(bar).toBeHidden();
       expect(await pageBackground(page)).toBe(background);
+    },
+  );
+
+  test(
+    `replacing the keyboard with the block menu keeps the page still when ${where}`,
+    layout,
+    async ({ page, nido }) => {
+      onlyPhones(page);
+      const keyboard = await phoneKeyboard(page, kind);
+      const line = "Saturday is for the old town.";
+      const lines = (from: number) =>
+        Array.from({ length: 20 }, (_, at) => `Line ${from + at}.`).join("\n\n");
+      const text = `${lines(1)}\n\n${line}\n\n${lines(21)}\n`;
+      const { file } = await openPage(page, nido, `keyboard-plus-${kind}`, text);
+      const before = await saved(page, file);
+      await endOf(page, line);
+      await keyboard.open();
+      const bar = page.getByRole("toolbar", { name: "Page editing" });
+      await onKeyboard(bar);
+      const panel = page.getByRole("listbox", { name: "Block menu" });
+      const editor = page.locator(".nido-page-content [contenteditable=true]");
+      // By its first words: Backspace deletes a letter further on.
+      const typed = page.locator(".nido-page-content").getByText("Saturday is");
+      await expect.poll(() => bottomOf(typed)).toBeLessThanOrEqual(LEFT - 44);
+      const at = await bottomOf(typed);
+
+      /** Tap "+": the page asks for no keyboard, and the panel takes its place. */
+      const open = async () => {
+        await bar.getByRole("button", { name: "Add block", exact: true }).tap();
+        await expect(editor).toHaveAttribute("inputmode", "none");
+        await keyboard.close();
+        await expect(panel).toBeVisible();
+        await onKeyboard(bar);
+        await expect.poll(async () => (await panel.boundingBox())?.y).toBe(LEFT);
+        await expect(editor).toBeFocused();
+        expect(await bottomOf(typed)).toBe(at);
+      };
+      /** The page asks for the keyboard again, and it takes the panel's place. */
+      const back = async () => {
+        await expect(editor).not.toHaveAttribute("inputmode");
+        await keyboard.open();
+        await expect(panel).toBeHidden();
+        await onKeyboard(bar);
+        await expect(editor).toBeFocused();
+        await expect.poll(() => bottomOf(typed)).toBe(at);
+      };
+
+      await open();
+      await bar.getByRole("button", { name: "Close block menu", exact: true }).tap();
+      await back();
+      await open();
+      await typed.tap();
+      await back();
+      expect(await saved(page, file)).toBe(before);
+      await open();
+      await page.keyboard.press("Backspace");
+      await back();
+    },
+  );
+
+  test(
+    `choosing a block inserts it below the current block or replaces an empty one when ${where}`,
+    layout,
+    async ({ page, nido }) => {
+      onlyPhones(page);
+      const keyboard = await phoneKeyboard(page, kind);
+      const { file } = await openPage(page, nido, `keyboard-pick-${kind}`, "Take the tram.\n");
+      await endOf(page, "Take the tram.");
+      await keyboard.open();
+      const bar = page.getByRole("toolbar", { name: "Page editing" });
+      const panel = page.getByRole("listbox", { name: "Block menu" });
+      const editor = page.locator(".nido-page-content [contenteditable=true]");
+      const pick = async (name: string) => {
+        await bar.getByRole("button", { name: "Add block", exact: true }).tap();
+        await keyboard.close();
+        await panel.getByRole("option", { name, exact: true }).tap();
+        await expect(editor).not.toHaveAttribute("inputmode");
+        await keyboard.open();
+        await expect(panel).toBeHidden();
+        await onKeyboard(bar);
+      };
+
+      // One Undo takes the new block off.
+      await pick("Callout");
+      await expect(editor.locator(".nido-callout")).toHaveCount(1);
+      await bar.getByRole("button", { name: "Undo", exact: true }).tap();
+      await expect(editor.locator(".nido-callout")).toHaveCount(0);
+      await expect(editor.locator("p")).toHaveCount(1);
+
+      await pick("Quote");
+      await page.keyboard.type("Line 2");
+      await expect.poll(() => saved(page, file)).toContain("Take the tram.\n\n> Line 2\n");
+      await endOf(page, "Take the tram.");
+      await page.keyboard.press("Enter");
+      await pick("To-do");
+      await page.keyboard.type("Bags");
+      await expect
+        .poll(() => saved(page, file))
+        .toContain("Take the tram.\n\n- [ ] Bags\n\n> Line 2\n");
     },
   );
 

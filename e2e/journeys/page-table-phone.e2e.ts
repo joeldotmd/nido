@@ -93,9 +93,9 @@ test(
     await endOf(page, "45");
     await expect(barButton(page, "Table")).toBeVisible();
     await expect(barButton(page, "Block actions")).toHaveCount(0);
-    // In the block menu's place, the bar's first button.
-    const first = bar(page).getByRole("button").first();
-    await expect(first).toHaveAttribute("aria-label", "Table");
+    // In the block menu's place, after "+".
+    const second = bar(page).getByRole("button").nth(1);
+    await expect(second).toHaveAttribute("aria-label", "Table");
     await expect(handle(page, "Row actions")).toBeVisible();
     await expect(handle(page, "Column actions")).toBeVisible();
     await expect(page.getByRole("menu")).toHaveCount(0);

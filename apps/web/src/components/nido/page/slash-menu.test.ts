@@ -10,6 +10,8 @@ import { FROM_CORE, PageTyping } from "./page-typing";
 import { HEADING_ROWS, SLASH_ROWS, slashMatches, type SlashBlockRow } from "./slash-menu-items";
 import {
   addBlockBeside,
+  addRowBelow,
+  blocksToAddBelow,
   closesUntypedMenu,
   inCallout,
   pickSlashRow,
@@ -444,6 +446,111 @@ describe('the "+" beside a block', () => {
     add(shown, "A");
     pickSlashRow(shown, slashMenuOf(shown).state!.range, row("Text"));
     expect(outline(shown)).toEqual(["bulletList(listItem(A))", "|"]);
+  });
+
+  /** Puts the cursor at the end of the text `value`. */
+  const cursorIn = (shown: Editor, value: string) => {
+    let end = -1;
+    shown.state.doc.descendants((node, position) => {
+      if (node.isTextblock && node.textContent === value && end < 0) {
+        end = position + node.nodeSize - 1;
+      }
+    });
+    shown.view.dispatch(shown.state.tr.setSelection(TextSelection.create(shown.state.doc, end)));
+  };
+
+  describe("adding a block from the phone toolbar", () => {
+    const TABLE = `table(${["Header", "Cell", "Cell"]
+      .map((cell, line) => {
+        const one = `table${cell}()`;
+        const first = line === 0 ? `table${cell}(|)` : one;
+        return `tableRow(${[first, one, one].join(", ")})`;
+      })
+      .join(", ")})`;
+    const ROWS: [string, string][] = [
+      ["Text", "|"],
+      ["Heading 1", "heading(|)"],
+      ["Heading 6", "heading(|)"],
+      ["Bulleted list", "bulletList(listItem(|))"],
+      ["Numbered list", "orderedList(listItem(|))"],
+      ["To-do", "bulletList(listItem[ ](|))"],
+      ["Quote", "blockquote(|)"],
+      ["Code block", "nidoCode(|)"],
+      ["Table", TABLE],
+      ["Callout", "callout(calloutTitle(), |)"],
+    ];
+
+    it.each(ROWS)("adds %s below the current block in one undo step", (name, expected) => {
+      const shown = editing([words("A"), words("B")]);
+      // Typing just before stays, and so does the block when what's typed in it is undone.
+      type(shown, "a");
+      const before = shown.state.doc;
+      expect(addRowBelow(shown, row(name))).toBe(true);
+      expect(outline(shown)).toEqual(["Aa", expected, "B"]);
+      expect(slashMenuOf(shown).state).toBeNull();
+      const added = shown.state.doc;
+      type(shown, "x");
+      undo(shown.state, shown.view.dispatch);
+      expect(shown.state.doc.eq(added)).toBe(true);
+      undo(shown.state, shown.view.dispatch);
+      expect(shown.state.doc.eq(before)).toBe(true);
+    });
+
+    it.each(ROWS)("replaces an empty block with %s", (name, expected) => {
+      const shown = editing([paragraph(), words("B")]);
+      const before = shown.state.doc;
+      addRowBelow(shown, row(name));
+      expect(outline(shown)).toEqual([expected, "B"]);
+      if (name === "Text") return;
+      undo(shown.state, shown.view.dispatch);
+      expect(shown.state.doc.eq(before)).toBe(true);
+    });
+
+    it("adds a divider and moves the cursor past it in one undo step", () => {
+      const shown = editing([words("A"), words("B")]);
+      const before = shown.state.doc;
+      addRowBelow(shown, row("Divider"));
+      expect(shapes(shown).slice(0, 2)).toEqual(["paragraph:A", "horizontalRule:"]);
+      expect(shown.state.selection.$from.parent.isTextblock).toBe(true);
+      expect(shown.state.selection.from).toBeGreaterThan(4);
+      undo(shown.state, shown.view.dispatch);
+      expect(shown.state.doc.eq(before)).toBe(true);
+    });
+
+    const table: JSONContent = {
+      type: "table",
+      content: [
+        {
+          type: "tableRow",
+          content: [{ type: "tableHeader", content: [words("Cell")] }],
+        },
+      ],
+    };
+    it.each<[string, JSONContent, string]>([
+      ["a callout when the cursor is in its title", callout, "Title"],
+      ["a table when the cursor is in a cell", table, "Cell"],
+      ["a code block", { type: "nidoCode", content: [text("let a")] }, "let a"],
+      ["a quote", { type: "blockquote", content: [words("A")] }, "A"],
+    ])("inserts a block below %s", (_name, block, at) => {
+      const shown = editing([block, words("After.")]);
+      cursorIn(shown, at);
+      const before = shown.state.doc;
+      const blocks = blocksToAddBelow(shown.state)!;
+      expect(inCallout(shown.state, blocks.from)).toBe(false);
+      addRowBelow(shown, row("Callout"));
+      expect(outline(shown).slice(1)).toEqual(["callout(calloutTitle(), |)", "After."]);
+      expect(shown.state.doc.child(0).eq(before.child(0))).toBe(true);
+      undo(shown.state, shown.view.dispatch);
+      expect(shown.state.doc.eq(before)).toBe(true);
+    });
+
+    it("adds a block inside the callout body and omits Callout from the menu", () => {
+      const shown = editing([callout]);
+      cursorIn(shown, "Body.");
+      expect(inCallout(shown.state, blocksToAddBelow(shown.state)!.from)).toBe(true);
+      addRowBelow(shown, row("Heading 2"));
+      expect(outline(shown)).toEqual(["callout(calloutTitle(Title), Body., heading(|))"]);
+    });
   });
 
   it('ignores Enter held on the "+" until it\'s released, then takes a new one', () => {

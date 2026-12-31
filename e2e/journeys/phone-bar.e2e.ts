@@ -19,6 +19,7 @@ const PAGE = `${LINE}
 const LONG = `${Array.from({ length: 40 }, (_, index) => `Line ${index + 1} of the walk.`).join("\n\n")}\n`;
 const KEYBOARD = 300;
 const NAMES = [
+  "Add block",
   "Block actions",
   "Bold",
   "Italic",
@@ -44,6 +45,7 @@ const editor = (page: Page) => page.locator(".nido-page-content [contenteditable
 /**
  * Makes the visible part of the window shorter by a keyboard's height while something takes
  * typing, as a phone's on-screen keyboard does; an emulated phone has no keyboard of its own.
+ * Hide the simulated keyboard when the editor sets `inputmode="none"`.
  */
 async function withKeyboard(page: Page) {
   await page.addInitScript((height) => {
@@ -51,7 +53,7 @@ async function withKeyboard(page: Page) {
     const measure = () => {
       const typing =
         document.activeElement instanceof HTMLElement
-          ? document.activeElement.isContentEditable
+          ? document.activeElement.isContentEditable && document.activeElement.inputMode !== "none"
           : false;
       viewport.height = window.innerHeight - (typing ? height : 0);
       viewport.dispatchEvent(new Event("resize"));
@@ -60,6 +62,11 @@ async function withKeyboard(page: Page) {
     document.addEventListener("focusin", measure, true);
     document.addEventListener("focusout", () => setTimeout(measure), true);
     window.addEventListener("resize", measure);
+    new MutationObserver(measure).observe(document, {
+      attributes: true,
+      attributeFilter: ["inputmode"],
+      subtree: true,
+    });
     Object.defineProperty(window, "visualViewport", { value: viewport, configurable: true });
   }, KEYBOARD);
 }
@@ -121,7 +128,7 @@ test("editing bar stays above the keyboard with search open", layout, async ({ p
 });
 
 test(
-  "the bar sits above the keyboard in four groups, and goes with the keyboard",
+  "shows five toolbar groups above the keyboard and hides them when the keyboard closes",
   layout,
   async ({ page, nido }) => {
     await typing(page, nido, "bar-show");
@@ -136,13 +143,15 @@ test(
         .getByRole("button")
         .evaluateAll((all) => all.map((each) => each.getAttribute("aria-label"))),
     ).toEqual(NAMES);
-    // Dividers after the block type, after Code, and after "Link".
+    // Dividers after "+", after the block type, after Code, and after "Link".
     const order = await bar(page).evaluate((element) =>
-      [...element.children].map((child) =>
-        child.getAttribute("role") === "separator" ? "|" : child.getAttribute("aria-label"),
+      [...element.querySelectorAll("button, [role=separator]")].map((each) =>
+        each.getAttribute("role") === "separator" ? "|" : each.getAttribute("aria-label"),
       ),
     );
     expect(order).toEqual([
+      "Add block",
+      "|",
       "Block actions",
       "|",
       "Bold",
@@ -234,7 +243,7 @@ async function openTypes(page: Page) {
 }
 
 test(
-  "the first button opens the block's menu above the bar, whose actions save",
+  "opens the current block's actions above the toolbar and saves the changes",
   layout,
   async ({ page, nido }) => {
     const file = await typing(page, nido, "bar-menu");
@@ -515,9 +524,11 @@ test('the "/" menu opens above the bar', layout, async ({ page, nido }) => {
   expect(Math.round((list?.y ?? 0) + (list?.height ?? 0))).toBe(Math.round(under?.y ?? -1));
 });
 
+/** The part of the bar that scrolls: all but "+". */
+const scroller = (page: Page) => bar(page).locator("[data-slot=phone-bar-scroller]");
 /** Where the screen's edge falls on the bar: through a button, beside one, or nowhere. */
 const edge = (page: Page) =>
-  bar(page).evaluate((element) => {
+  scroller(page).evaluate((element) => {
     const right = element.getBoundingClientRect().right;
     const buttons = [...element.querySelectorAll("button")].map((each) =>
       each.getBoundingClientRect(),
@@ -530,28 +541,84 @@ const edge = (page: Page) =>
   });
 
 test(
-  "on a narrow phone the bar scrolls, with a button cut at the edge and no fade",
+  'on a narrow phone all but "+" scrolls, with a button cut at the edge and no fade',
   layout,
   async ({ page, nido }) => {
-    await page.setViewportSize({ width: 375, height: 700 });
+    await page.setViewportSize({ width: 390, height: 700 });
     await typing(page, nido, "bar-narrow");
     expect(await edge(page)).toEqual({ scrolls: true, cut: true, fade: "none" });
-    // "Redo" is the button cut.
-    const redo = await button(page, "Redo").boundingBox();
-    expect(redo?.x).toBeLessThan(375);
-    expect((redo?.x ?? 0) + (redo?.width ?? 0)).toBeGreaterThan(375);
+    // "Undo" is the button cut.
+    const undo = await button(page, "Undo").boundingBox();
+    expect(undo?.x).toBeLessThan(390);
+    expect((undo?.x ?? 0) + (undo?.width ?? 0)).toBeGreaterThan(390);
     // At any width the bar scrolls at, a button is cut.
-    for (const width of [320, 340, 360, 388]) {
+    for (const width of [320, 340, 360, 375, 412, 430]) {
       await page.setViewportSize({ width, height: 700 });
       await expect.poll(() => edge(page)).toEqual({ scrolls: true, cut: true, fade: "none" });
     }
-    // A swipe brings the rest in.
-    await bar(page).evaluate((element) => element.scrollBy({ left: 100 }));
+    // A swipe brings the rest in, and "+" stays.
+    const plus = await button(page, "Add block").boundingBox();
+    await scroller(page).evaluate((element) => element.scrollBy({ left: 200 }));
     await expect(button(page, "Redo")).toBeInViewport({ ratio: 1 });
+    expect(await button(page, "Add block").boundingBox()).toEqual(plus);
     // Where every button fits, nothing scrolls and nothing is cut.
-    await page.setViewportSize({ width: 390, height: 700 });
+    await page.setViewportSize({ width: 440, height: 700 });
     await expect.poll(() => edge(page)).toEqual({ scrolls: false, cut: false, fade: "none" });
-    await expect(bar(page).getByRole("button")).toHaveCount(9);
+    await expect(bar(page).getByRole("button")).toHaveCount(10);
+  },
+);
+
+test("adds a heading below the current block from the + menu", layout, async ({ page, nido }) => {
+  const file = await typing(page, nido, "bar-plus");
+  // The block's menu closes as the panel opens, and the panel as the block's menu opens.
+  await press(page, button(page, "Block actions"));
+  await expect(blockMenu(page)).toBeVisible();
+  await press(page, button(page, "Add block"));
+  await expect(blockMenu(page)).toBeHidden();
+  await expect(menu(page)).toBeVisible();
+  await press(page, button(page, "Block actions"));
+  await expect(menu(page)).toBeHidden();
+  await expect(blockMenu(page)).toBeVisible();
+
+  await press(page, button(page, "Add block"));
+  await press(page, menu(page).getByRole("option", { name: "Headings", exact: true }));
+  await press(page, menu(page).getByRole("option", { name: "Heading 3", exact: true }));
+  await expect(menu(page)).toBeHidden();
+  await expect(editor(page)).toBeFocused();
+  await page.keyboard.type("Bags");
+  await expect.poll(() => saved(page, file)).toContain(`${LINE}\n\n### Bags\n\n## Sunday plans`);
+});
+
+test(
+  "adds a block below the entire table when + is tapped in a cell",
+  layout,
+  async ({ page, nido }) => {
+    await withKeyboard(page);
+    const table = "| Item | Price |\n| ---- | ----- |\n| Tent | 189   |";
+    const { file } = await openPage(page, nido, "bar-plus-table", `${table}\n\nAfter.\n`);
+    await endOf(page, "Tent");
+    await press(page, button(page, "Add block"));
+    await press(page, menu(page).getByRole("option", { name: "Quote", exact: true }));
+    await expect(menu(page)).toBeHidden();
+    await page.keyboard.type("Rent it");
+    await expect.poll(() => saved(page, file)).toMatch(/189 +\|\n\n> Rent it\n\nAfter\./);
+  },
+);
+
+test(
+  "opens the block menu above the toolbar and adds an empty block below the selected divider",
+  layout,
+  async ({ page, nido }) => {
+    const { file } = await openPage(page, nido, "bar-plus-divider", "Above.\n\n---\n\nBelow.\n");
+    const touch = await page.evaluate(() => window.matchMedia("(pointer: coarse)").matches);
+    test.skip(!touch, "Only touch screens show the bar without a keyboard.");
+    await press(page, page.locator(".nido-page-content hr"));
+    await press(page, button(page, "Add block"));
+    await expect(menu(page)).toBeVisible();
+    await press(page, menu(page).getByRole("option", { name: "To-do", exact: true }));
+    await expect(menu(page)).toBeHidden();
+    await page.keyboard.type("Bags");
+    await expect.poll(() => saved(page, file)).toContain("---\n\n- [ ] Bags\n\nBelow.\n");
   },
 );
 

@@ -8,7 +8,7 @@ import {
 import { Extension, type Editor, type Range } from "@tiptap/react";
 import { exitSuggestion, Suggestion, type SuggestionMount } from "@tiptap/suggestion";
 import { closeHistory } from "@tiptap/pm/history";
-import { WHOLE_BLOCKS, type Blocks } from "./block-actions";
+import { blocksAtCursor, inPair, WHOLE_BLOCKS, type Blocks } from "./block-actions";
 import { addCallout } from "./callout-kinds";
 import { runPageKey } from "./page-keys";
 import { FROM_CORE, inOneLine } from "./page-typing";
@@ -121,12 +121,10 @@ function emptyLineIn({ doc }: EditorState, { from, to }: Blocks): number | null 
 }
 
 /**
- * Adds an empty block below `blocks`, or `above` them, and opens the block menu on it without a "/".
- * Beside a list item it's an item, with an empty box beside a to-do; anywhere else it's a paragraph.
- * If `blocks` is an empty block, the menu opens on that one. Closing the menu leaves the block empty
- * with the cursor in it.
+ * Place the cursor in a new block below or above the selection. Reuse an empty block. Next to a
+ * list item, add another item with an unchecked box for a to-do. Elsewhere, add a paragraph.
  */
-export function addBlockBeside(editor: Editor, blocks: Blocks, above = false) {
+function addEmptyBlock(editor: Editor, blocks: Blocks, above: boolean) {
   const { state, view } = editor;
   const transaction = closeHistory(state.tr).setMeta(WHOLE_BLOCKS, true);
   let line = emptyLineIn(state, blocks);
@@ -147,6 +145,14 @@ export function addBlockBeside(editor: Editor, blocks: Blocks, above = false) {
   transaction.setSelection(TextSelection.create(transaction.doc, line));
   view.dispatch(transaction.scrollIntoView());
   editor.commands.focus();
+}
+
+/**
+ * Open the block menu in an empty block without typing /. Closing the menu leaves the cursor in
+ * that block.
+ */
+export function addBlockBeside(editor: Editor, blocks: Blocks, above = false) {
+  addEmptyBlock(editor, blocks, above);
   const { from } = editor.state.selection;
   const rect = cursorRect(editor, from);
   const store = slashMenuOf(editor);
@@ -172,12 +178,38 @@ export function pickSlashRow(editor: Editor, range: Range, row: SlashBlockRow): 
   // "Text" in an empty line changes nothing, so no edit would close the menu.
   if (slashMenuOf(editor).state?.typed === false) closeSlashMenu(editor);
   const cleared = editor.chain().focus().deleteRange(range).run();
-  if (!cleared) return false;
-  if (row.id === "table") return addTable(editor);
-  if (row.id === "callout") return addCallout(editor, row.kind ?? "note");
+  return cleared && makeRow(editor, row);
+}
+
+/**
+ * Turn the empty block at the cursor into the selected type. Set `joins` to include the preceding
+ * edit in the same undo step.
+ */
+function makeRow(editor: Editor, row: SlashBlockRow, joins = false): boolean {
+  if (row.id === "table") return addTable(editor, joins);
+  if (row.id === "callout") return addCallout(editor, row.kind ?? "note", joins);
   if (row.command === null) return editor.chain().focus().setHorizontalRule().run();
   if (rowAround(editor.state.selection.$from) !== row.id) runPageKey(editor, row.command);
   return true;
+}
+
+/** Find the blocks to insert after. Return null if + can't add a block here. */
+export function blocksToAddBelow(state: EditorState): Blocks | null {
+  const blocks = blocksAtCursor(state);
+  return blocks === null || inPair(state, blocks) ? null : blocks;
+}
+
+/**
+ * Insert the selected type below the current block or replace an empty block. Undo removes the
+ * insertion separately from typing before or after it.
+ */
+export function addRowBelow(editor: Editor, row: SlashBlockRow): boolean {
+  const blocks = blocksToAddBelow(editor.state);
+  if (blocks === null) return false;
+  addEmptyBlock(editor, blocks, false);
+  const added = makeRow(editor, row, true);
+  editor.view.dispatch(closeHistory(editor.state.tr));
+  return added;
 }
 
 /** Whether `position` is inside a callout, where the "/" menu offers no "Callout". */
