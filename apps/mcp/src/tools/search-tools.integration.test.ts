@@ -14,8 +14,19 @@ import {
 } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
-import { hasWordIndex, loadRegisteredNests, moveToTrash, updateWordIndexes } from "@nido/core";
-import { buildSampleHome, nodeFileSystem, writeGitRepository } from "@nido/core/testing";
+import {
+  hasWordIndex,
+  loadRegisteredNests,
+  moveToTrash,
+  savedHomeMissingMessage,
+  updateWordIndexes,
+} from "@nido/core";
+import {
+  buildSampleHome,
+  canLockFolders,
+  nodeFileSystem,
+  writeGitRepository,
+} from "@nido/core/testing";
 import type { z } from "zod";
 import { fetchTool, globTool, grepTool, searchTool } from "./index.js";
 import type { Tool, ToolContext } from "./tool.js";
@@ -161,12 +172,22 @@ describe("glob", () => {
 describe("where to look", () => {
   test("explains how to fix an invalid root, path, or pattern", async () => {
     const reasons: [{ root?: string; path?: string }, string][] = [
-      [{}, "use either `root` or `path`"],
-      [{ root: "seed-shop", path: shop }, "use either `root` or `path`"],
-      [{ root: "shed" }, "there's no root named `shed`. Use `list_roots`"],
-      [{ path: "src" }, "use an absolute path"],
-      [{ path: join(shop, "src/cart.ts") }, "the path doesn't point to a folder"],
-      [{ path: join(shop, ".git") }, "choose a folder outside `.git` and `.nido`"],
+      [{}, "the search needs a starting folder. Give a `root` name or an absolute `path`"],
+      [{ root: "seed-shop", path: shop }, "you supplied both `root` and `path`. Choose just one"],
+      [{ root: "shed" }, "the root `shed` isn't listed. Use `list_roots` to check the name"],
+      [
+        { path: join(shop, "missing") },
+        "the path wasn't found. Use `list_directory` to list the parent folder",
+      ],
+      [{ path: "src" }, "the path is relative. Use an absolute path from `list_roots`"],
+      [
+        { path: join(shop, "src/cart.ts") },
+        "the path points to a file. Use `read_file` to read it",
+      ],
+      [
+        { path: join(shop, ".git") },
+        "the search can't enter `.git` or `.nido`. Choose a folder outside both",
+      ],
     ];
     for (const [where, reason] of reasons) {
       expect(await failure(run(globTool, { pattern: "*", ...where }))).toBe(
@@ -178,6 +199,42 @@ describe("where to look", () => {
     );
   });
 
+  test("adds a correction only when the pattern error needs one", async () => {
+    const root = "seed-shop";
+    const cases: [string, string][] = [
+      ["", "Unable to use the pattern: it's empty. Enter a file name or pattern."],
+      ["[a", 'Unable to use pattern `[a`: it has a "[" without its "]". Add the missing `]`.'],
+      ["{a", 'Unable to use pattern `{a`: it has a "{" without its "}". Add the missing `}`.'],
+    ];
+    for (const [pattern, message] of cases) {
+      expect(await failure(run(globTool, { pattern, root }))).toBe(message);
+    }
+    expect(await failure(run(grepTool, { pattern: "a\nb", root }))).toBe(
+      "Unable to search the files: matches can't include line breaks. Search for one line at a time.",
+    );
+    expect(await failure(run(grepTool, { pattern: "*", root }))).toBe(
+      "Unable to search the files: the regular expression isn't valid. Set `literal` to true to search for the exact text.",
+    );
+  });
+
+  test("points to list_roots when the saved Home can't be found", async () => {
+    const context = contextWith({
+      findHome: async () => {
+        throw new Error(savedHomeMissingMessage(homePath));
+      },
+    });
+    const reason = "the list of roots couldn't be read. Call `list_roots` for details.";
+    expect(await failure(run(searchTool, { query: "word" }, context))).toBe(
+      `Unable to search: ${reason}`,
+    );
+    expect(await failure(run(globTool, { pattern: "*", root: "work" }, context))).toBe(
+      `Unable to find files: ${reason}`,
+    );
+    expect(await failure(run(fetchTool, { id: "unknown" }, context))).toBe(
+      `Unable to fetch \`unknown\`: ${reason}`,
+    );
+  });
+
   test("finds the repository in the starting folder without a Home", async () => {
     const context = contextWith({ folder: shop, findHome: async () => null });
     const { count } = await run(globTool, { pattern: "cart.ts", root: "seed-shop" }, context);
@@ -185,7 +242,9 @@ describe("where to look", () => {
     expect((await run(searchTool, { query: "cart" }, context)).searched).toEqual({
       repositories: ["seed-shop"],
     });
-    expect(await failure(run(fetchTool, { id: GARDEN_ID }, context))).toContain("not found");
+    expect(await failure(run(fetchTool, { id: GARDEN_ID }, context))).toContain(
+      "Run `search` again to get a current ID.",
+    );
   });
 });
 
@@ -267,7 +326,13 @@ describe("grep", () => {
       ],
       totalMatches: 2,
       truncated: false,
-      notSearched: [{ relPath: "src/large.ts", reason: "larger than 2 MB" }],
+      notSearched: [
+        {
+          relPath: "src/large.ts",
+          reason:
+            "Unable to search the file: it exceeds the 2 MB limit. Use `read_file` to read the lines you need.",
+        },
+      ],
     });
   });
 
@@ -296,6 +361,19 @@ describe("grep", () => {
     expect(await search({ includeHidden: true, maxFiles: 1 })).toEqual([
       ".github/ci.yml",
       "max-files",
+    ]);
+  });
+
+  test.skipIf(!canLockFolders)("tells the user which file grep couldn't read", async () => {
+    const path = join(dir, "restricted");
+    await mkdir(path);
+    await writeFile(join(path, "locked.txt"), "secret", { mode: 0o000 });
+    expect((await run(grepTool, { path, pattern: "word" })).notSearched).toEqual([
+      {
+        relPath: "locked.txt",
+        reason:
+          "Unable to search the file: permission denied. Tell the user which path you couldn't read.",
+      },
     ]);
   });
 
@@ -429,9 +507,11 @@ describe("search", () => {
     expect(await titles("cart total")).toEqual(["seed-shop src/cart.ts"]);
     expect((await titles("shed"))[0]).toBe("personal Shed");
     expect(await titles("qqqq")).toEqual([]);
-    expect(await failure(titles(" "))).toBe("Unable to search: enter some text.");
+    expect(await failure(titles(" "))).toBe(
+      "Unable to search: the query is empty. Enter some text.",
+    );
     expect(await failure(run(searchTool, { query: "shed", root: "shed" }))).toBe(
-      "Unable to search: there's no root named `shed`. Use `list_roots`.",
+      "Unable to search: the root `shed` isn't listed. Use `list_roots` to check the name.",
     );
   });
 
@@ -478,7 +558,10 @@ describe("search", () => {
       const answer = await run(searchTool, { query: "runner beans" });
       expect(answer).toMatchObject({ count: 2, notFinished: { nests: ["work"] } });
       expect(await failure(run(searchTool, { query: "beans", root: "work" }))).toBe(
-        "Unable to search: not found.",
+        "Unable to search: the root's folder wasn't found. Use `list_roots` to check its path.",
+      );
+      expect(await failure(run(grepTool, { pattern: "beans", root: "work" }))).toBe(
+        "Unable to search the files: the root's folder wasn't found. Use `list_roots` to check its path.",
       );
     } finally {
       await rename(`${work}-away`, work);
@@ -545,19 +628,36 @@ describe("fetch", () => {
     await moveToTrash(work, "gone", { authority: "local-cli" });
     const big = join(shop, "src/large.ts");
     const image = join(personal, "resources/samples/sample.png");
+    await writeFile(join(shop, "binary.dat"), Buffer.from([0, 1, 2]));
+    await writeFile(
+      join(shop, "large.png"),
+      Buffer.concat([await readFile(image), Buffer.alloc(4 * 1024 * 1024)]),
+    );
+    const missing = "no current result matches this ID. Run `search` again to get a current ID";
     const reasons: [string, string][] = [
-      ["seed-shop:../../../outside.txt", "the path leads outside its root"],
-      ["seed-shop:link.txt", "the path leads outside its root"],
-      ["seed-shop:nothing.ts", "not found"],
-      ["0199f3a2-0000-7000-8000-00000000ffff", "not found"],
-      [TRASHED_ID, "not found"],
+      [
+        "seed-shop:binary.dat",
+        "the file contains a NUL byte or invalid UTF-8. Tell the user you can't read it as text",
+      ],
+      [
+        "seed-shop:large.png",
+        "the image exceeds the 4 MB limit. Tell the user the image is too large to view",
+      ],
+      [
+        "seed-shop:../../../outside.txt",
+        "the path leads outside its root. Use an ID from `search`",
+      ],
+      ["seed-shop:link.txt", "the path leads outside its root. Use an ID from `search`"],
+      ["seed-shop:nothing.ts", missing],
+      ["0199f3a2-0000-7000-8000-00000000ffff", missing],
+      [TRASHED_ID, missing],
       [
         "seed-shop:src/large.ts",
-        `the file is larger than 256 KB. Use \`read_file\` with \`${big}\``,
+        `the file exceeds the 256 KB limit. Use \`read_file\` with \`${big}\``,
       ],
       [
         "personal:resources/samples/sample.png",
-        `it's an image. Use \`read_file\` with \`${image}\``,
+        `the file is an image. Use \`read_file\` with \`${image}\``,
       ],
     ];
     for (const [id, reason] of reasons) {

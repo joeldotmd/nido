@@ -111,6 +111,9 @@ test("returns the same results for two MCP versions and exits when stdin closes"
     expect(code).toBe(0);
     const [connected, tools, skills, roots, image, missing, invalid, badPattern] = answers;
     expect(connected?.instructions?.length).toBeLessThanOrEqual(4_096);
+    const opening = connected?.instructions?.slice(0, 512);
+    expect(opening).toContain("call `search` first");
+    expect(opening).toContain("Open the best few results before you answer.");
     expect(tools?.tools).toEqual(
       [
         "list_roots",
@@ -149,7 +152,11 @@ test("returns the same results for two MCP versions and exits when stdin closes"
     expect(JSON.stringify(invalid?.content)).toContain("endLine");
     expect(badPattern).toMatchObject({
       isError: true,
-      content: [{ text: 'Unable to search the files: it has a "[" without its "]".' }],
+      content: [
+        {
+          text: 'Unable to search the files: it has a "[" without its "]". Set `literal` to true to search for the exact text.',
+        },
+      ],
     });
   }
   expect(older.answers.slice(1)).toEqual(newest.answers.slice(1));

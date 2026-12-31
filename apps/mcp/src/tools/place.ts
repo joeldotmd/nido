@@ -6,6 +6,7 @@ import {
   fileErrorCode,
   findNidoNestRoot,
   FolderWithoutPageError,
+  HomeLocatorReadError,
   isPermissionError,
   LinePastEndError,
   PathPatternError,
@@ -37,13 +38,34 @@ export function absolutePath({ folder }: Place, path: string): string {
   return join(folder, path);
 }
 
-export function toolError(operation: string, error: unknown): Error {
-  // Core's pattern errors already include the action and the reason.
-  if (error instanceof PathPatternError) return new Error(error.message);
-  return new Error(`Unable to ${operation}: ${errorReason(error)}.`);
+export const missingRoot = "the root's folder wasn't found. Use `list_roots` to check its path";
+export const missingResult =
+  "no current result matches this ID. Run `search` again to get a current ID";
+const missingPath = "the path wasn't found. Use `list_directory` to list the parent folder";
+
+export function toolError(operation: string, error: unknown, missing = missingPath): Error {
+  if (error instanceof HomeLocatorReadError) {
+    return new Error(
+      `Unable to read the saved Home location (\`${error.locatorPath}\`): ${error.reason}. Tell the user which path you couldn't read.`,
+    );
+  }
+  if (error instanceof PathPatternError) {
+    switch (error.problem) {
+      case "empty":
+        return new Error("Unable to use the pattern: it's empty. Enter a file name or pattern.");
+      case "unclosed-bracket":
+        return new Error(error.message + " Add the missing `]`.");
+      case "unclosed-brace":
+        return new Error(error.message + " Add the missing `}`.");
+      default:
+        // The other messages already tell the reader how to fix the pattern.
+        return new Error(error.message);
+    }
+  }
+  return new Error(`Unable to ${operation}: ${errorReason(error, missing)}.`);
 }
 
-function errorReason(error: unknown): string {
+function errorReason(error: unknown, missing: string): string {
   if (error instanceof PlaceError) return error.message;
   if (error instanceof FolderWithoutPageError)
     return "the folder has no page. Use `list_directory` to see what's inside";
@@ -52,17 +74,21 @@ function errorReason(error: unknown): string {
     if (error.totalLines === 1) return "the file has only one line. Set `startLine` to 1";
     return `\`startLine\` is past the end of the file. Choose a line from 1 to ${error.totalLines}`;
   }
-  if (error instanceof TextQueryError)
-    return textQueryReason(error.problem) ?? "the regular expression isn't valid";
+  if (error instanceof TextQueryError) {
+    if (error.problem === "empty") return "the query is empty. Enter some text";
+    const reason = textQueryReason(error.problem) ?? "the regular expression isn't valid";
+    if (error.problem === "line-break") return `${reason}. Search for one line at a time`;
+    return `${reason}. Set \`literal\` to true to search for the exact text`;
+  }
   if (error instanceof ContentInspectError && error.code === "not-traversable")
-    return "choose a folder outside `.git` and `.nido`";
+    return "the search can't enter `.git` or `.nido`. Choose a folder outside both";
   const code = fileErrorCode(error);
   if (
     code === "ENOENT" ||
     code === "ENOTDIR" ||
     (error instanceof ContentInspectError && error.code === "not-found")
   )
-    return "the path wasn't found. Use `list_directory` to list the parent folder";
+    return missing;
   const reason = error instanceof ContentReadError ? error.reason : plainFileErrorReason(error);
   if (isPermissionError(error)) return `${reason}. Tell the user which path you couldn't read`;
   return `${reason}. Tell the user what failed and why`;

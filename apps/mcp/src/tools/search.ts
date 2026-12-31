@@ -12,7 +12,7 @@ import {
 import { z } from "zod";
 import { hiddenRules } from "./hidden.js";
 import { PAGES_TIME_MS, pagesAt, PageSchema } from "./page-details.js";
-import { toolError } from "./place.js";
+import { missingRoot, toolError } from "./place.js";
 import { rootNamed, rootsIn } from "./roots.js";
 import { defineTool, timeLeft, type ToolContext } from "./tool.js";
 
@@ -116,7 +116,7 @@ async function resultsFor(
 export const searchTool = defineTool({
   name: "search",
   description:
-    "Find pages and files by name, title or text. Returns the best matches first, each with an ID for fetch.",
+    "Find words in file names, page titles, and text across all Nests and code repositories. Set `root` to a name from `list_roots` to search just one place, including a worktree. The best matches come first. Each result includes an ID for `fetch` and a path for `read_file` or `read_files`.",
   input: z.strictObject({ query: z.string(), root: z.string().optional() }),
   output: OutputSchema,
   run: async ({ query, root: only }, context) => {
@@ -220,7 +220,7 @@ export const searchTool = defineTool({
       if (notLookedUp > 0) answer.pagesNotLookedUp = notLookedUp;
       return { answer };
     } catch (error) {
-      throw toolError("search", error);
+      throw toolError("search", error, missingRoot);
     }
   },
 });

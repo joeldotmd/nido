@@ -11,7 +11,12 @@ import {
 } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { ContentInspectError, ContentReadError, savedHomeMissingMessage } from "@nido/core";
+import {
+  ContentInspectError,
+  ContentReadError,
+  HomeLocatorReadError,
+  savedHomeMissingMessage,
+} from "@nido/core";
 import { buildSampleHome, canLockFolders, writeGitRepository } from "@nido/core/testing";
 import type { z } from "zod";
 import { listDirectoryTool, listRootsTool, readFilesTool, readFileTool } from "./index.js";
@@ -86,8 +91,12 @@ test("list_roots says how to fix a missing Home or what to do about a locked one
   const listed = (error: Error) => failure(run(listRootsTool, {}, () => Promise.reject(error)));
   const missing = savedHomeMissingMessage(homePath);
   expect(await listed(new Error(missing))).toBe(missing);
-  expect(await listed(Object.assign(new Error("locked"), { code: "EACCES" }))).toBe(
-    "Unable to list the roots: permission denied. Tell the user which path you couldn't read.",
+  expect(await listed(new HomeLocatorReadError(homePath, "permission denied"))).toBe(
+    `Unable to read the saved Home location (\`${homePath}\`): permission denied. Tell the user which path you couldn't read.`,
+  );
+  const locked = Object.assign(new Error("locked"), { code: "EACCES", path: homePath });
+  expect(await listed(locked)).toBe(
+    `Unable to list the roots at \`${homePath}\`: permission denied. Tell the user which path you couldn't read.`,
   );
 });
 

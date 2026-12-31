@@ -3,7 +3,7 @@ import { findFilesAction, runAction } from "@nido/core";
 import { z } from "zod";
 import { hiddenRules } from "./hidden.js";
 import { PAGES_TIME_MS, PageSchema, pagesAt } from "./page-details.js";
-import { toolError } from "./place.js";
+import { missingRoot, toolError } from "./place.js";
 import { folderToSearch, whereToLook } from "./roots.js";
 import { defineTool, timeLeft } from "./tool.js";
 
@@ -31,7 +31,7 @@ const OutputSchema = z.object({
 export const globTool = defineTool({
   name: "glob",
   description:
-    "Find files by a pattern, such as **/*.md, in one root or one folder. Skips hidden files and files Git ignores unless you ask for them. Says so when the list was cut short.",
+    "Find files whose paths match a pattern such as `**/*.md`. Give a root name or an absolute folder path. By default, the search skips dotfiles and files that Git ignores. If `truncated` is true, the list is incomplete.",
   input: z.strictObject({
     pattern: z.string(),
     ...whereToLook,
@@ -85,7 +85,7 @@ export const globTool = defineTool({
       if (notLookedUp > 0) answer.pagesNotLookedUp = notLookedUp;
       return { answer };
     } catch (error) {
-      throw toolError("find files", error);
+      throw toolError("find files", error, input.root === undefined ? undefined : missingRoot);
     }
   },
 });

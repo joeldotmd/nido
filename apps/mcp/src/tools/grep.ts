@@ -3,7 +3,7 @@ import { runAction, searchTextAction, type TextSearchAnswer } from "@nido/core";
 import { z } from "zod";
 import { hiddenRules } from "./hidden.js";
 import { PAGES_TIME_MS, PageSchema, pagesAt } from "./page-details.js";
-import { toolError, PlaceError } from "./place.js";
+import { missingRoot, toolError, PlaceError } from "./place.js";
 import { folderToSearch, whereToLook } from "./roots.js";
 import { defineTool, timeLeft } from "./tool.js";
 
@@ -69,7 +69,7 @@ function matchesIn(
 export const grepTool = defineTool({
   name: "grep",
   description:
-    "Search the text inside files in one root or one folder, with a regular expression or as plain text. Returns each matching line with its number, and lines around it if you ask. Says so when the results were cut short.",
+    "Search files in one root or folder with a regular expression, or set `literal` to true to find exact text. The results include matching lines and their numbers. Use `context` to include nearby lines. If `truncated` is true, the results are incomplete.",
   input: z.strictObject({
     pattern: z.string(),
     ...whereToLook,
@@ -141,15 +141,26 @@ export const grepTool = defineTool({
       const reason = CUT_REASONS.find(([cut]) => cutBy.has(cut));
       if (reason) answer.truncatedReason = reason[1];
       const notSearched = [
-        ...summary.tooLarge.map(({ path }) => ({ path, reason: "larger than 2 MB" })),
-        ...summary.unreadable,
-      ].map(({ path, reason }) => ({ relPath: relPath(path), reason }));
+        ...summary.tooLarge.map(({ path }) => ({
+          relPath: relPath(path),
+          reason:
+            "Unable to search the file: it exceeds the 2 MB limit. Use `read_file` to read the lines you need.",
+        })),
+        ...summary.unreadable.map(({ path, reason }) => ({
+          relPath: relPath(path),
+          reason: `Unable to search the file: ${reason}. Tell the user which path you couldn't read.`,
+        })),
+      ];
       if (notSearched.length > 0) answer.notSearched = notSearched.slice(0, MAX_NOT_SEARCHED);
       if (summary.unreadableFolders > 0) answer.unreadableFolders = summary.unreadableFolders;
       if (notLookedUp > 0) answer.pagesNotLookedUp = notLookedUp;
       return { answer };
     } catch (error) {
-      throw toolError("search the files", error);
+      throw toolError(
+        "search the files",
+        error,
+        input.root === undefined ? undefined : missingRoot,
+      );
     }
   },
 });
