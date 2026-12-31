@@ -149,6 +149,40 @@ export const editorScroller = (page: Page) =>
 export const editorScroll = (page: Page) =>
   editorScroller(page).evaluate((element) => element.scrollTop);
 
+/** One finger on the screen, moved and lifted by the caller. */
+export type Finger = {
+  /** Moves in small steps, as a finger does. */
+  moveTo(point: { x: number; y: number }): Promise<void>;
+  lift(): Promise<void>;
+};
+
+/** Puts one finger down at `point`. */
+export async function touchDown(page: Page, point: { x: number; y: number }): Promise<Finger> {
+  const cdp = await page.context().newCDPSession(page);
+  const send = (
+    type: "touchStart" | "touchMove" | "touchEnd",
+    touchPoints: { x: number; y: number }[],
+  ) => cdp.send("Input.dispatchTouchEvent", { type, touchPoints });
+  let at = point;
+  await send("touchStart", [at]);
+  return {
+    async moveTo(to) {
+      const from = at;
+      for (let step = 1; step <= 6; step += 1) {
+        at = {
+          x: from.x + ((to.x - from.x) * step) / 6,
+          y: from.y + ((to.y - from.y) * step) / 6,
+        };
+        await send("touchMove", [at]);
+      }
+    },
+    async lift() {
+      await send("touchEnd", []);
+      await cdp.detach();
+    },
+  };
+}
+
 /**
  * Presses and holds one finger on `locator`'s middle for longer than a long press takes, then
  * lifts it: on a touch screen, that opens the element's menu.
@@ -157,10 +191,8 @@ export async function pressAndHold(page: Page, locator: Locator): Promise<void> 
   const box = await locator.boundingBox();
   if (!box) throw new Error("The element has no box.");
   const point = { x: box.x + box.width / 2, y: box.y + box.height / 2 };
-  const cdp = await page.context().newCDPSession(page);
-  await cdp.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [point] });
+  const finger = await touchDown(page, point);
   // A long press opens the menu after 700 ms (`ContextMenuTrigger`).
   await page.waitForTimeout(1000);
-  await cdp.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
-  await cdp.detach();
+  await finger.lift();
 }

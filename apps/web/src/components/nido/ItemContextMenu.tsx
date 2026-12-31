@@ -21,6 +21,7 @@ import {
   useDownloadAddress,
   useUploadActions,
 } from "./item-actions";
+import { DraggingContext } from "./drag/item-drags";
 import { canRename, isNestTop, type RenamePlace, useMoveActions } from "./move/move-actions";
 import { useNewItemActions } from "./new-item/new-item-rows";
 import { OpenInPanelMenu } from "./OpenInPanelMenu";
@@ -83,7 +84,8 @@ export function openMenuUnder(item: HTMLElement) {
  *
  * It's shadcn's ContextMenu, so Base UI handles the keyboard and focus. The Menu key and Shift+F10
  * open it too; when the browser gives no position for that, it opens under the item. Focus goes
- * back to what had it (the item) when it closes, unless a click elsewhere moved it.
+ * back to what had it (the item) when it closes, unless a click elsewhere moved it. It closes when a
+ * drag starts, as when the finger that opened it moves.
  */
 export function ItemContextMenu({
   label,
@@ -103,6 +105,7 @@ export function ItemContextMenu({
   place?: RenamePlace;
   children: ReactElement;
 }) {
+  const dragging = useContext(DraggingContext);
   const moves = useMoveActions();
   const trash = useTrashActions();
   const deletes = useDeleteActions();
@@ -157,7 +160,7 @@ export function ItemContextMenu({
         : undefined,
   };
   return (
-    <ContextMenu modal={false}>
+    <ContextMenu modal={false} forceClosed={dragging}>
       <ContextMenuTrigger
         asChild
         onContextMenu={(event) => {
@@ -169,6 +172,8 @@ export function ItemContextMenu({
       </ContextMenuTrigger>
       <ContextMenuContent
         aria-label={label}
+        // The menu fades out over the list, where a drag looks for the folder under the finger.
+        className="data-closed:pointer-events-none"
         onCloseAutoFocus={(event) => {
           if (renamed.current) event.preventDefault();
           renamed.current = false;

@@ -1,7 +1,14 @@
 import { access, mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import type { Locator } from "@playwright/test";
-import { expandInExplorer, explorerItem, openInExplorer } from "../support/workspace.js";
-import { expect, test } from "../support/fixtures.js";
+import {
+  expandInExplorer,
+  explorerItem,
+  openInExplorer,
+  openSidebar,
+  settled,
+  touchDown,
+} from "../support/workspace.js";
+import { expect, layout, test } from "../support/fixtures.js";
 
 test("moves a Page to another folder from its menu, and a link to it still opens it", async ({
   page,
@@ -332,6 +339,73 @@ test("scrolls during a drag and opens nothing on cancellation or a drop on the s
     await rm(nido.at(folder), { recursive: true, force: true });
   }
 });
+
+test(
+  "scrolls on a swipe, opens the menu on a hold, and moves the page when the held finger drags it",
+  layout,
+  async ({ page, nido }) => {
+    const folder = "touch-drag-journey";
+    await mkdir(nido.at(folder, "into"), { recursive: true });
+    await writeFile(nido.at(folder, "dropped.md"), "# Dropped\n");
+    // Enough rows for the list to scroll at every size.
+    for (let index = 0; index < 40; index += 1) {
+      await writeFile(nido.at(folder, `row-${String(index).padStart(2, "0")}.txt`), "");
+    }
+    const explorer = page.getByRole("navigation", { name: "Explorer" });
+    const row = explorerItem(page, "dropped.md");
+    const menu = page.getByRole("menu", { name: "Actions for dropped.md" });
+    const label = page.locator("[data-drag-label]");
+    const scrolled = () => explorer.evaluate((element) => element.scrollTop);
+    try {
+      await page.goto(nido.nestPath);
+      await openSidebar(page);
+      await expandInExplorer(page, folder);
+      await row.scrollIntoViewIfNeeded();
+      await settled(page);
+
+      const before = await scrolled();
+      const start = await middleOf(row);
+      const swipe = await touchDown(page, start);
+      await swipe.moveTo({ x: start.x, y: start.y - 150 });
+      await swipe.lift();
+      await expect.poll(scrolled).toBeGreaterThan(before);
+      await expect(label).toHaveCount(0);
+      await expect(menu).toHaveCount(0);
+      await explorer.evaluate((element, top) => (element.scrollTop = top), before);
+
+      const from = await middleOf(row);
+      const still = await touchDown(page, from);
+      await expect(menu).toBeVisible();
+      await still.lift();
+      await expect(menu).toBeVisible();
+      await page.keyboard.press("Escape");
+      await expect(menu).toHaveCount(0);
+
+      // An open menu hides the list from queries by role, so measure it first.
+      const held = await scrolled();
+      const into = await middleOf(explorerItem(page, "into"));
+      const finger = await touchDown(page, from);
+      await expect(menu).toBeVisible();
+      // Far enough left to close the panel, if this were a swipe.
+      await finger.moveTo({ x: from.x - 70, y: into.y });
+      await expect(menu).toHaveCount(0);
+      await expect(label).toHaveText("dropped.md");
+      await expect(explorer.locator(".nido-drop-target")).toBeVisible();
+      expect(await scrolled()).toBe(held);
+      await finger.lift();
+
+      await expect(
+        page.getByRole("dialog", {
+          name: `Moved ${folder}/dropped.md to ${folder}/into/dropped.md`,
+        }),
+      ).toBeVisible();
+      await expect(explorer).toBeVisible();
+      expect(await readFile(nido.at(folder, "into/dropped.md"), "utf8")).toContain("# Dropped");
+    } finally {
+      await rm(nido.at(folder), { recursive: true, force: true });
+    }
+  },
+);
 
 /** Returns the center of the row in viewport coordinates. */
 async function middleOf(row: Locator) {

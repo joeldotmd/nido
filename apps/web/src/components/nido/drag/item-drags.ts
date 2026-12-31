@@ -35,6 +35,12 @@ export type ItemDrags = {
 export const ItemDragsContext = createContext<ItemDrags | null>(null);
 
 /**
+ * Whether an item is being dragged. Separate from `ItemDragsContext`, which also changes with the
+ * drop target, so the menu of every row doesn’t render again as the pointer moves.
+ */
+export const DraggingContext = createContext(false);
+
+/**
  * Registers the list and returns the paths to fade and highlight in this list. Both are `null` when
  * dragging is unavailable, including in the demo.
  */

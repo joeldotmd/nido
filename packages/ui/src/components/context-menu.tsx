@@ -20,14 +20,25 @@ import { asChildRender } from "./slot";
 
 function ContextMenu({
   modal: _modal,
+  forceClosed = false,
   onOpenChange,
   ...props
 }: Omit<ContextMenuPrimitive.Root.Props, "onOpenChange" | "actionsRef"> & {
   /** Every context menu here lets the page work while it's open (`MenuPopup` sees to it). */
   modal?: false;
+  /** Closes the menu when it turns true, such as when a drag starts. Focus goes back as usual. */
+  forceClosed?: boolean;
   onOpenChange?(open: boolean): void;
 }) {
-  const { state, changeOpen } = useMenuRoot("context", false, onOpenChange);
+  const isOpen = React.useRef(false);
+  const { state, changeOpen } = useMenuRoot("context", false, (open) => {
+    isOpen.current = open;
+    onOpenChange?.(open);
+  });
+  // Before the next paint, so the menu no longer takes the pointer from what’s under it.
+  React.useLayoutEffect(() => {
+    if (forceClosed && isOpen.current) state.actionsRef.current?.close();
+  }, [forceClosed, state]);
   return (
     <MenuContext value={state}>
       <ContextMenuPrimitive.Root

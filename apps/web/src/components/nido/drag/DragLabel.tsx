@@ -6,14 +6,30 @@ import { contentKind, itemTitle } from "../item-labels";
 
 /** Offset the label to keep the pointer and the drop destination visible. */
 const OFFSET = { x: 14, y: 16 };
+/** A finger covers more: the label starts left of it and ends above it. */
+const TOUCH_OFFSET = { x: -48, y: 28 };
+/** The gap in pixels between a finger’s label and the sides of the window. */
+const EDGE = 8;
 
-/** Place the label above the pointer if it won’t fit below, as can happen over Trash. */
-export function placeDragLabel(element: HTMLElement | null, { x, y }: { x: number; y: number }) {
+/** Where the pointer is, and whether it’s a finger. */
+export type DragPoint = { x: number; y: number; touch: boolean };
+
+/**
+ * Place the label above the pointer if it won’t fit below, as can happen over Trash. For a finger,
+ * always place it above, where the finger doesn’t cover it, and keep it between the window’s sides.
+ */
+export function placeDragLabel(element: HTMLElement | null, { x, y, touch }: DragPoint) {
   if (!element) return;
-  const height = element.offsetHeight;
-  const below = y + OFFSET.y;
-  const top = below + height <= window.innerHeight ? below : y - OFFSET.y - height;
-  element.style.transform = `translate(${x + OFFSET.x}px, ${top}px)`;
+  const { offsetWidth: width, offsetHeight: height } = element;
+  let left = x + OFFSET.x;
+  let top = y + OFFSET.y;
+  if (touch) {
+    left = Math.max(EDGE, Math.min(x + TOUCH_OFFSET.x, window.innerWidth - width - EDGE));
+    top = Math.max(EDGE, y - TOUCH_OFFSET.y - height);
+  } else if (top + height > window.innerHeight) {
+    top = y - OFFSET.y - height;
+  }
+  element.style.transform = `translate(${left}px, ${top}px)`;
 }
 
 /**

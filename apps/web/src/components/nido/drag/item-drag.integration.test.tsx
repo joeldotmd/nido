@@ -207,6 +207,47 @@ describe("Sidebar dragging", () => {
     expect(drops).toEqual([]);
   });
 
+  it(
+    "closes the menu and drags when a finger moves after holding a row",
+    firstPageTest,
+    async () => {
+      await openExplorer();
+      const touch = { pointerType: "touch" };
+      // An open menu hides the list from queries by role, so find its rows first.
+      const [inbox, resources] = [row("inbox"), rowBox("resources")];
+      const swipe = () => fireEvent.touchMove(inbox);
+      press(inbox, touch);
+      expect(swipe()).toBe(true);
+      const menu = await screen.findByRole("menu", undefined, { timeout: 5000 });
+      // The list no longer scrolls, and a small movement keeps the menu open.
+      expect(swipe()).toBe(false);
+      fireEvent.pointerMove(inbox, { ...mouse, ...touch, clientX: 56, clientY: 300 });
+      expect(label()).toBeNull();
+      expect(menu).toBeVisible();
+
+      await moveTo(resources, touch);
+      await moveTo(resources, touch);
+      await waitFor(() => expect(screen.queryByRole("menu")).toBeNull());
+      expect(label()?.textContent).toBe("inbox");
+      expect(lit()).not.toBeNull();
+      await letGo(touch);
+      expect(drops.map(({ drop }) => [drop.item.path, drop.folder.path])).toEqual([
+        ["inbox", "resources"],
+      ]);
+      expect(swipe()).toBe(true);
+    },
+  );
+
+  it("keeps the menu open when a finger lifts without moving", firstPageTest, async () => {
+    await openExplorer();
+    press(row("inbox"), { pointerType: "touch" });
+    await screen.findByRole("menu", undefined, { timeout: 5000 });
+    await letGo({ pointerType: "touch" });
+    expect(screen.getByRole("menu")).toBeVisible();
+    expect(label()).toBeNull();
+    expect(drops).toEqual([]);
+  });
+
   it("opens a folder on hover and keeps the dragged folder closed", firstPageTest, async () => {
     await openExplorer();
     press(row("resources"));
@@ -308,7 +349,7 @@ describe("Sidebar dragging", () => {
   );
 
   it(
-    "doesn’t start a drag from a touch, a secondary click, or a row control",
+    "doesn’t start a drag from a swipe, a secondary click, or a row control",
     firstPageTest,
     async () => {
       await openExplorer();
@@ -346,6 +387,14 @@ describe("Sidebar dragging", () => {
       await moveTo(rowBox("resources"));
       expect(label()).toBeNull();
       await letGo();
+      // Holding a row still opens its menu, and moving the finger afterward does nothing.
+      const [inbox, resources] = [row("inbox"), rowBox("resources")];
+      press(inbox, { pointerType: "touch" });
+      const menu = await screen.findByRole("menu", undefined, { timeout: 5000 });
+      await moveTo(resources, { pointerType: "touch" });
+      expect(label()).toBeNull();
+      expect(menu).toBeVisible();
+      await letGo({ pointerType: "touch" });
       expect(drops).toEqual([]);
     },
   );

@@ -23,7 +23,7 @@ const meta = {
     docs: {
       description: {
         component:
-          "Use a mouse or pen to drag an item in Explorer or Pages. Its icon and name follow the pointer as the original row fades. A folder that can accept the item lights up and opens after 500ms. A blocked cursor means you can’t drop the item there. Drop the item on a highlighted folder or on Trash.",
+          "Drag an item in Explorer or Pages with a mouse or pen. On a touch screen, hold the item until its menu opens, then move your finger. The item’s icon and name follow the pointer as the original row fades. A folder that can accept the item lights up and opens after 500ms. A blocked cursor means you can’t drop the item there. Drop the item on a highlighted folder or on Trash.",
       },
       story: { inline: false, height: "40rem" },
     },
@@ -100,6 +100,38 @@ export const OverTrash: Story = {
     const label = document.querySelector("[data-drag-label]")!;
     await expect(label).toHaveTextContent("quick-note.md");
     await expect(label.getBoundingClientRect().bottom).toBeLessThan(middle(trash).clientY);
+  },
+};
+
+/** After a hold opens the menu, moving the finger closes it. The label shows above the finger. */
+export const ByTouch: Story = {
+  name: "Drag a folder by touch",
+  play: async ({ canvasElement }) => {
+    const explorer = await within(canvasElement).findByRole(
+      "navigation",
+      { name: "Explorer" },
+      loaded,
+    );
+    const from = await within(explorer).findByRole("button", { name: "inbox" }, loaded);
+    const to = await within(explorer).findByRole("button", { name: "projects" }, loaded);
+    const finger = { ...mouse, pointerType: "touch", button: 0, buttons: 1 };
+    from.dispatchEvent(new PointerEvent("pointerdown", { ...finger, ...middle(from) }));
+    const page = within(document.body);
+    const menu = await page.findByRole("menu", undefined, loaded);
+    // Move to where the menu covers the folder’s row. The row should light up once the menu closes,
+    // without another move.
+    const at = await waitFor(() => {
+      const point = { ...middle(to), clientX: menu.getBoundingClientRect().left + 10 };
+      const covering = document.elementFromPoint(point.clientX, point.clientY);
+      expect(menu.contains(covering)).toBe(true);
+      expect(menu.getAnimations()).toHaveLength(0);
+      return point;
+    });
+    document.body.dispatchEvent(new PointerEvent("pointermove", { ...finger, ...at }));
+    await waitFor(() => expect(explorer.querySelector(".nido-drop-target")).not.toBeNull());
+    await waitFor(() => expect(page.queryByRole("menu")).toBeNull());
+    const label = document.querySelector("[data-drag-label]")!;
+    await expect(label.getBoundingClientRect().bottom).toBeLessThan(at.clientY);
   },
 };
 
