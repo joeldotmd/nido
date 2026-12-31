@@ -2,12 +2,13 @@ import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { chmod, mkdir, mkdtemp, readdir, readFile, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { loadRegisteredNests } from "@nido/core";
+import { listUnfinishedUndos, loadRegisteredNests, undoChange } from "@nido/core";
 import { buildSampleHome, type SampleNest } from "@nido/core/testing";
 import type { FastifyInstance } from "fastify";
 import { createBareRoutesApp } from "./testing/bare-routes-app.js";
 import { createSignedInApp } from "./testing/signed-in-app.js";
 import { errorReply } from "./error-reply.js";
+import { NestQueue } from "./nest-queue.js";
 import { registerTrashRoutes } from "./trash-routes.js";
 
 let dir = "";
@@ -30,7 +31,7 @@ afterEach(async () => {
 });
 
 /** The trash routes alone, with a `forget` that counts its calls. */
-async function routesCountingForgets(): Promise<{
+async function routesCountingForgets(moves?: NestQueue): Promise<{
   routes: FastifyInstance;
   forgets: () => number;
 }> {
@@ -41,7 +42,11 @@ async function routesCountingForgets(): Promise<{
     return reply.code(status).send(body);
   });
   await loadRegisteredNests(homePath);
-  await registerTrashRoutes(routes, { homePath, idMaps: { forget: () => void (forgets += 1) } });
+  await registerTrashRoutes(routes, {
+    homePath,
+    idMaps: { forget: () => void (forgets += 1) },
+    moves,
+  });
   return { routes, forgets: () => forgets };
 }
 
@@ -674,5 +679,113 @@ describe("DELETE trash", () => {
       expect((await emptyTrashRoute(payload)).statusCode).toBe(400);
     }
     expect((await list()).json<{ entries: unknown[] }>().entries).toHaveLength(1);
+  });
+});
+
+describe("deleting from the trash during a move", () => {
+  /** Count requests for exclusive turns so tests can tell when a deletion joins the queue. */
+  class CountedQueue extends NestQueue {
+    asked = 0;
+    override run<T>(...args: Parameters<typeof NestQueue.prototype.run<T>>): Promise<T> {
+      this.asked += 1;
+      return super.run(...args);
+    }
+  }
+
+  async function behindMove() {
+    const moves = new CountedQueue();
+    const { routes } = await routesCountingForgets(moves);
+    let endMove = () => {};
+    const move = moves.run(nest.id, () => new Promise<void>((done) => (endMove = done)), []);
+    /** Return once the deletion is queued. The response waits for the move to finish. */
+    const send = async (url: string, payload: object) => {
+      const { asked } = moves;
+      const response = routes.inject({
+        method: "DELETE",
+        url: `/v1/nests/${nest.id}/trash${url}`,
+        payload,
+      });
+      void response.then(() => undefined);
+      while (moves.asked === asked) await Bun.sleep(5);
+      return { response };
+    };
+    const end = async () => {
+      endMove();
+      await move;
+    };
+    return { moves, routes, send, end };
+  }
+
+  const inTrash = async () => (await list()).json<{ entries: unknown[] }>().entries.length;
+
+  test("waits for the move to finish before deleting an entry", async () => {
+    const entryId = await trashedId();
+    const { routes, send, end } = await behindMove();
+    const { response } = await send(`/${entryId}`, { confirmed: true });
+    await Bun.sleep(50);
+    expect(await inTrash()).toBe(1);
+    await end();
+    expect((await response).statusCode).toBe(200);
+    expect(await inTrash()).toBe(0);
+    await routes.close();
+  });
+
+  test("lets a save run between removals when emptying the trash", async () => {
+    await writeFile(join(nest.path, "inbox/second.pdf"), "second");
+    const entryIds = [await trashedId(), await trashedId("inbox/second.pdf")];
+    const { moves, routes, send, end } = await behindMove();
+    const { response } = await send("", { confirmed: true, entryIds });
+    const leftDuringSave = moves.share(nest.id, inTrash);
+    await Bun.sleep(50);
+    expect(await inTrash()).toBe(2);
+    await end();
+    expect(await leftDuringSave).toBe(1);
+    expect((await response).json<unknown>()).toMatchObject({ deleted: 2 });
+    await routes.close();
+  });
+
+  test("waits for the move to finish before completing an undo that needs the trashed page", async () => {
+    const at = (path: string) => join(nest.path, path);
+    const pages = { trip: "One\n\n# Hotel\n", lisbon: "Plan\n", links: "[h](trip.md#hotel)\n" };
+    for (const [name, text] of Object.entries(pages)) await writeFile(at(`${name}.md`), text);
+    const document = `/v1/nests/${nest.id}/items/document`;
+    const { revision } = (
+      await app.inject({ method: "GET", url: document, query: { path: "trip.md" } })
+    ).json<{ revision: string }>();
+    const blocks = { parent: null, from: 1, to: 2 };
+    const { changeId } = (
+      await app.inject({
+        method: "POST",
+        url: `${document}/move-blocks`,
+        payload: { path: "trip.md", revision, blocks, target: "lisbon.md" },
+      })
+    ).json<{ changeId: string }>();
+    // Interrupt the undo after it restores the heading on the source page.
+    const [lisbon, links] = [
+      await readFile(at("lisbon.md"), "utf8"),
+      await readFile(at("links.md"), "utf8"),
+    ];
+    let reads = 0;
+    const now = () => {
+      reads += 1;
+      if (reads === 3) throw new Error("No clock");
+      return new Date();
+    };
+    const stopped = undoChange(nest.path, changeId, { authority: "local-api", now });
+    expect(await stopped.catch((error: unknown) => error)).toMatchObject({ code: "incomplete" });
+    await writeFile(at("lisbon.md"), lisbon);
+    await writeFile(at("links.md"), links);
+    const entryId = await trashedId("links.md");
+
+    const { routes, send, end } = await behindMove();
+    const { response } = await send(`/${entryId}`, { confirmed: true });
+    await Bun.sleep(50);
+    expect(await readFile(at("lisbon.md"), "utf8")).toContain("# Hotel");
+    await end();
+    expect((await response).statusCode).toBe(200);
+    expect(await readFile(at("lisbon.md"), "utf8")).toBe("Plan\n");
+    expect(await readFile(at("trip.md"), "utf8")).toBe("One\n\n# Hotel\n");
+    expect((await listUnfinishedUndos(nest.path)).undos).toEqual([]);
+    await routes.close();
   });
 });
