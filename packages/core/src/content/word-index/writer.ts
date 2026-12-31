@@ -19,10 +19,12 @@ const NO_PROPERTIES = { title: null, properties: "" };
 export class WordIndexWriter {
   readonly #db: Database;
   readonly #now: () => number;
+  readonly #inNest: boolean;
 
-  constructor(db: Database, now: () => number) {
+  constructor(db: Database, { now, inNest }: { now: () => number; inNest: boolean }) {
     this.#db = db;
     this.#now = now;
+    this.#inNest = inNest;
   }
 
   compare(files: readonly IndexableFile[]): {
@@ -68,7 +70,7 @@ export class WordIndexWriter {
         // Use a fresh ID because FTS5 can retain entries for the previous contents.
         this.#removeFile(path);
         const { title, properties, body } =
-          text !== null && isMarkdown(path)
+          this.#inNest && text !== null && isMarkdown(path)
             ? textParts(text)
             : { ...NO_PROPERTIES, body: text ?? "" };
         const length = text === null ? null : properties.length + body.length;
