@@ -7,7 +7,7 @@ import { defineTool } from "./tool.js";
 export const listRootsTool = defineTool({
   name: "list_roots",
   description:
-    "List the user's Nests, code repositories, and worktrees. Use a name from the list as `root` in a search or an absolute path to locate files and folders.",
+    "List the user's Nests, code repositories, and worktrees, with their absolute paths. To search one of them, use its name as `root`. To open a file or folder in it, start with its path.",
   input: z.strictObject({}),
   output: rootsAction.output,
   run: async (_input, context) => {

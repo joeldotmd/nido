@@ -179,7 +179,10 @@ describe("where to look", () => {
         { path: join(shop, "missing") },
         "the path wasn't found. Use `list_directory` to list the parent folder",
       ],
-      [{ path: "src" }, "the path is relative. Use an absolute path from `list_roots`"],
+      [
+        { path: "src" },
+        "the path is relative. Give an absolute path that starts with a root's path from `list_roots`",
+      ],
       [
         { path: join(shop, "src/cart.ts") },
         "the path points to a file. Use `read_file` to read it",
@@ -202,7 +205,7 @@ describe("where to look", () => {
   test("adds a correction only when the pattern error needs one", async () => {
     const root = "seed-shop";
     const cases: [string, string][] = [
-      ["", "Unable to use the pattern: it's empty. Enter a file name or pattern."],
+      ["", "Unable to use the pattern: it's empty. Give a file name or pattern."],
       ["[a", 'Unable to use pattern `[a`: it has a "[" without its "]". Add the missing `]`.'],
       ["{a", 'Unable to use pattern `{a`: it has a "{" without its "}". Add the missing `}`.'],
     ];
@@ -212,9 +215,20 @@ describe("where to look", () => {
     expect(await failure(run(grepTool, { pattern: "a\nb", root }))).toBe(
       "Unable to search the files: matches can't include line breaks. Search for one line at a time.",
     );
-    expect(await failure(run(grepTool, { pattern: "*", root }))).toBe(
-      "Unable to search the files: the regular expression isn't valid. Set `literal` to true to search for the exact text.",
+    expect(await failure(run(grepTool, { pattern: "", root }))).toBe(
+      "Unable to search the files: `pattern` is empty. Give some text to search for.",
     );
+    const expressions: [string, string][] = [
+      ["(", 'has a "(" without its ")"'],
+      [")", 'has a ")" without its "("'],
+      ["[", 'has a "[" without its "]"'],
+      ["*", "isn't valid"],
+    ];
+    for (const [pattern, problem] of expressions) {
+      expect(await failure(run(grepTool, { pattern, root }))).toBe(
+        `Unable to search the files: the regular expression ${problem}. Set \`literal\` to true to search for the exact text.`,
+      );
+    }
   });
 
   test("points to list_roots when the saved Home can't be found", async () => {
@@ -243,7 +257,7 @@ describe("where to look", () => {
       repositories: ["seed-shop"],
     });
     expect(await failure(run(fetchTool, { id: GARDEN_ID }, context))).toContain(
-      "Run `search` again to get a current ID.",
+      "Use `search` again to get a current ID.",
     );
   });
 });
@@ -330,7 +344,7 @@ describe("grep", () => {
         {
           relPath: "src/large.ts",
           reason:
-            "Unable to search the file: it exceeds the 2 MB limit. Use `read_file` to read the lines you need.",
+            "Unable to search the file: it's larger than 2 MB. Use `read_file` to read the lines you need.",
         },
       ],
     });
@@ -507,8 +521,10 @@ describe("search", () => {
     expect(await titles("cart total")).toEqual(["seed-shop src/cart.ts"]);
     expect((await titles("shed"))[0]).toBe("personal Shed");
     expect(await titles("qqqq")).toEqual([]);
+    // `.github/ci.yml` and `debug.log`, which Git ignores, contain “total” too.
+    expect(await titles("total")).toEqual(["seed-shop src/Tax.ts", "seed-shop src/cart.ts"]);
     expect(await failure(titles(" "))).toBe(
-      "Unable to search: the query is empty. Enter some text.",
+      "Unable to search: `query` is empty. Give some text to search for.",
     );
     expect(await failure(run(searchTool, { query: "shed", root: "shed" }))).toBe(
       "Unable to search: the root `shed` isn't listed. Use `list_roots` to check the name.",
@@ -654,15 +670,15 @@ describe("fetch", () => {
       join(shop, "large.png"),
       Buffer.concat([await readFile(image), Buffer.alloc(4 * 1024 * 1024)]),
     );
-    const missing = "no current result matches this ID. Run `search` again to get a current ID";
+    const missing = "no current result matches this ID. Use `search` again to get a current ID";
     const reasons: [string, string][] = [
       [
         "seed-shop:binary.dat",
-        "the file contains a NUL byte or invalid UTF-8. Tell the user you can't read it as text",
+        "the file is binary or not valid UTF-8. Tell the user you can't read it as text",
       ],
       [
         "seed-shop:large.png",
-        "the image exceeds the 4 MB limit. Tell the user the image is too large to view",
+        "the image is larger than 4 MB. Tell the user it's too large to view",
       ],
       [
         "seed-shop:../../../outside.txt",
@@ -674,7 +690,7 @@ describe("fetch", () => {
       [TRASHED_ID, missing],
       [
         "seed-shop:src/large.ts",
-        `the file exceeds the 256 KB limit. Use \`read_file\` with \`${big}\``,
+        `the file is larger than 256 KB. Use \`read_file\` with \`${big}\``,
       ],
       [
         "personal:resources/samples/sample.png",

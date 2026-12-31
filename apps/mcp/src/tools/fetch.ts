@@ -91,7 +91,7 @@ export const fetchTool = defineTool({
         throw new PlaceError(unreadableText);
       }
       if (read.nextStartLine !== null || read.cutLines.length > 0) {
-        throw new PlaceError(`the file exceeds the 256 KB limit. ${useReadFile}`);
+        throw new PlaceError(`the file is larger than 256 KB. ${useReadFile}`);
       }
       const page = await pageWithChildrenAt(place, read.path);
       const inRoot = relative(rootPath, join(folder, read.path)).split(sep).join("/");

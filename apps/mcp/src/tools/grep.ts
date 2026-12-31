@@ -69,7 +69,7 @@ function matchesIn(
 export const grepTool = defineTool({
   name: "grep",
   description:
-    "Search files in one root or folder with a regular expression, or set `literal` to true to find exact text. The results include matching lines and their numbers. Use `context` to include nearby lines. If `truncated` is true, the results are incomplete.",
+    "Search files in one root or folder with a regular expression, or set `literal` to true to find exact text. By default, the search skips dotfiles and files that Git ignores. The results include matching lines and their numbers. Use `context` to include nearby lines. If `truncated` is true, the results are incomplete.",
   input: z.strictObject({
     pattern: z.string(),
     ...whereToLook,
@@ -93,6 +93,7 @@ export const grepTool = defineTool({
     const { maxMatches = 200, maxMatchesPerFile = 20, maxFiles = 100 } = input;
     const until = performance.now() + MAX_TIME_MS;
     try {
+      if (pattern === "") throw new PlaceError("`pattern` is empty. Give some text to search for");
       const place = await folderToSearch(input, context);
       const { files, summary } = await runAction(
         searchTextAction,
@@ -120,7 +121,9 @@ export const grepTool = defineTool({
       );
       const cutBy = new Set(summary.cutBy);
       if (cutBy.has("expression-unavailable")) {
-        throw new PlaceError("the regular expression couldn't run. Set `literal` to true");
+        throw new PlaceError(
+          "the regular expression couldn't run. Set `literal` to true to search for the exact text",
+        );
       }
       const relPath = (path: string) => posix.relative(place.path, path);
       const { pages, notLookedUp } = await pagesAt(
@@ -144,7 +147,7 @@ export const grepTool = defineTool({
         ...summary.tooLarge.map(({ path }) => ({
           relPath: relPath(path),
           reason:
-            "Unable to search the file: it exceeds the 2 MB limit. Use `read_file` to read the lines you need.",
+            "Unable to search the file: it's larger than 2 MB. Use `read_file` to read the lines you need.",
         })),
         ...summary.unreadable.map(({ path, reason }) => ({
           relPath: relPath(path),

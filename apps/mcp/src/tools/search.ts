@@ -125,7 +125,7 @@ async function resultsFor(
 export const searchTool = defineTool({
   name: "search",
   description:
-    "Find words in file names, page titles, and text across all Nests and code repositories. Set `root` to a name from `list_roots` to search just one place, including a worktree. The best matches come first. Each result includes an ID for `fetch` and a path for `read_file` or `read_files`.",
+    "Find words in file names, page titles, and text across all Nests and code repositories. The search skips dotfiles and files that Git ignores. Set `root` to a name from `list_roots` to search just one place, including a worktree. The best matches come first. Each result includes an ID for `fetch` and a path for `read_file` or `read_files`.",
   input: z.strictObject({ query: z.string(), root: z.string().optional() }),
   output: OutputSchema,
   run: async ({ query, root: only }, context) => {

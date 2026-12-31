@@ -42,7 +42,7 @@ export function absolutePath({ folder }: Place, path: string): string {
 
 export const missingRoot = "the root's folder wasn't found. Use `list_roots` to check its path";
 export const missingResult =
-  "no current result matches this ID. Run `search` again to get a current ID";
+  "no current result matches this ID. Use `search` again to get a current ID";
 const missingPath = "the path wasn't found. Use `list_directory` to list the parent folder";
 
 export function toolError(operation: string, error: unknown, missing = missingPath): Error {
@@ -54,7 +54,7 @@ export function toolError(operation: string, error: unknown, missing = missingPa
   if (error instanceof PathPatternError) {
     switch (error.problem) {
       case "empty":
-        return new Error("Unable to use the pattern: it's empty. Enter a file name or pattern.");
+        return new Error("Unable to use the pattern: it's empty. Give a file name or pattern.");
       case "unclosed-bracket":
         return new Error(error.message + " Add the missing `]`.");
       case "unclosed-brace":
@@ -77,8 +77,11 @@ function errorReason(error: unknown, missing: string): string {
     return `\`startLine\` is past the end of the file. Choose a line from 1 to ${error.totalLines}`;
   }
   if (error instanceof TextQueryError) {
-    if (error.problem === "empty") return "the query is empty. Enter some text";
-    const reason = textQueryReason(error.problem) ?? "the regular expression isn't valid";
+    if (error.problem === "empty") return "`query` is empty. Give some text to search for";
+    const reason = (textQueryReason(error.problem) ?? "the regular expression isn't valid").replace(
+      /^it /,
+      "the regular expression ",
+    );
     if (error.problem === "line-break") return `${reason}. Search for one line at a time`;
     return `${reason}. Set \`literal\` to true to search for the exact text`;
   }

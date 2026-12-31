@@ -154,7 +154,7 @@ test("returns the same results for two MCP versions and exits when stdin closes"
       isError: true,
       content: [
         {
-          text: 'Unable to search the files: it has a "[" without its "]". Set `literal` to true to search for the exact text.',
+          text: 'Unable to search the files: the regular expression has a "[" without its "]". Set `literal` to true to search for the exact text.',
         },
       ],
     });

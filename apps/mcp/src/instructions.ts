@@ -3,7 +3,7 @@ export const INSTRUCTIONS = `If a question in any language could be about someth
 
 Open the best few results before you answer. A title or snippet isn't enough.
 
-\`search\` matches words, not meaning. Start with the few words that matter most. If nothing fits, try other words for the same thing and try the user's other language.
+\`search\` matches words, not meaning. Start with the few words that matter most. If nothing fits, try other words for the same thing and any other language the user uses.
 
 \`notFinished\` lists the places the search didn't cover completely. Search each one again with its name as \`root\`, or tell the user which places you couldn't search completely.
 
