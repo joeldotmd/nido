@@ -356,7 +356,8 @@ export const PagesWithOwnLayouts: Story = {
     const mode = await within(dialog).findByRole("region", { name: "Page mode" });
     const reset = within(mode).getByRole("button", { name: "Reset selections" });
     reset.scrollIntoView({ block: "center" });
-    await expect(reset).toBeVisible();
+    // The button can be in the DOM while the Settings window is still transparent.
+    await waitFor(() => expect(reset).toBeVisible());
   },
 };
 

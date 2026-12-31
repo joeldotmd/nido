@@ -23,13 +23,21 @@ export function nameTakenText(path: string): string {
     : `“${path}” already exists in the current folder.`;
 }
 
-/** Names the item inside the source that can't be read. The error has its absolute path. */
-function permissionReason(message: string, { typedPath, absolutePath }: AskedTransfer): string {
-  const denied = /'(.+)'$/u.exec(message)?.[1];
-  const inside = denied === undefined ? "" : relative(absolutePath, denied).split(sep).join("/");
-  if (inside === "" || inside.startsWith("../") || inside === ".." || isAbsolute(inside)) {
-    return "permission denied";
-  }
+/**
+ * Paths are relative to the source. "" means the source itself.
+ * null means the error names no path or one outside the source.
+ */
+function pathInSource(message: string, { absolutePath }: AskedTransfer): string | null {
+  const named = /'(.+)'$/u.exec(message)?.[1];
+  if (named === undefined) return null;
+  const inside = relative(absolutePath, named).split(sep).join("/");
+  return inside.startsWith("../") || inside === ".." || isAbsolute(inside) ? null : inside;
+}
+
+function permissionReason(message: string, asked: AskedTransfer): string {
+  const { typedPath } = asked;
+  const inside = pathInSource(message, asked);
+  if (!inside) return "permission denied";
   // Core first looks for `.git` in the source. If even that fails, the source itself is closed.
   if (inside === ".git" && message.includes(" lstat ")) return "permission denied";
   const shown = code(`${typedPath.replace(/[/\\]+$/u, "")}/${inside}`);
@@ -38,22 +46,30 @@ function permissionReason(message: string, { typedPath, absolutePath }: AskedTra
 
 /** Some filesystem checks return only a diagnostic. Translate the ones we recognize. */
 function uncheckedReason(message: string, asked: AskedTransfer): string {
-  const { typedPath } = asked;
+  const { operation, typedPath } = asked;
+  const moved = operation === "copy" ? "copied" : "moved";
   if (/^(EACCES|EPERM)\b/u.test(message)) return permissionReason(message, asked);
+  // A file can disappear between listing the folder and reading the file.
+  if (/^ENOENT\b/u.test(message)) {
+    const gone = pathInSource(message, asked);
+    if (gone !== null) return `${gone === "" ? "it" : code(gone)} no longer exists. Try again.`;
+  }
   const path = /: "([^"]*)"$/u.exec(message)?.[1];
   // Snapshot paths are relative to the source. "." means the source itself.
   const inside = path === undefined || path === "." ? null : code(path);
-  if (message.includes("source tree contains a filesystem symlink")) {
-    return inside ? `${inside} is a symlink` : "it's a symlink";
+  if (/source (tree contains|cannot be) a filesystem symlink/u.test(message)) {
+    return inside ? `it contains a symlink, ${inside}` : `symlinks can't be ${moved}`;
   }
   if (message.includes("contains an unsupported")) {
-    return inside ? `${inside} isn't a file or folder` : "it isn't a file or folder";
+    return inside
+      ? `it contains ${inside}, which isn't a file or folder`
+      : `only files and folders can be ${moved}`;
   }
   if (message.startsWith("Protected .nido content")) {
-    return `${inside ?? code(".nido")} is protected`;
+    return `it contains ${inside ?? code(".nido")}, which can't be ${moved}`;
   }
   if (message.includes("changed during inspection")) {
-    return `${inside ?? "it"} changed while it was being read. Try again.`;
+    return `${inside ?? "it"} no longer exists. Try again.`;
   }
   if (message.startsWith("Path escapes content root")) {
     return `${inside ?? code(typedPath)} is outside the current folder`;
@@ -83,17 +99,17 @@ function reason(
     case "source-not-found":
       return "it doesn't exist";
     case "source-missing":
-      return "it doesn't exist anymore";
+      return "it no longer exists";
     case "source-protected":
       return `items in \`.nido\` or \`.git\` can't be ${moved}`;
     case "source-symlink":
-      return "it's a symlink";
+      return `symlinks can't be ${moved}`;
     case "source-invalid-reference":
-      return "the reference couldn't be read";
+      return "this reference file couldn't be read";
     case "source-unsupported":
-      return "it isn't a file or folder";
+      return `only files and folders can be ${moved}`;
     case "source-read-only":
-      return "you don't have permission to change the folder it's in";
+      return "you don't have permission to change the folder that contains it";
     case "source-unsafe":
     case "source-tree-unsafe":
     case "source-unreadable":
@@ -101,40 +117,42 @@ function reason(
       return uncheckedReason(message, asked);
     case "source-target-overlap":
       return message.includes("replaces")
-        ? "it would replace itself or a folder it's in"
+        ? "it can't replace itself or a folder that contains it"
         : `a folder can't be ${moved} into itself`;
     case "source-identity-conflict":
-      return `the saved ID for ${shown} couldn't be verified`;
+      return `the saved ID for ${shown} is missing, out of date, or duplicated`;
     case "target-identity-conflict":
-      return `the destination Nest already has an ID record that conflicts with ${shown}`;
+      return `a saved ID in the destination Nest conflicts with the one for ${shown}`;
     case "copy-would-duplicate-identity":
-      return `the \`nido:\` block in ${shown} can't be read, so the copy can't get its own ID`;
+      return `the frontmatter in ${shown} isn't valid. Fix it and try again.`;
     case "copy-would-duplicate-chat":
       return "chat transcripts can't be copied";
     case "target-protected":
-      if (protectedName?.ownName) return `${code(protectedName.name)} is a reserved name`;
+      if (protectedName?.ownName)
+        return `${code(protectedName.name)} is a reserved name. Choose another name.`;
       return `items can't be ${moved} into ${protectedName ? code(protectedName.name) : "`.nido` or `.git`"}`;
     case "target-exists":
     case "target-taken":
       return nameTakenText(path);
     case "target-parent-missing":
       // Planning reports the parent folder. The final check reports the full destination path.
-      return `the folder ${code(failedCheck ? parent : path)} doesn't exist`;
+      if (!failedCheck) return `the folder ${shown} doesn't exist`;
+      return `${parent === "." ? folder : `the folder ${folder}`} no longer exists`;
     case "target-parent-not-directory":
-      return `${shown} is a file`;
+      return `${shown} isn't a folder`;
     case "target-read-only":
       return `you don't have permission to change ${folder}`;
     case "target-not-in-nest":
-      return `${shown} isn't in a Nest`;
+      return `the destination ${shown} isn't in a Nest`;
     case "target-nest":
-      return `${folder} is no longer in the same Nest`;
+      return `${folder} is no longer in the same Nest as before. Try again.`;
     case "links-missing":
-      return `the file ${shown} couldn't be found. Try again.`;
+      return `${shown} has links to update, but it was moved, deleted, or replaced. Try again.`;
     case "links-changed":
     case "stale-links":
-      return `${shown} has changed on disk. Try again.`;
+      return `${shown} has links to update, but it changed before the ${operation} started. Try again.`;
     case "source-changed":
-      return "it has changed on disk. Try again.";
+      return `it changed before the ${operation} started. Try again.`;
     case "stale-source":
     case "stale-target":
     case "plan-incomplete":
@@ -148,7 +166,10 @@ export function transferFailures(
   conflicts: readonly ContentTransferConflict[],
   asked: AskedTransfer,
 ): string[] {
-  const lines = conflicts.map(
+  // A missing parent folder can make the permission check fail too.
+  const isGone = conflicts.some((conflict) => conflict.reason === "source-missing");
+  const shown = conflicts.filter((conflict) => !(isGone && conflict.reason === "source-read-only"));
+  const lines = shown.map(
     (conflict) =>
       `Unable to ${asked.operation} ${code(asked.typedPath)}: ${reason(conflict, asked)}`,
   );

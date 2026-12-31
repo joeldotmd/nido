@@ -10,6 +10,8 @@ import { server } from "@/test/msw-server";
 import { firstPage, firstPageTest, renderNido } from "@/test/render-nido";
 import { forgetLine, inLine } from "../move/change-line";
 import { UNDO_TOAST_MS } from "../undo/undo-button";
+import { forgetPresses } from "../undo/undo-keys";
+import { forgetSteps, newestStep } from "../undo/undo-list";
 
 const nestId = demoAnswers.nest.id;
 const nest = `/n/Personal-${compactId(nestId)}`;
@@ -79,6 +81,8 @@ beforeEach(() => stubElementSize());
 afterEach(() => {
   cleanup();
   forgetLine();
+  forgetPresses();
+  forgetSteps();
   localStorage.clear();
   sessionStorage.clear();
   vi.restoreAllMocks();
@@ -131,6 +135,45 @@ describe("Move to trash", () => {
       finish();
       await findToast("Moved resources to trash");
       expect(sent).toHaveLength(1);
+    },
+  );
+
+  it(
+    "restores the item when Ctrl+Z is pressed before the queued move to trash starts",
+    firstPageTest,
+    async () => {
+      const { sent } = serveTrash();
+      renderNido(nest);
+      const menu = await openMenuOn("resources");
+      let finish = () => {};
+      // Mark the earlier change as an undo so the shortcut expects only one new history entry for
+      // the move to trash.
+      void inLine(nestId, () => new Promise<void>((resolve) => (finish = resolve)), true);
+      fireEvent.click(within(menu).getByRole("menuitem", { name: "Move to trash" }));
+      await waitFor(() => expect(screen.queryByRole("menu")).toBeNull());
+      fireEvent.keyDown(document.body, { key: "z", code: "KeyZ", ctrlKey: true });
+      finish();
+      await findToast("Restored resources");
+      expect(sent.map(({ to }) => to)).toEqual(["trash", `undo ${entryId}`]);
+      expect(newestStep(nestId, "Undo")).toBeUndefined();
+    },
+  );
+
+  it(
+    "adds the move to trash to the history without a toast after the user leaves the Nest",
+    firstPageTest,
+    async () => {
+      serveTrash();
+      renderNido(nest);
+      const menu = await openMenuOn("resources");
+      let finish = () => {};
+      void inLine(nestId, () => new Promise<void>((resolve) => (finish = resolve)));
+      fireEvent.click(within(menu).getByRole("menuitem", { name: "Move to trash" }));
+      const add = vi.spyOn(toast, "add");
+      cleanup();
+      finish();
+      await waitFor(() => expect(newestStep(nestId, "Undo")?.changeId).toBe(entryId));
+      expect(add).not.toHaveBeenCalled();
     },
   );
 

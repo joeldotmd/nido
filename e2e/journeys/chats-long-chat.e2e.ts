@@ -12,8 +12,17 @@ const bubble = (page: Page, text: string) =>
 const topOf = async (page: Page, text: string) =>
   (await bubble(page, text).boundingBox())?.y ?? Number.NaN;
 
-/** Send the messages to a new chat, wait for the agent to finish, and return the chat's ID. */
-async function finishedChat(page: Page, nido: Nido, messages: string[]) {
+/**
+ * Send the messages to a new chat, wait for the agent to finish, and return the chat's ID.
+ * `lastText` must be among the newest 50 rows. For long replies, use the final line
+ * of the reply because the original message may fall outside those rows.
+ */
+async function finishedChat(
+  page: Page,
+  nido: Nido,
+  messages: string[],
+  lastText = messages.at(-1),
+) {
   const [first, ...rest] = messages;
   const chats = `/v1/nests/${nido.personal.id}/chats/threads`;
   const started = await page.request.post(chats, {
@@ -41,9 +50,9 @@ async function finishedChat(page: Page, nido: Nido, messages: string[]) {
         };
         const head = await page.request.get(`${chats}/${thread.id}`);
         const { thread: now } = (await head.json()) as { thread: { state: string } };
-        const asked = items.some(({ text }) => text === messages.at(-1));
+        const arrived = items.some(({ text }) => text === lastText);
         const ended = turns.every(({ endedAt }) => endedAt !== null);
-        return `${now.state} ${asked && ended ? items[0]?.kind : ""}`;
+        return `${now.state} ${arrived && ended ? items[0]?.kind : ""}`;
       },
       { timeout: 60_000 },
     )
@@ -164,5 +173,36 @@ test(
     await expect(page.getByText("All ten notes are done.")).toBeInViewport();
     await expect(bubble(page, "Message 6")).toBeAttached();
     expect(await newestMoved(page)).toBeLessThan(2);
+  },
+);
+
+test(
+  "copies a whole reply when the chat has loaded only its end",
+  layout,
+  async ({ page, nido, context }) => {
+    test.slow();
+    await context.grantPermissions(["clipboard-read", "clipboard-write"]);
+    const id = await finishedChat(page, nido, ["many-notes"], "All 30 notes are done.");
+    // Delay older rows until after the click so Copy has to wait for the full reply.
+    let release = () => {};
+    const held = new Promise<void>((resolve) => (release = resolve));
+    await page.route(/\/timeline\?.*before=/, async (route) => {
+      await held;
+      await route.continue();
+    });
+    await page.goto(`${nido.nestPath}/chats/${id}`);
+    const end = page.getByText("All 30 notes are done.", { exact: true });
+    await expect(end).toBeInViewport();
+    await expect(bubble(page, "many-notes")).toHaveCount(0);
+
+    await page.getByRole("button", { name: "Copy", exact: true }).click();
+    await expect(page.getByRole("button", { name: "Copied" })).toHaveCount(0);
+    release();
+    await expect(page.getByRole("button", { name: "Copied" })).toBeVisible();
+    await expect(end).toBeInViewport();
+    const notes = Array.from({ length: 30 }, (_, index) => `Long note ${index + 1}.`);
+    expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(
+      [...notes, "All 30 notes are done."].join("\n\n"),
+    );
   },
 );

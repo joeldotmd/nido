@@ -1,6 +1,10 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
-import { executeContentTransfer, type ContentTransferOperation } from "@nido/core";
-import { canLockFolders } from "@nido/core/testing";
+import {
+  executeContentTransfer,
+  planContentTransfer,
+  type ContentTransferOperation,
+} from "@nido/core";
+import { canLockFolders, nodeFileSystem } from "@nido/core/testing";
 import { chmod, mkdir, mkdtemp, realpath, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -28,7 +32,13 @@ async function errors(
     options = {},
     beforeRun,
     cwd = nest,
-  }: { options?: TransferCliOptions; beforeRun?(): Promise<void>; cwd?: string } = {},
+    plan,
+  }: {
+    options?: TransferCliOptions;
+    beforeRun?(): Promise<void>;
+    cwd?: string;
+    plan?: typeof planContentTransfer;
+  } = {},
 ) {
   const lines: string[] = [];
   const ok = await runContentTransferCommand(
@@ -42,6 +52,7 @@ async function errors(
       printError: (line) => lines.push(line),
       iconMode: "none",
       nestName: async () => null,
+      plan,
       execute: async (plan, approval) => {
         await beforeRun?.();
         return executeContentTransfer(plan, approval);
@@ -75,13 +86,15 @@ describe("blocked moves and copies", () => {
     ]);
     expect(
       await errors("move", "trips/rome/plan.md", "trips", { options: { ifTaken: "replace" } }),
-    ).toEqual(["Unable to move `trips/rome/plan.md`: it would replace itself or a folder it's in"]);
+    ).toEqual([
+      "Unable to move `trips/rome/plan.md`: it can't replace itself or a folder that contains it",
+    ]);
   });
 
   test.skipIf(process.platform === "win32")("name the symlink inside the folder", async () => {
     await symlink("plan.md", join(nest, "trips/rome/link.md"));
     expect(await errors("move", "trips", "journeys")).toEqual([
-      "Unable to move `trips`: `rome/link.md` is a symlink",
+      "Unable to move `trips`: it contains a symlink, `rome/link.md`",
     ]);
   });
 
@@ -91,9 +104,68 @@ describe("blocked moves and copies", () => {
     });
     expect(lines).toEqual([
       "Transfer blocked",
-      "  Unable to move `notes.md`: it has changed on disk. Try again.",
+      "  Unable to move `notes.md`: it changed before the move started. Try again.",
     ]);
   });
+
+  test("identify the missing source or destination folder before the move", async () => {
+    expect(
+      await errors("move", "trips/rome/plan.md", "plan.md", {
+        beforeRun: () => rm(join(nest, "trips"), { recursive: true }),
+      }),
+    ).toEqual(["Transfer blocked", "  Unable to move `trips/rome/plan.md`: it no longer exists"]);
+    await mkdir(join(nest, "archive"));
+    expect(
+      await errors("move", "notes.md", "archive/notes.md", {
+        beforeRun: async () => {
+          await rm(join(nest, "archive"), { recursive: true });
+          await writeFile(join(nest, "archive"), "");
+        },
+      }),
+    ).toEqual([
+      "Transfer blocked",
+      "  Unable to move `notes.md`: the folder `archive` no longer exists",
+    ]);
+  });
+
+  test("name the source or nested file that disappears during planning", async () => {
+    const gone = (path: string) =>
+      errors("move", path, "journeys", {
+        plan: (operation, from, name, to, target, options) =>
+          planContentTransfer(operation, from, name, to, target, {
+            ...options,
+            fs: {
+              ...nodeFileSystem,
+              async *readByteChunks(file: string) {
+                await rm(file);
+                yield* nodeFileSystem.readByteChunks(file);
+              },
+            },
+          }),
+      });
+    expect(await gone("trips")).toEqual([
+      "Unable to move `trips`: `rome/plan.md` no longer exists. Try again.",
+    ]);
+    expect(await gone("notes.md")).toEqual([
+      "Unable to move `notes.md`: it no longer exists. Try again.",
+    ]);
+  });
+
+  test.skipIf(process.platform === "win32")(
+    "explain why the move fails if a symlink replaces the source",
+    async () => {
+      const lines = await errors("move", "notes.md", "trips/notes.md", {
+        beforeRun: async () => {
+          await rm(join(nest, "notes.md"));
+          await symlink("trips/rome/plan.md", join(nest, "notes.md"));
+        },
+      });
+      expect(lines).toEqual([
+        "Transfer blocked",
+        "  Unable to move `notes.md`: symlinks can't be moved",
+      ]);
+    },
+  );
 
   test("name the current folder when a name is taken below the Nest's top folder", async () => {
     const cwd = join(nest, "trips/rome");

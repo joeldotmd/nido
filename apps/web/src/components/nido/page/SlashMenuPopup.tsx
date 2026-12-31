@@ -1,4 +1,10 @@
-import { cn, UiIcon, useOnScreenKeyboard, usePortalContainer } from "@nido/ui";
+import {
+  cn,
+  UiIcon,
+  useOnScreenKeyboard,
+  useOnScreenKeyboardBottom,
+  usePortalContainer,
+} from "@nido/ui";
 import type { Transaction } from "@tiptap/pm/state";
 import type { Editor } from "@tiptap/react";
 import {
@@ -24,7 +30,7 @@ import {
   slashMenuOf,
   type SlashMenuState,
 } from "./slash-menu";
-import { useTypedInSight, useVisibleBottom } from "./typed-menu-place";
+import { useTypedInSight } from "./typed-menu-place";
 import {
   blockTypeGroups,
   HEADING_ROWS,
@@ -233,7 +239,7 @@ export function SlashMenuPopup({ editor }: { editor: Editor }) {
 function OpenMenu({ editor, state }: { editor: Editor; state: SlashMenuState }) {
   const store = slashMenuOf(editor);
   const phone = useOnScreenKeyboard();
-  const bottom = useVisibleBottom();
+  const bottom = useOnScreenKeyboardBottom();
   const container = usePortalContainer() ?? document.body;
   const baseId = useId();
   const filtered = state.query.trim() !== "";

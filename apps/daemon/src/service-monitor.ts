@@ -19,12 +19,15 @@ import {
   thisProcess,
   writePausedRecord,
 } from "./handover-records.js";
-import { acquireDaemonLock } from "./lock.js";
+import { acquireDaemonLock, tryAcquireDaemonLock } from "./lock.js";
 import { monitorHome, type DaemonRuntimeOptions } from "./runtime.js";
 import { stateIn, stopLockHolder } from "./stop.js";
 
 /** How often the paused monitor looks at the dev monitor that holds the monitor. */
 const PAUSED_CHECK_MS = 1000;
+
+/** How long the paused monitor waits for the lock after the dev monitor stops. */
+const RESUME_LOCK_MS = 5000;
 
 type ProcessCheck = (recorded: RecordedProcess) => Promise<boolean>;
 
@@ -52,7 +55,10 @@ export async function runServiceMonitor(options: DaemonRuntimeOptions): Promise<
     } else if (record) {
       await endDevMonitor(options.homePath, stateFolder, record);
     }
-    const releaseLock = await acquireDaemonLock(stateFolder);
+    const releaseLock = record
+      ? await takeLockAfterDevMonitor(stateFolder)
+      : await acquireDaemonLock(stateFolder);
+    if (!releaseLock) continue;
     const end = await monitorHome({
       ...options,
       stateFolder,
@@ -66,6 +72,21 @@ export async function runServiceMonitor(options: DaemonRuntimeOptions): Promise<
     if (end === "signal") process.exit(0);
     if (end !== "paused") return;
   }
+}
+
+/**
+ * Retry because the dev monitor clears its status before it releases the lock.
+ * If another dev build writes a handover record, return null so the service can pause again.
+ */
+async function takeLockAfterDevMonitor(stateFolder: string): Promise<(() => Promise<void>) | null> {
+  const started = Date.now();
+  while (Date.now() - started < RESUME_LOCK_MS) {
+    if (await readHandoverRecord(stateFolder)) return null;
+    const release = await tryAcquireDaemonLock(stateFolder);
+    if (release) return release;
+    await new Promise((resolve) => setTimeout(resolve, 50));
+  }
+  return acquireDaemonLock(stateFolder);
 }
 
 /**

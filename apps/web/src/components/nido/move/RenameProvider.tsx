@@ -84,7 +84,7 @@ export function RenameProvider({ children }: { children: ReactNode }) {
   const taken = useTakenNames(nest.id);
   const start = useStartMove(nest.id);
   const preview = useMovePreview(nest.id, moveId);
-  const { offerUndo, dialog: restoreDialog } = useRestore(nest.id);
+  const { offerUndo } = useRestore(nest.id);
 
   const close = useCallback(() => {
     const field = document.activeElement?.closest("[data-rename-field]");
@@ -266,7 +266,6 @@ export function RenameProvider({ children }: { children: ReactNode }) {
         }
         onAnswer={answerTaken}
       />
-      {restoreDialog}
     </MoveActionsContext>
   );
 }

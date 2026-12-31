@@ -32,6 +32,8 @@ import {
   stopDaemon,
   uninstallDaemonForHome,
 } from "./api.js";
+import { writeHandoverRecord } from "./handover-records.js";
+import { acquireDaemonLock } from "./lock.js";
 import { recordsCopiesFolder } from "./records-copy.js";
 import {
   createHarness,
@@ -153,6 +155,50 @@ describe("the service's monitor pauses for a dev build", () => {
     },
     40_000,
   );
+
+  /**
+   * The test process holds the lock to simulate the gap between the dev monitor
+   * clearing its status and releasing the lock.
+   */
+  async function resumeWithHeldLock() {
+    const h = await setup();
+    const service = h.startService();
+    await waitFor(() => serviceRuns(h, service.pid));
+    const startDevProgram = async () => {
+      const program = h.startProgram();
+      await writeHandoverRecord(h.stateDir, {
+        schema: "nido.daemon-handover.v1",
+        pid: program.pid,
+        startedAt: new Date().toISOString(),
+        copy: { folder: h.base, installed: false },
+        starter: null,
+      });
+      return program;
+    };
+    const dev = await startDevProgram();
+    await waitFor(() => servicePaused(h, service.pid));
+    const releaseLock = await acquireDaemonLock(h.stateDir);
+    dev.child.kill("SIGKILL");
+    await waitFor(async () => (await readHandoverRecord(h.stateDir)) === null);
+    // Give the paused monitor time to retry the lock several times.
+    await new Promise((resolvePromise) => setTimeout(resolvePromise, 500));
+    expect(service.lines).toEqual([]);
+    expect(service.child.exitCode).toBeNull();
+    return { h, service, releaseLock, startDevProgram };
+  }
+
+  test("resumes when the lock is released after the dev monitor clears its status", async () => {
+    const { h, service, releaseLock } = await resumeWithHeldLock();
+    await releaseLock();
+    await waitFor(() => serviceRuns(h, service.pid));
+  }, 40_000);
+
+  test("pauses again if a new dev build takes over during the wait for the lock", async () => {
+    const { h, service, releaseLock, startDevProgram } = await resumeWithHeldLock();
+    await startDevProgram();
+    await waitFor(() => servicePaused(h, service.pid));
+    await releaseLock();
+  }, 40_000);
 
   test.if(posix)(
     "says Dev build stopped. when there's no installed monitor",

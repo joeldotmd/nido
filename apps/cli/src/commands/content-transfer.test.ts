@@ -642,7 +642,7 @@ describe("content transfer CLI", () => {
         });
         expect(success).toBe(false);
         expect(executed).toBe(false);
-        expect(output).toEqual(["Unable to move `plan.md`: `notes.md` is a file"]);
+        expect(output).toEqual(["Unable to move `plan.md`: `notes.md` isn't a folder"]);
       }
       expect((await readdir(nest)).sort()).toEqual([".nido", "notes.md", "plan.md"]);
       expect(await readFile(join(nest, "notes.md"), "utf8")).toBe("# Notes\n");
