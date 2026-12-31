@@ -32,7 +32,7 @@ import { createHistorySaver, HISTORY_CHECK_MS, type HistorySaver } from "./histo
 setDefaultTimeout(90_000);
 
 const MINUTE = 60_000;
-const NIDO_HISTORY = { mode: "nido" };
+const HISTORY_ON = { enabled: true };
 
 let base: string;
 let home: string;
@@ -106,7 +106,7 @@ const useHistory = (versionHistory: unknown, index = 0) =>
     index,
   );
 
-async function addNest(slug: string, versionHistory: unknown = NIDO_HISTORY): Promise<void> {
+async function addNest(slug: string, versionHistory: unknown = HISTORY_ON): Promise<void> {
   const path = `nests/${slug}`;
   nests.push({ id: createId(), slug, path, rootPath: join(home, path) });
   await useHistory(versionHistory, nests.length - 1);
@@ -244,7 +244,7 @@ describe("when versions are saved", () => {
 
   test("a changed rule or a cut log needs one whole save, and so does each day", async () => {
     await passAndSave(0);
-    await useHistory({ ...NIDO_HISTORY, excludePatterns: ["**/*.txt"] });
+    await useHistory({ ...HISTORY_ON, excludePatterns: ["**/*.txt"] });
     await passAndSave(HISTORY_CHECK_MS);
     await passAndSave(2 * MINUTE);
     expect(await git(0, ["ls-tree", "-r", "--name-only", HISTORY_BRANCH])).not.toContain("a.txt");
@@ -368,7 +368,7 @@ describe("several saves", () => {
   });
 
   test.each<[string, () => Promise<unknown>]>([
-    ["is turned off", () => useHistory({ mode: "off" })],
+    ["is turned off", () => useHistory({ enabled: false })],
     ["leaves the Home", async () => saver.setNests([])],
   ])("a save finishes when its Nest %s, and then there are no more", async (_, end) => {
     await passAndSave(0);
@@ -551,7 +551,7 @@ describe("when a save can't be made", () => {
     // A check waits until the status is written.
     await pass(HISTORY_CHECK_MS);
     expect((await status())?.state).toBe("saving");
-    await useHistory({ mode: "off" });
+    await useHistory({ enabled: false });
     await pass(HISTORY_CHECK_MS);
     held.open();
     await saver.idle();
@@ -594,10 +594,10 @@ describe("when a save can't be made", () => {
   });
 
   test("a mistake in the settings pauses it until they change", async () => {
-    await useHistory({ ...NIDO_HISTORY, deviceOnlyFolders: [""] });
+    await useHistory({ ...HISTORY_ON, deviceOnlyFolders: [""] });
     await passAndSave(0);
     expect(await status()).toMatchObject({ pause: { code: "settings-mistake" } });
-    await useHistory(NIDO_HISTORY);
+    await useHistory(HISTORY_ON);
     await passAndSave(HISTORY_CHECK_MS);
     expect(await reasons()).toEqual(["startup"]);
   });
@@ -762,7 +762,7 @@ test.skipIf(process.platform === "win32")(
     // Older versions stay after version history is turned off, also for the next monitor.
     await allow(true);
     await passAndSave(HISTORY_CHECK_MS);
-    await useHistory({ mode: "off" });
+    await useHistory({ enabled: false });
     await passAndSave(HISTORY_CHECK_MS);
     await allow(false);
     await passAndSave(HISTORY_CHECK_MS);
