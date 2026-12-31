@@ -1,7 +1,9 @@
+import { compactId } from "@nido/core/addresses";
 import type { Decorator, Meta, StoryObj } from "@storybook/react-vite";
 import { http, HttpResponse } from "msw";
 import { expect, waitFor, within } from "storybook/test";
 import { DataSourceProvider } from "@/api/data-source";
+import { demoItem } from "../../../../.storybook/demo-items";
 import { demoNestParam, NidoAppStory } from "../../../../.storybook/story-router";
 
 /** Use a writable workspace so the sidebar accepts drags. */
@@ -23,7 +25,7 @@ const meta = {
     docs: {
       description: {
         component:
-          "Drag an item in Explorer, Pages, or Projects with a mouse or pen. On a touch screen, hold the item until its menu opens, then move your finger. The row fades and its icon and name follow the pointer. Drop the item on a highlighted folder or project, below the last row, or on Trash. In Explorer and Pages, hold the item over a closed folder for 500ms to open it.",
+          "Drag an item in Explorer, Pages, Projects, or Contents with a mouse or pen. On a touch screen, hold the item until its menu opens, then move your finger. The card or row fades and the item’s icon and name follow the pointer. In Explorer and Pages, hold the item over a closed folder for 500ms to open it. In Contents, the label at the bottom shows where the item will go. Drop it on a highlighted destination or on Trash. A blocked cursor means you can’t drop it there.",
       },
       story: { inline: false, height: "40rem" },
     },
@@ -118,6 +120,21 @@ export const OverProject: Story = {
     await dragRow(from, to);
     await waitFor(() => expect(to.closest(".nido-drop-target")).not.toBeNull());
     await expect(document.querySelector("[data-drag-label]")).toHaveTextContent("General Project");
+    await expect(from.closest("[data-drop-path]")).toHaveClass("opacity-50");
+  },
+};
+
+/** The folder’s card lights up and the label at the bottom shows where the file will move. */
+export const OverCard: Story = {
+  name: "Drag a card onto a folder in Contents",
+  args: { address: `/n/${demoNestParam}/d/resources-${compactId(demoItem("resources").id ?? "")}` },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    const from = await canvas.findByRole("link", { name: "syntax-tour" }, loaded);
+    const to = canvas.getByRole("link", { name: "samples" });
+    await dragRow(from, to);
+    await waitFor(() => expect(to.closest(".nido-drop-target")).not.toBeNull());
+    await expect(within(document.body).getByText("Move to “samples”")).toBeVisible();
     await expect(from.closest("[data-drop-path]")).toHaveClass("opacity-50");
   },
 };

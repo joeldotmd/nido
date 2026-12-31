@@ -28,7 +28,7 @@ import { RenameProvider } from "./move/RenameProvider";
 import { DeleteProvider } from "./trash/DeleteProvider";
 import { MoveToTrashProvider, useTrashActions } from "./trash/MoveToTrashProvider";
 import { ItemDragProvider } from "./drag/ItemDragProvider";
-import type { DragList } from "./drag/item-drags";
+import type { SidebarList } from "./drag/item-drags";
 import { useMoveDropped } from "./drag/use-move-dropped";
 import { UploadProvider } from "./upload/UploadProvider";
 import { UnfinishedMoveToasts } from "./move/UnfinishedMoveToasts";
@@ -390,7 +390,7 @@ export function WorkspaceShell({
   );
   // Expand the parent folders and highlight the new path in the list that received the drop.
   const showDropped = useCallback(
-    (list: DragList, path: string) => {
+    (list: SidebarList, path: string) => {
       // Projects is a flat list, so it has no folders to expand.
       if (list === "pages") revealPageFolders(ancestorPaths(path));
       else if (list === "explorer") revealExplorerFolders(ancestorPaths(path));
@@ -1248,10 +1248,9 @@ function closedStatus(tabs: WorkspaceTab[]): string {
 }
 
 /**
- * The New group's rows and their dialog for the items shown in the sidebar and on the page. Then
- * Rename, Move to trash, Delete, Upload and dragging for them, and the Nest's unfinished moves,
- * where the API can change files. After a successful move, `onDropped` receives the destination list
- * and the new path.
+ * Provide the New menu and dialogs for sidebar and page items. Where the API allows file changes,
+ * also handle renaming, moving items to trash, deleting, uploading, dragging, and unfinished moves.
+ * After a successful drop, pass the sidebar list and the item’s new path to `onDropped`.
  */
 function MaybeMoves({
   moves,
@@ -1259,7 +1258,7 @@ function MaybeMoves({
   children,
 }: {
   moves: boolean;
-  onDropped(list: DragList, path: string): void;
+  onDropped(list: SidebarList, path: string): void;
   children: ReactNode;
 }) {
   return (
@@ -1292,7 +1291,7 @@ function Drags({
   onDropped,
   children,
 }: {
-  onDropped(list: DragList, path: string): void;
+  onDropped(list: SidebarList, path: string): void;
   children: ReactNode;
 }) {
   const moveDropped = useMoveDropped();

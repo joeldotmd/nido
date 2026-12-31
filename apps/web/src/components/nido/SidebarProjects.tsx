@@ -59,7 +59,7 @@ export function SidebarProjects({
     },
     rowHeight,
   });
-  const dropPath = drop.target?.path ?? drags.target;
+  const dropPath = drop.target?.path ?? drags.target?.path ?? null;
   const rowButtons = useRowButtonsShown();
 
   const activeIndex = projects.data?.items.findIndex(({ path }) => path === activePath) ?? -1;
