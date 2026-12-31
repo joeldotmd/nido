@@ -122,6 +122,8 @@ async function turnOn(
   const { nestName, settings, status } = facts;
   if (isHistoryOn(settings)) {
     deps.print(proposedText.alreadyOn(nestName));
+    const problem = saverProblem(facts, await deps.monitor(homePath), deps.now());
+    for (const line of problem ?? []) deps.print(warning(line));
     return true;
   }
   if (pauseForSettings(facts.warnings)) {

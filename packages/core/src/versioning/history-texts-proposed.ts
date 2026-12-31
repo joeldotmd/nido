@@ -108,7 +108,8 @@ export const proposedText = {
     `Unable to ${what}: ${
       {
         invalid: "`.nido/nest.json` has errors. Fix them, then try again.",
-        denied: "this account can't change `.nido/nest.json`. Use the account that owns the Nest.",
+        denied:
+          "this account can't change `.nido/nest.json`. Check the file's permissions, then try again.",
         busy: "`.nido/nest.json` is being changed by another program. Try again in a moment.",
       }[code]
     }`,

@@ -141,6 +141,10 @@ describe("nido versions on", () => {
     );
     expect(await mode()).toEqual({ mode: HISTORY_ON_MODE });
     expect(await run("on")).toEqual(printed("Version history is already on for `Personal`."));
+    deps.monitor = async () => ({ state: "stopped", health: null });
+    expect(await run("on")).toEqual(
+      printed("Version history is already on for `Personal`.", MONITOR_STOPPED),
+    );
   });
 
   test("asks before a large first version, and No changes nothing", async () => {
