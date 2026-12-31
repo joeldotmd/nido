@@ -16,6 +16,7 @@ export function ValuePanel({
   named,
   initialFocus,
   className,
+  coversAnchor,
   onClose,
   onEscape,
   children,
@@ -27,6 +28,8 @@ export function ValuePanel({
   named: boolean;
   initialFocus?: RefObject<HTMLElement | null>;
   className: string;
+  /** Let the panel overlap the value if it would otherwise extend beyond the window. */
+  coversAnchor?: boolean;
   /** `away` when the focus went elsewhere. */
   onClose(away: boolean): void;
   /** Use this when Escape should behave differently from clicking outside the panel. */
@@ -52,6 +55,7 @@ export function ValuePanel({
       aria-label={label}
       initialFocus={initialFocus}
       className={className}
+      coversAnchor={coversAnchor}
       onClose={onClose}
       onEscape={onEscape}
     >

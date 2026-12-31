@@ -510,6 +510,29 @@ describe("PageProperties", () => {
     );
   });
 
+  it.each([
+    ["Save", () => userEvent.click(screen.getByRole("button", { name: "Save" }))],
+    [
+      "Enter in a date field",
+      () => userEvent.type(screen.getByRole("textbox", { name: "Start" }), "{Enter}"),
+    ],
+  ])("keeps the missing time hint visible after %s", async (_, save) => {
+    await show([
+      property("Stay", "date-range", {
+        kind: "date-range",
+        start: "2027-01-15T14:30",
+        end: "2027-01-20T11:00",
+      }),
+    ]);
+    await userEvent.click(await value(/^Stay: /u));
+    const time = await screen.findByRole("combobox", { name: "End time" });
+    await userEvent.clear(time);
+    await save();
+    expect(await screen.findByText("Add a time to both dates or neither")).toBeVisible();
+    expect(time).toHaveFocus();
+    expect(screen.queryByRole("listbox", { name: "Times" })).toBeNull();
+  });
+
   it("moves the calendar along with a date as it's typed, with no error", async () => {
     const sent = await show([LEAVE]);
     await userEvent.click(await value("Leave: Mar 12, 2027"));

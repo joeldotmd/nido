@@ -10,6 +10,7 @@ import {
   type ReactNode,
   type RefObject,
 } from "react";
+import { flushSync } from "react-dom";
 import { localDay } from "@/api/collection-queries";
 import { cn } from "@/lib/utils";
 import { couldnt, saving } from "../collection/field-sentences";
@@ -167,8 +168,10 @@ function DatePicker({
   };
   const send = (away: boolean) => {
     if ("value" in read) return pick(read.value, away);
-    setRefused(true);
-    if (!away) inputs.current[read.at]?.focus();
+    if (away) return setRefused(true);
+    // Show the error before focusing the time field so the list of times stays closed.
+    flushSync(() => setRefused(true));
+    inputs.current[read.at]?.focus();
   };
   const leave = (away: boolean) => {
     if (!changed || refused) close(away);
@@ -243,6 +246,7 @@ function DatePicker({
       named={named}
       initialFocus={initial}
       className="w-70.5 p-2.5"
+      coversAnchor
       onClose={leave}
       onEscape={() => close(false)}
     >
