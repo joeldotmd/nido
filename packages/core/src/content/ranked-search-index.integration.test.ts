@@ -1,5 +1,6 @@
 import { Database } from "bun:sqlite";
 import { afterEach, beforeEach, expect, spyOn, test } from "bun:test";
+import { execFileSync } from "node:child_process";
 import { existsSync } from "node:fs";
 import {
   chmod,
@@ -19,10 +20,12 @@ import { nodeGitRepositoryService } from "./git-repository.js";
 import { nodeFileSystem } from "../filesystem/filesystem.js";
 import { FOLDER_HIDDEN_RULES } from "./item-search.js";
 import { searchRanked } from "./ranked-search.js";
-import { wordIndexPath } from "./word-index/place.js";
-import { updateWordIndex } from "./word-index/update.js";
+import { repositoryIndexId, wordIndexPath } from "./word-index/place.js";
+import { updateWordIndex, updateWordIndexes } from "./word-index/update.js";
 
 const NEST_ID = "0199f3a2-0000-7000-8000-000000000001";
+
+const ONLY_REPOSITORIES = { nestIds: new Set<string>(), repositories: true };
 
 const describeFile = nodeFileSystem.describe;
 
@@ -119,7 +122,7 @@ async function search(query: string, path?: string) {
   return found;
 }
 
-const update = () => updateWordIndex(home, { id: NEST_ID, rootPath: nest });
+const update = () => updateWordIndex(home, { id: NEST_ID, rootPath: nest, inNest: true });
 
 async function expectSameResults(queries = SOME_QUERIES): Promise<void> {
   const answers = (path?: string) =>
@@ -323,4 +326,39 @@ test("matches direct search rankings with binary files and repeated word parts",
   await write("whole.ts", "row row row row and words");
   await update();
   await expectSameResults(["row", "words", "row words"]);
+});
+
+test("repository search returns the same results with and without the index", async () => {
+  await writeFile(join(home, ".nido", "home.json"), JSON.stringify({ version: 1, nests: [] }));
+  const folder = join(home, "repos", "shop");
+  await mkdir(folder, { recursive: true });
+  execFileSync("git", ["init", "-q"], { cwd: folder });
+  const texts = { ...SAMPLE, ".gitignore": "ignored.md\n", "ignored.md": "beans" };
+  for (const [name, text] of Object.entries(texts)) {
+    await mkdir(dirname(join(folder, name)), { recursive: true });
+    await writeFile(join(folder, name), text);
+    writtenAt += 1;
+    await utimes(join(folder, name), writtenAt, writtenAt);
+  }
+  // Repository search treats frontmatter as body text.
+  const queries = ["beans", "apple tree", "title", "nido.page.v1", "ai", "c++"];
+  const answers = () =>
+    Promise.all(
+      queries.map((query) => runAction(searchAction, { query }, { folder, homePath: home })),
+    );
+  const direct = await answers();
+  for await (const { result } of updateWordIndexes(home, ONLY_REPOSITORIES)) {
+    expect(result).toBe("current");
+  }
+  expect(await answers()).toEqual(direct);
+
+  indexPath = wordIndexPath(home, await repositoryIndexId(folder));
+  await changeIndex((db) => {
+    db.run(
+      "INSERT OR REPLACE INTO text (rowid, body) SELECT id, 'walnut' FROM files WHERE path = 'empty.md'",
+    );
+    db.run("INSERT INTO words VALUES ('walnut')");
+  });
+  const { items } = await runAction(searchAction, { query: "walnut" }, { folder, homePath: home });
+  expect(items.map(({ path }) => path)).toEqual(["empty.md"]);
 });

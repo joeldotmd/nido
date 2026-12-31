@@ -37,7 +37,7 @@ import {
   writeUnfinishedChanges,
 } from "./health.js";
 import { FINISH_CHANGES_MS } from "./stop.js";
-import { keepWordIndexes, type WordIndexLaunch } from "./word-index.js";
+import { keepWordIndexes, REPOSITORIES, type WordIndexLaunch } from "./word-index.js";
 
 export type DaemonRuntimeOptions = {
   homePath: string;
@@ -573,7 +573,10 @@ export async function monitorHome(options: MonitorOptions): Promise<MonitorEnd> 
     if (!stopping) {
       purge();
       options.onReady?.();
+      // The monitor watches only Nests. Search reads changed repository files directly.
+      wordIndexes?.changed(REPOSITORIES);
       interval = setInterval(() => {
+        wordIndexes?.changed(REPOSITORIES);
         void refreshRegistry("periodic").catch(() => writeHealth());
       }, integrityIntervalMs);
       purgeInterval = setInterval(purge, trashPurgeIntervalMs);
