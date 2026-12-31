@@ -1,13 +1,13 @@
-import { realpath } from "node:fs/promises";
 import {
   createId,
   EarlierUndoInterrupted,
   isValidUuidv7,
   journalRelativePath,
-  loadRegisteredNests,
   readPathsUndoChanges,
   readUndoEnd,
   readUndoPlaces,
+  runAction,
+  undoAction,
   undoChange,
   UndoError,
   type ApiErrorBody,
@@ -20,6 +20,7 @@ import {
   type UndoStep,
 } from "@nido/core";
 import type { FastifyInstance } from "fastify";
+import { otherNestOf, takeTurn, type OtherNest } from "./action-turn.js";
 import { askedBy } from "./change-sender.js";
 import type { KeptIdMaps } from "./kept-id-maps.js";
 import { createKeptUndos, type KeptUndo } from "./kept-undos.js";
@@ -156,14 +157,6 @@ async function endAnswer(
   return { id, state: "failed", error: { code: "incomplete" }, ...places, steps };
 }
 
-/** Look up the other Nest and compare real paths to determine queue order. */
-async function otherNest(homePath: string, nest: RegisteredNest, id: string) {
-  const other = (await loadRegisteredNests(homePath)).find((entry) => entry.id === id);
-  if (!other) return null;
-  const [own, others] = await Promise.all([realpath(nest.rootPath), realpath(other.rootPath)]);
-  return { nest: other, isFirst: others < own };
-}
-
 /**
  * Checking links across the Nest can outlast a proxy timeout, so `POST /v1/nests/:nestId/undos`
  * returns an undo ID while Core works in the background. Poll `GET /v1/nests/:nestId/undos/:id` for
@@ -202,32 +195,22 @@ export async function registerUndoRoutes(
             return sendError(reply, 400, "invalid-request");
           }
         }
-        // A running change may have no record yet. Pass `undefined` to wait for all uploads when
-        // the paths are unknown. An empty list would skip that wait.
-        // A folder can reappear before the undo finishes. Make uploads into that folder wait too,
-        // since a new file could interrupt the undo.
-        const affected = await readPathsUndoChanges(nest.rootPath, changeId, homePath).catch(
-          () => null,
-        );
-        // Wait for both Nests before moving the item back.
-        const other =
-          affected?.other &&
-          (await otherNest(homePath, nest, affected.other.nestId).catch(() => null));
-        const paths = affected?.paths;
-        const inTurn = <T>(task: () => Promise<T>): Promise<T> => {
-          if (!other || !affected?.other) return moves.run(nest.id, task, paths);
-          const own = { nestId: nest.id, paths: affected.paths };
-          return moves.runInBoth(
-            other.isFirst ? [affected.other, own] : [own, affected.other],
-            task,
-          );
-        };
+        let other: OtherNest | null = null;
+        let label: string | undefined;
         let places: { places?: UndoPlaces } = {};
-        void inTurn(async () => {
-          const result = await undo(nest.rootPath, changeId, {
+        // Wait until the undo is queued before replying so later requests can't jump ahead.
+        let isQueued = () => {};
+        const queued = new Promise<void>((resolve) => (isQueued = resolve));
+        void runAction(
+          undoAction,
+          { changeId },
+          {
             ...askedBy(request),
+            folder: nest.rootPath,
+            nestRoot: nest.rootPath,
             homePath,
-            id,
+            undoId: id,
+            undo,
             onMove: (moveId) => {
               kept.moveId = moveId;
             },
@@ -249,20 +232,40 @@ export async function registerUndoRoutes(
               kept.moveId = null;
               return step;
             },
-          }).catch(async (error: unknown) => {
-            // Read the location before the next queued change can move the item again.
-            if (error instanceof UndoError && error.code === "incomplete") {
-              places = await placesOf(nest, id, changeId);
-            }
-            throw error;
-          });
-          // Capture the move count before the next queued change can advance it.
-          return { result, label: counts.label(nest.id) };
-        }).then(
-          ({ result, label }) => undos.end(kept, { state: "complete", ...result }, label),
-          (error: unknown) =>
-            undos.end(kept, failedAnswer(nest, other ? other.nest : null, id, error, places)),
-        );
+            // A folder can reappear before the undo finishes. Hold uploads to that folder
+            // until then so a new file can't interrupt the undo.
+            inTurn: async (turn, task) => {
+              other = await otherNestOf(homePath, nest, turn);
+              const running = takeTurn(
+                moves,
+                nest.id,
+                turn,
+                async () => {
+                  const result = await task().catch(async (error: unknown) => {
+                    // Read the item's location before the next queued change can move it.
+                    if (error instanceof UndoError && error.code === "incomplete") {
+                      places = await placesOf(nest, id, changeId);
+                    }
+                    throw error;
+                  });
+                  // Read the move count before the next queued change can increase it.
+                  label = counts.label(nest.id);
+                  return result;
+                },
+                other,
+              );
+              isQueued();
+              return running;
+            },
+          },
+        )
+          .then(
+            (result) => undos.end(kept, { state: "complete", ...result }, label),
+            (error: unknown) =>
+              undos.end(kept, failedAnswer(nest, other?.nest ?? null, id, error, places)),
+          )
+          .finally(isQueued);
+        await queued;
         return reply.code(202).send(started);
       }),
   );
