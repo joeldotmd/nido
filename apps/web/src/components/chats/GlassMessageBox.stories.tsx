@@ -85,7 +85,7 @@ const parts = (canvasElement: HTMLElement) => {
 };
 
 /**
- * The conversation scrolls behind the empty box's thin glass. At the end,
+ * The conversation scrolls behind the empty box's glass. At the end,
  * the last message clears the box.
  */
 export const OneRow: Story = {
@@ -95,7 +95,7 @@ export const OneRow: Story = {
     await expect(scroller.getBoundingClientRect().bottom).toBeGreaterThan(
       box.getBoundingClientRect().bottom,
     );
-    await expect(getComputedStyle(box).backdropFilter).toBe("blur(6px)");
+    await expect(getComputedStyle(box).backdropFilter).toBe("blur(12px)");
     // A mask here slows down scrolling.
     await expect(getComputedStyle(scroller).maskImage).toBe("none");
 
@@ -111,14 +111,13 @@ export const OneRow: Story = {
 };
 
 /**
- * A draft makes the box taller and the glass stronger. The space at the end
- * grows with the box.
+ * A draft makes the box taller, on the same glass. The space at the end grows with the box.
  */
 export const Tall: Story = {
   args: { draft: "Turn these notes into a short summary.\nKeep the table.", notice: "Notice" },
   play: async ({ canvasElement }) => {
     const { field, box, space } = parts(canvasElement);
-    await waitFor(() => expect(getComputedStyle(box).backdropFilter).toBe("blur(10px)"));
+    await waitFor(() => expect(getComputedStyle(box).backdropFilter).toBe("blur(12px)"));
     const before = space.offsetHeight;
     await userEvent.type(field, "{Shift>}{Enter}{/Shift}One more line");
     await waitFor(() => expect(space.offsetHeight).toBeGreaterThan(before));
@@ -158,7 +157,7 @@ export const RefusedFile: Story = {
   },
   play: async ({ canvasElement }) => {
     const { box } = parts(canvasElement);
-    await waitFor(() => expect(getComputedStyle(box).backdropFilter).toBe("blur(10px)"));
+    await waitFor(() => expect(getComputedStyle(box).backdropFilter).toBe("blur(12px)"));
     await expect(within(box).getByRole("group", { name: /^holiday\.mov/ })).toBeVisible();
   },
 };

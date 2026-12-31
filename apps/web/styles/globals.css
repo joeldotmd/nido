@@ -308,36 +308,29 @@
    */
   .nido-floating-surface {
     color: var(--foreground);
-    background: var(--surface-floating-bg);
-    border: 1px solid var(--surface-floating-border);
+    background: var(--glass-fill, var(--popover));
+    border: 1px solid var(--glass-border);
     box-shadow: var(--elevation-floating);
-    backdrop-filter: blur(var(--surface-floating-blur));
+    backdrop-filter: blur(var(--glass-blur));
   }
 
-  /* The message box in a chat. When the glass tokens are `initial`, the box
-     falls back to the normal field fill and shadow. */
+  /* The message box in a chat. When glass is solid, the box falls back to the normal field fill and
+     shadow. */
   .nido-message-glass {
-    background: var(--message-glass, var(--field-fill));
-    box-shadow: var(--message-glass-shadow, var(--field-shadow));
-    backdrop-filter: blur(var(--message-glass-blur));
+    background: var(--glass-fill, var(--field-fill));
+    box-shadow: var(--glass-shadow, var(--field-shadow));
+    backdrop-filter: blur(var(--glass-blur));
   }
 
-  .nido-message-glass[data-tall] {
-    background: var(--message-glass-tall, var(--field-fill));
-    backdrop-filter: blur(var(--message-glass-tall-blur));
-  }
-
-  /* A button floating over a chat needs the stronger glass of a tall message box.
-     In the dark theme, the one-row glass leaves too little contrast for the text
-     over a white picture. When the glass tokens are initial, paint the field fill
-     over the page color so nothing shows through. */
+  /* A button floating over a chat. When glass is solid, paint the field fill over the page color so
+     nothing shows through. */
   .nido-button-glass {
     background: var(
-      --message-glass-tall,
+      --glass-fill,
       linear-gradient(var(--field-fill), var(--field-fill)) border-box,
       var(--canvas)
     );
-    backdrop-filter: blur(var(--message-glass-tall-blur));
+    backdrop-filter: blur(var(--glass-blur));
   }
 
   /* Paint the page color over the content to fade it behind the floating footer.
@@ -1219,6 +1212,11 @@
     border-radius: var(--radius-small);
     background-color: color-mix(in oklab, currentColor 12%, transparent);
     padding: 0.1em 0.35em;
+  }
+
+  /* On glass, the patch is solid, so gray code keeps 4.5:1 over any page. */
+  :is(.nido-menu-surface, .nido-floating-surface, .nido-message-glass) .nido-inline-code {
+    background-color: color-mix(in oklab, currentColor 12%, var(--popover));
   }
 
   .nido-ui-navigation {

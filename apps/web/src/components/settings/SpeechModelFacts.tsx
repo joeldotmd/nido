@@ -114,7 +114,12 @@ export function SpeechModelDetails({
       <div className="flex min-h-8 items-center justify-between gap-3">
         <p className="text-ui-base font-medium">{model.name}</p>
         {onRemove ? (
-          <Button variant="destructive" size="sm" onClick={onRemove}>
+          <Button
+            variant="destructive"
+            size="sm"
+            className="bg-(--destructive-tint) hover:bg-(--destructive-tint-hover) dark:bg-(--destructive-tint) dark:hover:bg-(--destructive-tint-hover)"
+            onClick={onRemove}
+          >
             Remove
           </Button>
         ) : null}

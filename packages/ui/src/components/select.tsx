@@ -5,6 +5,7 @@ import * as React from "react";
 
 import { UiIcon } from "../icons/UiIcon";
 import { cn } from "../cn";
+import { useMenuSurface } from "./menu-surface";
 import { asChildRender } from "./slot";
 
 /**
@@ -134,6 +135,7 @@ function SelectContent({
   ...props
 }: SelectPrimitive.Popup.Props &
   Pick<SelectPrimitive.Positioner.Props, "side" | "sideOffset" | "align" | "alignOffset">) {
+  const surface = useMenuSurface();
   return (
     <>
       <OffPageContext value>{children}</OffPageContext>
@@ -149,9 +151,11 @@ function SelectContent({
           className="z-50 min-w-max"
         >
           <SelectPrimitive.Popup
+            {...surface}
             data-slot="select-content"
             className={cn(
-              "nido-motion-fast bg-popover text-popover-foreground data-open:animate-in data-closed:animate-out data-closed:fade-out-0 data-open:fade-in-0 data-closed:zoom-out-95 data-open:zoom-in-95 data-[side=bottom]:slide-in-from-top-2 data-[side=left]:slide-in-from-right-2 data-[side=right]:slide-in-from-left-2 data-[side=top]:slide-in-from-bottom-2 rounded-menu relative z-50 flex max-h-(--available-height) min-w-(--select-min-width) origin-(--transform-origin) flex-col overflow-x-hidden overflow-y-auto border-(length:--menu-border-width) border-(--menu-edge) shadow-(--menu-shadow) outline-none data-[side=bottom]:translate-y-1 data-[side=left]:-translate-x-1 data-[side=right]:translate-x-1 data-[side=top]:-translate-y-1",
+              "nido-motion-fast data-open:animate-in data-closed:animate-out data-closed:fade-out-0 data-open:fade-in-0 data-closed:zoom-out-95 data-open:zoom-in-95 data-[side=bottom]:slide-in-from-top-2 data-[side=left]:slide-in-from-right-2 data-[side=right]:slide-in-from-left-2 data-[side=top]:slide-in-from-bottom-2 rounded-menu relative z-50 flex max-h-(--available-height) min-w-(--select-min-width) origin-(--transform-origin) flex-col overflow-x-hidden overflow-y-auto border-(length:--menu-border-width) border-(--menu-edge) shadow-(--menu-shadow) outline-none data-[side=bottom]:translate-y-1 data-[side=left]:-translate-x-1 data-[side=right]:translate-x-1 data-[side=top]:-translate-y-1",
+              surface.className,
               className,
             )}
             onKeyDown={(event) => {
