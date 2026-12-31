@@ -31,4 +31,7 @@ export const READING_ACTIONS = [
   { name: "search text", ...READS, feature: "search" },
   { name: "links", ...READS, feature: "broken-links" },
   { name: "history", ...READS, feature: "history", runsIn: "main" },
+  { name: "versions list", ...READS, feature: "history", runsIn: "main" },
+  { name: "versions show", ...READS, feature: "history", runsIn: "main" },
+  { name: "versions diff", ...READS, feature: "history", runsIn: "main" },
 ] as const satisfies readonly ActionFacts[];

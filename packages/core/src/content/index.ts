@@ -1,5 +1,6 @@
 export { inspectContent, resolveContentPath, type InspectContentOptions } from "./inspect.js";
 export {
+  decodeText,
   readContent,
   ContentReadError,
   type ContentReadResult,

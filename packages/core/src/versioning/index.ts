@@ -26,7 +26,9 @@ export {
   otherWriterText,
   unsavedText,
 } from "./history-texts.js";
+export { lookBackText } from "./look-back-texts-proposed.js";
 export { proposedNoticeText, proposedPauseText, proposedText } from "./history-texts-proposed.js";
+export { folderOwnerName } from "./history-owner.js";
 export { type NestHistoryFacts, readNestHistory } from "./nest-history.js";
 export { NestSettingsError, turnNestHistory } from "./nest-history-settings.js";
 export {
@@ -74,6 +76,7 @@ export {
   type VersioningErrorCode,
   versioningErrorText,
 } from "./versioning-errors.js";
+export { sizeText } from "./size-text.js";
 export {
   homeHistoryPaths,
   type HistoryLockPaths,
