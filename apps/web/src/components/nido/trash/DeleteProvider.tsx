@@ -7,7 +7,7 @@ import { ApiError, apiGet, apiSend } from "@/api/api-client";
 import { isDeleted, isDeletePreview, isTrashEmptied, trashedIn } from "@/api/api-guards";
 import { contentKeys, nestPath } from "@/api/content-queries";
 import { readAgain } from "@/api/read-again";
-import { freshPath, seenField, seenPath, withFreshPaths } from "@/api/readings";
+import { freshPath, seenField, seenPath, withFreshPaths, type SeenPath } from "@/api/readings";
 import { parentPath } from "@/lib/nest-path";
 import { InlineCodeText } from "../InlineCodeText";
 import { MessageLines } from "../MessageLines";
@@ -19,6 +19,13 @@ import {
 } from "../workspace-context";
 import { DeleteDialog } from "./DeleteDialog";
 import { deletedText, deleteQuestion, emptiedText, emptyTrashQuestion } from "./delete-text";
+import {
+  deletedSeveralText,
+  deleteSeveralQuestion,
+  runningText,
+  stoppedText,
+} from "../several/several-sentences";
+import { severalToastId } from "../undo/join-changes";
 import { trashError } from "./trash-sentences";
 
 /** What deleting a trash entry needs of it: a row of the Trash list, or the entry a page shows. */
@@ -31,6 +38,8 @@ export type DeleteEntry = Pick<TrashListItem, "id" | "name" | "path" | "kind">;
 export type DeleteActions = {
   /** Deletes a live item. */
   deleteItem(item: ItemSummary, returnFocus?: HTMLElement | null): void;
+  /** Deletes several live items, after one question. The first one refused stops the rest. */
+  deleteItems(items: readonly ItemSummary[], returnFocus?: HTMLElement | null): void;
   /** Deletes a trashed item, by its entry. */
   deleteEntry(entry: DeleteEntry, returnFocus?: HTMLElement | null): void;
   /**
@@ -48,6 +57,14 @@ export const DeleteActionsContext = createContext<DeleteActions | null>(null);
 
 /** Null where items can't be changed, such as in the demo: Delete and "Empty trash" are left out. */
 export const useDeleteActions = () => useContext(DeleteActionsContext);
+
+/** Show progress only if deleting several items is still running after 1s. */
+const SLOW_DELETE_MS = 1000;
+
+const deletedPathsText = (paths: readonly string[]) =>
+  paths.length === 1 && paths[0] !== undefined
+    ? deletedText(paths[0])
+    : deletedSeveralText(paths.length);
 
 /** The question on screen, and what its button does. */
 type Question = {
@@ -115,7 +132,12 @@ export function DeleteProvider({ children }: { children: ReactNode }) {
     [nest.displayName],
   );
   const showDone = useCallback((id: string, message: string) => {
-    toast.add({ id, title: <InlineCodeText message={message} />, description: undefined });
+    toast.add({
+      id,
+      title: <InlineCodeText message={message} />,
+      description: undefined,
+      timeout: undefined,
+    });
   }, []);
   const reloadTrash = useCallback(
     () => queryClient.invalidateQueries({ queryKey: contentKeys.trash(nest.id), exact: true }),
@@ -148,49 +170,128 @@ export function DeleteProvider({ children }: { children: ReactNode }) {
     [showError],
   );
 
+  // Include the row’s reading in the preview and delete requests so the API can follow renames.
+  const readDeletePreview = useCallback(
+    (item: ItemSummary) =>
+      withFreshPaths(nest.id, [seenPath(item)], readAgain, ([now]) => {
+        const query = new URLSearchParams({ path: now!.path, ...seenField(now!) });
+        return apiGet(
+          nestPath(nest.id, `/items/delete-preview?${query.toString()}`),
+          isDeletePreview,
+        );
+      }),
+    [nest.id],
+  );
+
+  /** Deletes `item` from `at`, closes its tabs and returns the path it had. Throws a refusal. */
+  const sendDelete = useCallback(
+    async (item: ItemSummary, at: SeenPath) => {
+      try {
+        const { path } = await withFreshPaths(nest.id, [at], readAgain, ([now]) =>
+          apiSend(
+            "POST",
+            nestPath(nest.id, "/items/delete"),
+            { path: now!.path, ...seenField(now!), confirmed: true },
+            isDeleted,
+          ),
+        );
+        closeTabsWhere(
+          (tab) => (item.id !== null && tab.key === item.id) || showsLiveItemAt(tab, path),
+        );
+        return path;
+      } finally {
+        if (item.id)
+          void queryClient.invalidateQueries({ queryKey: contentKeys.itemById(item.id) });
+        void queryClient.invalidateQueries({
+          queryKey: contentKeys.itemByPath(nest.id, item.path),
+        });
+        void queryClient.invalidateQueries({
+          queryKey: [...contentKeys.nest(nest.id), "folder", parentPath(item.path)],
+        });
+      }
+    },
+    [closeTabsWhere, nest.id, queryClient],
+  );
+
   const deleteItem = useCallback(
     (item: ItemSummary, returnFocus: HTMLElement | null = null) => {
       const toastId = `delete-${item.id ?? item.path}`;
-      // Include the row’s reading in the preview and delete requests so the API can follow renames.
-      // Show any refusal in a toast.
       const at = freshPath(nest.id, seenPath(item));
-      const readPreview = () =>
-        withFreshPaths(nest.id, [at], readAgain, ([now]) => {
-          const query = new URLSearchParams({ path: now!.path, ...seenField(now!) });
-          return apiGet(
-            nestPath(nest.id, `/items/delete-preview?${query.toString()}`),
-            isDeletePreview,
-          );
-        });
-      void ask(toastId, item.path, readPreview, returnFocus, async () => {
-        try {
-          const { path } = await withFreshPaths(nest.id, [at], readAgain, ([now]) =>
-            apiSend(
-              "POST",
-              nestPath(nest.id, "/items/delete"),
-              { path: now!.path, ...seenField(now!), confirmed: true },
-              isDeleted,
+      // Show any refusal in a toast.
+      void ask(
+        toastId,
+        item.path,
+        () => readDeletePreview(item),
+        returnFocus,
+        async () => {
+          try {
+            showDone(toastId, deletedText(await sendDelete(item, at)));
+          } catch (error) {
+            showError(toastId, error, item.path);
+          }
+        },
+      );
+    },
+    [ask, nest.id, readDeletePreview, sendDelete, showDone, showError],
+  );
+
+  const deleteItems = useCallback(
+    async (items: readonly ItemSummary[], returnFocus: HTMLElement | null = null) => {
+      const toastId = severalToastId();
+      const at = new Map(items.map((item) => [item, freshPath(nest.id, seenPath(item))]));
+      const stopped = (item: ItemSummary, left: number, error: unknown) =>
+        stoppedText(
+          "delete",
+          item.name,
+          left,
+          trashError(error, item.path, { nestName: nest.displayName }),
+        );
+      const showStopped = (done: readonly string[], why: string) =>
+        toast.add({
+          id: toastId,
+          title:
+            done.length === 0 ? (
+              <MessageLines message={why} />
+            ) : (
+              <InlineCodeText message={deletedPathsText(done)} />
             ),
-          );
-          showDone(toastId, deletedText(path));
-          closeTabsWhere(
-            (tab) => (item.id !== null && tab.key === item.id) || showsLiveItemAt(tab, path),
-          );
+          description: done.length === 0 ? undefined : <MessageLines message={why} />,
+          timeout: 0,
+        });
+      const previews: DeletePreview[] = [];
+      for (const [index, item] of items.entries()) {
+        try {
+          previews.push(await readDeletePreview(item));
         } catch (error) {
-          showError(toastId, error, item.path);
-        } finally {
-          if (item.id)
-            void queryClient.invalidateQueries({ queryKey: contentKeys.itemById(item.id) });
-          void queryClient.invalidateQueries({
-            queryKey: contentKeys.itemByPath(nest.id, item.path),
-          });
-          void queryClient.invalidateQueries({
-            queryKey: [...contentKeys.nest(nest.id), "folder", parentPath(item.path)],
-          });
+          showStopped([], stopped(item, items.length - index - 1, error));
+          return;
         }
+      }
+      setQuestion({
+        title: "Delete",
+        text: deleteSeveralQuestion(previews),
+        returnFocus,
+        run: async () => {
+          const slow = setTimeout(() => {
+            toast.add({ id: toastId, title: runningText("delete", items.length), timeout: 0 });
+          }, SLOW_DELETE_MS);
+          const done: string[] = [];
+          let why: string | null = null;
+          for (const [index, item] of items.entries()) {
+            try {
+              done.push(await sendDelete(item, at.get(item) ?? seenPath(item)));
+            } catch (error) {
+              why = stopped(item, items.length - index - 1, error);
+              break;
+            }
+          }
+          clearTimeout(slow);
+          if (why === null) showDone(toastId, deletedPathsText(done));
+          else showStopped(done, why);
+        },
       });
     },
-    [ask, closeTabsWhere, nest.id, queryClient, showDone, showError],
+    [nest.displayName, nest.id, readDeletePreview, sendDelete, showDone],
   );
 
   const deleteEntry = useCallback(
@@ -257,8 +358,13 @@ export function DeleteProvider({ children }: { children: ReactNode }) {
   );
 
   const actions = useMemo<DeleteActions>(
-    () => ({ deleteItem, deleteEntry, emptyTrash }),
-    [deleteItem, deleteEntry, emptyTrash],
+    () => ({
+      deleteItem,
+      deleteItems: (items, returnFocus) => void deleteItems(items, returnFocus),
+      deleteEntry,
+      emptyTrash,
+    }),
+    [deleteItem, deleteItems, deleteEntry, emptyTrash],
   );
 
   return (

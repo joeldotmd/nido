@@ -1,0 +1,301 @@
+import { compactId } from "@nido/core/addresses";
+import { act, cleanup, fireEvent, screen, waitFor, within } from "@testing-library/react";
+import { http, HttpResponse } from "msw";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { toast } from "@nido/ui";
+import { demoAnswers } from "@/demo/demo-answers";
+import { stubElementSize } from "@/test/element-size";
+import { server } from "@/test/msw-server";
+import { firstPage, firstPageTest, renderNido } from "@/test/render-nido";
+import { forgetMoveRuns } from "../move/move-runs";
+import { forgetSteps, newestStep } from "../undo/undo-list";
+import { forgetSeveralQuestions } from "./several-questions";
+
+const nestId = demoAnswers.nest.id;
+const nest = `/n/Personal-${compactId(nestId)}`;
+
+const explorer = () => screen.getByRole("navigation", { name: "Explorer" });
+const row = (name: string) => within(explorer()).getByRole("button", { name });
+const selected = () =>
+  within(explorer())
+    .queryAllByRole("button")
+    .filter((button) => button.getAttribute("aria-description") === "Selected")
+    .map((button) => button.textContent);
+async function openExplorer() {
+  const router = renderNido(nest);
+  const nav = await screen.findByRole("navigation", { name: "Explorer" }, firstPage);
+  await within(nav).findByRole("button", { name: "resources" }, firstPage);
+  return router;
+}
+
+const add = (name: string) => fireEvent.click(row(name), { ctrlKey: true });
+
+async function menuOn(name: string, label: string) {
+  fireEvent.contextMenu(row(name), { clientX: 10, clientY: 10 });
+  return screen.findByRole("menu", { name: label });
+}
+
+const pick = (menu: HTMLElement, name: string) =>
+  fireEvent.click(within(menu).getByRole("menuitem", { name }));
+
+const says = (text: string) =>
+  waitFor(() => {
+    const found = screen
+      .queryAllByRole("dialog")
+      .find((shown) => shown.textContent?.includes(text));
+    if (!found) throw new Error(`No message says ${text}.`);
+    return found;
+  }, firstPage);
+
+/** What the API was asked to change, in order. */
+let asked: string[] = [];
+
+/** Refuse the items named in `refused`, and find the names in `taken` taken unless told what to do. */
+function serve({ refused = [], taken = [] }: { refused?: string[]; taken?: string[] } = {}) {
+  const moves = new Map<string, { from: string; to: string; ran: boolean; blocked: boolean }>();
+  server.use(
+    http.post("/v1/nests/:nestId/trash", async ({ request }) => {
+      const body = await request.json();
+      const path = body && typeof body === "object" && "path" in body ? String(body.path) : "";
+      asked.push(`trash ${path}`);
+      if (refused.includes(path)) {
+        return HttpResponse.json({ error: { code: "failed", message: "No." } }, { status: 409 });
+      }
+      return HttpResponse.json({
+        status: "trashed",
+        nestId,
+        entry: { id: `trash-${path}`, name: path, path, kind: "container" },
+      });
+    }),
+    http.post("/v1/nests/:nestId/moves", async ({ request }) => {
+      const body = await request.json();
+      if (!body || typeof body !== "object" || !("from" in body) || !("to" in body)) {
+        return HttpResponse.error();
+      }
+      const from = String(body.from);
+      const ifTaken = "ifTaken" in body ? ` ${String(body.ifTaken)}` : "";
+      asked.push(`move ${from}${ifTaken}`);
+      const id = `move-${moves.size}`;
+      const blocked = taken.includes(from) && ifTaken === "";
+      moves.set(id, { from, to: String(body.to), ran: false, blocked });
+      return HttpResponse.json({ id }, { status: 202 });
+    }),
+    http.post("/v1/nests/:nestId/moves/:id/run", ({ params }) => {
+      const id = String(params.id);
+      const move = moves.get(id);
+      if (move) move.ran = true;
+      return HttpResponse.json({ id }, { status: 202 });
+    }),
+    http.get("/v1/nests/:nestId/moves/:id", ({ params }) => {
+      const id = String(params.id);
+      const { from, to, ran, blocked } = moves.get(id)!;
+      if (blocked) {
+        const conflicts = [{ code: "target-exists", path: to, message: "Taken." }];
+        return HttpResponse.json({ id, from, to, state: "blocked", conflicts });
+      }
+      return HttpResponse.json(
+        ran
+          ? { id, from, to, state: "complete", links: { updated: 0, files: [], unfixed: [] } }
+          : { id, from, to, state: "ready", review: { links: "", files: [], unfixed: [] } },
+      );
+    }),
+    http.post("/v1/nests/:nestId/undos", async ({ request }) => {
+      const body = await request.json();
+      if (!body || typeof body !== "object" || !("id" in body) || !("changeId" in body)) {
+        return HttpResponse.error();
+      }
+      asked.push(`undo ${String(body.changeId)}`);
+      return HttpResponse.json({ id: body.id }, { status: 202 });
+    }),
+    http.get("/v1/nests/:nestId/undos/:id", ({ params }) =>
+      HttpResponse.json({ id: params.id, state: "complete", undid: "", steps: [] }),
+    ),
+    http.get("/v1/nests/:nestId/items/delete-preview", ({ request }) => {
+      const path = new URL(request.url).searchParams.get("path") ?? "";
+      return HttpResponse.json({
+        nestId,
+        path,
+        name: path,
+        kind: "container",
+        items: 2,
+        versionHistory: null,
+      });
+    }),
+    http.post("/v1/nests/:nestId/items/delete", async ({ request }) => {
+      const body = await request.json();
+      const path = body && typeof body === "object" && "path" in body ? String(body.path) : "";
+      asked.push(`delete ${path}`);
+      return HttpResponse.json({ status: "deleted", nestId, path });
+    }),
+  );
+}
+
+beforeEach(() => {
+  stubElementSize();
+  asked = [];
+});
+
+afterEach(() => {
+  act(() => toast.close());
+  cleanup();
+  forgetMoveRuns();
+  forgetSteps();
+  forgetSeveralQuestions();
+  localStorage.clear();
+  sessionStorage.clear();
+});
+
+describe("Selecting several items", () => {
+  it("selects with Ctrl, ⌘ and Shift, and a plain click clears", firstPageTest, async () => {
+    const router = await openExplorer();
+    const before = router.state.location.pathname;
+    add("archive");
+    fireEvent.click(row("inbox"), { metaKey: true });
+    expect(selected()).toEqual(["archive", "inbox"]);
+    expect(screen.getByText("2 selected")).toBeVisible();
+    add("archive");
+    expect(selected()).toEqual(["inbox"]);
+
+    add("archive");
+    fireEvent.click(row("inbox"), { shiftKey: true });
+    expect(selected()).toEqual(["archive", "areas", "code", "inbox"]);
+    expect(router.state.location.pathname).toBe(before);
+
+    fireEvent.click(row("resources"));
+    expect(selected()).toEqual([]);
+    await waitFor(() => expect(router.state.location.pathname).toContain("/resources-"));
+  });
+
+  it("adds and removes items by tap once one is selected", firstPageTest, async () => {
+    const router = await openExplorer();
+    const before = router.state.location.pathname;
+    const tap = (name: string) => {
+      fireEvent.pointerDown(row(name), { pointerType: "touch" });
+      fireEvent.click(row(name));
+    };
+    pick(await menuOn("archive", "Actions for archive"), "Select");
+    expect(selected()).toEqual(["archive"]);
+    tap("areas");
+    tap("inbox");
+    tap("archive");
+    expect(selected()).toEqual(["areas", "inbox"]);
+    expect(router.state.location.pathname).toBe(before);
+  });
+
+  it("drops an item from the selection when its folder closes", firstPageTest, async () => {
+    await openExplorer();
+    const arrow = within(explorer()).getByRole("button", { name: "inbox contents" });
+    fireEvent.click(arrow);
+    await within(explorer()).findByRole("button", { name: "quick-note.md" });
+    add("quick-note.md");
+    add("archive");
+    fireEvent.click(arrow);
+    await waitFor(() => expect(selected()).toEqual(["archive"]));
+  });
+
+  it("offers only what works on all of them", firstPageTest, async () => {
+    await openExplorer();
+    add("archive");
+    const [first] = within(await menuOn("archive", "Actions for archive")).getAllByRole("menuitem");
+    expect(first).toHaveAccessibleName("Deselect");
+    fireEvent.keyDown(screen.getByRole("menu"), { key: "Escape" });
+    await waitFor(() => expect(screen.queryByRole("menu")).toBeNull());
+    add("inbox");
+    const menu = await menuOn("inbox", "2 items");
+    expect(within(menu).getAllByRole("menuitem")).toHaveLength(5);
+    for (const name of ["Move", "Move to trash", "Delete", "Deselect", "Clear selection"]) {
+      expect(within(menu).getByRole("menuitem", { name })).toBeDefined();
+    }
+    pick(menu, "Clear selection");
+    expect(selected()).toEqual([]);
+  });
+});
+
+describe("Changing several items", () => {
+  it("moves them to trash in order, and one Undo restores them", firstPageTest, async () => {
+    serve();
+    await openExplorer();
+    add("inbox");
+    add("archive");
+    row("archive").focus();
+    fireEvent.keyDown(row("archive"), { key: "Delete", code: "Delete" });
+    const message = await says("Moved 2 items to trash");
+    expect(asked).toEqual(["trash archive", "trash inbox"]);
+
+    fireEvent.click(within(message).getByRole("button", { name: "Undo" }));
+    const back = await says("Restored 2 items");
+    expect(asked.slice(2)).toEqual(["undo trash-inbox", "undo trash-archive"]);
+    expect(newestStep(nestId, "Undo")).toBeUndefined();
+    expect(newestStep(nestId, "Redo")?.parts).toHaveLength(2);
+    expect(within(back).getByRole("button", { name: "Redo" })).toBeDefined();
+  });
+
+  it(
+    "stops at a refused item, names it, and keeps Undo for the others",
+    firstPageTest,
+    async () => {
+      serve({ refused: ["areas"] });
+      await openExplorer();
+      add("archive");
+      fireEvent.click(row("code"), { shiftKey: true });
+      pick(await menuOn("areas", "3 items"), "Move to trash");
+      const message = await says("Moved archive to trash");
+      expect(message).toHaveTextContent("“areas” couldn’t be moved to trash");
+      expect(asked).toEqual(["trash archive", "trash areas"]);
+      expect(within(message).getByRole("button", { name: "Undo" })).toBeDefined();
+      expect(newestStep(nestId, "Undo")?.changeId).toBe("trash-archive");
+    },
+  );
+
+  it("moves them to one folder and asks once for all the taken names", firstPageTest, async () => {
+    serve({ taken: ["areas", "code"] });
+    // The folder already has both names.
+    const { items, ...listing } = demoAnswers.listings.shown["."]!;
+    server.use(
+      http.get("/v1/nests/:nestId/items", ({ request }) => {
+        if (new URL(request.url).searchParams.get("path") !== "resources") return undefined;
+        const inside = items
+          .filter(({ name }) => name === "areas" || name === "code")
+          .map((item) => ({ ...item, path: `resources/${item.name}` }));
+        return HttpResponse.json({ ...listing, items: inside });
+      }),
+    );
+    await openExplorer();
+    add("archive");
+    fireEvent.click(row("code"), { shiftKey: true });
+    pick(await menuOn("areas", "3 items"), "Move");
+    const dialog = await screen.findByRole("dialog", { name: "Move" });
+    expect(within(dialog).queryByRole("textbox", { name: "Name" })).toBeNull();
+    expect(within(dialog).getByRole("button", { name: "Move" })).toBeDisabled();
+    fireEvent.click(await within(dialog).findByRole("button", { name: "resources" }));
+    fireEvent.click(within(dialog).getByRole("button", { name: "Move" }));
+
+    const question = await screen.findByRole("dialog", { name: "Name already taken" }, firstPage);
+    fireEvent.click(within(question).getByRole("checkbox", { name: "Apply to all 2" }));
+    fireEvent.click(within(question).getByRole("button", { name: "Keep both" }));
+    const message = await says("Moved 3 items to resources");
+    expect(asked).toEqual([
+      "move archive",
+      "move areas",
+      "move areas keep-both",
+      "move code keep-both",
+    ]);
+    fireEvent.click(within(message).getByRole("button", { name: "Undo" }));
+    await says("Moved 3 items to Personal");
+  });
+
+  it("asks before deleting and says how many", firstPageTest, async () => {
+    serve();
+    await openExplorer();
+    add("archive");
+    add("inbox");
+    pick(await menuOn("inbox", "2 items"), "Delete");
+    const question = await screen.findByRole("dialog", { name: "Delete" }, firstPage);
+    expect(question).toHaveTextContent("permanently delete 2 items");
+    expect(asked).toEqual([]);
+    fireEvent.click(within(question).getByRole("button", { name: "Delete" }));
+    await says("Deleted 2 items");
+    expect(asked).toEqual(["delete archive", "delete inbox"]);
+    expect(newestStep(nestId, "Undo")).toBeUndefined();
+  });
+});

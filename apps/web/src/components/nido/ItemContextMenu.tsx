@@ -5,6 +5,7 @@ import {
   ContextMenu,
   ContextMenuContent,
   ContextMenuItem,
+  ContextMenuLabel,
   ContextMenuSeparator,
   ContextMenuShortcut,
   ContextMenuSub,
@@ -26,6 +27,7 @@ import { canRename, isNestTop, type RenamePlace, useMoveActions } from "./move/m
 import { useNewItemActions } from "./new-item/new-item-rows";
 import { OpenInPanelMenu } from "./OpenInPanelMenu";
 import { usePageCopyActions } from "./page/use-page-copy";
+import { useSelectionRows } from "./several/item-selection";
 import { useDeleteActions } from "./trash/DeleteProvider";
 import { useTrashActions } from "./trash/MoveToTrashProvider";
 import { WorkspaceContext, type PanelPosition } from "./workspace-context";
@@ -81,6 +83,8 @@ export function openMenuUnder(item: HTMLElement) {
  * - History, which does nothing yet, and, in a Nest, View details.
  * - Move to trash and Delete, in red, except for the Nest's top and where items can't be moved.
  *   Delete asks first.
+ * - In a list that supports selection, Select or Deselect at the top. On one of several selected
+ *   items, the menu has only what works on all of them (`useSelectionRows`).
  *
  * It's shadcn's ContextMenu, so Base UI handles the keyboard and focus. The Menu key and Shift+F10
  * open it too; when the browser gives no position for that, it opens under the item. Focus goes
@@ -127,7 +131,9 @@ export function ItemContextMenu({
   const all = item ?? null;
   const copyLink = copyLinkHandler(link);
   const copyPaths = useCopyPathActions(item);
-  const actions: ItemActions = {
+  const { select, group } = useSelectionRows(item, () => trigger.current);
+  const own: ItemActions = {
+    ...select,
     ...newItemActions(news),
     // Favorite does nothing yet, as on the Page bar.
     favorite: all ? {} : undefined,
@@ -171,7 +177,7 @@ export function ItemContextMenu({
         {children}
       </ContextMenuTrigger>
       <ContextMenuContent
-        aria-label={label}
+        aria-label={group?.label ?? label}
         // Let the drag find the folder under the pointer while the menu fades out.
         className="data-closed:pointer-events-none"
         onCloseAutoFocus={(event) => {
@@ -179,13 +185,14 @@ export function ItemContextMenu({
           renamed.current = false;
         }}
       >
+        {group ? <ContextMenuLabel>{group.label}</ContextMenuLabel> : null}
         <ItemActionRows
           Item={ContextMenuItem}
           Separator={ContextMenuSeparator}
           Shortcut={ContextMenuShortcut}
-          actions={actions}
+          actions={group?.actions ?? own}
           first={
-            onOpenInNewTab || onOpenIn ? (
+            !group && (onOpenInNewTab || onOpenIn) ? (
               <>
                 {onOpenInNewTab ? (
                   <ContextMenuItem onSelect={onOpenInNewTab}>

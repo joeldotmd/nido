@@ -41,6 +41,7 @@ export function usePlaceSearch({
   blocksOf,
   chosen,
   onChoose,
+  canPick,
 }: {
   /** Path of the item being moved. Search excludes this item and its contents. */
   moving?: string;
@@ -49,6 +50,8 @@ export function usePlaceSearch({
   /** The place picked in the tree, or null for none. */
   chosen: PickedPlace | null;
   onChoose(place: PickedPlace): void;
+  /** Leaves out results the search itself can’t exclude, such as the other items of a group. */
+  canPick?(path: string): boolean;
 }): { search: PlaceSearch; picked: PickedPlace | null } {
   const { nest } = useWorkspace();
   const [showHidden] = useShowHidden();
@@ -66,7 +69,8 @@ export function usePlaceSearch({
   let found: PlacesFound | null = null;
   if (answered && results.data !== undefined) {
     const { items, truncated } = results.data;
-    found = { places: items.filter(({ path }) => path !== blocksOf), truncated };
+    const places = items.filter(({ path }) => path !== blocksOf && (canPick?.(path) ?? true));
+    found = { places, truncated };
   }
   // Clearing the field also clears the results so they won't reappear on the next search.
   if (typed === "") last.current = null;

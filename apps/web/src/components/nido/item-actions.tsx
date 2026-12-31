@@ -13,6 +13,7 @@ import {
   useShortcutHint,
 } from "./keyboard-shortcuts";
 import { NEW_ITEM_ROWS, NewItemRow, type NewItemRowId } from "./new-item/new-item-rows";
+import { CLEAR_SELECTION } from "./several/several-sentences";
 import { useEntryFor, useTrashedPlace } from "./trash/trashed-place";
 import { holdsItems } from "./upload/picked-files";
 import { useUploads } from "./upload/UploadProvider";
@@ -27,6 +28,7 @@ import { checkedDownload } from "./checked-download";
  * menus show beside it.
  */
 export const ITEM_ACTIONS = {
+  select: { label: "Select", icon: "ui.menu.checked", disabled: false },
   favorite: {
     label: "Favorite",
     description: "Add this content to favorites.",
@@ -78,6 +80,8 @@ export const ITEM_ACTIONS = {
     destructive: true,
     shortcut: "items.delete",
   },
+  deselect: { label: "Deselect", icon: "ui.menu.checked", disabled: false },
+  "clear-selection": { label: CLEAR_SELECTION, icon: "ui.action.close", disabled: false },
 } satisfies Record<
   string,
   {
@@ -95,16 +99,19 @@ export type ItemActionId = keyof typeof ITEM_ACTIONS;
 
 /**
  * The one order of an item's actions, in groups, wherever they show: in More actions and in the
- * right-click menu. The New group (`NEW_ITEM_ROWS`) comes first, on items that can hold others;
+ * right-click menu. Select comes first, in a list that supports selection, then the New group
+ * (`NEW_ITEM_ROWS`), on items that can hold others;
  * then the Page bar's buttons, which head the menu only where the bar doesn't show them.
  */
 export const ITEM_ACTION_GROUPS = [
+  ["select"],
   ["new-page", "new-collection", "new-folder", "new-file", "new-project"],
   ["favorite", "share", "copy-link", "copy-path", "copy-full-path"],
   ["copy-contents", "copy-plain-text"],
   ["rename", "move", "download", "upload-files", "upload-folder"],
   ["history", "details"],
   ["move-to-trash", "delete"],
+  ["deselect", "clear-selection"],
 ] as const satisfies readonly (readonly (ItemActionId | NewItemRowId)[])[];
 
 /** The actions the Page bar shows as buttons, in order, while it's wide enough. */
@@ -114,8 +121,11 @@ export const BAR_ACTION_IDS = [
   "copy-link",
 ] as const satisfies readonly ItemActionId[];
 
-/** What picking an action does: run `onSelect`, or save the file at `download`. */
-export type ItemAction = { onSelect?(): void; download?: string };
+/**
+ * What picking an action does: run `onSelect`, or save the file at `download`. `label` replaces the
+ * action’s own, such as Deselect for Select on a selected item.
+ */
+export type ItemAction = { onSelect?(): void; download?: string; label?: string };
 
 /** The actions a menu shows, the New group's among them; those left out don't apply there. */
 export type ItemActions = Partial<Record<ItemActionId | NewItemRowId, ItemAction>>;
@@ -265,7 +275,7 @@ function useRowShortcuts() {
 }
 
 /**
- * Follow `ITEM_ACTION_GROUPS` order, placing `first` at the top and `view` before History.
+ * Follow `ITEM_ACTION_GROUPS` order, placing `first` after Select and `view` before History.
  * Put separators only between nonempty groups. Each shortcut shown activates its row
  * while the menu is open.
  */
@@ -280,7 +290,6 @@ export function ItemActionRows({
   const appWindow = useAppWindow();
   useRowShortcuts();
   const groups: ReactNode[][] = [
-    first ? [<Fragment key="first">{first}</Fragment>] : [],
     ...ITEM_ACTION_GROUPS.flatMap((ids) => {
       const rows = ids.flatMap((id) => {
         const action = actions[id];
@@ -289,7 +298,8 @@ export function ItemActionRows({
           return [<NewItemRow key={id} id={id} Item={Item} onSelect={action.onSelect} />];
         }
         const known = ITEM_ACTIONS[id];
-        const { label, icon, disabled } = known;
+        const { icon, disabled } = known;
+        const label = action.label ?? known.label;
         const variant = "destructive" in known ? "destructive" : undefined;
         const shortcut = "shortcut" in known ? known.shortcut : undefined;
         const content = (
@@ -320,6 +330,9 @@ export function ItemActionRows({
           </Item>
         );
       });
+      if (first && ids[0] === "select") {
+        return [rows, [<Fragment key="first">{first}</Fragment>]];
+      }
       return view && ids[0] === "history"
         ? [[<Fragment key="view">{view}</Fragment>], rows]
         : [rows];

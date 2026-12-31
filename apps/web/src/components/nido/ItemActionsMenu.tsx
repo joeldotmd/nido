@@ -8,6 +8,7 @@ import {
   DropdownMenuCheckboxItem,
   DropdownMenuContent,
   DropdownMenuItem,
+  DropdownMenuLabel,
   DropdownMenuSeparator,
   DropdownMenuShortcut,
   DropdownMenuTrigger,
@@ -28,6 +29,7 @@ import { canRename, isNestTop, type RenamePlace, useMoveActions } from "./move/m
 import { PHONE } from "./new-item/NewItemButton";
 import { useNewItemActions } from "./new-item/new-item-rows";
 import { usePageCopyActions } from "./page/use-page-copy";
+import { useSelectionRows } from "./several/item-selection";
 import { useDeleteActions } from "./trash/DeleteProvider";
 import { useTrashActions } from "./trash/MoveToTrashProvider";
 import { useMediaQuery } from "./use-media-query";
@@ -50,7 +52,8 @@ import { useMediaQuery } from "./use-media-query";
  * offers Wrap lines. History and View details come next.
  * Last, in red, are Move to trash and Delete,
  * which asks first, except for the Nest's top and where items can't be moved. With
- * `viewHiddenFiles`, as for the folder Contents shows, View hidden files comes last.
+ * `viewHiddenFiles`, as for the folder Contents shows, View hidden files comes last. Select, and the
+ * menu for several selected items, work as in the right-click menu.
  */
 export function ItemActionsMenu({
   label,
@@ -101,7 +104,9 @@ export function ItemActionsMenu({
   const movable = moves && item && canRename(item) ? { moves, item } : null;
   const copyLink = copyLinkHandler(link);
   const copyPaths = useCopyPathActions(item);
-  const actions: ItemActions = {
+  const { select, group } = useSelectionRows(item, () => trigger.current);
+  const own: ItemActions = {
+    ...select,
     ...newItemActions(news),
     // Favorite does nothing yet, as on the bar.
     favorite: barActions ? {} : undefined,
@@ -160,11 +165,12 @@ export function ItemActionsMenu({
           focusMoved.current = false;
         }}
       >
+        {group ? <DropdownMenuLabel>{group.label}</DropdownMenuLabel> : null}
         <ItemActionRows
           Item={DropdownMenuItem}
           Separator={DropdownMenuSeparator}
           Shortcut={DropdownMenuShortcut}
-          actions={actions}
+          actions={group?.actions ?? own}
           view={
             searchable || sourceRows ? (
               <>

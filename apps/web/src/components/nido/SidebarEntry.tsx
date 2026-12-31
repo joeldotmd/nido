@@ -107,7 +107,7 @@ export function SidebarEntry({
     </CollapsibleTrigger>
   );
   // A click, middle-click or right-click on the row's padding or leading icon goes to the main
-  // button as the same event, keys and position included, so Ctrl+click opens a new tab there too.
+  // button as the same event, keys and position included, so Ctrl+click selects the item there too.
   const forward = (event: MouseEvent<HTMLDivElement>) => {
     // The field's clicks are its own, such as placing the caret or the browser's menu.
     if (event.target instanceof Element && event.target.closest("[data-rename-field]")) return;

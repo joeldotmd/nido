@@ -17,14 +17,15 @@ export function MoveDialogContent({
   onFolderChange,
   search,
   canPick,
-  fieldError,
+  fieldError = null,
   canMove,
   onMove,
   returnFocus,
   onClosed,
 }: {
-  name: string;
-  onNameChange(name: string): void;
+  /** Leave out the name and its handler when several items move: each keeps its own. */
+  name?: string;
+  onNameChange?(name: string): void;
   /** The picked folder, from the Nest's top. */
   folder: string;
   onFolderChange(folder: SeenPath): void;
@@ -32,7 +33,7 @@ export function MoveDialogContent({
   /** Whether the item can go in the folder at `path`. */
   canPick(path: string): boolean;
   /** A sentence about the name itself, such as a name with a `/`. */
-  fieldError: string | null;
+  fieldError?: string | null;
   /** Whether Move can be pressed: the name or folder changed, and the name can be used. */
   canMove: boolean;
   onMove(): void;
@@ -62,23 +63,25 @@ export function MoveDialogContent({
           labelledBy={destinationId}
         />
       </div>
-      <div className="flex flex-col gap-2">
-        <Label htmlFor={fieldId}>Name</Label>
-        <Input
-          id={fieldId}
-          value={name}
-          onChange={(event) => onNameChange(event.target.value)}
-          autoComplete="off"
-          spellCheck={false}
-          aria-invalid={fieldError !== null}
-          aria-describedby={fieldError === null ? undefined : fieldErrorId}
-        />
-        {fieldError === null ? null : (
-          <p id={fieldErrorId} role="alert" className="text-destructive-text text-dialog">
-            <InlineCodeText message={fieldError} />
-          </p>
-        )}
-      </div>
+      {name === undefined ? null : (
+        <div className="flex flex-col gap-2">
+          <Label htmlFor={fieldId}>Name</Label>
+          <Input
+            id={fieldId}
+            value={name}
+            onChange={(event) => onNameChange?.(event.target.value)}
+            autoComplete="off"
+            spellCheck={false}
+            aria-invalid={fieldError !== null}
+            aria-describedby={fieldError === null ? undefined : fieldErrorId}
+          />
+          {fieldError === null ? null : (
+            <p id={fieldErrorId} role="alert" className="text-destructive-text text-dialog">
+              <InlineCodeText message={fieldError} />
+            </p>
+          )}
+        </div>
+      )}
     </MoveDialogFrame>
   );
 }
