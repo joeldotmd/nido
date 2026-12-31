@@ -27,9 +27,12 @@ export {
   MONITOR_NOT_INSTALLED_TEXT,
   MONITOR_STOPPED_TEXT,
   noRoomForFirstVersionText,
+  nestFileMistakeText,
+  noAccessText,
   noExcludedPagesText,
   noRoomToPackText,
   OTHER_ACCOUNT_SAVES_TEXT,
+  outsideNestText,
   otherWriterText,
   ownGitText,
   ownRepositoriesText,
@@ -40,6 +43,7 @@ export {
   unsavedText,
 } from "./history-texts.js";
 export { proposedNoticeText, proposedPauseText, proposedText } from "./history-texts-proposed.js";
+export { readNestFileMistake } from "./nest-file-mistake.js";
 export { type NestHistoryFacts, readNestHistory } from "./nest-history.js";
 export { NestSettingsError, turnNestHistory } from "./nest-history-settings.js";
 export {

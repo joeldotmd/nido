@@ -63,21 +63,19 @@ export const proposedText = {
   questionWithoutFreeSpace: (bytes: number) =>
     `The first version needs up to ${sizeText(bytes, "up")}. Continue?`,
 
-  savingSoon: "There are unsaved changes, saving soon.",
-
   namelessWriter:
     "Versions are already being saved on another device. To save them here instead, stop Nido on that device.",
   unreadableWriter:
     "Version history paused: unable to tell whether another device is saving. Stop Nido on your other devices, then delete `.nido/versioning/writer.lock` in your Home.",
 
-  outsideNest: (what: string) =>
+  /** The folder is a Nest, but not one of this Home. */
+  unregisteredNest: (what: string) =>
     `Unable to ${what}: the current path isn't inside a registered Nido Nest.`,
   nestUnreadable: (what: string) =>
-    `Unable to ${what}: \`.nido/nest.json\` is missing or has errors. Fix it, then try again.`,
-  settingsRefused: (what: string, code: NestSettingsErrorCode) =>
+    `Unable to ${what}: this account can't read \`.nido/nest.json\`. Check the file's permissions, then try again.`,
+  settingsRefused: (what: string, code: Exclude<NestSettingsErrorCode, "invalid">) =>
     `Unable to ${what}: ${
       {
-        invalid: "`.nido/nest.json` has errors. Fix them, then try again.",
         denied:
           "this account can't change `.nido/nest.json`. Check the file's permissions, then try again.",
         busy: "`.nido/nest.json` is being changed by another program. Try again in a moment.",
