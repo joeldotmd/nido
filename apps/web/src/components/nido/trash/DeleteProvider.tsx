@@ -71,15 +71,15 @@ export const DeleteActionsContext = createContext<DeleteActions | null>(null);
 /** Null where items can't be changed, such as in the demo: Delete and "Empty trash" are left out. */
 export const useDeleteActions = () => useContext(DeleteActionsContext);
 
-/** Show progress if reading the previews or deleting takes longer than 1s. */
+/** Show progress if either the preview checks or deletion takes longer than 1s. */
 const SLOW_DELETE_MS = 1000;
 
 /** How many previews to read at the same time. */
 const PREVIEWS_AT_ONCE = 4;
 
 /**
- * Read the preview of each item, a few at a time. If any fail, return the first in list order and
- * start no more.
+ * Read up to `PREVIEWS_AT_ONCE` previews in parallel. After a failure, send no new requests, wait
+ * for those in progress, and report the first failure in list order.
  */
 async function readPreviews(
   items: readonly ItemSummary[],
@@ -160,8 +160,8 @@ export function DeleteProvider({ children }: { children: ReactNode }) {
   const { nest, closeTabsWhere } = useWorkspace();
   const queryClient = useQueryClient();
   const [question, setQuestion] = useState<Question | null>(null);
-  // Reading a group’s previews can take seconds. Skip its question if the user asked to delete
-  // something else meanwhile.
+  // If the user requests another deletion while the previews load, keep the earlier dialog from
+  // opening over the new one.
   const lastAsked = useRef("");
 
   const showError = useCallback(

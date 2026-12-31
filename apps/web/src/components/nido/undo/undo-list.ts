@@ -58,7 +58,7 @@ export const changesRecorded = (nestId: string) => recorded.get(nestId) ?? 0;
 
 /**
  * Remove the change by ID from both lists. A toast can undo an older change first. Return its
- * position in the history.
+ * original position so any remaining steps stay below newer changes.
  */
 export function removeStep({ nestId, changeId }: UndoableChange): number | undefined {
   const { Undo, Redo } = stepsOf(nestId);

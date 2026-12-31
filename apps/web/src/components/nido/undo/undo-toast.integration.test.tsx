@@ -569,7 +569,7 @@ describe("Keyboard Undo and Redo", () => {
     expect(newest("Undo")).toBe("move-1");
   });
 
-  it("keeps the rest of a group below newer changes when its Undo stops partway", async () => {
+  it("keeps newer changes ahead of the rest of a group when Undo stops partway", async () => {
     const sent = serveUndos(complete("undo-1"), failed("not-signed-in"));
     const group = joinChanges([numbered(1), numbered(2)], "Undo");
     recordChange(group);

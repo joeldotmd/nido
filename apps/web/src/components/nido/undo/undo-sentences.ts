@@ -79,7 +79,7 @@ const nameIn = (change: Extract<OriginalChange, { from: string }>, side: "from" 
  * Undoing a move to trash and redoing a restore both bring the item back. For uploads, Undo
  * restores the originals and Redo restores the uploaded items.
  */
-const restores = (kind: PathChange["kind"], label: UndoLabel) =>
+export const restores = (kind: PathChange["kind"], label: UndoLabel) =>
   kind === "upload" || (kind === "trash") === (label === "Undo");
 
 /**

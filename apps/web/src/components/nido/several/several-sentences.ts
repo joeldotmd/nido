@@ -2,7 +2,7 @@ import type { DeletePreview } from "@nido/core/content-contract";
 import { VERSION_HISTORY } from "@nido/core/trash-text";
 import { parentPath } from "@/lib/nest-path";
 import { folderText } from "../name-taken-text";
-import type { OriginalChange } from "../undo/undo-sentences";
+import { restores, type OriginalChange, type UndoLabel } from "../undo/undo-sentences";
 
 // Labels and messages for actions on several items. Wrap paths in backticks so `InlineCodeText`
 // displays them as code.
@@ -22,7 +22,7 @@ export const SELECTED = "Selected";
 export const applyToAllText = (others: number) =>
   others === 1 ? "Apply to both name conflicts" : `Apply to all ${others + 1} name conflicts`;
 
-/** Show progress while the app reads what the Delete question needs. */
+/** Show the number of items being checked before the Delete dialog opens. */
 export const checkingText = (count: number) => `Checking ${itemsText(count)}`;
 
 export type SeveralKind = "move" | "trash" | "delete";
@@ -67,7 +67,7 @@ export function severalTexts(changes: readonly OriginalChange[]): { done: string
 }
 
 /** Describe only the items skipped after the action stopped. */
-export function leftText(kind: SeveralKind, left: number): string {
+function leftText(kind: SeveralKind, left: number): string {
   if (left === 0) return "";
   if (kind === "delete") {
     return left === 1
@@ -77,6 +77,17 @@ export function leftText(kind: SeveralKind, left: number): string {
   return left === 1
     ? " The last item stayed where it was."
     : ` The remaining ${left} items stayed where they were.`;
+}
+
+/** Describe the items skipped when Undo or Redo of a group stopped. */
+export function undoLeftText(change: OriginalChange, label: UndoLabel, left: number): string {
+  if ("path" in change && restores(change.kind, label)) {
+    if (left === 0) return "";
+    return left === 1
+      ? "The last item stayed in the trash."
+      : `The remaining ${left} items stayed in the trash.`;
+  }
+  return leftText("move", left).trim();
 }
 
 const NOT_DONE = {
@@ -124,8 +135,8 @@ export function deleteSeveralQuestion(
 }
 
 /**
- * If any folder loses its version history, name the affected paths separately from those whose
- * history is kept. Name a few and count the rest so the question fits on a phone.
+ * Group paths by whether their version history will be deleted or kept. Shorten each list
+ * separately so the dialog fits on a phone.
  */
 function historyText(
   previews: readonly Pick<DeletePreview, "path" | "name" | "versionHistory">[],
@@ -145,11 +156,11 @@ function historyText(
 
 const LIST = new Intl.ListFormat("en");
 
-/** How many paths a question names before it counts the rest. */
+/** The number of paths to show in an abbreviated list. */
 const NAMED = 3;
 
 function someOf(paths: readonly string[]): string {
-  // Name one more instead of “1 more item”.
+  // Show all four paths when only one would be left unnamed.
   if (paths.length <= NAMED + 1) return LIST.format(paths);
   return LIST.format([...paths.slice(0, NAMED), `${paths.length - NAMED} more items`]);
 }

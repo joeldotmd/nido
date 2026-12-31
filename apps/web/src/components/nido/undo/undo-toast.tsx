@@ -7,7 +7,7 @@ import { InlineCodeText } from "../InlineCodeText";
 import { MessageLines } from "../MessageLines";
 import { inLine } from "../move/change-line";
 import { noteMove, type Moved } from "../move/moves-here";
-import { leftText } from "../several/several-sentences";
+import { undoLeftText } from "../several/several-sentences";
 import { followShownNest } from "./shown-nest";
 import { undoButtonOptions } from "./undo-button";
 import { joinChanges } from "./join-changes";
@@ -68,8 +68,8 @@ const canTryAgain = (end: UndoEnd) =>
   end.state === "not-received" || (end.state === "failed" && end.error.code === "not-signed-in");
 
 /**
- * Offer Undo or Redo for 10s. If the action stopped early, show `why` below the result and keep the
- * message open until dismissed.
+ * Offer Undo or Redo for 10s. If the action stops early, show `why` below the result and leave the
+ * toast open until the user acts on it or closes it.
  */
 export function showUndoable(
   client: QueryClient,
@@ -228,19 +228,17 @@ export async function undoChange(
 }
 
 /**
- * Why a group stopped partway, and how many items weren’t tried. Leave out a title that says the
- * whole action failed.
+ * The title already says which changes succeeded. Omit “Undo failed” or “Redo failed” and keep the
+ * reason and the number of items skipped.
  */
-const partwayText = ({ title, description }: UndoMessage, label: UndoLabel, left: number) =>
-  [title === failedTitle(label) ? null : title, description, leftText("move", left).trim()]
-    .filter(Boolean)
-    .join("\n");
+const partwayText = ({ title, description }: UndoMessage, label: UndoLabel, left: string) =>
+  [title === failedTitle(label) ? null : title, description, left].filter(Boolean).join("\n");
 
 /**
  * Reverse each change in order and show one toast. If a failure stops the group, put completed
  * changes on the opposite stack and keep any remaining eligible changes together on the original
- * stack. The toast then says what was reversed, what failed, and how many items are left. Return
- * whether the entire group finished.
+ * stack. Show what changed, why the action stopped, and how many items were skipped. Return whether
+ * the entire group finished.
  */
 async function undoParts(
   client: QueryClient,
@@ -322,10 +320,11 @@ async function undoParts(
   clearTimeout(slow);
   nest.stop();
   whenReachable(() => refreshAfterMove(client, nestId));
-  const why = failure ? partwayText(failure.message, label, untried) : undefined;
+  const left = undoLeftText(change.original, label, untried);
+  const why = failure ? partwayText(failure.message, label, left) : undefined;
   if (failure && !reversed) {
     const { message, stays } = failure;
-    const description = [message.description, leftText("move", untried).trim()];
+    const description = [message.description, left];
     say({ ...message, description: description.filter(Boolean).join("\n") }, stays || untried > 0);
   } else {
     toast.close(toastId);

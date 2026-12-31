@@ -85,8 +85,8 @@ export function useItemSelection(listed: readonly ItemSummary[]): ItemSelection 
 }
 
 /**
- * Prevent the browser from selecting text during Shift+click, except in a text field such as the
- * one for renaming.
+ * Let Shift+click select text in editable fields, including the rename field. Elsewhere in the
+ * list, prevent it from highlighting text across rows.
  */
 export function stopTextSelection(event: MouseEvent) {
   if (event.target instanceof Element && takesTyping(event.target)) return;

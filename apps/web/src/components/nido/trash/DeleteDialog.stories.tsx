@@ -109,7 +109,10 @@ export const FolderWithHistory: Story = {
   },
 };
 
-/** Many items, some with a version history of their own. The question names a few of each. */
+/**
+ * The dialog lists three paths in each group and counts the rest. Ten folders will lose their
+ * version history and 30 will keep it.
+ */
 export const Several: Story = {
   args: {
     question: {

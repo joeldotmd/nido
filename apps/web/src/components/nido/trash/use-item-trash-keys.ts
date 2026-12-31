@@ -76,8 +76,8 @@ function keepFocusNear(element: HTMLElement, path: string, going: readonly strin
 
 /**
  * Add Move to trash and Delete to the item’s existing key handlers. Ignore shortcuts inside
- * dialogs, in fields within the item, and at the top of the Nest. When the list has selected
- * items, both shortcuts act on those, even if the focused item isn’t one of them. Delete asks first. Use `place` to keep
+ * dialogs, in fields within the item, and at the top of the Nest. Both shortcuts act on the
+ * selection even when another item in the list has focus. Delete asks first. Use `place` to keep
  * focus in the same list after items disappear.
  */
 export function useItemTrashKeys(
@@ -105,7 +105,7 @@ export function useItemTrashKeys(
       const group = several && selected.length > 0 ? several : null;
       const going = group ? selected.map(({ path }) => path) : [item.path];
       const keepFocus = () => {
-        // A focused item outside the selection stays, and keeps the focus.
+        // Move focus only if the focused item or one of its parent folders is leaving the list.
         if (going.some((path) => isAtOrInside(item.path, path))) {
           keepFocusNear(currentTarget, item.path, going);
         }

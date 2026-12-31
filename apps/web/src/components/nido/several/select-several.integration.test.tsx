@@ -31,7 +31,7 @@ async function openExplorer() {
 
 const add = (name: string) => fireEvent.click(row(name), { ctrlKey: true });
 
-/** Select every item at the top of the Nest and return their names. */
+/** Select all items at the top of the Nest and return their names. */
 function selectAll(): (string | null)[] {
   add("archive");
   const last = within(explorer())
@@ -253,15 +253,19 @@ describe("Selecting several items", () => {
 });
 
 describe("Shift+click in a list", () => {
-  it("selects text in the rename field but not in the rows", firstPageTest, async () => {
-    serve();
-    await openExplorer();
-    // `fireEvent` returns false when the page prevents the browser’s own handling.
-    expect(fireEvent.mouseDown(row("archive"), { shiftKey: true })).toBe(false);
-    pick(await menuOn("archive", "Actions for archive"), "Rename");
-    const field = await within(explorer()).findByRole("textbox", {}, firstPage);
-    expect(fireEvent.mouseDown(field, { shiftKey: true })).toBe(true);
-  });
+  it(
+    "allows text selection in the rename field and prevents it across rows",
+    firstPageTest,
+    async () => {
+      serve();
+      await openExplorer();
+      // `fireEvent` returns `false` when the handler prevents the browser’s default action.
+      expect(fireEvent.mouseDown(row("archive"), { shiftKey: true })).toBe(false);
+      pick(await menuOn("archive", "Actions for archive"), "Rename");
+      const field = await within(explorer()).findByRole("textbox", {}, firstPage);
+      expect(fireEvent.mouseDown(field, { shiftKey: true })).toBe(true);
+    },
+  );
 });
 
 describe("Changing several items", () => {
@@ -304,7 +308,7 @@ describe("Changing several items", () => {
   );
 
   it(
-    "deletes the selected items when the focus is on one just taken out",
+    "moves only the selected items to trash and keeps focus on the item just deselected",
     firstPageTest,
     async () => {
       serve();
@@ -321,18 +325,22 @@ describe("Changing several items", () => {
     },
   );
 
-  it("uses a single selected item when the focus is on another", firstPageTest, async () => {
-    serve();
-    await openExplorer();
-    add("archive");
-    row("inbox").focus();
-    fireEvent.keyDown(row("inbox"), { key: "Delete", code: "Delete" });
-    await says("Moved archive to trash");
-    expect(asked).toEqual(["trash archive"]);
-  });
+  it(
+    "moves the one selected item to trash even when another row has focus",
+    firstPageTest,
+    async () => {
+      serve();
+      await openExplorer();
+      add("archive");
+      row("inbox").focus();
+      fireEvent.keyDown(row("inbox"), { key: "Delete", code: "Delete" });
+      await says("Moved archive to trash");
+      expect(asked).toEqual(["trash archive"]);
+    },
+  );
 
   it(
-    "says what Undo restored, what it couldn’t, and what’s left when it stops partway",
+    "shows the restored item, the failed restore, and the skipped item together with Redo",
     firstPageTest,
     async () => {
       serve({ undoRefused: ["trash-areas"] });
@@ -347,7 +355,7 @@ describe("Changing several items", () => {
       expect(asked.slice(3)).toEqual(["undo trash-code", "undo trash-areas"]);
       expect(message).not.toHaveTextContent("Undo failed");
       expect(message).toHaveTextContent("“areas” couldn’t be restored");
-      expect(message).toHaveTextContent("The last item stayed where it was.");
+      expect(message).toHaveTextContent("The last item stayed in the trash.");
       expect(within(message).getByRole("button", { name: "Redo" })).toBeDefined();
       expect(toasts).toHaveBeenLastCalledWith(expect.objectContaining({ timeout: 0 }));
       expect(newestStep(nestId, "Undo")?.changeId).toBe("trash-archive");
@@ -355,7 +363,7 @@ describe("Changing several items", () => {
   );
 
   it(
-    "reads a few previews at once and shows progress before the question",
+    "checks up to four items at once and shows progress before the Delete dialog opens",
     firstPageTest,
     async () => {
       serve();
@@ -369,7 +377,7 @@ describe("Changing several items", () => {
           most = Math.max(most, reading);
           await held;
           reading -= 1;
-          // Leave the answer to the next handler.
+          // Let the next handler return the preview once the test releases the request.
           return undefined;
         }),
       );
@@ -389,31 +397,35 @@ describe("Changing several items", () => {
     },
   );
 
-  it("skips a group’s question if another item is deleted meanwhile", firstPageTest, async () => {
-    serve();
-    let release = () => {};
-    const held = new Promise<void>((resolve) => (release = resolve));
-    let read = 0;
-    server.use(
-      http.get("/v1/nests/:nestId/items/delete-preview", async ({ request }) => {
-        if (new URL(request.url).searchParams.get("path") === "code") return undefined;
-        await held;
-        read += 1;
-        return undefined;
-      }),
-    );
-    await openExplorer();
-    add("archive");
-    add("inbox");
-    pick(await menuOn("inbox", "2 items"), "Delete");
-    pick(await menuOn("code", "Actions for code"), "Delete");
-    const question = await screen.findByRole("dialog", { name: "Delete" }, firstPage);
-    expect(question).toHaveTextContent("“code”");
-    release();
-    await waitFor(() => expect(read).toBe(2));
-    await act(() => new Promise((resolve) => setTimeout(resolve, 100)));
-    expect(question).toHaveTextContent("“code”");
-  });
+  it(
+    "keeps the newer Delete dialog open when the earlier preview requests finish",
+    firstPageTest,
+    async () => {
+      serve();
+      let release = () => {};
+      const held = new Promise<void>((resolve) => (release = resolve));
+      let read = 0;
+      server.use(
+        http.get("/v1/nests/:nestId/items/delete-preview", async ({ request }) => {
+          if (new URL(request.url).searchParams.get("path") === "code") return undefined;
+          await held;
+          read += 1;
+          return undefined;
+        }),
+      );
+      await openExplorer();
+      add("archive");
+      add("inbox");
+      pick(await menuOn("inbox", "2 items"), "Delete");
+      pick(await menuOn("code", "Actions for code"), "Delete");
+      const question = await screen.findByRole("dialog", { name: "Delete" }, firstPage);
+      expect(question).toHaveTextContent("“code”");
+      release();
+      await waitFor(() => expect(read).toBe(2));
+      await act(() => new Promise((resolve) => setTimeout(resolve, 100)));
+      expect(question).toHaveTextContent("“code”");
+    },
+  );
 
   it("deletes nothing when a preview fails", firstPageTest, async () => {
     serve();
@@ -508,7 +520,7 @@ describe("Changing several items", () => {
     expect(newestStep(nestId, "Undo")).toBeUndefined();
   });
 
-  it("names three items and counts the rest when many keep their version history", () => {
+  it("lists three paths and counts the rest when many items keep their version history", () => {
     const item = { kind: "file", items: null } as const;
     const files = Array.from({ length: 30 }, (_, index) => ({
       ...item,
