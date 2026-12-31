@@ -1,4 +1,12 @@
-import { useEffect, useId, useLayoutEffect, useRef, useState, type HTMLAttributes } from "react";
+import {
+  useEffect,
+  useId,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type HTMLAttributes,
+  type RefObject,
+} from "react";
 import { cn } from "@/lib/utils";
 import { Problem } from "./Problem";
 
@@ -15,6 +23,7 @@ export function PropertyInput({
   inputMode,
   focus = true,
   className,
+  inputRef,
   onChange,
   onSend,
   onCancel,
@@ -27,12 +36,14 @@ export function PropertyInput({
   /** Focus the input when it opens unless a failed save reopened it. */
   focus?: boolean;
   className?: string;
+  inputRef?: RefObject<HTMLTextAreaElement | null>;
   onChange(value: string): void;
   /** Set `left` when focus leaves the field, and clear it when Enter submits the edit. */
   onSend(left: boolean): void;
   onCancel(): void;
 }) {
-  const field = useRef<HTMLTextAreaElement>(null);
+  const own = useRef<HTMLTextAreaElement>(null);
+  const field = inputRef ?? own;
   const errorId = useId();
   const [hasLines] = useState(() => value.includes("\n"));
   const takesFocus = useRef(focus);
@@ -41,13 +52,13 @@ export function PropertyInput({
     if (!element || !takesFocus.current) return;
     element.focus();
     element.setSelectionRange(element.value.length, element.value.length);
-  }, []);
+  }, [field]);
   useLayoutEffect(() => {
     const element = field.current;
     if (!element) return;
     element.style.height = "auto";
     element.style.height = `${element.scrollHeight}px`;
-  }, [value]);
+  }, [field, value]);
   return (
     <>
       <textarea
@@ -75,7 +86,8 @@ export function PropertyInput({
           if (event.nativeEvent.isComposing) return;
           if (event.key === "Enter" && !(hasLines && event.shiftKey)) {
             event.preventDefault();
-            if (!busy) onSend(false);
+            // Ignore the repeats of the Enter that opened the field.
+            if (!busy && !event.repeat) onSend(false);
           } else if (event.key === "Escape") {
             event.preventDefault();
             onCancel();

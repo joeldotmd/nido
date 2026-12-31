@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import type { EditBlock, PageEdit } from "./content-contract.js";
-import { pageBody, textWithEdits } from "./page-text.js";
+import { newPageTitles, pageBody, textWithEdits } from "./page-text.js";
 
 const paragraph = (value: string, continues: string | null = null): EditBlock => ({
   kind: "new",
@@ -26,6 +26,23 @@ describe("textWithEdits", () => {
 
   test("is null when an edit can't be written", () => {
     expect(textWithEdits("one\n", [{ ...edit(0, 1), parent: "nowhere" }])).toBeNull();
+  });
+});
+
+describe("newPageTitles", () => {
+  const text =
+    "---\ntitle: Trip\n---\n## Costs\n\n| a |\n| - |\n\n- Book the *hotel*\n- See [[places/Museum/]]\n\n---\n";
+
+  test("previews the titles that moving the selected blocks would create", () => {
+    const items = { parent: "b2", from: 0, to: 2 };
+    expect(newPageTitles(text, items, "each")).toEqual(["Book the hotel", "See Museum"]);
+    expect(newPageTitles(text, items, "one")).toEqual(["Book the hotel"]);
+    expect(newPageTitles(text, { parent: null, from: 1, to: 2 }, "one")).toEqual(["Costs"]);
+    expect(newPageTitles(text, { parent: null, from: 3, to: 4 }, "one")).toEqual([null]);
+  });
+
+  test("returns an empty array when the selected blocks don't exist", () => {
+    expect(newPageTitles(text, { parent: "b9", from: 0, to: 1 }, "one")).toEqual([]);
   });
 });
 

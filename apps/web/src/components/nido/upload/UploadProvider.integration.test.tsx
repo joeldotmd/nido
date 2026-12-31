@@ -34,7 +34,7 @@ function answerUploads(clashes: UploadClash[], ...answers: (() => Response)[]) {
         parts: parts.map(([name, value]) => [name, typeof value === "string" ? value : value.name]),
       });
       const answer = answers[Math.min(sent.length - 1, answers.length - 1)];
-      return answer ? answer() : HttpResponse.json({ items: [] });
+      return answer ? answer() : HttpResponse.json({ items: [], changeId: null, replaced: [] });
     }),
   );
   return sent;
@@ -43,6 +43,8 @@ function answerUploads(clashes: UploadClash[], ...answers: (() => Response)[]) {
 const landed = (...names: string[]) =>
   HttpResponse.json({
     items: names.map((name) => ({ name, path: `resources/samples/${name}`, outcome: "created" })),
+    changeId: "upload-1",
+    replaced: [],
   });
 
 /** Settings with the Duplicate names setting at `value`. */
@@ -143,6 +145,8 @@ describe("Upload", () => {
         () =>
           HttpResponse.json({
             items: [{ name: "a.txt", path: "resources/samples/a (2).txt", outcome: "kept-both" }],
+            changeId: "upload-1",
+            replaced: [],
           }),
       );
       server.use(
@@ -175,6 +179,8 @@ describe("Upload", () => {
         () =>
           HttpResponse.json({
             items: [{ name: "a.txt", path: "resources/samples/a.txt", outcome: "replaced" }],
+            changeId: "upload-1",
+            replaced: ["resources/samples/a.txt"],
           }),
       );
       server.use(
@@ -359,6 +365,47 @@ describe("Upload", () => {
     );
     expect(screen.getByText("resources/samples/a.txt").tagName).toBe("CODE");
   });
+
+  it(
+    "offers Undo and Redo for a replacement and skips Undo for a new file",
+    firstPageTest,
+    async () => {
+      const undone: unknown[] = [];
+      answerUploads(
+        [],
+        () =>
+          HttpResponse.json({
+            items: [{ name: "a.txt", path: "resources/samples/a.txt", outcome: "replaced" }],
+            changeId: "upload-1",
+            replaced: ["resources/samples/a.txt"],
+          }),
+        () => landed("b.txt"),
+      );
+      server.use(
+        http.post("/v1/nests/:nestId/undos", async ({ request }) => {
+          const body = (await request.json()) as { changeId: string; id: string };
+          undone.push(body.changeId);
+          return HttpResponse.json({ id: body.id }, { status: 202 });
+        }),
+        http.get("/v1/nests/:nestId/undos/:id", ({ params }) =>
+          HttpResponse.json({ id: params.id, state: "complete", undid: "upload-1", steps: [] }),
+        ),
+      );
+      await uploadFiles(file("a.txt"));
+      await screen.findByText("Replaced “a.txt” in “samples”");
+      fireEvent.click(screen.getByRole("button", { name: "Undo" }));
+      await screen.findByRole("button", { name: "Redo" });
+      expect(document.body.textContent).toContain("Restored resources/samples/a.txt");
+      expect(undone).toEqual(["upload-1"]);
+
+      act(() => toast.close());
+      fireEvent.change(screen.getByTestId("upload-files-input"), {
+        target: { files: [file("b.txt")] },
+      });
+      await screen.findByText("Uploaded “b.txt” to “samples”");
+      expect(screen.queryByRole("button", { name: "Undo" })).toBeNull();
+    },
+  );
 
   describe("the file picker", () => {
     afterEach(() => vi.unstubAllGlobals());

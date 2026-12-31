@@ -1,32 +1,10 @@
 import type { FieldType, PageField } from "@nido/core/fields-contract";
-import {
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuItem,
-  DropdownMenuLabel,
-  DropdownMenuSeparator,
-  DropdownMenuSub,
-  DropdownMenuSubContent,
-  DropdownMenuSubTrigger,
-  DropdownMenuTrigger,
-  UiIcon,
-} from "@nido/ui";
-import { useRef, useState, type ReactNode, type RefObject } from "react";
-import { ignoreHeldEnter } from "../collection/held-enter";
-import { useMediaQuery } from "../use-media-query";
-import { kindRows, MenuSections, type MenuRow, type MenuSection } from "./menu-sections";
-import { MenuPanel } from "./MenuPanel";
+import { UiIcon } from "@nido/ui";
+import { useRef, type ReactNode, type RefObject } from "react";
+import { kindRows, type MenuRow, type MenuSection } from "./menu-sections";
 import { PROPERTY_KINDS } from "./property-kinds";
+import { PropertyMenu } from "./PropertyMenu";
 
-const PHONE = "(max-width: 639px)";
-const PARTS = {
-  Item: DropdownMenuItem,
-  Label: DropdownMenuLabel,
-  Separator: DropdownMenuSeparator,
-  Sub: DropdownMenuSub,
-  SubTrigger: DropdownMenuSubTrigger,
-  SubContent: DropdownMenuSubContent,
-};
 const BUTTON =
   "text-muted-foreground rounded-choice-preview hover:text-foreground data-popup-open:bg-accent data-popup-open:text-foreground focus-visible:ring-ring -ml-2 inline-flex min-h-8.5 items-center gap-2 py-1.5 pr-3 pl-2 font-medium outline-none focus-visible:ring-(length:--focus-ring-width) focus-visible:ring-inset max-sm:min-h-10";
 
@@ -93,8 +71,6 @@ export function AddPropertyMenu({
   /** What the button shows. */
   children: ReactNode;
 }) {
-  const phone = useMediaQuery(PHONE);
-  const [panel, setPanel] = useState(false);
   // What's picked opens a field, which has the focus as the menu closes.
   const picked = useRef(false);
   const sections: MenuSection[] = [
@@ -118,55 +94,17 @@ export function AddPropertyMenu({
       })),
     });
   }
-  if (phone) {
-    return (
-      <>
-        <button
-          ref={button}
-          type="button"
-          aria-label="Add property"
-          aria-haspopup="dialog"
-          className={className}
-          data-popup-open={panel ? "" : undefined}
-          onKeyDown={ignoreHeldEnter}
-          onClick={() => setPanel(true)}
-        >
-          {children}
-        </button>
-        {panel ? (
-          <MenuPanel
-            title="Add property"
-            sections={sections}
-            returnFocus={button}
-            onClose={() => setPanel(false)}
-          />
-        ) : null}
-      </>
-    );
-  }
   return (
-    <DropdownMenu>
-      <DropdownMenuTrigger asChild>
-        <button
-          ref={button}
-          type="button"
-          aria-label="Add property"
-          className={className}
-          onKeyDown={ignoreHeldEnter}
-        >
-          {children}
-        </button>
-      </DropdownMenuTrigger>
-      <DropdownMenuContent
-        align={align}
-        className="w-67.5"
-        onCloseAutoFocus={(event) => {
-          if (picked.current) event.preventDefault();
-          picked.current = false;
-        }}
-      >
-        <MenuSections sections={sections} parts={PARTS} />
-      </DropdownMenuContent>
-    </DropdownMenu>
+    <PropertyMenu
+      label="Add property"
+      sections={sections}
+      button={button}
+      align={align}
+      className={className}
+      menuClassName="w-67.5"
+      leavesFocus={picked}
+    >
+      {children}
+    </PropertyMenu>
   );
 }

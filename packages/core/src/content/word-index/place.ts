@@ -5,6 +5,7 @@ import { join, posix } from "node:path";
 import { fileErrorCode, isMissingPathError } from "../../filesystem/file-errors.js";
 import { nodeFileSystem } from "../../filesystem/filesystem.js";
 import { ensureManagedDirectory, ensureUntrackedDirectory } from "../catalog-state.js";
+import { canonicalGitPath } from "../git-repository.js";
 import { WORD_INDEX_VERSION } from "./schema.js";
 
 const SEARCH_RELATIVE_DIR = posix.join(".nido", "search");
@@ -12,8 +13,10 @@ const SEARCH_RELATIVE_DIR = posix.join(".nido", "search");
 /** The empty suffix names the database itself. */
 export const WORD_INDEX_FILE_ENDINGS = ["", "-wal", "-shm"] as const;
 
-const NEST_INDEX_FILE =
-  /^([\da-f]{8}(?:-[\da-f]{4}){3}-[\da-f]{12})\.v(\d+)\.sqlite(?:-wal|-shm|-journal)?$/iu;
+const INDEX_FILE =
+  /^([\da-f]{8}(?:-[\da-f]{4}){3}-[\da-f]{12}|repo-[\da-f]{32})\.v(\d+)\.sqlite(?:-wal|-shm|-journal)?$/iu;
+
+const REPOSITORY_PREFIX = "repo-";
 
 const COMPUTER_FOLDER = /^[\da-f]{12}$/u;
 
@@ -27,8 +30,17 @@ function computerFolder(): string {
 
 const relativeFolder = () => posix.join(SEARCH_RELATIVE_DIR, computerFolder());
 
-export function wordIndexPath(homePath: string, nestId: string): string {
-  return join(homePath, relativeFolder(), `${nestId}.v${WORD_INDEX_VERSION}.sqlite`);
+/** Repositories have no stable ID. Moving one changes the path hash and gives it a new index. */
+export async function repositoryIndexId(rootPath: string): Promise<string> {
+  const path = await canonicalGitPath(rootPath);
+  return `${REPOSITORY_PREFIX}${createHash("sha256").update(path).digest("hex").slice(0, 32)}`;
+}
+
+export const isRepositoryIndexId = (id: string) => id.startsWith(REPOSITORY_PREFIX);
+
+/** Use the Nest ID or the ID returned by `repositoryIndexId`. */
+export function wordIndexPath(homePath: string, id: string): string {
+  return join(homePath, relativeFolder(), `${id}.v${WORD_INDEX_VERSION}.sqlite`);
 }
 
 export async function ensureWordIndexFolder(homePath: string): Promise<void> {
@@ -50,7 +62,7 @@ const UNUSED_AFTER_MS = 7 * 24 * 60 * 60_000;
  */
 export async function removeOldWordIndexes(
   homePath: string,
-  nestIds: ReadonlySet<string>,
+  isInUse: (id: string) => boolean,
   now = Date.now(),
 ): Promise<void> {
   const search = join(homePath, SEARCH_RELATIVE_DIR);
@@ -66,8 +78,8 @@ export async function removeOldWordIndexes(
     }
     const names = await indexFilesIn(folder);
     for (const name of names) {
-      const [, nestId = "", version] = NEST_INDEX_FILE.exec(name) ?? [];
-      if (nestIds.has(nestId) && Number(version) >= WORD_INDEX_VERSION) continue;
+      const [, id = "", version] = INDEX_FILE.exec(name) ?? [];
+      if (isInUse(id) && Number(version) >= WORD_INDEX_VERSION) continue;
       await rm(join(folder, name), { force: true });
     }
   }
@@ -83,7 +95,7 @@ async function removeUnusedFolder(folder: string, now: number): Promise<void> {
 }
 
 const indexFilesIn = async (folder: string) =>
-  (await namesIn(folder)).filter((name) => NEST_INDEX_FILE.test(name));
+  (await namesIn(folder)).filter((name) => INDEX_FILE.test(name));
 
 async function namesIn(folder: string): Promise<string[]> {
   try {

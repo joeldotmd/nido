@@ -1,9 +1,13 @@
 import { AsyncLocalStorage } from "node:async_hooks";
 import { realpath } from "node:fs/promises";
 import { join, resolve } from "node:path";
-import { fileErrorCode, plainFileErrorReason } from "../filesystem/file-errors.js";
+import {
+  fileErrorCode,
+  isMissingPathError,
+  plainFileErrorReason,
+} from "../filesystem/file-errors.js";
 import { nodeFileSystem } from "../filesystem/filesystem.js";
-import { currentProcessIdentity } from "../filesystem/process-liveness.js";
+import { currentProcessIdentity, isProcessRunning } from "../filesystem/process-liveness.js";
 import { removeOrKeepTrying, takeProcessLock } from "../filesystem/process-lock.js";
 import { createId } from "../utils/id.js";
 import { ensureCatalogLocation } from "./catalog-location.js";
@@ -353,6 +357,29 @@ async function isLeftover({ id, holder, isHeld }: Ticket): Promise<boolean> {
   const self = await currentProcessIdentity();
   if (holder?.pid === self.pid && holder.startedAt === self.startedAt) return !live.has(id);
   return !(await isHeld());
+}
+
+/**
+ * The changes that hold an `alone` turn now, with the paths they gave, or null when they gave
+ * none. Changes that still wait, and tickets left by a process that ended, don't count.
+ */
+export async function listRunningNestTurns(
+  nestRoot: string,
+): Promise<{ id: string; paths: readonly string[] | null }[]> {
+  const tickets = await readTickets(nestChangesPath(nestRoot), new Map()).catch(
+    (error: unknown) => {
+      if (isMissingPathError(error)) return [];
+      throw error;
+    },
+  );
+  const running: { id: string; paths: readonly string[] | null }[] = [];
+  for (const ticket of tickets) {
+    if (!ticket.running || ticket.turn.kind !== "alone" || (await isLeftover(ticket))) continue;
+    // The first `isHeld` only looks at the process ID, which another process can have by now.
+    if (ticket.holder && !(await isProcessRunning(ticket.holder))) continue;
+    running.push({ id: ticket.id, paths: ticket.turn.paths ?? null });
+  }
+  return running;
 }
 
 /** Keep a desk only while this process has requests waiting in that Nest. */

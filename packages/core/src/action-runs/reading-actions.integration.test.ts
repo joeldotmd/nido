@@ -12,6 +12,7 @@ import { buildSampleHome } from "../testing/sample-home.js";
 import { createId } from "../utils/id.js";
 import type { NestActionContext } from "./context.js";
 import { ActionInputError, runAction, type Action } from "./define-action.js";
+import { deletePreviewAction } from "./delete-actions.js";
 import { findFilesAction } from "./find-files-action.js";
 import { inspectAction } from "./inspect-action.js";
 import { listAction } from "./list-action.js";
@@ -20,6 +21,7 @@ import { previewImageAction } from "./preview-image-action.js";
 import { readAction } from "./read-action.js";
 import { searchAction } from "./search-action.js";
 import { searchTextAction, TextQueryError } from "./search-text-action.js";
+import { trashListAction, trashShowAction } from "./trash-actions.js";
 import { treeAction } from "./tree-action.js";
 
 let dir = "";
@@ -103,6 +105,32 @@ describe("action answers match their schemas", () => {
     ["resources/health.nido-ref", "reference"],
   ])("read %s", async (path, kind) => {
     expect<string>((await answer(readAction, { path })).kind).toBe(kind);
+  });
+
+  test("list trash entries, read a trashed item, and preview permanent deletion", async () => {
+    const { entries } = await answer(trashListAction, {});
+    expect(entries.map(({ path }) => path)).toEqual(["inbox/draft.txt", "inbox/draft.txt"]);
+    expect((await answer(trashListAction, { show: "projects" })).entries).toEqual([]);
+    const { id: entryId } = entries[0]!;
+    expect(await answer(trashShowAction, { entryId })).toMatchObject({
+      content: { kind: "text", text: "second\n" },
+      trash: { entryId },
+    });
+    const preview = { path: "inbox/draft.txt", name: "draft.txt", kind: "file", items: null };
+    expect(await answer(deletePreviewAction, { entryId })).toMatchObject(preview);
+    expect(await answer(deletePreviewAction, { trashedPath: "inbox/draft.txt" })).toMatchObject({
+      ...preview,
+      entryId,
+    });
+    expect(await answer(deletePreviewAction, { path: "resources" })).toMatchObject({
+      path: "resources",
+      kind: "container",
+      items: expect.any(Number),
+    });
+    for (const input of [{}, { path: "resources", entryId }]) {
+      const refused = await answer(deletePreviewAction, input).catch((error: unknown) => error);
+      expect(refused).toBeInstanceOf(ActionInputError);
+    }
   });
 
   test("find, pages, and projects", async () => {

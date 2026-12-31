@@ -12,6 +12,7 @@ const versioning = "packages/core/src/versioning/";
 const writingModules = new Set([
   "history-store",
   "own-access",
+  "save-nest",
   "save-snapshot",
   "versioning-context",
   "versioning-write",
@@ -74,6 +75,7 @@ test.each([
   expect(violations(file, source)).toEqual([]);
 });
 
+// It reads every source file, which can take seconds on a busy computer.
 test("only the monitor imports what writes versions", async () => {
   const files = [...(await modulesUnder("apps")), ...(await modulesUnder("packages"))];
   expect(files).toContain("apps/daemon/src/index.ts");
@@ -83,7 +85,7 @@ test("only the monitor imports what writes versions", async () => {
     found.push(...violations(file, await readFile(path.join(repoRoot, file), "utf8")));
   }
   expect(found).toEqual([]);
-});
+}, 30_000);
 
 test("the entry for reading offers nothing that writes", () => {
   const names = Object.keys(writing);

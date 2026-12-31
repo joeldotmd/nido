@@ -9,17 +9,46 @@ import { readNow } from "@/test/move-labels";
 import { placeOf } from "../collection/use-page-turns";
 import { PageTitle } from "../PageTitle";
 import { PageProperties } from "./PageProperties";
+import { PropertyLayoutMenu } from "./PropertyLayoutMenu";
 import { usePageProperties } from "./use-page-properties";
+import type { PropertyLayout } from "./use-property-layout";
 
 /** A page's title over its properties, as its page has them. */
-function TitledProperties({ title, editable }: { title: string; editable: boolean }) {
+function TitledProperties({
+  title,
+  editable,
+  layout: start,
+}: {
+  title: string;
+  editable: boolean;
+  layout: PropertyLayout;
+}) {
   const [page] = useState(() => readNow({ id: null, path: "tasks/page", title }));
   const { data } = usePageProperties(storyWorkspace.nest.id, page.id, page.path);
+  const [layout, setLayout] = useState(start);
   return (
     <div className="bg-canvas min-h-dvh p-5 sm:p-8">
-      <PageTitle title={title} length={title.length} />
-      {data ? (
-        <PageProperties page={{ ...placeOf(page), title }} read={data} editable={editable} />
+      <div className="group/layout flex max-w-4xl items-start justify-between">
+        <PageTitle title={title} length={title.length} />
+        {layout === "hidden" ? (
+          <PropertyLayoutMenu
+            layout={layout}
+            icon="ui.property.layout-full"
+            align="end"
+            className="mt-1 max-sm:-mt-0.5 max-sm:-mr-2.5"
+            onLayout={setLayout}
+          />
+        ) : null}
+      </div>
+      {data && layout !== "hidden" ? (
+        <PageProperties
+          page={{ ...placeOf(page), title }}
+          read={data}
+          editable={editable}
+          layout={layout}
+          onLayout={setLayout}
+          onToggle={() => setLayout(layout === "full" ? "compact" : "full")}
+        />
       ) : null}
       <p className="mt-5">Book the photo first: the form asks for one from the last six months.</p>
     </div>
@@ -80,13 +109,13 @@ const meta = {
     docs: {
       description: {
         component:
-          "A page's properties, under its title: its Collection's in their order, then its own. A click on a value changes it in its place. Empty ones are left out, and Add property brings them back or makes a new one. A click on a property's name opens its menu, and so does a right-click or a long press.",
+          "A page's properties, under its title: its Collection's in their order, then its own. A click on a value changes it in its place. Empty ones are left out, and Add property brings them back or makes a new one. A click on a property's name opens its menu, and so does a right-click or a long press. The arrow above them goes between Full and the closed layout picked last, and the menu at the end of its line picks one of the four.",
       },
       story: { inline: false, height: "36rem" },
     },
   },
   decorators: [withWorkspace],
-  args: { title: "Renew passport", editable: true },
+  args: { title: "Renew passport", editable: true, layout: "full" },
 } satisfies Meta<typeof TitledProperties>;
 
 export default meta;
@@ -201,4 +230,153 @@ export const PhoneMenu: Story = {
       expect(screen.getByText("Changes apply to all pages in “Tasks”.")).toBeVisible(),
     );
   },
+};
+
+const passport = {
+  args: { layout: "compact" },
+  parameters: inTasks(task(PASSPORT)),
+} satisfies Story;
+const compactTrip = {
+  args: { title: "Trip to Lisbon", layout: "compact" },
+  parameters: alone([
+    own(define("Budget", "number"), { kind: "number", number: 1200 }),
+    own(define("Nights", "number"), { kind: "number", number: 4 }),
+    own(define("Booked", "checkbox"), { kind: "checkbox", checked: true }),
+    own(define("Leave", "date"), date("2027-03-12")),
+    own(define("Rooms", "url"), { kind: "url", url: "https://example.com/rooms" }),
+  ]),
+} satisfies Story;
+/** Opens the menu of the value named `name`. */
+const openValue = async (name: string) => {
+  await userEvent.click(await screen.findByRole("button", { name }));
+  return screen.findByRole("dialog");
+};
+const openLayouts = async () => {
+  await userEvent.click(await screen.findByRole("button", { name: "Property layout" }));
+  await waitFor(() => expect(screen.getByText("Minimized")).toBeVisible());
+};
+
+/** One row with each value beside its property's icon. */
+export const Compact: Story = passport;
+
+/** A number and a checkbox keep their name. */
+export const CompactNumbers: Story = compactTrip;
+
+/** The pointer on a value shows its property's name. */
+export const CompactTooltip: Story = {
+  ...passport,
+  play: async () => {
+    await userEvent.hover(await screen.findByRole("button", { name: "Tags: forms, urgent" }));
+    await waitFor(() => expect(screen.getByText("Tags")).toBeVisible());
+  },
+};
+
+/** What doesn't fit the row is counted, and the count opens them all in full. */
+export const CompactTooMany: Story = {
+  args: { layout: "compact" },
+  parameters: inTasks([
+    ...task({
+      ...PASSPORT,
+      Tags: several("forms", "urgent", "calls", "errands"),
+      Notes: text("Photo booth first, then the form at the town hall. Bring the old passport."),
+    }),
+    ...["Fee", "Copies", "Visits", "Weeks"].map((name) =>
+      own(define(name, "number"), { kind: "number", number: 12 }),
+    ),
+  ]),
+  play: async () => {
+    const more = await screen.findByRole("button", { name: /more propert/u });
+    await expect(more).toBeVisible();
+  },
+};
+
+/** A value that doesn't fit its property keeps its warning. */
+export const CompactMisfit: Story = {
+  args: { layout: "compact" },
+  parameters: inTasks(task({ ...PASSPORT, Due: { kind: "written", written: "next week" } })),
+};
+
+export const CompactText: Story = {
+  ...passport,
+  play: async () => {
+    await openValue("Notes: Photo booth first");
+  },
+};
+
+export const CompactNumber: Story = {
+  ...compactTrip,
+  play: async () => {
+    await openValue("Budget: 1200");
+  },
+};
+
+/** What isn't a number isn't saved: the menu stays open and says why. */
+export const CompactNotANumber: Story = {
+  ...compactTrip,
+  play: async () => {
+    const menu = await openValue("Budget: 1200");
+    await userEvent.type(within(menu).getByRole("textbox"), " or so{Enter}");
+    await waitFor(() => expect(within(menu).getByRole("alert")).toBeVisible());
+  },
+};
+
+export const CompactDate: Story = {
+  ...passport,
+  play: async () => {
+    const menu = await openValue("Due: Jan 6, 2027");
+    await waitFor(() => expect(within(menu).getByText("January 2027")).toBeVisible());
+  },
+};
+
+export const CompactLink: Story = {
+  ...compactTrip,
+  play: async () => {
+    const menu = await openValue("Rooms: https://example.com/rooms");
+    await waitFor(() => expect(within(menu).getByText("Open link")).toBeVisible());
+  },
+};
+
+export const CompactCheckbox: Story = {
+  ...compactTrip,
+  play: async () => {
+    await openValue("Booked: Checked");
+  },
+};
+
+export const CompactStatus: Story = {
+  ...passport,
+  play: async () => {
+    await openValue("Status: To do");
+  },
+};
+
+/** Only the arrow and the word. */
+export const Minimized: Story = { ...passport, args: { layout: "minimized" } };
+
+export const Layouts: Story = { ...passport, play: openLayouts };
+
+/** Nothing under the title: a button beside it brings them back. */
+export const Hidden: Story = { ...passport, args: { layout: "hidden" }, play: openLayouts };
+
+export const PhoneCompact: Story = { ...phone, ...passport };
+export const PhoneCompactNumbers: Story = { ...phone, ...compactTrip };
+export const PhoneMinimized: Story = { ...phone, ...Minimized };
+export const PhoneHidden: Story = { ...phone, ...passport, args: { layout: "hidden" } };
+export const PhoneLayouts: Story = { ...phone, ...Layouts };
+export const PhoneCompactNumber: Story = { ...phone, ...CompactNumber };
+export const PhoneCompactDate: Story = {
+  ...phone,
+  ...CompactDate,
+  args: { title: "Send the form", layout: "compact" },
+  parameters: inTasks(task({ Status: PASSPORT.Status, Due: PASSPORT.Due })),
+};
+export const PhoneCompactStatus: Story = { ...phone, ...CompactStatus };
+export const PhoneCompactLink: Story = {
+  ...phone,
+  args: { title: "Book the rooms", layout: "compact" },
+  parameters: alone([
+    own(define("Rooms", "url"), { kind: "url", url: "https://example.com/rooms" }),
+    own(define("Booked", "checkbox"), { kind: "checkbox", checked: true }),
+  ]),
+  play: CompactLink.play,
 };

@@ -5,7 +5,9 @@ import { nodeFileSystem } from "../../filesystem/filesystem.js";
 import { takeProcessLock } from "../../filesystem/process-lock.js";
 import { findNestRootById } from "../../nests/nest-details.js";
 import { createId } from "../../utils/id.js";
-import type { ChangedPage } from "../block-move/block-move-texts.js";
+import type { MovedPage } from "../block-move/forget-deleted-pages.js";
+import { pageFinder } from "../block-move/undo-block-move.js";
+import { refreshNestCatalog, type CatalogIntent } from "../catalog.js";
 import { ensureManagedDirectory } from "../catalog-state.js";
 import { claimChange, isChangeRunning, releaseChange } from "../change-runner.js";
 import { recoverContentTransfer } from "../transfer-recovery.js";
@@ -42,11 +44,13 @@ import {
   journalRelativePath,
   UNDO_TRANSACTIONS_RELATIVE_DIR,
   UndoError,
+  type UndoAction,
   type UndoChangeOptions,
   type UndoJournal,
   type UndoRecord,
   type UndoResult,
   type UnfinishedUndo,
+  type UndoStep,
   type UnreadableUndo,
 } from "./undo-types.js";
 
@@ -156,11 +160,15 @@ async function runJournal(
     undid: journal.undoes,
     steps: journal.done,
   });
+  const run = runActions(journal, context, beforeMove, blocks);
   try {
-    for (const action of journal.actions.slice(journal.done.length)) {
-      journal.done.push(
-        await aroundStep(action, () => runAction(action, context, beforeMove, blocks)),
+    for (;;) {
+      const action = journal.actions[journal.done.length];
+      if (action === undefined) break;
+      const step = await aroundStep(action, async () =>
+        keepNewPages(journal, await run(action), nestRoot),
       );
+      journal.done.push(step);
       journal.pendingTransferId = null;
       await saveJournal();
     }
@@ -206,6 +214,62 @@ async function runJournal(
 }
 
 /**
+ * Refresh the catalog once after trashing or restoring the pages created by a block move, even if
+ * the batch stops early. Refreshing after each page would scan the whole Nest each time.
+ */
+function runActions(
+  journal: UndoJournal,
+  context: UndoContext,
+  beforeMove: Parameters<typeof runAction>[2],
+  blocks: Parameters<typeof runAction>[3],
+) {
+  const isNewPage = (action: UndoAction | undefined) =>
+    action?.action === "trash" || action?.action === "restore";
+  const movesBlocks = journal.actions.some(({ action }) => action === "move-blocks");
+  const intents: CatalogIntent[] = [];
+  return async (action: UndoAction): Promise<UndoStep> => {
+    if (!movesBlocks || !isNewPage(action)) return runAction(action, context, beforeMove, blocks);
+    const isLast = !isNewPage(journal.actions[journal.done.length + 1]);
+    let ran = false;
+    try {
+      const step = await runAction(action, context, beforeMove, blocks, { intents, isLast });
+      ran = true;
+      return step;
+    } finally {
+      if (isLast || !ran) {
+        await refreshNestCatalog(context.nestRoot, {
+          source: "nido-operation",
+          now: context.now,
+          intents: intents.splice(0),
+        }).catch(() => undefined);
+      }
+    }
+  };
+}
+
+/**
+ * When moved blocks may not be back in their page, their new pages can hold the only copy. Drops the
+ * actions that would move those pages to trash, and names the pages in the step's `kept`.
+ */
+async function keepNewPages(
+  journal: UndoJournal,
+  step: UndoStep,
+  nestRoot: string,
+): Promise<UndoStep> {
+  if (step.action !== "move-blocks" || step.blocks !== "unconfirmed") return step;
+  const kept = [...step.kept];
+  const actions = journal.actions.slice(0, journal.done.length + 1);
+  for (const action of journal.actions.slice(actions.length)) {
+    if (action.action !== "trash") actions.push(action);
+    else if (await nodeFileSystem.stat(join(nestRoot, ...action.path.split("/")))) {
+      kept.push(action.path);
+    }
+  }
+  journal.actions = actions;
+  return { ...step, kept };
+}
+
+/**
  * Undoes the change in the Nest with this ID: a move or a rename goes back, links updated again; a
  * copy goes to the trash; a trashed item is restored, and a restored one goes back to the trash;
  * an upload's new items go to the trash and what it replaced comes back; moved blocks go back. Each
@@ -240,6 +304,7 @@ export async function undoChange(
     authority: options.authority,
     sender: options.sender,
     now,
+    findPages: pageFinder(),
   };
   const unlock = await lockChange(nestRoot, nests, id);
   try {
@@ -308,7 +373,11 @@ export async function readUndoPlaces(
   if (journal) return findUndoPlaces(nestRoot, journal);
   const change = await findChange(nestRoot, changeId);
   if (!change || change.kind === "moved-out") return null;
-  const actions = await planChange(change, { nestRoot, nests: null }).catch((error: unknown) => {
+  const actions = await planChange(change, {
+    nestRoot,
+    nests: null,
+    findPages: pageFinder(),
+  }).catch((error: unknown) => {
     if (error instanceof UndoError) return null;
     throw error;
   });
@@ -342,7 +411,11 @@ export async function readPathsUndoChanges(
   try {
     const nests = await findUndoNests(nestRoot, change, homePath);
     const toUndo = await changeToUndo(nestRoot, change, nests);
-    const actions = await planChange(toUndo.change, { nestRoot: toUndo.nestRoot, nests });
+    const actions = await planChange(toUndo.change, {
+      nestRoot: toUndo.nestRoot,
+      nests,
+      findPages: pageFinder(),
+    });
     const places = actions.flatMap((action) => {
       if (action.action === "retitle" || action.action === "move-blocks") return [];
       if (action.action !== "move") return [{ nestId: action.nestId, path: action.path }];
@@ -409,13 +482,25 @@ export async function recoverUndo(
   id: string,
   options: UndoChangeOptions,
 ): Promise<UndoResult | null> {
+  return recoverLocked(nestRoot, id, options, (actions) => actions);
+}
+
+/** Recover as `recoverUndo` does, running only the actions that `keep` returns. */
+async function recoverLocked(
+  nestRoot: string,
+  id: string,
+  options: UndoChangeOptions,
+  keep: (actions: UndoAction[], done: number) => UndoAction[],
+): Promise<UndoResult | null> {
   if (!(await loadJournal(nestRoot, id))) return null;
   const lockPath = posix.join(UNDO_TRANSACTIONS_RELATIVE_DIR, `${id}.recovering`);
   const unlock = await lockRecovery(nodeFileSystem, nestRoot, id, lockPath);
   try {
     // A previous recovery may have finished the undo before we acquired the lock.
     const journal = await loadJournal(nestRoot, id);
-    return journal && (await recoverJournal(nestRoot, journal, options));
+    if (!journal) return null;
+    journal.actions = keep(journal.actions, journal.done.length);
+    return await recoverJournal(nestRoot, journal, options);
   } finally {
     await unlock();
   }
@@ -438,6 +523,7 @@ async function recoverJournal(
     authority: options.authority,
     sender: options.sender,
     now: options.now ?? (() => new Date()),
+    findPages: pageFinder(),
   };
   const unlock = await lockChange(nestRoot, nests, journal.undoes);
   try {
@@ -511,28 +597,43 @@ async function finishMove(
 /**
  * Try to finish each stopped undo whose remaining steps need the saved text of a move in `deleted`,
  * which has the pages about to be deleted by move ID. Leave an undo alone if its blocks would go
- * back to one of those pages. Return whether any was tried. Ignore any that can't be finished.
+ * back to one of those pages. Leave a new page where it is if it's about to be deleted, so it
+ * doesn't end up in the trash. Return whether any undo was tried. Ignore any that can't be finished.
  */
 export async function finishUndosNeeding(
   nestRoot: string,
-  deleted: ReadonlyMap<string, readonly Pick<ChangedPage, "role">[]>,
+  deleted: ReadonlyMap<string, readonly Pick<MovedPage, "path" | "role">[]>,
 ): Promise<boolean> {
-  const deletes = (move: string, role: ChangedPage["role"]) =>
-    deleted.get(move)?.some((page) => page.role === role) ?? false;
+  const deletes = (move: string | null, role: MovedPage["role"]) =>
+    move !== null && (deleted.get(move)?.some((page) => page.role === role) ?? false);
   let tried = false;
   for (const { id } of (await listUnfinishedUndos(nestRoot)).undos) {
     const journal = await readJournal(nestRoot, id).catch(() => null);
     if (journal === null) continue;
     const pending = journal.pendingTransferId;
-    const undone = journal.actions
+    const left = journal.actions
       .slice(journal.done.length)
-      .flatMap((action) => (action.action === "move-blocks" ? [action.changeId] : []));
-    if (![pending, ...undone].some((move) => move !== null && deleted.has(move))) continue;
-    // The blocks go back to the source of the move, which is the target of its undo.
-    if (pending !== null && deletes(pending, "target")) continue;
-    if (undone.some((move) => deletes(move, "source"))) continue;
+      .flatMap((action) => (action.action === "move-blocks" ? [action] : []));
+    const moves = [pending, ...left.map((action) => action.changeId)];
+    const pages = moves.flatMap((move) => (move === null ? [] : (deleted.get(move) ?? [])));
+    if (pages.length === 0) continue;
+    // The blocks go back to the source of the move, which is the target of its undo. Without a
+    // source, they go back to the new pages.
+    const losesBlocks = left.some(({ changeId, restores }) =>
+      restores
+        ? deletes(changeId, "source") || deletes(pending, "target")
+        : deletes(changeId, "created") || deletes(pending, "created"),
+    );
+    if (losesBlocks) continue;
     tried = true;
-    await recoverUndo(nestRoot, id, { authority: journal.authority }).catch(() => undefined);
+    const isDeleted = (path: string) =>
+      pages.some((page) => page.role === "created" && page.path === path);
+    const withoutDeleted = (actions: UndoAction[], done: number) =>
+      actions.filter(
+        (action, index) => index < done || action.action !== "trash" || !isDeleted(action.path),
+      );
+    const options = { authority: journal.authority };
+    await recoverLocked(nestRoot, id, options, withoutDeleted).catch(() => undefined);
   }
   return tried;
 }

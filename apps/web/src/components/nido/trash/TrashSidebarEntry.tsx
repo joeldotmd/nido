@@ -1,23 +1,26 @@
 import type { TrashShow } from "@nido/core/trash-shows";
 import { useRouter, useRouterState, type NavigateOptions } from "@tanstack/react-router";
-import type { MouseEvent } from "react";
+import { useState, type MouseEvent } from "react";
 import { UiIcon } from "@nido/ui";
+import { cn } from "@/lib/utils";
+import { useTrashDrop } from "../drag/item-drags";
 import { useOpenInWorkspace } from "../open-item";
 import { SidebarEntry } from "../SidebarEntry";
 import { useCloseSidebarOverlay } from "../sidebar-overlay";
 import { FIXED_TAB_KEYS, useWorkspace } from "../workspace-context";
 
 /**
- * The "Trash" row pinned under a list, outside its scrolling so it's always in view. It opens the
- * Nest's one Trash tab with its switch on `show`, the list the row is in ("All" for the Explorer),
- * or goes to that tab and sets the switch when it's open. It isn't an item: no menu, no drag, no
- * drop.
+ * Pin Trash below the scrolling list. Open or reuse the Nest’s Trash tab and set its filter to
+ * match the list (All for Explorer). The row has no menu and can’t be dragged. It accepts drops
+ * from Explorer and Pages only.
  */
 export function TrashSidebarEntry({ show }: { show: TrashShow }) {
   const { nestParam, tabAddress } = useWorkspace();
   const router = useRouter();
   const openInWorkspace = useOpenInWorkspace();
   const closeOverlay = useCloseSidebarOverlay();
+  const [element, setElement] = useState<HTMLElement | null>(null);
+  const lit = useTrashDrop(show, element);
   const current = useRouterState({
     select: (state) => state.matches.some((match) => match.routeId === "/n/$nest/trash"),
   });
@@ -38,17 +41,21 @@ export function TrashSidebarEntry({ show }: { show: TrashShow }) {
   };
 
   return (
-    <div className="border-sidebar-border mt-auto shrink-0 border-t px-1.5 py-1.5">
-      <SidebarEntry
-        label="Trash"
-        icon={<UiIcon icon="ui.navigation.trash" active={current} />}
-        active={current}
-        aria-current={current ? "page" : undefined}
-        onClick={open}
-        onAuxClick={(event) => {
-          if (event.button === 1) open(event);
-        }}
-      />
+    <div ref={setElement} className="border-sidebar-border mt-auto shrink-0 border-t px-1.5 py-1.5">
+      <div className={cn("rounded-navigation", lit && "nido-drop-target")}>
+        <SidebarEntry
+          label="Trash"
+          icon={<UiIcon icon="ui.navigation.trash" active={current} />}
+          // Hide the active background while the pointer is over Trash so the drop highlight stays
+          // visible.
+          active={current && !lit}
+          aria-current={current ? "page" : undefined}
+          onClick={open}
+          onAuxClick={(event) => {
+            if (event.button === 1) open(event);
+          }}
+        />
+      </div>
     </div>
   );
 }

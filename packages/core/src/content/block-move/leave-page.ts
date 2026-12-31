@@ -54,7 +54,8 @@ export function leavingEdits(
   );
   if (stillUsed.length === 0) return edits;
   // They left inside a block, so they go at the end of the page, where definitions usually are.
-  // When the page defines a label again, the first one counts, so they go where the blocks were.
+  // Markdown uses the first definition of a label. Restore shared definitions where the blocks were
+  // if appending them would change which definition comes first.
   const again = labelsDefinedAgain(document);
   const isAgain = stillUsed.some(({ label }) => again.has(label));
   const at = isAgain ? indexOf(blocks[0]!.key.split(".")[0]!) : document.blocks.length;

@@ -26,9 +26,7 @@ const HEAD =
   "border-border text-muted-foreground text-ui-sm h-(--control-height) min-w-30 border-y border-r px-2.5 last:border-r-0";
 const CELL =
   "border-border group-hover/row:bg-[color-mix(in_oklab,var(--accent)_30%,var(--canvas))] relative h-(--control-height) max-w-80 min-w-30 border-r border-b p-0 whitespace-nowrap last:border-r-0";
-/** The title stays in view as the table scrolls sideways, so its cells are opaque. */
-const TITLE =
-  "bg-canvas sticky left-0 z-1 font-medium w-55 max-w-43 min-w-43 sm:max-w-100 sm:min-w-55 max-sm:shadow-(--pinned-column-shadow)";
+const TITLE = "font-medium w-55 max-w-43 min-w-43 sm:max-w-100 sm:min-w-55";
 
 /** A table with only titles is as wide as they need, not the page. */
 const TITLE_ALONE = "w-80 min-w-55 max-w-55 sm:max-w-100 sm:min-w-80";

@@ -13,7 +13,7 @@ import type { KnownItem } from "./known-item";
 import { SourceViewerPlaceholder, sourcePlaceholderLines } from "./SourceViewerPlaceholder";
 import { useWrapLines } from "./use-wrap-lines";
 import { tabPart, useTabChoice, useTabPart } from "./tab-places";
-import { viewportClass } from "./viewport";
+import { pageViewportClass } from "./viewport";
 import { useWorkspace } from "./workspace-context";
 import { useEntryFor } from "./trash/trashed-place";
 
@@ -113,7 +113,7 @@ export function SourceMode({
   // Check for errors first. A failed reload leaves the old text in `read.data`.
   if (!waiting && read.isError) {
     return (
-      <div className={viewportClass}>
+      <div className={pageViewportClass}>
         {heading}
         <LoadError subject="File" error={read.error} onRetry={() => void read.refetch()} />
       </div>
@@ -143,7 +143,7 @@ export function SourceMode({
   }
 
   return (
-    <div className={viewportClass}>
+    <div className={pageViewportClass}>
       {heading}
       <FileCard
         item={item}

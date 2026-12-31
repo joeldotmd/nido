@@ -5,7 +5,7 @@ import type {
   PageFieldsAnswer,
 } from "@nido/core/fields-contract";
 import { toast } from "@nido/ui";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type RefObject } from "react";
 import { seenWith } from "@/api/readings";
 import { isTooLarge } from "../collection/field-text";
 import { failedSave, propertyChangeProblem } from "../collection/field-sentences";
@@ -15,9 +15,12 @@ import { usePropertyChanges, type PropertyOwner } from "../collection/use-proper
 import type { PagePlace } from "../collection/use-page-turns";
 import { DeleteDialog } from "../trash/DeleteDialog";
 import { AddProperty } from "./AddProperty";
+import { CompactValue } from "./CompactValue";
+import { PropertiesLine } from "./PropertiesLine";
 import { PropertyLabel } from "./PropertyLabel";
 import { PropertyName } from "./PropertyName";
 import { PropertyValue } from "./PropertyValue";
+import type { PropertyLayout } from "./use-property-layout";
 
 const ROW =
   "grid grid-cols-[118px_minmax(0,1fr)] items-start gap-x-1 sm:grid-cols-[164px_minmax(0,1fr)] sm:gap-x-2";
@@ -32,16 +35,27 @@ function showsItself({ definition, value }: PageField): boolean {
  * A page's properties, under its title: its Collection's in their order, then its own. Each value
  * is changed in its place, and a property's menu changes the property. Empty ones are left out, and
  * Add property, the last row, brings them back or makes a new one. Without `editable` they're only
- * shown.
+ * shown. That's Full: Compact has only the values, in one row, and Minimized only the line above
+ * them. A page with none has only Add property, whatever its layout.
  */
 export function PageProperties({
   page,
   read,
   editable,
+  layout,
+  movesFocus,
+  onLayout,
+  onToggle,
 }: {
   page: PagePlace & { title: string };
   read: PageFieldsAnswer;
   editable: boolean;
+  layout: Exclude<PropertyLayout, "hidden">;
+  /** On when the layout's button, or Add property without one, takes the focus as it appears. */
+  movesFocus?: RefObject<boolean>;
+  onLayout(layout: PropertyLayout): void;
+  /** Between Full and the closed layout picked last. */
+  onToggle(): void;
 }) {
   const { fields, collection } = read;
   const pageOwner: PropertyOwner = {
@@ -74,6 +88,14 @@ export function PageProperties({
   const addButton = useRef<HTMLButtonElement>(null);
   const addingRow = useRef<HTMLDivElement>(null);
   const adds = useRef(0);
+  const toggle = useRef<HTMLButtonElement>(null);
+
+  // A page with no properties has no layout button to take the focus.
+  useEffect(() => {
+    if (!movesFocus?.current) return;
+    movesFocus.current = false;
+    addButton.current?.focus();
+  }, [movesFocus]);
 
   const isShown = (field: PageField) => showsItself(field) || asked.includes(field.name);
   const shown = fields.filter(isShown);
@@ -92,6 +114,8 @@ export function PageProperties({
   const ask = (name: string) => {
     showRow(name);
     setOpening(name);
+    // It would stay out of sight in Minimized.
+    if (layout === "minimized") onLayout("full");
   };
 
   // The property whose name takes the focus after its rename, once its row is there, unless the
@@ -107,7 +131,8 @@ export function PageProperties({
     if (document.activeElement === document.body) row.querySelector("button")?.focus();
   });
 
-  // A row that goes with the focus in it, as a cleared one does, leaves it on Add property.
+  // A row that goes with the focus in it, as a cleared one does, leaves it on Add property,
+  // or on the arrow without one.
   const focused = useRef<string | null>(null);
   const names = shown.map(({ name }) => name).join("\n");
   useEffect(() => {
@@ -115,7 +140,7 @@ export function PageProperties({
     if (last === null || document.activeElement !== document.body) return;
     if (names.split("\n").includes(last)) return;
     focused.current = null;
-    addButton.current?.focus();
+    (addButton.current ?? toggle.current)?.focus();
   }, [names]);
 
   /** Changes the property `name` where it's defined; a new one goes to the Collection, if any. */
@@ -153,6 +178,8 @@ export function PageProperties({
     sayNotSaved(name, await change(name, made));
   };
 
+  const inFull = layout === "full" || shown.length === 0;
+  const rows = layout === "full" ? shown : [];
   return (
     <div
       ref={area}
@@ -166,7 +193,33 @@ export function PageProperties({
         if (relatedTarget) focused.current = null;
       }}
     >
-      {shown.map((field) => {
+      {shown.length > 0 ? (
+        <PropertiesLine
+          layout={layout}
+          toggle={toggle}
+          values={
+            layout === "compact"
+              ? shown.map((field) => ({
+                  name: field.name,
+                  value: (
+                    <CompactValue
+                      page={page}
+                      field={field}
+                      owner={ownerOf(field.name)}
+                      editable={editable}
+                      tooLarge={isTooLarge(read.cut, field)}
+                      startOpen={opening === field.name}
+                    />
+                  ),
+                }))
+              : undefined
+          }
+          movesFocus={movesFocus}
+          onToggle={onToggle}
+          onLayout={onLayout}
+        />
+      ) : null}
+      {rows.map((field) => {
         const { name, definition } = field;
         const tooLarge = isTooLarge(read.cut, field);
         return (
@@ -222,7 +275,7 @@ export function PageProperties({
           </div>
         );
       })}
-      {adding === null ? null : (
+      {adding === null || !inFull ? null : (
         <div key={adding.id} ref={addingRow} className={ROW}>
           <PropertyName
             type={adding.type}
@@ -247,7 +300,7 @@ export function PageProperties({
           <div className="text-muted-foreground px-2 py-1.75 leading-5 max-sm:py-2.5">Empty</div>
         </div>
       )}
-      {editable ? (
+      {editable && inFull ? (
         <AddProperty
           left={left}
           collection={collection?.title ?? null}

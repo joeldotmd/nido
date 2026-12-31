@@ -31,6 +31,8 @@ function answerUploads(landed: (folder: string) => string[]) {
           path,
           outcome: "created",
         })),
+        changeId: "upload-1",
+        replaced: [],
       });
     }),
   );

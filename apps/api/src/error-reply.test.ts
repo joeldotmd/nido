@@ -89,6 +89,7 @@ describe("errorReply", () => {
     const error = new UploadIncompleteError(
       [{ name: "a.txt", path: "docs/a.txt", outcome: "created" }],
       [{ name: "photos", reason: "disk-full", code: "ENOSPC" }],
+      "upload-1",
     );
     expect(errorReply(error)).toEqual({
       status: 500,
@@ -99,6 +100,7 @@ describe("errorReply", () => {
           upload: {
             items: [{ name: "a.txt", path: "docs/a.txt", outcome: "created" }],
             failed: [{ name: "photos", reason: "disk-full", code: "ENOSPC" }],
+            changeId: "upload-1",
           },
         },
       },

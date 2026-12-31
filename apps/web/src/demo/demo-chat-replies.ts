@@ -3,14 +3,18 @@
 import { canRetry } from "@nido/chats/client";
 import type {
   AgentChoice,
+  Attachment,
   ChangeThreadBody,
   ChatSearchAnswer,
   ChatsEvent,
+  MessageFile,
   NewThreadAnswer,
   SendMessageAnswer,
+  SendMessageBody,
   StopAnswer,
   ThreadHead,
   TurnRecord,
+  WaitingMessageAnswer,
 } from "@nido/chats/contract";
 import { rowMatches } from "@nido/chats/client";
 import { ChatsLimits } from "@nido/chats/contract";
@@ -32,7 +36,7 @@ type LiveReply = {
 };
 
 /** A retry leaves `text` empty because the original turn already shows the message. */
-type Waiting = { turnId: string; text: string; retryOf?: string };
+type Waiting = { turnId: string; text: string; files?: Attachment[]; retryOf?: string };
 type Queued = Waiting & { key: string };
 
 type LiveChat = {
@@ -53,6 +57,32 @@ type LiveChat = {
 };
 
 const chats = new Map<string, LiveChat>();
+
+/** Folder the demo uses for attachment paths in sent messages. */
+const FILES_FOLDER = "resources/attachments";
+/** The files attached in the demo, by upload ID. */
+const uploads = new Map<string, { file: Attachment; bytes: Uint8Array<ArrayBuffer> }>();
+
+export function addDemoUpload(file: Attachment, bytes: Uint8Array<ArrayBuffer>) {
+  uploads.set(file.id, { file, bytes });
+}
+
+/** Returns the latest upload at a sent file's Nest path. Files with the same name share a path. */
+export function demoUploadAt(path: string): Uint8Array<ArrayBuffer> | null {
+  const found = [...uploads.values()].findLast(({ file }) => savedPath(file) === path);
+  return found?.bytes ?? null;
+}
+
+const savedPath = ({ name }: Attachment) => `${FILES_FOLDER}/${name}`;
+
+/** Returns the message's uploads or null if any upload ID is unknown. */
+export function demoUploads(ids: readonly string[] = []): Attachment[] | null {
+  const files = ids.flatMap((id) => uploads.get(id)?.file ?? []);
+  return files.length === ids.length ? files : null;
+}
+
+/** Leaves `files` out when there are none, as the service does. */
+const withFiles = <T>(files: T[] | undefined) => (files && files.length > 0 ? { files } : {});
 /** The chats started in the demo, the newest first, with each first message's answer by key. */
 const started: { head: ThreadHead; key: string; answer: NewThreadAnswer }[] = [];
 
@@ -91,6 +121,7 @@ export function resetDemoChatReplies() {
     chat.playing = null;
   }
   chats.clear();
+  uploads.clear();
   started.length = 0;
 }
 
@@ -111,8 +142,8 @@ export function startedDemoChat(thread: string): ThreadHead | null {
 export function startDemoChat(
   folder: string,
   next: AgentChoice,
-  key: string,
-  text: string,
+  { key, text }: SendMessageBody,
+  files: Attachment[],
   riskyModesAllowed = false,
 ): NewThreadAnswer {
   const known = started.find((chat) => chat.key === key);
@@ -124,7 +155,11 @@ export function startDemoChat(
   const head: ThreadHead = {
     id: `CONV-${hex}`,
     // As the service titles it: the first line with words on it, cut to fit.
-    title: (text.split(/\r?\n/).find((line) => line.trim()) ?? text).trim().slice(0, 500),
+    title: (
+      (text.split(/\r?\n/).find((line) => line.trim()) ?? text).trim() ||
+      files[0]?.name ||
+      ""
+    ).slice(0, 500),
     folder,
     path: null,
     createdAt: now,
@@ -153,7 +188,7 @@ export function startDemoChat(
   const answer: NewThreadAnswer = { thread: head, message: { key, turnId, queued: false } };
   chat.sent.set(key, answer.message);
   started.unshift({ head, key, answer });
-  play(chat, head.id, { turnId, text });
+  play(chat, head.id, { turnId, text, files });
   return answer;
 }
 
@@ -200,6 +235,7 @@ type Placing = {
   /** The turn before it, or null for the chat's first. */
   parent: string | null;
   text: string;
+  files?: Attachment[];
   /** The recorded time that is now. */
   from: number;
 };
@@ -210,7 +246,7 @@ type Placing = {
  */
 function placed(
   events: readonly ChatsEvent[],
-  { thread, chat, turnId, parent, text, from }: Placing,
+  { thread, chat, turnId, parent, text, files, from }: Placing,
 ): ChatsEvent[] {
   const now = Date.now();
   const renamed = { from: recordedTurnOf(events), to: turnId };
@@ -220,7 +256,13 @@ function placed(
   return copied(events, renamed, (time) => now + (time - from) * PACE).map((event) => {
     if (event.type === "turn") return { ...event, thread, turn: { ...event.turn, parent } };
     if (event.type === "item" && event.item.kind === "message") {
-      return { ...event, thread, item: { ...event.item, text } };
+      const saved = files?.map((file): MessageFile => ({
+        name: file.name,
+        kind: file.kind,
+        size: file.size,
+        path: savedPath(file),
+      }));
+      return { ...event, thread, item: { ...event.item, text, ...withFiles(saved) } };
     }
     if (event.type === "thread") {
       // The chat's own head, with the recording's state and time; the turn starting counts.
@@ -244,11 +286,12 @@ function withWaiting({ queue }: LiveChat, head: ThreadHead): ThreadHead {
   const most = ChatsLimits.waitingTextChars;
   return {
     ...rest,
-    waiting: queue.map(({ key, turnId, text }) => ({
+    waiting: queue.map(({ key, turnId, text, files }) => ({
       key,
       turnId,
       text: text.slice(0, most),
       cut: text.length > most,
+      ...withFiles(files?.map(({ name, kind }) => ({ name, kind }))),
     })),
   };
 }
@@ -256,9 +299,10 @@ function withWaiting({ queue }: LiveChat, head: ThreadHead): ThreadHead {
 const publishHead = (chat: LiveChat, thread: string) =>
   publish(chat, { thread, seq: 0, type: "thread", head: chat.head });
 
-/** Returns the full text or null if the message has left the queue. */
-export function demoWaitingText(thread: string, key: string): string | null {
-  return liveChat(thread)?.queue.find((message) => message.key === key)?.text ?? null;
+/** Returns the full message or null if it has left the queue. */
+export function demoWaitingMessage(thread: string, key: string): WaitingMessageAnswer | null {
+  const found = liveChat(thread)?.queue.find((message) => message.key === key);
+  return found ? { text: found.text, ...withFiles(found.files) } : null;
 }
 
 /** Taking a message back removes its key from the demo chat's sent messages. */
@@ -266,15 +310,15 @@ export function demoMessageSent(thread: string, key: string): boolean {
   return liveChat(thread)?.sent.has(key) ?? false;
 }
 
-/** Removes the message and returns its full text, or null if it was already gone. */
-export function takeBackDemoMessage(thread: string, key: string): string | null {
-  const text = demoWaitingText(thread, key);
+/** Removes the message and returns it in full, or null if it was already gone. */
+export function takeBackDemoMessage(thread: string, key: string): WaitingMessageAnswer | null {
+  const message = demoWaitingMessage(thread, key);
   const chat = liveChat(thread);
-  if (text === null || !chat) return null;
-  chat.queue = chat.queue.filter((message) => message.key !== key);
+  if (message === null || !chat) return null;
+  chat.queue = chat.queue.filter((each) => each.key !== key);
   chat.sent.delete(key);
   publishHead(chat, thread);
-  return text;
+  return message;
 }
 
 /** Sends `event` as the chat's next, numbered so, to every stream following it. */
@@ -293,7 +337,7 @@ const recordedTurnOf = (events: readonly ChatsEvent[]) =>
   events.find((event) => event.type === "turn")?.turn.id ?? "";
 
 /** Plays the recorded reply for `turnId` in `thread`, then the next message waiting. */
-function play(chat: LiveChat, thread: string, { turnId, text, retryOf }: Waiting) {
+function play(chat: LiveChat, thread: string, { turnId, text, files, retryOf }: Waiting) {
   const first = demoChatReply.events.find((event) => event.type === "turn");
   const parent = chat.lastTurn?.id ?? null;
   const message = placed(demoChatReply.events, {
@@ -302,6 +346,7 @@ function play(chat: LiveChat, thread: string, { turnId, text, retryOf }: Waiting
     turnId,
     parent,
     text,
+    files,
     from: first?.type === "turn" ? Date.parse(first.turn.startedAt) : 0,
   });
   const events = retryOf === undefined ? message : asRetry(message, retryOf);
@@ -366,8 +411,8 @@ function next(chat: LiveChat, thread: string) {
  */
 export function sendDemoMessage(
   thread: string,
-  key: string,
-  text: string,
+  { key, text }: SendMessageBody,
+  files: Attachment[],
 ): SendMessageAnswer | null {
   const chat = liveChat(thread);
   if (!chat) return null;
@@ -377,9 +422,9 @@ export function sendDemoMessage(
   const answer: SendMessageAnswer = { key, turnId, queued: chat.playing !== null };
   chat.sent.set(key, answer);
   if (answer.queued) {
-    chat.queue.push({ key, turnId, text });
+    chat.queue.push({ key, turnId, text, files });
     publishHead(chat, thread);
-  } else play(chat, thread, { turnId, text });
+  } else play(chat, thread, { turnId, text, files });
   return answer;
 }
 

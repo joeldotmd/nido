@@ -1,64 +1,148 @@
-import { joinWords, newMessageKey } from "@nido/chats/client";
+import { joinWords, newMessageKey, uploadAttachment, type ChatsHost } from "@nido/chats/client";
+import {
+  ChatsLimits,
+  type Attachment,
+  type AttachmentKind,
+  type SendMessageBody,
+} from "@nido/chats/contract";
+import { isAttachment } from "@nido/chats/contract/guards";
+import type { BoxFile, FileProblem } from "@nido/chats/screens";
 import { isRecord } from "@nido/ui";
 import { useMemo, useSyncExternalStore } from "react";
+import { ApiError } from "@/api/api-client";
+import { pdfFirstPage } from "./pdf-first-page";
 import { readStored, removeStored, writeStored } from "@/lib/browser-storage";
 
-type Message = { key: string; text: string };
+/** A file in the box. `upload` stays null until the upload succeeds. */
+export type DraftFile = BoxFile & { upload: Attachment | null };
 
 /**
  * `tried` keeps the last pending or failed message. For a new chat, `to` records the folder
  * and agent choice at the time of that attempt.
  */
-type Draft = { text: string; tried: (Message & { to: string }) | null };
+type Tried = SendMessageBody & { to: string };
+type Draft = {
+  text: string;
+  files: DraftFile[];
+  /** True if the latest selection included more files than would fit. */
+  tooMany: boolean;
+  tried: Tried | null;
+};
 
-const empty: Draft = { text: "", tried: null };
+/** The browser saves only successfully uploaded files with the draft. */
+type StoredDraft = { text: string; files?: Attachment[]; tried: Tried | null };
 
-// Switching tabs can unmount the chat while a send is pending. Keep drafts outside the
-// component so the response can still update the right draft.
+const empty: Draft = { text: "", files: [], tooMany: false, tried: null };
+
+// Switching tabs can unmount the chat while a send or an upload is pending. Keep drafts outside
+// the component so the response can still update the right draft.
 const drafts = new Map<string, Draft>();
 const listeners = new Set<() => void>();
+/** Controllers for canceling uploads, indexed by file key. */
+const uploading = new Map<string, AbortController>();
+/** Controllers for canceling PDF previews, indexed by file key. */
+const drawing = new Map<string, AbortController>();
+/** Preview URLs for pictures attached in this window, by upload ID. */
+const pictures = new Map<string, string>();
+/**
+ * Upload IDs by message key for files sent from this window. `seen` becomes true when the
+ * message first appears in the chat's queue.
+ */
+const sentFiles = new Map<string, { draft: string; ids: string[]; seen: boolean }>();
+/**
+ * Upload one file at a time per draft to keep browser connections free for the rest of the app.
+ * A stuck upload blocks only that draft's remaining uploads.
+ */
+const lastUploads = new Map<string, Promise<void>>();
 
 const STORAGE_PREFIX = "nido.chatDraft.";
 
-const isDraft = (value: unknown): value is Draft =>
+const isTextList = (value: unknown) =>
+  Array.isArray(value) && value.every((each) => typeof each === "string");
+
+const isStoredDraft = (value: unknown): value is StoredDraft =>
   isRecord(value) &&
   typeof value.text === "string" &&
+  (value.files === undefined || (Array.isArray(value.files) && value.files.every(isAttachment))) &&
   (value.tried === null ||
     (isRecord(value.tried) &&
       typeof value.tried.key === "string" &&
       typeof value.tried.text === "string" &&
+      (value.tried.files === undefined || isTextList(value.tried.files)) &&
       typeof value.tried.to === "string"));
+
+/** An uploaded file, as the box shows it. */
+const uploadedFile = (upload: Attachment, key = upload.id): DraftFile => ({
+  key,
+  name: upload.name,
+  kind: upload.kind,
+  size: upload.size,
+  picture: pictures.get(upload.id),
+  progress: null,
+  failure: null,
+  upload,
+});
+
+const uploadsOf = ({ files }: Draft) =>
+  files.flatMap(({ upload }) => (upload === null ? [] : [upload]));
 
 /** Cache each draft so repeated reads return the same object until the draft changes. */
 function read(id: string): Draft {
   const known = drafts.get(id);
   if (known) return known;
-  const draft = readStored(STORAGE_PREFIX + id, isDraft) ?? empty;
+  const stored = readStored(STORAGE_PREFIX + id, isStoredDraft);
+  const draft: Draft = stored
+    ? {
+        text: stored.text,
+        files: (stored.files ?? []).map((upload) => uploadedFile(upload)),
+        tooMany: false,
+        tried: stored.tried,
+      }
+    : empty;
   drafts.set(id, draft);
   return draft;
 }
 
-function write(id: string, draft: Draft): void {
+/** Update the draft in memory for changes that won't survive a reload. */
+function show(id: string, draft: Draft): void {
   drafts.set(id, draft);
-  store(id, draft);
   notify();
 }
 
+function write(id: string, draft: Draft): void {
+  store(id, draft);
+  show(id, draft);
+}
+
 function store(id: string, draft: Draft): void {
+  const files = uploadsOf(draft);
   // Keep the exact text and last send attempt in memory. A blank message can't be sent,
   // so there's no draft to restore after a reload.
-  if (draft.text.trim() === "") removeStored(STORAGE_PREFIX + id);
-  else writeStored(STORAGE_PREFIX + id, draft);
+  if (draft.text.trim() === "" && files.length === 0) removeStored(STORAGE_PREFIX + id);
+  else {
+    const stored: StoredDraft = { text: draft.text, tried: draft.tried };
+    if (files.length > 0) stored.files = files;
+    writeStored(STORAGE_PREFIX + id, stored);
+  }
 }
 
 function notify(): void {
   for (const listener of listeners) listener();
 }
 
+/** Reload the stored draft but keep this window's pending and failed uploads. */
+function readAgain(id: string): void {
+  const own = (drafts.get(id)?.files ?? []).filter(({ upload }) => upload === null);
+  drafts.delete(id);
+  if (own.length === 0) return;
+  const draft = read(id);
+  drafts.set(id, { ...draft, files: [...draft.files, ...own] });
+}
+
 /** Discard cached drafts when another window changes them. A null key means it cleared storage. */
 function onStorage({ key }: StorageEvent): void {
-  if (key === null) drafts.clear();
-  else if (key.startsWith(STORAGE_PREFIX)) drafts.delete(key.slice(STORAGE_PREFIX.length));
+  if (key === null) for (const id of [...drafts.keys()]) readAgain(id);
+  else if (key.startsWith(STORAGE_PREFIX)) readAgain(key.slice(STORAGE_PREFIX.length));
   else return;
   notify();
 }
@@ -70,23 +154,148 @@ function subscribe(listener: () => void): () => void {
   return () => listeners.delete(listener);
 }
 
-/** Simulate a reload in tests by clearing only the drafts in memory. */
+function stopUpload(key: string): void {
+  uploading.get(key)?.abort();
+  uploading.delete(key);
+}
+
+function stopDrawing(key: string): void {
+  drawing.get(key)?.abort();
+  drawing.delete(key);
+}
+
+function forgetPicture(uploadId: string): void {
+  const picture = pictures.get(uploadId);
+  if (picture !== undefined) URL.revokeObjectURL(picture);
+  pictures.delete(uploadId);
+}
+
+/** Simulate a reload in tests by clearing only what's in memory. */
 export function resetDrafts(): void {
+  for (const key of [...uploading.keys()]) stopUpload(key);
+  for (const key of [...drawing.keys()]) stopDrawing(key);
+  for (const uploadId of [...pictures.keys()]) forgetPicture(uploadId);
+  sentFiles.clear();
   drafts.clear();
+  lastUploads.clear();
   notify();
 }
 
 /** All New chat tabs in a Nest share one draft key. */
 export const newChatDraft = (nestId: string) => `${nestId}:new`;
 
+/** Preview URLs for files sent from this window, in attachment order. */
+export const sentPictures = (messageKey: string): (string | undefined)[] =>
+  (sentFiles.get(messageKey)?.ids ?? []).map((uploadId) => pictures.get(uploadId));
+
+/**
+ * Release previews when a message leaves the queue unless its files are back in the box.
+ * `waiting` includes message keys for both queued messages and pending Undo send requests.
+ */
+export function releaseSentPictures(draft: string, waiting: ReadonlySet<string>): void {
+  for (const [key, sent] of sentFiles) {
+    if (sent.draft !== draft) continue;
+    if (waiting.has(key)) sent.seen = true;
+    else if (sent.seen) {
+      sentFiles.delete(key);
+      const inBox = new Set(uploadsOf(read(draft)).map(({ id }) => id));
+      for (const id of sent.ids) if (!inBox.has(id)) forgetPicture(id);
+    }
+  }
+}
+
+function uploadFailure(error: unknown): FileProblem {
+  if (!(error instanceof ApiError)) return "upload-failed";
+  return error.details?.code === "too-large" ? "too-large" : "upload-failed";
+}
+
+/** IDs of missing uploads that caused the server to reject the message. */
+function goneUploads(error: unknown): ReadonlySet<string> {
+  const refused = error instanceof ApiError && error.code === "attachment-not-found";
+  return new Set(refused ? error.details?.attachments : []);
+}
+
+/** Use the browser's file type until the server checks the bytes. */
+function browserKind({ type }: File): AttachmentKind {
+  if (type === "application/pdf") return "pdf";
+  const kinds: readonly AttachmentKind[] = ["png", "jpeg", "gif", "webp"];
+  return kinds.find((kind) => type === `image/${kind}`) ?? "file";
+}
+
+const withFile = (draft: Draft, key: string, change: (file: DraftFile) => DraftFile): Draft => ({
+  ...draft,
+  files: draft.files.map((file) => (file.key === key ? change(file) : file)),
+});
+
+async function upload(id: string, key: string, host: ChatsHost, file: File, signal: AbortSignal) {
+  if (signal.aborted) return;
+  try {
+    // Read one byte first. Uploading a folder or a missing file would look like a connection failure.
+    await file.slice(0, 1).arrayBuffer();
+    const uploaded = await uploadAttachment(host, file, {
+      signal,
+      onProgress: (progress) =>
+        show(
+          id,
+          withFile(read(id), key, (each) => ({ ...each, progress })),
+        ),
+    });
+    if (signal.aborted) return;
+    const picture = read(id).files.find((each) => each.key === key)?.picture;
+    if (picture !== undefined) pictures.set(uploaded.id, picture);
+    write(
+      id,
+      withFile(read(id), key, ({ drawing: still }) => ({
+        ...uploadedFile(uploaded, key),
+        drawing: still,
+      })),
+    );
+  } catch (error) {
+    if (signal.aborted) return;
+    const failure = uploadFailure(error);
+    show(
+      id,
+      withFile(read(id), key, (each) => ({ ...each, progress: null, failure })),
+    );
+  } finally {
+    uploading.delete(key);
+  }
+}
+
+/** Draws the first page in the PDF square independently of the upload. */
+async function drawPdf(id: string, key: string, file: File): Promise<void> {
+  const stop = new AbortController();
+  drawing.set(key, stop);
+  const picture = (await pdfFirstPage(file, stop.signal)) ?? undefined;
+  drawing.delete(key);
+  const now = read(id).files.find((each) => each.key === key);
+  if (stop.signal.aborted || !now) {
+    if (picture !== undefined) URL.revokeObjectURL(picture);
+    return;
+  }
+  if (now.upload && picture !== undefined) pictures.set(now.upload.id, picture);
+  show(
+    id,
+    withFile(read(id), key, (each) => ({ ...each, picture, drawing: false })),
+  );
+}
+
+/** Cancel any pending upload and release the file's preview URL. */
+function drop({ key, upload: uploaded, picture }: DraftFile): void {
+  stopUpload(key);
+  stopDrawing(key);
+  if (uploaded) forgetPicture(uploaded.id);
+  else if (picture !== undefined) URL.revokeObjectURL(picture);
+}
+
 /**
  * Pass the chat ID or the result of `newChatDraft()` for a new chat.
  * Local storage keeps drafts across reloads and shares them with other windows.
- * Drafts containing only whitespace stay in memory.
+ * Drafts containing only whitespace stay in memory, as do files until they're uploaded.
  * If the browser blocks storage, drafts last only until the page reloads.
  */
 export function useDraft(id: string) {
-  const { text } = useSyncExternalStore(subscribe, () => read(id));
+  const { text, files, tooMany } = useSyncExternalStore(subscribe, () => read(id));
   const actions = useMemo(
     () => ({
       setText: (next: string) => write(id, { ...read(id), text: next }),
@@ -98,27 +307,137 @@ export function useDraft(id: string) {
       /** Save the words only in local storage so appendWords adds them just once in memory. */
       saveWith: (words: string) =>
         store(id, { ...read(id), text: joinWords(read(id).text, words) }),
-      clear: () => write(id, empty),
+      /** Queue `picked` after existing uploads, up to the file limit per message. */
+      attach(host: ChatsHost, picked: readonly File[]) {
+        const before = read(id);
+        let free = ChatsLimits.messageFiles;
+        for (const { failure } of before.files) if (failure === null) free--;
+        const added: DraftFile[] = [];
+        const starts: (() => Promise<void>)[] = [];
+        const pdfs: { key: string; file: File }[] = [];
+        let tooMany = false;
+        for (const file of picked) {
+          const key = newMessageKey();
+          const base = { key, name: file.name, size: file.size, upload: null };
+          const kind = browserKind(file);
+          if (file.size > ChatsLimits.attachmentBytes) {
+            added.push({ ...base, kind, progress: null, failure: "too-large" });
+            continue;
+          }
+          if (free <= 0) {
+            tooMany = true;
+            continue;
+          }
+          free--;
+          const image = kind !== "file" && kind !== "pdf";
+          const picture = image ? { picture: URL.createObjectURL(file) } : {};
+          const pdf = kind === "pdf";
+          added.push({ ...base, kind, ...picture, drawing: pdf, progress: 0, failure: null });
+          if (pdf) pdfs.push({ key, file });
+          const stop = new AbortController();
+          uploading.set(key, stop);
+          starts.push(() => upload(id, key, host, file, stop.signal));
+        }
+        show(id, { ...before, files: [...before.files, ...added], tooMany });
+        for (const { key, file } of pdfs) void drawPdf(id, key, file);
+        for (const start of starts) {
+          lastUploads.set(id, (lastUploads.get(id) ?? Promise.resolve()).then(start));
+        }
+      },
+      /** Restore uploaded files to the box, for example after Undo send. */
+      addFiles(uploads: readonly Attachment[]) {
+        const draft = read(id);
+        const here = new Set(uploadsOf(draft).map((each) => each.id));
+        const added = uploads.filter((each) => !here.has(each.id));
+        if (added.length === 0) return;
+        write(id, {
+          ...draft,
+          files: [...draft.files, ...added.map((each) => uploadedFile(each))],
+        });
+      },
+      removeFile(key: string) {
+        const draft = read(id);
+        const file = draft.files.find((each) => each.key === key);
+        if (!file) return;
+        write(id, {
+          ...draft,
+          files: draft.files.filter((each) => each !== file),
+          tooMany: false,
+        });
+        drop(file);
+      },
+      clear() {
+        const { files: dropped } = read(id);
+        write(id, empty);
+        dropped.forEach(drop);
+      },
       /**
-       * Clear the draft on success only if the text still matches what we sent.
-       * Reuse the key only when both the text and `to` match. That lets the server recognize
-       * a retry even if the first response was lost.
+       * After sending, remove the sent and failed files. Clear the text only if it hasn't changed.
+       * If the server reports missing uploads, mark those files as failed and return null.
+       * Reuse the key only when the text, files, and `to` match. This
+       * lets the server recognize a retry even if the first response was lost.
        */
-      async send<Answer>(deliver: (message: Message) => Promise<Answer>, to = ""): Promise<Answer> {
-        const { text: sent, tried } = read(id);
-        const same = tried?.text === sent && tried.to === to;
-        const message = { key: same ? tried.key : newMessageKey(), text: sent };
-        write(id, { text: sent, tried: { ...message, to } });
-        const answer = await deliver(message);
+      async send<Answer>(
+        deliver: (message: SendMessageBody) => Promise<Answer>,
+        to = "",
+      ): Promise<Answer | null> {
+        const draft = read(id);
+        const { text: sent, tried } = draft;
+        const ids = uploadsOf(draft).map((each) => each.id);
+        const failed = new Set(
+          draft.files.filter(({ failure }) => failure !== null).map(({ key }) => key),
+        );
+        const body = {
+          // For files without text, the server requires an empty string. Whitespace won't work.
+          text: ids.length > 0 && sent.trim() === "" ? "" : sent,
+          ...(ids.length > 0 ? { files: ids } : {}),
+        };
+        const same =
+          tried?.text === body.text && tried.to === to && (tried.files ?? []).join() === ids.join();
+        const message: SendMessageBody = { key: same ? tried.key : newMessageKey(), ...body };
+        write(id, { ...draft, tried: { ...message, to } });
+        // The message can appear in the queue before the server responds.
+        if (ids.length > 0) sentFiles.set(message.key, { draft: id, ids, seen: false });
+        let answer: Answer;
+        try {
+          answer = await deliver(message);
+        } catch (error) {
+          const lost = goneUploads(error);
+          if (lost.size === 0) throw error;
+          const refused = read(id);
+          write(id, {
+            ...refused,
+            files: refused.files.map((file) =>
+              file.upload !== null && lost.has(file.upload.id)
+                ? { ...file, upload: null, failure: "not-found" }
+                : file,
+            ),
+          });
+          lost.forEach(forgetPicture);
+          sentFiles.delete(message.key);
+          return null;
+        }
         const now = read(id);
+        now.files.filter(({ key }) => failed.has(key)).forEach(drop);
+        const gone = new Set(ids);
         write(id, {
           text: now.text === sent ? "" : now.text,
+          files: now.files.filter(
+            ({ key, upload: uploaded }) =>
+              !failed.has(key) && !(uploaded !== null && gone.has(uploaded.id)),
+          ),
+          tooMany: false,
           tried: now.tried?.key === message.key ? null : now.tried,
         });
+        // Only queued messages still need this window's previews.
+        if (!(isRecord(answer) && answer.queued === true)) {
+          sentFiles.delete(message.key);
+          ids.forEach(forgetPicture);
+        }
         return answer;
       },
     }),
     [id],
   );
-  return { text, ...actions };
+  return { text, files, tooMany, ...actions };
 }

@@ -14,7 +14,7 @@ import {
 } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
-import { loadRegisteredNests, moveToTrash, updateWordIndexes } from "@nido/core";
+import { hasWordIndex, loadRegisteredNests, moveToTrash, updateWordIndexes } from "@nido/core";
 import { buildSampleHome, nodeFileSystem, writeGitRepository } from "@nido/core/testing";
 import type { z } from "zod";
 import { fetchTool, globTool, grepTool, searchTool } from "./index.js";
@@ -359,8 +359,10 @@ describe("search", () => {
       // The indexer skips files changed in the last 2s.
       const hourAgo = Date.now() / 1000 - 3600;
       await utimes(file, hourAgo, hourAgo);
-      const nestIds = (await loadRegisteredNests(indexedHome)).map(({ id }) => id);
-      for await (const { result } of updateWordIndexes(indexedHome, new Set(nestIds))) {
+      await writeGitRepository(join(indexedHome, "repos/shop"));
+      const nestIds = new Set((await loadRegisteredNests(indexedHome)).map(({ id }) => id));
+      const wanted = { nestIds, repositories: true };
+      for await (const { result } of updateWordIndexes(indexedHome, wanted)) {
         expect(result).toBe("current");
       }
     });
@@ -381,6 +383,15 @@ describe("search", () => {
         db.close();
       }
       expect((await run(searchTool, { query: "walnut" }, indexedContext())).count).toBe(1);
+    });
+
+    test("recognizes an indexed repository", async () => {
+      const inHome = (folder: string) => ({
+        homePath: indexedHome,
+        folder: join(indexedHome, folder),
+      });
+      expect(await hasWordIndex(inHome("repos/shop"))).toBe(true);
+      expect(await hasWordIndex(inHome("repos/other"))).toBe(false);
     });
 
     test("stops searching a slow repository soon after indexed Nests finish", async () => {
