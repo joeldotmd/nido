@@ -79,11 +79,11 @@ const SENSORS = [
 const PLUGINS = [PreventSelection];
 
 /**
- * Track mouse, pen, and touch drags across Explorer and Pages even when the source row scrolls out
- * of view. A touch drag starts only after the row’s menu opens and the finger moves more than 10px.
- * Starting the drag closes the menu. Call `onDrop` for a valid folder or `onTrash` for a Trash row.
- * Escape, loss of window focus, or removing a list or Trash row cancels the drag. Turning off
- * `files.dragAndDrop` cancels the drag and prevents new ones.
+ * Track drags across Explorer, Pages, and Projects even if the original row scrolls out of view.
+ * With a mouse or pen, drag the row directly. On a touch screen, hold the row until its menu opens,
+ * then move your finger to close the menu and start dragging. Call `onDrop` for a valid destination
+ * or `onTrash` for Trash. Cancel on Escape, when the window loses focus, or when a list or Trash
+ * row disappears. Turning off `files.dragAndDrop` cancels the drag and prevents new ones.
  */
 export function ItemDragProvider({
   onDrop,
@@ -343,7 +343,7 @@ function Drags({ onDrop, onTrash, children }: DropHandlers & { children: ReactNo
           ))
         : null}
       {dragged ? (
-        <DragLabel ref={label} item={dragged.item} titled={dragged.list === "pages"} />
+        <DragLabel ref={label} item={dragged.item} titled={dragged.list !== "explorer"} />
       ) : null}
     </ItemDragsContext>
   );
@@ -422,5 +422,7 @@ function keepFromScrolling(list: HTMLElement, { press, held }: ListData): () => 
 function startsDrag(element: Element): boolean {
   const control = element.closest("button, a, input, textarea");
   if (control && !control.hasAttribute("data-entry-main")) return false;
-  return !element.closest("[data-row-index]")?.querySelector("[data-rename-field]");
+  return !element
+    .closest("[data-row-index], [data-drop-path]")
+    ?.querySelector("[data-rename-field]");
 }

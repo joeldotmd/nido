@@ -391,7 +391,9 @@ export function WorkspaceShell({
   // Expand the parent folders and highlight the new path in the list that received the drop.
   const showDropped = useCallback(
     (list: DragList, path: string) => {
-      (list === "pages" ? revealPageFolders : revealExplorerFolders)(ancestorPaths(path));
+      // Projects is a flat list, so it has no folders to expand.
+      if (list === "pages") revealPageFolders(ancestorPaths(path));
+      else if (list === "explorer") revealExplorerFolders(ancestorPaths(path));
       setSelection({ list, paths: new Set([path]), tintOpenItem: true, seen: false });
     },
     [revealExplorerFolders, revealPageFolders],

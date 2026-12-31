@@ -368,6 +368,65 @@ test("uses the keyboard to redo and undo a move to trash after clicking Undo in 
   }
 });
 
+test("moves one project into another, then moves it to the top of the Nest when dropped below the last row", async ({
+  page,
+  nido,
+}) => {
+  const folder = "drag-project-journey";
+  const projects = {
+    garden: "01937a4e-5b6c-7d8e-9f01-2345678901a1",
+    house: "01937a4e-5b6c-7d8e-9f01-2345678901a2",
+  };
+  for (const [name, id] of Object.entries(projects)) {
+    await mkdir(nido.at(folder, name), { recursive: true });
+    await writeFile(
+      nido.at(folder, name, "page.md"),
+      `---\ntitle: Drag journey ${name}\nnido:\n  schema: nido.page.v1\n  id: ${id}\n  role: project\n---\nText.\n`,
+    );
+  }
+  const list = page.getByRole("navigation", { name: "Projects" });
+  const project = (name: string) =>
+    list.getByRole("button", { name: `Drag journey ${name}`, exact: true });
+  const lit = page.locator(".nido-drop-target");
+  const drag = async (from: { x: number; y: number }, to: { x: number; y: number }) => {
+    await page.mouse.move(from.x, from.y);
+    await page.mouse.down();
+    await page.mouse.move(to.x, to.y, { steps: 6 });
+    await expect(lit).toBeVisible();
+    await page.mouse.up();
+  };
+  try {
+    await page.goto(nido.nestPath);
+    await page
+      .getByRole("tablist", { name: "Left panel views" })
+      .getByRole("tab", { name: "Projects" })
+      .click();
+    // Filter out projects from other journeys so there’s room to drop below the last row.
+    await page.getByRole("textbox", { name: "Search projects" }).fill("drag journey");
+    await expect(project("garden")).toBeVisible();
+
+    await drag(await middleOf(project("garden")), await middleOf(project("house")));
+    await expect(
+      page.getByRole("dialog", {
+        name: `Moved ${folder}/garden to ${folder}/house/garden`,
+      }),
+    ).toBeVisible();
+    await expect(list.locator(".nido-just-uploaded")).toContainText("Drag journey garden");
+    await access(nido.at(folder, "house/garden/page.md"));
+
+    const box = (await list.boundingBox())!;
+    const below = { x: box.x + box.width / 2, y: box.y + box.height - 60 };
+    await drag(await middleOf(project("garden")), below);
+    await expect(
+      page.getByRole("dialog", { name: `Moved ${folder}/house/garden to garden` }),
+    ).toBeVisible();
+    await access(nido.at("garden/page.md"));
+  } finally {
+    await rm(nido.at(folder), { recursive: true, force: true });
+    await rm(nido.at("garden"), { recursive: true, force: true });
+  }
+});
+
 test("scrolls during a drag and opens nothing on cancellation or a drop on the source row", async ({
   page,
   nido,

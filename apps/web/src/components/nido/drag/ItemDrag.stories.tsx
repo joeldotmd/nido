@@ -23,7 +23,7 @@ const meta = {
     docs: {
       description: {
         component:
-          "In Explorer or Pages, drag an item with a mouse or pen. On a touch screen, hold the item until its menu opens, then drag without lifting your finger. The menu closes and the item’s icon and name follow your finger. A folder that can accept the item lights up and opens after 500ms. Drop the item on a highlighted folder or on Trash.",
+          "Drag an item in Explorer, Pages, or Projects with a mouse or pen. On a touch screen, hold the item until its menu opens, then move your finger. The row fades and its icon and name follow the pointer. Drop the item on a highlighted folder or project, below the last row, or on Trash. In Explorer and Pages, hold the item over a closed folder for 500ms to open it.",
       },
       story: { inline: false, height: "40rem" },
     },
@@ -54,8 +54,12 @@ async function dragOver(canvasElement: HTMLElement, from: string, to: string | H
   const row = (name: string) => within(explorer).findByRole("button", { name }, loaded);
   const inbox = await within(explorer).findByRole("button", { name: "inbox contents" }, loaded);
   if (inbox.getAttribute("aria-expanded") !== "true") inbox.click();
-  const start = await row(from);
-  const end = typeof to === "string" ? await row(to) : to;
+  await dragRow(await row(from), typeof to === "string" ? await row(to) : to);
+  return explorer;
+}
+
+/** Press on `start` and move the pointer to `end` without letting go. */
+async function dragRow(start: HTMLElement, end: HTMLElement) {
   start.dispatchEvent(
     new PointerEvent("pointerdown", { ...mouse, ...middle(start), button: 0, buttons: 1 }),
   );
@@ -69,7 +73,6 @@ async function dragOver(canvasElement: HTMLElement, from: string, to: string | H
   });
   await new Promise(requestAnimationFrame);
   move();
-  return explorer;
 }
 
 const letGo = () =>
@@ -100,6 +103,22 @@ export const OverTrash: Story = {
     const label = document.querySelector("[data-drag-label]")!;
     await expect(label).toHaveTextContent("quick-note.md");
     await expect(label.getBoundingClientRect().bottom).toBeLessThan(middle(trash).clientY);
+  },
+};
+
+/** The label follows the pointer and shows the title of the project you’re dragging. */
+export const OverProject: Story = {
+  name: "Drag one project into another",
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    (await canvas.findByRole("tab", { name: "Projects" }, loaded)).click();
+    const projects = await canvas.findByRole("navigation", { name: "Projects" }, loaded);
+    const from = await within(projects).findByRole("button", { name: "General Project" }, loaded);
+    const to = within(projects).getByRole("button", { name: "Software Project" });
+    await dragRow(from, to);
+    await waitFor(() => expect(to.closest(".nido-drop-target")).not.toBeNull());
+    await expect(document.querySelector("[data-drag-label]")).toHaveTextContent("General Project");
+    await expect(from.closest("[data-drop-path]")).toHaveClass("opacity-50");
   },
 };
 

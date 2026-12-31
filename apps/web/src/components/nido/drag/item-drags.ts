@@ -4,7 +4,7 @@ import { createContext, useContext, useEffect, useLayoutEffect, useRef } from "r
 import type { DropSpot } from "./drop-spot";
 
 /** Sidebar lists that can start or receive a drag. */
-export type DragList = "explorer" | "pages";
+export type DragList = "explorer" | "pages" | "projects";
 
 /** The current rows and scroll area of a registered list. */
 export type ListRows = {
