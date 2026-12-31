@@ -2,11 +2,14 @@ import {
   fileErrorCode,
   listUnfinishedTransfers,
   readTransferProgress,
+  recoverAction,
   recoverContentTransfer,
-  type ContentTransferExecutionResult,
+  recoverListAction,
+  runAction,
 } from "@nido/core";
 import type { UnfinishedTransfers } from "@nido/core/move-review";
 import type { FastifyInstance } from "fastify";
+import { takeTurn } from "./action-turn.js";
 import type { KeptIdMaps } from "./kept-id-maps.js";
 import { MOVE_PREVIEW_LIMIT, MOVE_PREVIEW_MAX_AGE_MS } from "./move-previews.js";
 import { ANOTHER_MOVE_RUNNING, fromNestTop, sendError, thrownAnswer } from "./move-routes.js";
@@ -61,6 +64,11 @@ export async function registerTransferRoutes(
   // The transfer leaves the list once it's rolled back, so remember the files it kept. Its audit
   // record names them too.
   let kept: Kept[] = [];
+  // Pass `list` and `recover` explicitly so tests can replace the exports from @nido/core.
+  const unfinished = async (nestRoot: string) => {
+    const context = { folder: nestRoot, nestRoot, list: listUnfinishedTransfers };
+    return (await runAction(recoverListAction, {}, context)).transfers;
+  };
   const key = (nestId: string, id: string) => `${nestId}/${id}`;
 
   app.get<{ Params: NestParams }>(
@@ -74,7 +82,7 @@ export async function registerTransferRoutes(
         const finishing = new Set(
           [...finishes].filter(([, finish]) => finish.running).map(([name]) => name),
         );
-        const { transfers, unreadable } = await listUnfinishedTransfers(nest.rootPath);
+        const { transfers, unreadable } = await unfinished(nest.rootPath);
         const listed = new Set(transfers.map((transfer) => key(nest.id, transfer.id)));
         for (const [name, finish] of finishes) {
           if (name.startsWith(`${nest.id}/`) && !finish.running && !listed.has(name)) {
@@ -121,7 +129,7 @@ export async function registerTransferRoutes(
     async (request, reply) =>
       withRegisteredNest(homePath, request.params.nestId, reply, async (nest) => {
         const { id } = request.params;
-        const { transfers } = await listUnfinishedTransfers(nest.rootPath);
+        const { transfers } = await unfinished(nest.rootPath);
         const transfer = transfers.find((candidate) => candidate.id === id);
         if (!transfer) return sendError(reply, 404, "transfer-not-found");
         const name = key(nest.id, id);
@@ -140,16 +148,27 @@ export async function registerTransferRoutes(
         const unsure = [
           { kind: "unsure" as const, paths: [transfer.sourcePath, transfer.targetPath] },
         ];
-        void moves
-          .run(nest.id, () =>
-            counts.during(nest.id, () => recoverContentTransfer(nest.rootPath, id), {
-              after: () => idMaps.forget(nest.id),
-              changes: () => unsure,
-              failed: () => unsure,
-            }),
-          )
+        void runAction(
+          recoverAction,
+          { id },
+          {
+            folder: nest.rootPath,
+            nestRoot: nest.rootPath,
+            recover: recoverContentTransfer,
+            inTurn: async (turn, task) => {
+              const { value } = await takeTurn(moves, nest.id, turn, () =>
+                counts.during(nest.id, task, {
+                  after: () => idMaps.forget(nest.id),
+                  changes: () => unsure,
+                  failed: () => unsure,
+                }),
+              );
+              return value;
+            },
+          },
+        )
           .then(
-            ({ value: result }: { value: ContentTransferExecutionResult }) => {
+            (result) => {
               if (result.status === "interrupted" && result.keptPaths) {
                 kept.push({ nestId: nest.id, id, paths: result.keptPaths, at: Date.now() });
                 kept = kept.slice(-MOVE_PREVIEW_LIMIT);

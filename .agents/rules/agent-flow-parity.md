@@ -35,6 +35,8 @@ If an action is defined in `packages/core/src/action-runs/`, use `runAction` in 
 
 Use `defineWritingAction` for actions that change files in one turn. Set `turn` in the action's facts to `together` if it can run alongside other `together` changes in the same Nest. Otherwise, set it to `alone` and supply the paths the action moves or creates. If the action can't know its paths beforehand, return `undefined` to wait for all uploads. Never take a turn inside the Core functions it calls. Use `defineManyTurnsAction` only for `steps` and `receive`. Choose `steps` when the steps can run independently and a single turn would make saves wait too long. Finish each turn before starting the next. Keep steps in the same turn if no other change may come between them. Only uploads may nest turns. For uploads, set `turn` to `receive`. While files arrive, the `receive` turn prevents moves of the destination folder and its ancestors. Saves and other uploads can continue. Take an `alone` turn inside the `receive` turn only to place the files. Each client must supply `inTurn` in the context. The API uses `NestQueue`. CLI commands use `apps/cli/src/nest-turn.ts` and run immediately without waiting.
 
+Preview a move or copy outside `inTurn`. Use `keepPlan` to store Core's plan in the client. Pass only the preview ID as input to the run action and return the stored plan through `keptPlan`. Never send the plan to the caller or accept a plan from the caller.
+
 ## Incremental Proving Slices
 
 A thin human or agent adapter may land first when a vertical slice is explicitly being used to prove a new Core capability.

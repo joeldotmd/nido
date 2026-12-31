@@ -29,8 +29,10 @@ export {
 export { findFilesAction } from "./find-files-action.js";
 export { inspectAction } from "./inspect-action.js";
 export { listAction } from "./list-action.js";
+export { copyAction, copyPreviewAction, moveAction, movePreviewAction } from "./move-actions.js";
 export { findAction, pagesAction, projectsAction } from "./nest-actions.js";
 export { readAction, type ReadAnswer } from "./read-action.js";
+export { recoverAction, recoverListAction } from "./recover-actions.js";
 export { renameAction } from "./rename-action.js";
 export { rootsAction } from "./roots-action.js";
 export { searchAction } from "./search-action.js";
