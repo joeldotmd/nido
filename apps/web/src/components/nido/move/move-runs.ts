@@ -1,0 +1,159 @@
+import type { ItemSummary } from "@nido/core/content-contract";
+import type { MoveReplaced } from "@nido/core/move-review";
+import { useSyncExternalStore } from "react";
+import type { MoveIfTaken, MoveTo } from "@/api/move-queries";
+import type { DragList } from "../drag/item-drags";
+import { saveOpenPages } from "../page/save-open-pages";
+import { followShownNest, isNestShown } from "../undo/shown-nest";
+import { toast } from "@nido/ui";
+import { forgetLine, inLine, isLineBusy } from "./change-line";
+import type { RenamePlace } from "./move-actions";
+import { renameToastId, showWaiting } from "./rename-toasts";
+
+/** Show a toast after 5s in the queue or 5s spent checking a move or rename. */
+export const SLOW_PREVIEW_MS = 5000;
+
+/** Details the sidebar needs to highlight the moved row and restore focus. */
+export type Dropped = {
+  /** The sidebar list that received the drop. */
+  list: DragList;
+  /** Restore focus to the moved row only if it had focus when the drag started. */
+  focused: boolean;
+  /** Called with the new path if the Nest is still open when the move finishes. */
+  onLanded(path: string): void;
+};
+
+/**
+ * `to` gives the destination folder and name. A rename includes the preview ID from the field. A
+ * move gets a new preview when it starts, with `ifTaken` set if the user has already resolved a
+ * name conflict.
+ */
+export type Run = { item: ItemSummary; to: MoveTo } & (
+  | { rename: true; place: RenamePlace; id: string }
+  | {
+      rename: false;
+      ifTaken?: MoveIfTaken;
+      /** Return focus here when the name conflict dialog closes. */
+      returnFocus?: HTMLElement | null;
+      dropped?: Dropped;
+    }
+);
+
+export type MoveOnlyRun = Extract<Run, { rename: false }>;
+
+/** Use the existing preview if `id` is set. Otherwise, ask Core to check the change first. */
+export type StartedRun = {
+  key: number;
+  nestId: string;
+  nestName: string;
+  run: Run;
+  id: string | null;
+  /** Release the next change in this Nest’s queue. */
+  end(): void;
+};
+
+/** A move waiting for the user to resolve a name conflict at `path`. */
+export type TakenName = { key: number; path: string; run: MoveOnlyRun };
+
+/** Callbacks for the Nest that’s currently open. */
+type RunEnds = {
+  onDone(run: Run, path: string): void;
+  /** Offer Undo for the replaced item only when the move’s toast can’t offer it. */
+  onReplaced(entry: MoveReplaced, withUndo: boolean): void;
+};
+
+const NONE: readonly TakenName[] = [];
+let nextKey = 0;
+let started: readonly StartedRun[] = [];
+const taken = new Map<string, readonly TakenName[]>();
+const ends = new Map<string, RunEnds>();
+const listeners = new Set<() => void>();
+
+const changed = () => {
+  for (const listener of listeners) listener();
+};
+const subscribe = (listener: () => void) => {
+  listeners.add(listener);
+  return () => void listeners.delete(listener);
+};
+
+/** At most one move or rename can run per Nest. */
+export const useStartedRuns = () => useSyncExternalStore(subscribe, () => started);
+
+/** Keep unresolved name conflicts so the user can answer them after switching back to this Nest. */
+export const useTakenNames = (nestId: string) =>
+  useSyncExternalStore(subscribe, () => taken.get(nestId) ?? NONE);
+
+/** Register callbacks for the open Nest. Call the returned function to unsubscribe. */
+export function followRuns(nestId: string, handlers: RunEnds): () => void {
+  ends.set(nestId, handlers);
+  return () => {
+    if (ends.get(nestId) === handlers) ends.delete(nestId);
+  };
+}
+
+export const runEnds = (nestId: string) => ends.get(nestId);
+
+/**
+ * Wait for earlier changes in this Nest, then ask open pages to save. Recheck a rename if it had to
+ * wait or any page had unsaved edits, since either can make the preview stale.
+ */
+export function queueRun(nestId: string, nestName: string, run: Run): void {
+  const waits = isLineBusy(nestId);
+  const toastId = renameToastId(run.item);
+  let waiting = false;
+  const slow = setTimeout(() => {
+    if (!isNestShown(nestId)) return;
+    waiting = true;
+    showWaiting(toastId);
+  }, SLOW_PREVIEW_MS);
+  const nest = followShownNest(() => {
+    if (waiting) toast.close(toastId);
+  });
+  void inLine(nestId, async () => {
+    const saved = await saveOpenPages();
+    clearTimeout(slow);
+    nest.stop();
+    await new Promise<void>((resolve) => {
+      const start: StartedRun = {
+        key: nextKey++,
+        nestId,
+        nestName,
+        run,
+        id: run.rename && !waits && !saved ? run.id : null,
+        end: () => {
+          started = started.filter((one) => one !== start);
+          changed();
+          resolve();
+        },
+      };
+      started = [...started, start];
+      changed();
+    });
+  });
+}
+
+/**
+ * Keep the move until the user resolves the name conflict. Other changes can run in the meantime.
+ */
+export function askTaken(nestId: string, run: MoveOnlyRun, path: string): void {
+  taken.set(nestId, [...(taken.get(nestId) ?? NONE), { key: nextKey++, path, run }]);
+  changed();
+}
+
+/** Remove the question when the user answers or cancels. */
+export function forgetTaken(nestId: string, question: TakenName): void {
+  taken.set(
+    nestId,
+    (taken.get(nestId) ?? NONE).filter((one) => one !== question),
+  );
+  changed();
+}
+
+/** Reset active moves, pending questions, callbacks, and queues between tests. */
+export function forgetMoveRuns(): void {
+  started = [];
+  taken.clear();
+  ends.clear();
+  forgetLine();
+}

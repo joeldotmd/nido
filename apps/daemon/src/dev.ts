@@ -9,6 +9,7 @@ import {
   type DevMonitorOptions,
 } from "./dev-monitor.js";
 import { chatsServiceLaunch } from "./chats-service.js";
+import { wordIndexLaunch } from "./word-index.js";
 
 export type DevBuildDeps = {
   env: Record<string, string | undefined>;
@@ -33,6 +34,7 @@ export async function runDevBuildMonitor(deps: DevBuildDeps): Promise<void> {
     starter,
     print: deps.print,
     chatsService: chatsServiceLaunch(homePath, deps.env),
+    wordIndex: wordIndexLaunch(homePath),
   });
   if (result.end === "signal") {
     deps.exit(0);

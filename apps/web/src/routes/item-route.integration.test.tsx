@@ -793,7 +793,7 @@ describe("the loading placeholders' timing", () => {
       [210, () => expect(loadingBar()).not.toBeNull()],
     ]);
     // Without pdf.js, the reader shows the file card, which ends the loading too.
-    expect(screen.getByText("Unable to show this PDF.")).toBeTruthy();
+    expect(screen.getByText("PDF preview failed.")).toBeTruthy();
     expect(loadingBar()).toBeNull();
   });
 

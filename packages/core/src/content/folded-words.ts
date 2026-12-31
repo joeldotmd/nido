@@ -33,11 +33,34 @@ export class SearchedText {
 
 export type FoldedMatcher = {
   isIn: (text: SearchedText) => boolean;
+  count: (text: SearchedText, most: number) => number;
   /** Returns the range of the first match in the original text, or null if nothing matches. */
   find: (text: SearchedText) => { start: number; end: number } | null;
 };
 
+type MatchOptions = {
+  whole?: boolean;
+  atWordStart?: boolean;
+};
+
 const GAP = "[\\s_-]+";
+
+/** Allow matches anywhere in scripts that don't separate words with spaces. */
+const UNSPACED =
+  /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Thai}\p{Script=Lao}\p{Script=Khmer}\p{Script=Myanmar}]/u;
+
+/** A leading sign already separates the query from the preceding word. */
+export function hasWordStart(word: string): boolean {
+  return /^[\p{L}\p{N}]/u.test(word) && !UNSPACED.test(word);
+}
+
+/** Requiring a word boundary keeps `ai` from matching `mail`. */
+const SHORTEST_INNER_WORD = 3;
+
+/** Signs don't count toward the minimum, so `c++` counts as one letter. */
+export function matchesOnlyAtStart(word: string): boolean {
+  return (folded(word).match(/[\p{L}\p{N}]/gu)?.length ?? 0) < SHORTEST_INNER_WORD;
+}
 
 /** Number of UTF-16 code units to fold at a time when mapping offsets. */
 const PIECE = 1024;
@@ -69,19 +92,33 @@ function characterAt(text: string, at: number): { start: number; end: number } {
  */
 export function foldedMatcher(
   words: readonly string[],
-  { whole = false }: { whole?: boolean } = {},
+  { whole = false, atWordStart = false }: MatchOptions = {},
 ): FoldedMatcher {
   const plain = words.map(folded);
   const isAscii = plain.every((word) => /^[\0-\x7f]+$/u.test(word));
   const letters = (word: string) =>
     [...word].map((letter) => `[${escaped((isAscii && asciiVariants().get(letter)) || letter)}]`);
   // An accent can be a character of its own after its letter.
-  const body = plain.map((word) => letters(word).join("\\p{M}*")).join(`\\p{M}*${GAP}`);
+  const [first = [], ...more] = plain.map(letters);
+  // Check the boundary only after the first letter matches to avoid a lookbehind at every position.
+  if (atWordStart && hasWordStart(plain[0] ?? "")) {
+    first[0] = `${first[0]}(?<![\\p{L}\\p{N}]\\p{M}*[^])`;
+  }
+  const body = [first, ...more].map((word) => word.join("\\p{M}*")).join(`\\p{M}*${GAP}`);
   const all = `${body}\\p{M}*`;
-  const expression = new RegExp(whole ? `^${all}$` : all, "u");
-  const searched = (text: SearchedText) => (isAscii ? text.original : text.folded);
+  const expression = new RegExp(whole ? `^${all}$` : all, "gu");
+  const searched = (text: SearchedText) => {
+    expression.lastIndex = 0;
+    return isAscii ? text.original : text.folded;
+  };
   return {
     isIn: (text) => expression.test(searched(text)),
+    count: (text, most) => {
+      const inText = searched(text);
+      let count = 0;
+      while (count < most && expression.test(inText)) count += 1;
+      return count;
+    },
     find: (text) => {
       const match = expression.exec(searched(text));
       if (!match) return null;

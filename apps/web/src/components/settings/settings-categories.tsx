@@ -47,6 +47,7 @@ export type SettingsSectionId =
   | "editor.preview"
   | "files.hidden"
   | "files.names"
+  | "files.drag"
   | "files.trash"
   | "explorer.sorting"
   | "pages.list"
@@ -391,6 +392,11 @@ export const settingsGroups: readonly SettingsGroup[] = [
             id: "files.names",
             label: "Names",
             blocks: [{ kind: "setting", setting: "files.duplicateNames" }],
+          },
+          {
+            id: "files.drag",
+            label: "Explorer and Pages",
+            blocks: [{ kind: "switch", setting: "files.dragAndDrop" }],
           },
           {
             id: "files.trash",

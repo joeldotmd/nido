@@ -5,8 +5,10 @@ import { SealedPageNotice } from "./SealedPageNotice";
 afterEach(cleanup);
 
 const PAGE = new URL("http://127.0.0.1:5173/v1/nests/nest-1/html-preview?path=a%2Fb.html");
-const MESSAGE =
-  "Unable to open links from HTML previews in Nido. Open this file in your browser to enable links.";
+const LINES = [
+  "Outside links are disabled.",
+  "Open the HTML file in your browser to follow links.",
+];
 
 function show(shown: boolean, page = PAGE) {
   const onDismiss = vi.fn();
@@ -22,7 +24,7 @@ describe("SealedPageNotice", () => {
 
   it("opens the file's sealed page in a new tab, with no opener or referrer", () => {
     show(true);
-    expect(screen.getByRole("status")).toHaveTextContent(MESSAGE);
+    for (const line of LINES) expect(screen.getByText(line)).toBeVisible();
     const open = screen.getByRole("link", { name: "Open in browser" });
     expect(open).toHaveAttribute("href", PAGE.href);
     expect(open).toHaveAttribute("target", "_blank");
@@ -32,7 +34,7 @@ describe("SealedPageNotice", () => {
 
   it("offers no tab for an address that isn't http or https", () => {
     show(true, new URL("file:///home/a.html"));
-    expect(screen.getByRole("status")).toHaveTextContent(MESSAGE);
+    for (const line of LINES) expect(screen.getByText(line)).toBeVisible();
     expect(screen.queryByRole("link", { name: "Open in browser" })).toBeNull();
   });
 

@@ -91,7 +91,18 @@ export const NoConnection: Story = {
   play: async ({ canvasElement }) => {
     const top = buttonTop(canvasElement);
     await enter(canvasElement, "K7QF-2MXV");
-    await expectErrorBelowButton(canvasElement, "Unable to sign in.");
+    await expectErrorBelowButton(canvasElement, "Sign-in couldn't be confirmed.");
+    await expect(buttonTop(canvasElement)).toBe(top);
+  },
+};
+
+/** The address the page is open at isn't allowed, so trying again wouldn't help. */
+export const RefusedAddress: Story = {
+  args: { send: answering({ kind: "refused-address" }) },
+  play: async ({ canvasElement }) => {
+    const top = buttonTop(canvasElement);
+    await enter(canvasElement, "K7QF-2MXV");
+    await expectErrorBelowButton(canvasElement, "Address blocked for sign-in.");
     await expect(buttonTop(canvasElement)).toBe(top);
   },
 };

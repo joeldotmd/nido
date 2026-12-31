@@ -6,6 +6,8 @@ export type SignInProblem =
   | { kind: "wrong-link" }
   | { kind: "wrong-code" }
   | { kind: "too-many-tries"; retryAfterSeconds: number }
+  /** The server doesn't take sign-ins from the address the page is open at. */
+  | { kind: "refused-address" }
   | { kind: "unavailable" };
 
 const DEFAULT_WAIT_SECONDS = 60;
@@ -26,6 +28,9 @@ export async function sendSignIn(
       return { kind: "too-many-tries", retryAfterSeconds };
     }
     if (error.code === "wrong-link" || error.code === "wrong-code") return { kind: error.code };
+    if (error.code === "forbidden-host" || error.code === "other-address") {
+      return { kind: "refused-address" };
+    }
     return { kind: "unavailable" };
   }
 }

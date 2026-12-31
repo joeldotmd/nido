@@ -1,9 +1,19 @@
 import type { ItemSummary } from "@nido/core/content-contract";
 import { defaultRangeExtractor, useVirtualizer, type Range } from "@tanstack/react-virtual";
-import { useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import {
+  useCallback,
+  useContext,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type ReactNode,
+} from "react";
 import { useFolder } from "@/api/content-queries";
-import { parentPath } from "@/lib/nest-path";
+import { isAtOrInside, parentPath } from "@/lib/nest-path";
 import { cn } from "@/lib/utils";
+import type { DropSpot } from "./drag/drop-spot";
+import { useListDrags } from "./drag/item-drags";
 import { ItemIcon } from "./ItemIcon";
 import { ancestorPaths, contentKind, hiddenReason, itemTitle } from "./item-labels";
 import { MOST_ROWS, rememberedRows, useRememberRows, type RowShape } from "./list-shapes";
@@ -15,7 +25,7 @@ import { SidebarItemLabel } from "./SidebarItemLabel";
 import { SidebarRowsSkeleton, TREE_ROWS } from "./SidebarRowsSkeleton";
 import { holdsItems } from "./upload/picked-files";
 import { EmptySpaceMenu } from "./upload/UploadMenus";
-import { useUploadDrop, type DropSpot } from "./upload/use-upload-drop";
+import { useUploadDrop } from "./upload/use-upload-drop";
 import { useShowHidden } from "./use-show-hidden";
 import { useSidebarRows, type SidebarRow } from "./use-sidebar-rows";
 import { useWorkspace } from "./workspace-context";
@@ -37,15 +47,18 @@ type TreeRowData = SidebarRow | { type: "new"; path: string; depth: number };
  * empty space offers Upload into the Nest's top. Files dragged in from the system upload into the
  * folder under the pointer, a file's folder, or, below the rows, the Nest's top; that folder and
  * the rows inside it are highlighted, and a closed folder opens once the pointer stays on it a
- * moment. On a computer each row has its buttons (`RowButtons`): "+" on a folder or a Nido Page,
- * whose items open the row, and "⋯". With `pagesOnly` it is the Pages sidebar: only the Nido Pages and
- * the folders with one somewhere below, and no right-click menu on its empty space.
+ * moment. Items dragged with a mouse or pen use the same drop targets as files dragged from the
+ * computer. The dragged row and its visible descendants fade until the drag ends. On a computer
+ * each row has its buttons (`RowButtons`): "+" on a folder or a Nido Page, whose items open the
+ * row, and "⋯". With `pagesOnly` it is the Pages sidebar: only the Nido Pages and the folders with
+ * one somewhere below, and no right-click menu on its empty space.
  */
 export function SidebarTree({
   openPaths,
   onFolderOpenChange,
   activePath,
   selectedPaths = NO_PATHS,
+  tintOpenItem = false,
   onSelectedShown,
   pagesOnly = false,
 }: {
@@ -55,6 +68,8 @@ export function SidebarTree({
   activePath: string | null;
   /** Items just uploaded, tinted a moment and not opened. The first scrolls into view. */
   selectedPaths?: ReadonlySet<string>;
+  /** Include the open item when highlighting a drop. */
+  tintOpenItem?: boolean;
   /** Called once the first of `selectedPaths` is in the tree, scrolled into view. */
   onSelectedShown?(): void;
   /** Lists only the Nido Pages and the folders with one somewhere below: the Pages sidebar. */
@@ -105,6 +120,11 @@ export function SidebarTree({
   // The Nest's top, from the listing the tree's first level already reads.
   const top = useFolder(nest.id, ".", { showHidden, pagesOnly }).data?.parent ?? null;
   const scrollRef = useRef<HTMLElement>(null);
+  const [element, setElement] = useState<HTMLElement | null>(null);
+  const listRef = useCallback((next: HTMLElement | null) => {
+    scrollRef.current = next;
+    setElement(next);
+  }, []);
   // `--nav-row-height` in tokens.css, which the style template sets.
   const rowHeight = useNavRowHeight();
   const virtualizer = useVirtualizer({
@@ -128,9 +148,12 @@ export function SidebarTree({
     }
     return null;
   };
-  const spotAt = (element: Element): DropSpot | null => {
+  const rowAt = (element: Element): TreeRowData | undefined => {
     const rowElement = element.closest<HTMLElement>("[data-row-index]");
-    const row = rowElement ? rows[Number(rowElement.dataset.rowIndex)] : undefined;
+    return rowElement ? rows[Number(rowElement.dataset.rowIndex)] : undefined;
+  };
+  const spotAt = (element: Element): DropSpot | null => {
+    const row = rowAt(element);
     const folder = !row
       ? folderAt(".")
       : row.type !== "item"
@@ -147,9 +170,18 @@ export function SidebarTree({
         : undefined,
     };
   };
-  const drop = useUploadDrop(spotAt);
-  const dropPath = drop.target?.path ?? null;
-  // The rows a drop now would upload among: the folder's own and those shown inside it.
+  const list = pagesOnly ? "pages" : "explorer";
+  const drop = useUploadDrop(spotAt, { list: scrollRef, size: rowHeight });
+  const drags = useListDrags(list, element, {
+    spotAt,
+    itemAt: (element) => {
+      const row = rowAt(element);
+      return row?.type === "item" ? row.item : null;
+    },
+    rowHeight,
+  });
+  const dropPath = drop.target?.path ?? drags.target;
+  // Highlight the destination folder and its visible contents together.
   const dropStart =
     dropPath === null || dropPath === "."
       ? -1
@@ -179,7 +211,6 @@ export function SidebarTree({
     virtualizer.scrollToIndex(newAt, { align: "auto" });
   }, [newAt, newFolder, virtualizer]);
 
-  const list = pagesOnly ? "pages" : "explorer";
   const activeIndex = listed.findIndex(
     (row) => row.type === "item" && row.item.path === activePath,
   );
@@ -215,7 +246,7 @@ export function SidebarTree({
 
   const tree = (
     <nav
-      ref={scrollRef}
+      ref={listRef}
       className={cn(
         "min-h-0 flex-1 overflow-y-auto px-1.5 pb-3",
         dropPath === "." && "nido-drop-target rounded-navigation",
@@ -253,7 +284,12 @@ export function SidebarTree({
               aria-posinset={row.type === "item" ? row.position : undefined}
               data-hidden={row.type === "item" && hiddenReason(row.item) !== null ? "" : undefined}
               // Above the rows after it, so a refused name's reason under Rename's field shows.
-              className="absolute inset-x-0 top-0 has-[[data-rename-field]]:z-10"
+              className={cn(
+                "absolute inset-x-0 top-0 has-[[data-rename-field]]:z-10",
+                drags.dragged !== null &&
+                  isAtOrInside(row.type === "item" ? row.item.path : row.path, drags.dragged) &&
+                  "opacity-50",
+              )}
               style={{ height: rowHeight, transform: `translateY(${virtualRow.start}px)` }}
             >
               <TreeRow
@@ -263,6 +299,7 @@ export function SidebarTree({
                 newEntry={newItem?.entry}
                 active={row.type === "item" && row.item.path === activePath}
                 selected={row.type === "item" && selectedPaths.has(row.item.path)}
+                tintOpenItem={tintOpenItem}
                 onFolderOpenChange={onFolderOpenChange}
               />
             </div>
@@ -346,6 +383,7 @@ function TreeRow({
   newEntry,
   active,
   selected,
+  tintOpenItem,
   onFolderOpenChange,
 }: {
   row: TreeRowData;
@@ -357,6 +395,7 @@ function TreeRow({
   active: boolean;
   /** Just uploaded: tinted a moment, as files dropped there would be, and not opened. */
   selected: boolean;
+  tintOpenItem: boolean;
   onFolderOpenChange(path: string, open: boolean): void;
 }) {
   switch (row.type) {
@@ -386,7 +425,13 @@ function TreeRow({
             />
           }
           active={active}
-          rowClassName={selected && !active ? "nido-just-uploaded" : undefined}
+          rowClassName={
+            selected && active && tintOpenItem
+              ? "nido-just-uploaded nido-just-moved-open"
+              : selected && !active
+                ? "nido-just-uploaded"
+                : undefined
+          }
           aria-current={active ? "page" : undefined}
           action={
             rowButtons ? (

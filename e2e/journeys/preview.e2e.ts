@@ -277,7 +277,7 @@ test("says a damaged PDF can't be shown, and still offers it to download", async
   });
   await page.goto(nido.nestPath);
   await openInExplorer(page, "resources", "samples", "sample.pdf");
-  await expect(page.getByText("Unable to show this PDF.")).toBeVisible();
+  await expect(page.getByText("PDF preview failed.")).toBeVisible();
   await expect(page.getByText("The file is damaged.")).toBeVisible();
   await expect(page.getByRole("link", { name: "Download" })).toBeVisible();
 });

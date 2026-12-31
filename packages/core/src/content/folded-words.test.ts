@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { foldedMatcher, SearchedText } from "./folded-words.js";
+import { foldedMatcher, matchesOnlyAtStart, SearchedText } from "./folded-words.js";
 import { folded } from "./name-search.js";
 
 const found = (query: string, text: string) => {
@@ -41,4 +41,21 @@ test("maps matches back to the original text when folding changes its length", (
   const accents = "\u{1F331} и\u0306 ".repeat(700);
   expect(found("сад", `${accents}САД`)).toBe("САД");
   expect(found("й", `${accents}`)).toBe("и");
+});
+
+test("rejects ai in mail but matches 京 in 東京都", () => {
+  const starts = (word: string, text: string) =>
+    foldedMatcher([word], { atWordStart: true }).isIn(new SearchedText(text));
+  expect(starts("ai", "mail")).toBe(false);
+  expect(starts("ai", "an AI, air")).toBe(true);
+  expect(starts("ai", "snake_ai")).toBe(true);
+  expect(starts("ai", "e\u0301ai")).toBe(false);
+  expect(starts("го", "много")).toBe(false);
+  expect(starts("京", "東京都")).toBe(true);
+  expect(starts("+a", "c+a")).toBe(true);
+});
+
+test("counts only letters and digits toward word length", () => {
+  expect(["ai", "c++", "é", "++"].map(matchesOnlyAtStart)).toEqual([true, true, true, true]);
+  expect(["cat", "v1.2.3"].map(matchesOnlyAtStart)).toEqual([false, false]);
 });
