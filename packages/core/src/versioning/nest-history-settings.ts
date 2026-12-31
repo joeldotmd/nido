@@ -9,7 +9,7 @@ import {
   type ReplaceFileSystem,
 } from "../filesystem/replace-file.js";
 import { isPlainObject } from "../settings/settings-evaluate.js";
-import { detectFormatting } from "../settings/settings-text-edit.js";
+import { detectFormatting, modifyKeepingSiblings } from "../settings/settings-text-edit.js";
 import { NestMetadataSchema } from "../setup/execution/metadata.js";
 import { HISTORY_OFF_MODE, HISTORY_ON_MODE } from "./version-history-settings.js";
 
@@ -42,7 +42,7 @@ export async function turnNestHistory(
     try {
       if ((await fs.describe(path))?.kind !== "file") throw new NestSettingsError("invalid");
       const read = await fs.readBytes(path);
-      const text = new TextDecoder().decode(read);
+      const text = decode(read);
       const next = withMode(text, to === "on" ? HISTORY_ON_MODE : HISTORY_OFF_MODE);
       // Its lock and its check keep a change that another program makes in between.
       if (next !== text) await replaceFileText(fs, path, next, read);
@@ -59,6 +59,15 @@ export async function turnNestHistory(
   }
 }
 
+/** Refuses other encodings, because writing the file back would lose their letters. */
+function decode(bytes: Uint8Array): string {
+  try {
+    return new TextDecoder("utf-8", { fatal: true }).decode(bytes);
+  } catch {
+    throw new NestSettingsError("invalid");
+  }
+}
+
 function withMode(text: string, mode: string): string {
   let value: unknown;
   try {
@@ -72,5 +81,10 @@ function withMode(text: string, mode: string): string {
     throw new NestSettingsError("invalid");
   }
   const formattingOptions = detectFormatting(text);
-  return applyEdits(text, modify(text, ["versionHistory", "mode"], mode, { formattingOptions }));
+  const path = ["versionHistory", "mode"];
+  if (history && Object.keys(history).length === 0) {
+    // It has no neighbors to keep, and only this lays out its braces around the new entry.
+    return applyEdits(text, modify(text, path, mode, { formattingOptions }));
+  }
+  return modifyKeepingSiblings(text, path, mode, formattingOptions);
 }

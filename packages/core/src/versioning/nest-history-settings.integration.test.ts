@@ -65,6 +65,37 @@ test("a Nest without the setting gets it, with the file's own line endings", asy
   ]);
 });
 
+test.each([
+  [
+    "in a longer setting",
+    [
+      `  "versionHistory": {`,
+      `    "deviceOnlyFolders": ["journal", "health"],`,
+      `    "excludePatterns": ["*.mp4"]`,
+      `  },`,
+    ],
+  ],
+  ["in a setting on one line", [`  "versionHistory": { "excludePatterns": ["*.mp4"] },`]],
+  ["in an empty setting", [`  "versionHistory": {},`]],
+  ["beside another entry on one line", [`  "later": { "b": 1, "a": [1,2] },`]],
+])("adding the mode keeps the other lines: %s", async (_, lines) => {
+  const before = await useLines(...lines);
+  await turnNestHistory(nest, "on");
+  const after = await text();
+  expect(JSON.parse(after)).toMatchObject({ versionHistory: { mode: HISTORY_ON_MODE } });
+  for (const entry of [`["journal", "health"]`, `["*.mp4"]`, `{ "b": 1, "a": [1,2] }`]) {
+    if (before.includes(entry)) expect(after).toContain(entry);
+  }
+});
+
+test("a file in another encoding stays as it is", async () => {
+  const written = (await useLines()).replace("Personal", "Café");
+  const before = Buffer.from(written, "latin1");
+  await writeFile(file(), before);
+  expect(await rejection(turnNestHistory(nest, "on"))).toMatchObject({ code: "invalid" });
+  expect(await readFile(file())).toEqual(before);
+});
+
 test("another program's change in between is kept", async () => {
   let isFirst = true;
   const fs = {

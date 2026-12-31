@@ -106,7 +106,7 @@ export function detectFormatting(text: string): DetectedFormatting {
  * Limit formatting to the edit because jsonc-parser can also expand a neighboring single-line
  * object.
  */
-function modifyKeepingSiblings(
+export function modifyKeepingSiblings(
   text: string,
   path: JSONPath,
   value: unknown,
