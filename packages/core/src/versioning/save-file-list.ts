@@ -414,6 +414,17 @@ function foldersAbove(path: string): string[] {
   return names.slice(1).map((_, index) => names.slice(0, index + 1).join("/"));
 }
 
+/** The first private folder that isn't in the Nest by exactly its name, or null. */
+export async function missingFolder(
+  nestRoot: string,
+  { deviceOnlyFolders }: Pick<VersionHistorySettings, "deviceOnlyFolders">,
+): Promise<string | null> {
+  for (const folder of deviceOnlyFolders) {
+    if (await isMissingExactly(nodeSaveFileSystem, nestRoot, folder)) return folder;
+  }
+  return null;
+}
+
 /**
  * Check each name exactly. A case-insensitive file system can find "Journal" for "journal",
  * but the device-only rule would miss it and send its files to the main history.

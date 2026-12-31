@@ -8,7 +8,26 @@ export {
 export { excludedPages, listExcludedPages, measureFirstVersion } from "./current-files.js";
 export { HISTORY_BRANCH, openHistoryForReading } from "./history-store.js";
 export { type HistoryStatus, readHistoryStatus } from "./history-status.js";
-export { historyNoticeText, historyPauseText, otherWriterText } from "./history-texts.js";
+export {
+  allSavedText,
+  excludedPagesText,
+  firstVersionProgressText,
+  firstVersionQuestion,
+  firstVersionText,
+  forgottenWriterText,
+  historyLargeText,
+  historyNoticeText,
+  historyOffText,
+  historyOnText,
+  historyPauseText,
+  MONITOR_STOPPED_TEXT,
+  noRoomForFirstVersionText,
+  noRoomToPackText,
+  otherWriterText,
+  unsavedText,
+} from "./history-texts.js";
+export { proposedNoticeText, proposedPauseText, proposedText } from "./history-texts-proposed.js";
+export { type NestHistoryFacts, readNestHistory } from "./nest-history.js";
 export { NestSettingsError, turnNestHistory } from "./nest-history-settings.js";
 export {
   compareFiles,
@@ -35,7 +54,7 @@ export {
 } from "./read/saved-content.js";
 export type { SavedFile, SavedVersion } from "./read/saved-version.js";
 export { type NestVersions, readNestVersions } from "./read/version-lookup.js";
-export { type SavePause, savePauseText } from "./save-pause.js";
+export { pauseForSettings, type SavePause, savePauseText } from "./save-pause.js";
 export {
   HISTORY_OFF_MODE,
   HISTORY_ON_MODE,
