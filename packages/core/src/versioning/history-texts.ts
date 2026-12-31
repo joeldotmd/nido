@@ -17,6 +17,9 @@ export function historyPauseText(code: string): string | null {
   if (code === "git-missing" || code === "git-placeholder") {
     return `Version history paused: Git isn't installed on this computer. Install Git ${MINIMUM_GIT} or newer to continue.`;
   }
+  if (code === "git-too-old") {
+    return `Version history paused: the Git version installed needs to be updated. Update Git to version ${MINIMUM_GIT} or newer to continue.`;
+  }
   return code === "settings-mistake" ? savePauseText({ code }) : null;
 }
 
@@ -91,6 +94,11 @@ export function firstVersionQuestion(estimatedBytes: number, freeBytes: number):
   return `The first version needs up to ${sizeText(estimatedBytes, "up")}. You have ${sizeText(freeBytes, "down")} free. Continue?`;
 }
 
+/** Without a terminal, nobody can answer the question. `command` answers it. */
+export function firstVersionNeedsYesText(estimatedBytes: number, command: string): string {
+  return `Unable to turn on version history: the first version needs up to ${sizeText(estimatedBytes, "up")}. Run \`${command}\` to continue.`;
+}
+
 export function noRoomForFirstVersionText(missingBytes: number): string {
   return `Unable to turn on version history: not enough disk space. Free up at least ${sizeText(missingBytes, "up")}, then try again.`;
 }
@@ -117,6 +125,18 @@ export function excludedPagesText(pages: number, command: string): string {
     ? `1 page isn't being saved because a \`.gitignore\` file excludes it. Run \`${command}\` to see it.`
     : `${count(pages, "page")} aren't being saved because a \`.gitignore\` file excludes them. Run \`${command}\` to see them.`;
 }
+
+/** The pages follow on lines of their own. `file` is a `.gitignore`. */
+export function excludedByText(file: string): string {
+  return `Excluded by \`${file}\`:`;
+}
+
+export function noExcludedPagesText(nestName: string): string {
+  return `No pages in \`${nestName}\` are excluded by a \`.gitignore\` file.`;
+}
+
+export const OTHER_ACCOUNT_SAVES_TEXT =
+  "Versions are being saved by another account on this computer.";
 
 /** The folders follow on lines of their own, unless this account can't see which ones they are. */
 export function ownRepositoriesText(folders: number, areListed: boolean): string {

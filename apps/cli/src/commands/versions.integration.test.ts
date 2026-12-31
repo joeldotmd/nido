@@ -167,7 +167,7 @@ describe("nido versions on", () => {
   test("without a terminal it stops and names `--yes`, which works", async () => {
     expect(await run("on", { nest: "personal" })).toEqual(
       refused(
-        "Unable to turn on version history: confirmation requires a terminal. The first version needs up to 1.4 GB. Run `nido versions on --yes --nest personal` to turn it on without asking.",
+        "Unable to turn on version history: the first version needs up to 1.4 GB. Run `nido versions on --yes --nest personal` to continue.",
       ),
     );
     expect(await savedSettings()).toBeUndefined();

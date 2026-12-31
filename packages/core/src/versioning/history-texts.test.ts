@@ -14,6 +14,9 @@ test("each code has its approved text, or none", () => {
   expect(historyPauseText("git-missing")).toBe(
     "Version history paused: Git isn't installed on this computer. Install Git 2.32 or newer to continue.",
   );
+  expect(historyPauseText("git-too-old")).toBe(
+    "Version history paused: the Git version installed needs to be updated. Update Git to version 2.32 or newer to continue.",
+  );
   expect(historyPauseText("private-folder-missing")).toBeNull();
   expect(historyNoticeText("move-stuck")).toEqual([
     "This move is taking longer than usual. Its files won't be saved until it finishes.",
