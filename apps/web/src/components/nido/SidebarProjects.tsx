@@ -58,22 +58,20 @@ export function SidebarProjects({
   }, []);
   const rowHeight = useNavRowHeight();
   const drop = useListUploadDrop(items, { list: scrollRef, size: rowHeight });
+  const wanted = filter.trim().toLocaleLowerCase();
+  const shown = items.filter((project) => itemTitle(project).toLocaleLowerCase().includes(wanted));
+  const selection = useItemSelection(shown);
   const drags = useListDrags("projects", element, {
     spotAt: drop.spotAt,
     itemAt: (element) => {
       const row = element.closest<HTMLElement>("[data-drop-path]");
       return items.find((item) => item.path === row?.dataset.dropPath) ?? null;
     },
+    selection,
     rowHeight,
   });
   const dropPath = drop.target?.path ?? drags.target?.path ?? null;
   const rowButtons = useRowButtonsShown();
-
-  const wanted = filter.trim().toLocaleLowerCase();
-  const shown = (projects.data?.items ?? []).filter((project) =>
-    itemTitle(project).toLocaleLowerCase().includes(wanted),
-  );
-  const selection = useItemSelection(shown);
 
   const activeIndex = projects.data?.items.findIndex(({ path }) => path === activePath) ?? -1;
   useRememberRows(
@@ -151,7 +149,7 @@ export function SidebarProjects({
               data-drop-path={project.path}
               className={cn(
                 project.path === dropPath && "nido-drop-target rounded-navigation",
-                project.path === drags.dragged && "opacity-50",
+                drags.dragged.includes(project.path) && "opacity-50",
               )}
             >
               <ItemSidebarEntry

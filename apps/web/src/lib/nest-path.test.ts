@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { canDropInto, isAtOrInside } from "./nest-path";
+import { canDropAllInto, canDropInto, isAtOrInside } from "./nest-path";
 
 describe("canDropInto", () => {
   it("rejects the item itself, its parent, and its descendants", () => {
@@ -27,5 +27,18 @@ describe("canDropInto", () => {
     expect(canDropInto("notes", "notes-old")).toBe(true);
     expect(isAtOrInside("notes-old/a.md", "notes")).toBe(false);
     expect(isAtOrInside("notes/a.md", "notes")).toBe(true);
+  });
+});
+
+describe("canDropAllInto", () => {
+  it("accepts a folder that already holds some of the items but not all", () => {
+    expect(canDropAllInto(["inbox/a.md", "archive/b.md"], "inbox")).toBe(true);
+    expect(canDropAllInto(["inbox/a.md", "inbox/b.md"], "inbox")).toBe(false);
+    expect(canDropAllInto(["inbox/a.md", "inbox/b.md"], "inbox", true)).toBe(true);
+  });
+
+  it("rejects a folder that’s one of the items or inside one", () => {
+    expect(canDropAllInto(["inbox/a.md", "archive"], "archive")).toBe(false);
+    expect(canDropAllInto(["inbox/a.md", "archive"], "archive/2025", true)).toBe(false);
   });
 });

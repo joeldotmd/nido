@@ -21,3 +21,14 @@ export function isAtOrInside(path: string, folder: string): boolean {
 export function canDropInto(item: string, folder: string, copy = false): boolean {
   return (copy || folder !== parentPath(item)) && !isAtOrInside(folder, item);
 }
+
+/**
+ * Check a group. Items already in the folder can stay there while the others move, but no item can
+ * go inside itself.
+ */
+export function canDropAllInto(items: readonly string[], folder: string, copy = false): boolean {
+  return (
+    items.every((item) => canDropInto(item, folder, true)) &&
+    items.some((item) => canDropInto(item, folder, copy))
+  );
+}

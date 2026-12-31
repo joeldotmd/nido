@@ -25,6 +25,7 @@ import { DetailsView, DetailsViewHeader, NoDetails, useTabItem } from "./Details
 import { useCommandShortcuts } from "./keyboard-shortcuts";
 import { MaximizeButton } from "./MaximizeButton";
 import { RenameProvider } from "./move/RenameProvider";
+import { useSeveralActions } from "./several/several-actions";
 import { SeveralActionsProvider } from "./several/SeveralActionsProvider";
 import { DeleteProvider } from "./trash/DeleteProvider";
 import { MoveToTrashProvider, useTrashActions } from "./trash/MoveToTrashProvider";
@@ -389,13 +390,14 @@ export function WorkspaceShell({
     },
     [chooseView, explorerPanel, revealExplorerFolders, setLeftTabId, setRightTabId],
   );
-  // Expand the parent folders and highlight the new path in the list that received the drop.
+  // Expand the parent folders and highlight the new paths in the list that received the drop.
   const showDropped = useCallback(
-    (list: SidebarList, path: string) => {
+    (list: SidebarList, paths: readonly string[]) => {
+      const folders = [...new Set(paths.flatMap(ancestorPaths))];
       // Projects is a flat list, so it has no folders to expand.
-      if (list === "pages") revealPageFolders(ancestorPaths(path));
-      else if (list === "explorer") revealExplorerFolders(ancestorPaths(path));
-      setSelection({ list, paths: new Set([path]), tintOpenItem: true, seen: false });
+      if (list === "pages") revealPageFolders(folders);
+      else if (list === "explorer") revealExplorerFolders(folders);
+      setSelection({ list, paths: new Set(paths), tintOpenItem: true, seen: false });
     },
     [revealExplorerFolders, revealPageFolders],
   );
@@ -1252,7 +1254,7 @@ function closedStatus(tabs: WorkspaceTab[]): string {
 /**
  * Provide the New menu and dialogs for sidebar and page items. Where the API allows file changes,
  * also handle renaming, moving items to trash, deleting, uploading, dragging, and unfinished moves.
- * After a successful drop, pass the sidebar list and the item’s new path to `onDropped`.
+ * After a successful drop, pass the sidebar list and the new paths to `onDropped`.
  */
 function MaybeMoves({
   moves,
@@ -1260,7 +1262,7 @@ function MaybeMoves({
   children,
 }: {
   moves: boolean;
-  onDropped(list: SidebarList, path: string): void;
+  onDropped(list: SidebarList, paths: readonly string[]): void;
   children: ReactNode;
 }) {
   return (
@@ -1288,22 +1290,27 @@ function MaybeMoves({
 }
 
 /**
- * Report the new path after a folder drop succeeds. For a drop on Trash, use the same action as the
- * item’s Move to trash menu command.
+ * Report the new paths after a folder drop succeeds. For a drop on Trash, use the same action as
+ * Move to trash in the menu for one or several items.
  */
 function Drags({
   onDropped,
   children,
 }: {
-  onDropped(list: SidebarList, path: string): void;
+  onDropped(list: SidebarList, paths: readonly string[]): void;
   children: ReactNode;
 }) {
   const moveDropped = useMoveDropped();
   const trash = useTrashActions();
+  const several = useSeveralActions();
   return (
     <ItemDragProvider
-      onDrop={(drop) => moveDropped(drop, (path) => onDropped(drop.list, path))}
-      onTrash={(item) => trash?.moveToTrash(item)}
+      onDrop={(drop) => moveDropped(drop, (paths) => onDropped(drop.list, paths))}
+      onTrash={(items) => {
+        const [item] = items;
+        if (items.length > 1) several?.moveToTrash(items);
+        else if (item) trash?.moveToTrash(item);
+      }}
     >
       {children}
     </ItemDragProvider>

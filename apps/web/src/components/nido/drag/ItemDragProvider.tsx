@@ -17,7 +17,7 @@ import {
   useState,
   type ReactNode,
 } from "react";
-import { canDropInto, isAtOrInside } from "@/lib/nest-path";
+import { canDropAllInto, isAtOrInside } from "@/lib/nest-path";
 import { useSettings } from "@/settings/settings-context";
 import { isNestTop } from "../move/move-actions";
 import { isMacPlatform } from "../use-show-hidden";
@@ -86,7 +86,7 @@ const PLUGINS = [PreventSelection];
  * on a Mac) as you drop the item into a folder to copy it. Drops on Trash always move the item.
  * Call `onDrop` for a valid destination or `onTrash` for Trash. Cancel on Escape, when the window
  * loses focus, or when a list or Trash row disappears. Turning off `files.dragAndDrop` cancels the
- * drag and prevents new ones.
+ * drag and prevents new ones. Dragging a selected item takes every item selected in its list.
  */
 export function ItemDragProvider({
   onDrop,
@@ -102,12 +102,24 @@ export function ItemDragProvider({
   );
 }
 
-type DropHandlers = { onDrop(drop: ItemDrop): void; onTrash(item: ItemSummary): void };
+type DropHandlers = {
+  onDrop(drop: ItemDrop): void;
+  onTrash(items: readonly ItemSummary[]): void;
+};
 
 type AddedList = { id: string; list: DragList; element: HTMLElement; rows(): ListRows };
 
-/** The source item, its list, and whether its row had focus when the drag started. */
-type Dragging = { item: ItemSummary; list: DragList; element: HTMLElement; focused: boolean };
+/**
+ * The item the user pressed, every item that goes with it, their list, and whether the pressed row
+ * had focus.
+ */
+type Dragging = {
+  item: ItemSummary;
+  items: readonly ItemSummary[];
+  list: DragList;
+  element: HTMLElement;
+  focused: boolean;
+};
 
 /** For touch, set `held` when the row’s menu opens. Only then can this press start a drag. */
 type Pressed = Dragging & { rows: AddedList["rows"]; touch: boolean; held: boolean };
@@ -164,11 +176,13 @@ function Drags({ onDrop, onTrash, children }: DropHandlers & { children: ReactNo
     if (rows && scroller) scroll.at(scroller, pointer.current.y, rows.rowHeight);
     else scroll.stop();
     const spot = under?.spot ?? null;
-    // Keep the dragged folder closed because it can’t be dropped inside itself.
-    hover.over(spot?.open && !isAtOrInside(spot.open.path, drag.item.path) ? spot.open : undefined);
+    const paths = drag.items.map(({ path }) => path);
+    // Keep a dragged folder closed because it can’t be dropped inside itself.
+    const open = spot?.open;
+    hover.over(open && !paths.some((path) => isAtOrInside(open.path, path)) ? open : undefined);
     const copy = copying.current;
     const next: DropTarget | null =
-      under && spot && canDropInto(drag.item.path, spot.folder.path, copy)
+      under && spot && canDropAllInto(paths, spot.folder.path, copy)
         ? { folder: spot.folder, list: under.added.list, element: under.added.element, copy }
         : trash;
     targetNow.current = next;
@@ -245,11 +259,11 @@ function Drags({ onDrop, onTrash, children }: DropHandlers & { children: ReactNo
           setDragged(null);
           setTarget(null);
           if (!drag || event.canceled || !target) return;
-          const { item, focused } = drag;
-          if ("trash" in target) return drop.current.onTrash(item);
+          const { item, items, focused } = drag;
+          if ("trash" in target) return drop.current.onTrash(items);
           const { folder } = target;
           const list = shownIn(target.list, drag.list);
-          drop.current.onDrop({ item, folder, focused, list, copy: target.copy });
+          drop.current.onDrop({ item, items, folder, focused, list, copy: target.copy });
         },
       }),
       [cancel, hasChanged, hover, look, scroll],
@@ -344,11 +358,13 @@ function Drags({ onDrop, onTrash, children }: DropHandlers & { children: ReactNo
     if (!(event.target instanceof Element) || !startsDrag(event.target)) return false;
     const item = rows().itemAt(event.target);
     if (!item || isNestTop(item)) return false;
+    const { selection } = rows();
+    const items = selection?.has(item.path) ? selection.items : [item];
     const active = document.activeElement;
     const focused =
       active !== null && element.contains(active) && rows().itemAt(active)?.path === item.path;
     const touch = event.pointerType === "touch";
-    pressed.current = { item, list, element, focused, rows, touch, held: false };
+    pressed.current = { item, items, list, element, focused, rows, touch, held: false };
     return true;
   }, []);
   const held = useCallback(() => pressed.current?.held ?? false, []);
@@ -384,7 +400,7 @@ function Drags({ onDrop, onTrash, children }: DropHandlers & { children: ReactNo
       {dragged ? (
         <DragLabel
           ref={label}
-          item={dragged.item}
+          items={dragged.items}
           titled={dragged.list === "pages" || dragged.list === "projects"}
         />
       ) : null}

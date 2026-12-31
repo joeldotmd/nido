@@ -1,4 +1,5 @@
 import { compactId } from "@nido/core/addresses";
+import { QueryClient } from "@tanstack/react-query";
 import { act, cleanup, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { http, HttpResponse } from "msw";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -7,9 +8,11 @@ import { demoAnswers } from "@/demo/demo-answers";
 import { stubElementSize } from "@/test/element-size";
 import { server } from "@/test/msw-server";
 import { firstPage, firstPageTest, renderNido } from "@/test/render-nido";
+import { demoItem } from "../../../../.storybook/demo-items";
 import { forgetMoveRuns } from "../move/move-runs";
 import { forgetSteps, newestStep } from "../undo/undo-list";
 import { deleteSeveralQuestion } from "./several-sentences";
+import { moveSeveral } from "./run-several";
 import { forgetSeveralQuestions } from "./several-questions";
 
 const nestId = demoAnswers.nest.id;
@@ -87,38 +90,41 @@ function serve({
         entry: { id: `trash-${path}`, name: path, path, kind: "container" },
       });
     }),
-    http.post("/v1/nests/:nestId/moves", async ({ request }) => {
-      const body = await request.json();
-      if (!body || typeof body !== "object" || !("from" in body) || !("to" in body)) {
-        return HttpResponse.error();
-      }
-      const from = String(body.from);
-      const ifTaken = "ifTaken" in body ? ` ${String(body.ifTaken)}` : "";
-      asked.push(`move ${from}${ifTaken}`);
-      const id = `move-${moves.size}`;
-      const blocked = taken.includes(from) && ifTaken === "";
-      moves.set(id, { from, to: String(body.to), ran: false, blocked });
-      return HttpResponse.json({ id }, { status: 202 });
-    }),
-    http.post("/v1/nests/:nestId/moves/:id/run", ({ params }) => {
-      const id = String(params.id);
-      const move = moves.get(id);
-      if (move) move.ran = true;
-      return HttpResponse.json({ id }, { status: 202 });
-    }),
-    http.get("/v1/nests/:nestId/moves/:id", ({ params }) => {
-      const id = String(params.id);
-      const { from, to, ran, blocked } = moves.get(id)!;
-      if (blocked) {
-        const conflicts = [{ code: "target-exists", path: to, message: "Taken." }];
-        return HttpResponse.json({ id, from, to, state: "blocked", conflicts });
-      }
-      return HttpResponse.json(
-        ran
-          ? { id, from, to, state: "complete", links: { updated: 0, files: [], unfixed: [] } }
-          : { id, from, to, state: "ready", review: { links: "", files: [], unfixed: [] } },
-      );
-    }),
+    ...[["moves", "move"] as const, ["copies", "copy"] as const].flatMap(([route, verb]) => [
+      http.post(`/v1/nests/:nestId/${route}`, async ({ request }) => {
+        const body = await request.json();
+        if (!body || typeof body !== "object" || !("from" in body) || !("to" in body)) {
+          return HttpResponse.error();
+        }
+        const from = String(body.from);
+        const ifTaken = "ifTaken" in body ? ` ${String(body.ifTaken)}` : "";
+        asked.push(`${verb} ${from}${ifTaken}`);
+        const id = `${verb}-${moves.size}`;
+        const blocked = taken.includes(from) && ifTaken === "";
+        const to = body.to === from ? `${from} (2)` : String(body.to);
+        moves.set(id, { from, to, ran: false, blocked });
+        return HttpResponse.json({ id }, { status: 202 });
+      }),
+      http.post(`/v1/nests/:nestId/${route}/:id/run`, ({ params }) => {
+        const id = String(params.id);
+        const move = moves.get(id);
+        if (move) move.ran = true;
+        return HttpResponse.json({ id }, { status: 202 });
+      }),
+      http.get(`/v1/nests/:nestId/${route}/:id`, ({ params }) => {
+        const id = String(params.id);
+        const { from, to, ran, blocked } = moves.get(id)!;
+        if (blocked) {
+          const conflicts = [{ code: "target-exists", path: to, message: "Taken." }];
+          return HttpResponse.json({ id, from, to, state: "blocked", conflicts });
+        }
+        return HttpResponse.json(
+          ran
+            ? { id, from, to, state: "complete", links: { updated: 0, files: [], unfixed: [] } }
+            : { id, from, to, state: "ready", review: { links: "", files: [], unfixed: [] } },
+        );
+      }),
+    ]),
     http.post("/v1/nests/:nestId/undos", async ({ request }) => {
       const body = await request.json();
       if (!body || typeof body !== "object" || !("id" in body) || !("changeId" in body)) {
@@ -424,6 +430,42 @@ describe("Changing several items", () => {
       await waitFor(() => expect(read).toBe(2));
       await act(() => new Promise((resolve) => setTimeout(resolve, 100)));
       expect(question).toHaveTextContent("“code”");
+    },
+  );
+
+  it(
+    "copies items under one Undo and never lets Replace reach an original",
+    firstPageTest,
+    async () => {
+      serve({ taken: ["archive", "code/quick-note.md"] });
+      await openExplorer();
+      const items = ["archive", "inbox/notes.md", "code/quick-note.md"].map((path) => ({
+        ...demoItem("inbox"),
+        path,
+        name: path.split("/").at(-1)!,
+      }));
+      const nest = { id: nestId, displayName: "Personal" };
+      const to = { path: "inbox", seen: null };
+      const copying = moveSeveral(new QueryClient(), nest, items, to, null, true);
+      const question = await screen.findByRole("dialog", { name: "Name already taken" }, firstPage);
+      fireEvent.click(within(question).getByRole("checkbox"));
+      fireEvent.click(within(question).getByRole("button", { name: "Replace" }));
+      const landed = await copying;
+      expect(asked).toEqual([
+        "copy archive",
+        "copy archive replace",
+        "copy inbox/notes.md",
+        "copy code/quick-note.md replace",
+      ]);
+      expect([...landed.values()]).toEqual([
+        "inbox/archive",
+        "inbox/notes.md (2)",
+        "inbox/quick-note.md",
+      ]);
+      const message = await says("Copied 3 items to inbox");
+      fireEvent.click(within(message).getByRole("button", { name: "Undo" }));
+      await says("Moved 3 items to trash");
+      expect(asked.slice(4)).toEqual(["undo copy-3", "undo copy-2", "undo copy-1"]);
     },
   );
 

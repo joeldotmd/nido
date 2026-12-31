@@ -14,9 +14,10 @@ import { resetShowHiddenForTests } from "../use-show-hidden";
 import type { ItemDrop, MoveDropped } from "./use-move-dropped";
 
 /** Capture each drop and let the test simulate a successful move to a new path. */
-const drops: { drop: ItemDrop; land(path: string): void }[] = [];
+const drops: { drop: ItemDrop; land(...paths: string[]): void }[] = [];
 vi.mock("./use-move-dropped", () => ({
-  useMoveDropped: (): MoveDropped => (drop, land) => drops.push({ drop, land }),
+  useMoveDropped: (): MoveDropped => (drop, land) =>
+    drops.push({ drop, land: (...paths) => land(paths) }),
 }));
 
 const nest = `/n/Personal-${compactId(demoAnswers.nest.id)}`;
@@ -170,6 +171,40 @@ describe("Sidebar dragging", () => {
       expect(drops).toHaveLength(1);
     },
   );
+
+  it("drags the whole selection when it starts on a selected item", firstPageTest, async () => {
+    await openExplorer();
+    await openFolder("inbox", "quick-note.md");
+    fireEvent.click(row("quick-note.md"), { ctrlKey: true });
+    fireEvent.click(row("archive"), { ctrlKey: true });
+    press(row("quick-note.md"));
+    await moveTo(rowBox("resources"));
+    expect(label()?.textContent).toBe("2 items");
+    expect(rowBox("quick-note.md").classList).toContain("opacity-50");
+    expect(rowBox("archive").classList).toContain("opacity-50");
+    expect(rowBox("areas").classList).not.toContain("opacity-50");
+    expect(lit()).not.toBeNull();
+    // A selected folder can’t go inside itself, so none of the items can.
+    await moveTo(rowBox("archive"));
+    expect(lit()).toBeNull();
+    // One of them is already in the folder. The other still moves.
+    await moveTo(rowBox("inbox"));
+    expect(lit()).not.toBeNull();
+    await letGo();
+
+    // An item outside the selection goes alone and leaves the selection as it is.
+    press(row("areas"));
+    await moveTo(rowBox("resources"));
+    expect(label()?.textContent).toBe("areas");
+    await letGo();
+    expect(row("archive")).toHaveAccessibleDescription("Selected");
+    expect(drops.map(({ drop }) => [drop.item.path, drop.items.map(({ path }) => path)])).toEqual([
+      ["inbox/quick-note.md", ["archive", "inbox/quick-note.md"]],
+      ["areas", ["areas"]],
+    ]);
+    act(() => drops[0]!.land("resources/quick-note.md", "resources/samples"));
+    await waitFor(() => expect(row("samples").closest(".nido-just-uploaded")).not.toBeNull());
+  });
 
   it("moves an item with a pen without scrolling the list", firstPageTest, async () => {
     await openExplorer();
@@ -690,6 +725,19 @@ describe("Sidebar dragging", () => {
       // Explorer opens the folder and highlights the moved item.
       act(() => drops[1]!.land("resources/samples/notes.txt"));
       await waitFor(() => expect(row("notes.txt").closest(".nido-just-uploaded")).not.toBeNull());
+    });
+
+    it("drags selected cards together", firstPageTest, async () => {
+      await openContents("resources", "syntax-tour");
+      fireEvent.click(link("syntax-tour"), { ctrlKey: true });
+      fireEvent.click(link("manual-page"), { ctrlKey: true });
+      press(link("syntax-tour"));
+      await moveTo(box("samples"), { altKey: true });
+      expect(label()?.textContent).toBe("2 items");
+      expect(box("manual-page").classList).toContain("opacity-50");
+      expect(screen.getByText("Copy to “samples”")).toBeDefined();
+      await letGo({ altKey: true });
+      expect(drops.map(({ drop }) => [drop.items.length, drop.copy])).toEqual([[2, true]]);
     });
 
     it("moves items between Contents and the sidebar", firstPageTest, async () => {

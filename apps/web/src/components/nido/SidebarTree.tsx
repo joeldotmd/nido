@@ -192,6 +192,7 @@ export function SidebarTree({
       const row = rowAt(element);
       return row?.type === "item" ? row.item : null;
     },
+    selection,
     rowHeight,
   });
   const dropPath = drop.target?.path ?? drags.target?.path ?? null;
@@ -301,9 +302,9 @@ export function SidebarTree({
               // Above the rows after it, so a refused name's reason under Rename's field shows.
               className={cn(
                 "absolute inset-x-0 top-0 has-[[data-rename-field]]:z-10",
-                drags.dragged !== null &&
-                  isAtOrInside(row.type === "item" ? row.item.path : row.path, drags.dragged) &&
-                  "opacity-50",
+                drags.dragged.some((path) =>
+                  isAtOrInside(row.type === "item" ? row.item.path : row.path, path),
+                ) && "opacity-50",
               )}
               style={{ height: rowHeight, transform: `translateY(${virtualRow.start}px)` }}
             >
