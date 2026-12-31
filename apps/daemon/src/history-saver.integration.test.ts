@@ -525,9 +525,11 @@ describe("when a save can't be made", () => {
     await change("a.txt", "two");
     await pass(2 * MINUTE);
     await held.reached;
-    await useHistory({ mode: "off" });
+    // A check waits until the status is written.
     await pass(HISTORY_CHECK_MS);
     expect((await status())?.state).toBe("saving");
+    await useHistory({ mode: "off" });
+    await pass(HISTORY_CHECK_MS);
     held.open();
     await saver.idle();
     expect((await status())?.state).toBe("saved");
