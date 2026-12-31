@@ -2,7 +2,7 @@
 import { ItemIdentityRecordSchema, type ItemIdentityRecord } from "../../content/catalog-types.js";
 import { headFrom } from "../../content/page-head-cache.js";
 import type { GitRunner } from "../../git/git-runner.js";
-import { isInside, RECORDS_FOLDER } from "../save-rules.js";
+import { isInside, pathAndFolders, RECORDS_FOLDER } from "../save-rules.js";
 import { parseSaveMessage } from "../save-message.js";
 import { changedFiles, type FileSide } from "./changed-files.js";
 import { groupBySize, readObjects, readObjectSizes } from "./git-objects.js";
@@ -202,9 +202,13 @@ function savedVersion(
   if (changes.length > 0) version.changes = changes;
   if (movedToDeviceOnly > 0) version.movedToDeviceOnly = movedToDeviceOnly;
   if (text.reason === undefined) version.imported = true;
+  // There can be thousands of both.
+  const rules = new Map(left.map(({ path, rule }) => [path, rule]));
   for (const file of changed) {
-    const rule = left.find(({ path }) => isInside(file.path, path))?.rule;
-    if (file.what === "deleted" && rule !== undefined) file.left = rule;
+    if (file.what !== "deleted" || rules.size === 0) continue;
+    const from = pathAndFolders(file.path).findLast((path) => rules.has(path));
+    const rule = from === undefined ? undefined : rules.get(from);
+    if (rule !== undefined) file.left = rule;
   }
   return version;
 }

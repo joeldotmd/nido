@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, expect, setDefaultTimeout, test } from "bun:test";
 import { createHash } from "node:crypto";
 import { existsSync } from "node:fs";
-import { readdir, stat, writeFile } from "node:fs/promises";
+import { chmod, readdir, stat, utimes, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import type { GitRunner } from "../git/git-runner.js";
 import { createId } from "../utils/id.js";
@@ -72,6 +72,13 @@ const hasObject = async (object: string) => {
   return (await git.run(["cat-file", "-e", object], run)).exitCode === 0;
 };
 
+/** Makes a file two hours old. Windows refuses that for read-only files. */
+async function makeOld(file: string): Promise<void> {
+  const time = new Date(Date.now() - 2 * 60 * 60_000);
+  await chmod(file, 0o644);
+  await utimes(file, time, time);
+}
+
 const store = async (text: string) =>
   gitText(
     await git.run(["hash-object", "-w", "--stdin"], { gitDir: paths.main.gitDir, input: text }),
@@ -130,7 +137,11 @@ test("cleaning removes leftovers, also after they were packed with newer version
   }
   expect(existsSync(objectFile(packed))).toBe(false);
   expect(await hasObject(packed)).toBe(true);
+  for (const name of await readdir(packs)) {
+    if (name.endsWith(".pack")) await makeOld(join(packs, name));
+  }
   const loose = await store("loose");
+  await makeOld(objectFile(loose));
   const unfinished = ["tmp_pack_a", ".tmp-1-pack-a.pack"];
   for (const name of unfinished) await writeFile(join(packs, name), "half");
 
@@ -138,6 +149,24 @@ test("cleaning removes leftovers, also after they were packed with newer version
   expect(await Promise.all([packed, loose].map(hasObject))).toEqual([false, false]);
   const names = await readdir(packs);
   for (const name of unfinished) expect(names).not.toContain(name);
+});
+
+test("a save that begins while a killed monitor's cleanup goes on loses nothing", async () => {
+  const [reused, old] = [await store("reused"), await store("old")];
+  for (const object of [reused, old]) await makeOld(objectFile(object));
+  let created = "";
+  const saving: GitRunner = {
+    program: git.program,
+    run: async (args, options) => {
+      if (args[0] === "prune") {
+        created = await store("created");
+        await store("reused");
+      }
+      return git.run(args, options);
+    },
+  };
+  await tidyHistories({ ...context, git: saving }, id, "clean");
+  expect(await Promise.all([created, reused, old].map(hasObject))).toEqual([true, true, false]);
 });
 
 test("cleaning keeps versions that the branch no longer leads to", async () => {
@@ -150,6 +179,12 @@ test("cleaning keeps versions that the branch no longer leads to", async () => {
     await git.run(["commit-tree", tree], { gitDir, input: "Save changes", env: IDENTITY }),
   );
   await git.run(["update-ref", HISTORY_BRANCH, first], { gitDir });
+  for (const name of await readdir(join(gitDir, "objects"))) {
+    if (!/^[0-9a-f]{2}$/.test(name)) continue;
+    const folder = join(gitDir, "objects", name);
+    for (const file of await readdir(folder)) await makeOld(join(folder, file));
+  }
+
   for (let run = 0; run < 2; run += 1) await tidyHistories(context, id, "clean");
   const kept = gitText(await git.run(["log", "--format=%H %T", newest], { gitDir }));
   expect(kept.split("\n")).toEqual(versions);
