@@ -38,6 +38,7 @@ export {
   savedFileToCompare,
 } from "./read/compare-versions.js";
 export { type DeletedItem, listDeletedItems } from "./read/deleted-items.js";
+export { type FileLookup, findFileAt, newestPath } from "./read/file-at-version.js";
 export type { FolderVersion } from "./read/folder-versions.js";
 export {
   type FileVersion,
