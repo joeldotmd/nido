@@ -5,10 +5,14 @@ import { goneText } from "../gone-text";
 import { folderText } from "../name-taken-text";
 import { reasonSentence } from "../reason-sentence";
 
-// Rename and Move show these messages below the field or in a toast. Quote names and wrap paths in
-// backticks so `InlineCodeText` displays them as code.
+// Rename, Move, and Copy show these messages below the field or in a toast. Quote names and wrap
+// paths in backticks so `InlineCodeText` displays them as code.
 
 export type MoveError = { message: string };
+
+export type RunAction = "rename" | "move" | "copy";
+
+const PAST: Record<RunAction, string> = { rename: "renamed", move: "moved", copy: "copied" };
 
 const code = (path: string) => `\`${path}\``;
 const quoted = (name: string) => `“${name}”`;
@@ -31,20 +35,20 @@ function separateCauses(conflicts: MovePreviewConflict[], from: string) {
 /** Show each cause once, even when the same folder fails both permission checks. */
 export function previewError(
   answer: MovePreview,
-  rename: boolean,
+  action: RunAction,
   nestName: string,
 ): MoveError | null {
   switch (answer.state) {
     case "blocked":
       return joinErrors(
         separateCauses(answer.conflicts, answer.from).map((conflict) =>
-          conflictError(conflict, { from: answer.from, to: answer.to, rename, nestName }),
+          conflictError(conflict, { from: answer.from, to: answer.to, action, nestName }),
         ),
       );
     case "failed":
-      return failedError(answer.error, rename);
+      return failedError(answer.error, action);
     case "interrupted":
-      return interruptedError(answer);
+      return interruptedError(answer, action === "copy");
     default:
       return null;
   }
@@ -60,7 +64,7 @@ const permission = (folder: string) =>
 
 export function conflictError(
   conflict: MovePreviewConflict,
-  { from, to, rename, nestName }: { from: string; to: string; rename: boolean; nestName: string },
+  { from, to, action, nestName }: { from: string; to: string; action: RunAction; nestName: string },
 ): MoveError {
   const name = quoted(baseName(from));
   const parent = parentPath(to);
@@ -69,7 +73,7 @@ export function conflictError(
     case "target-exists":
     case "target-taken":
       return {
-        message: `An item named ${quoted(baseName(to))} already exists in ${folderText(parent, nestName)}.${rename ? " Choose a different name." : ""}`,
+        message: `An item named ${quoted(baseName(to))} already exists in ${folderText(parent, nestName)}.${action === "rename" ? " Choose a different name." : ""}`,
       };
     case "source-changed":
       return { message: changed(name) };
@@ -102,17 +106,21 @@ export function conflictError(
         return {
           message: ownName
             ? `${quoted(name)} is a reserved name.`
-            : `You can't move items into ${quoted(name)}.`,
+            : `You can't ${action === "copy" ? "copy" : "move"} items into ${quoted(name)}.`,
         };
       }
       break;
     case "source-protected":
       return {
-        message: `Items in “.nido” or “.git” can't be ${rename ? "renamed" : "moved"}.`,
+        message: `Items in “.nido” or “.git” can't be ${PAST[action]}.`,
       };
     case "source-target-overlap":
       // Replace can also put an item in place of its own parent. Keep Core’s reason then.
-      if (to.startsWith(from + "/")) return { message: "A folder can't be moved into itself." };
+      if (to.startsWith(from + "/")) {
+        return {
+          message: `A folder can't be ${action === "copy" ? "copied" : "moved"} into itself.`,
+        };
+      }
       break;
   }
   return { message: reasonSentence(conflict.message) };
@@ -129,30 +137,36 @@ export function joinErrors(errors: readonly MoveError[]): MoveError | null {
 /** A name typed into Rename's or Move's field that has a `/`, which would put the item elsewhere. */
 export const NAME_HAS_SLASH = "A name can't contain `/`.";
 
-export const previewGone = (rename: boolean): MoveError => ({
-  message: `The ${rename ? "rename" : "move"} took too long to start. Try again.`,
+export const previewGone = (action: RunAction): MoveError => ({
+  message: `The ${action} took too long to start. Try again.`,
 });
 
 /** The page’s ConnectionNotice already reports a lost connection. */
-export function requestError(error: unknown, rename: boolean): MoveError | null {
+export function requestError(error: unknown, action: RunAction): MoveError | null {
   if (error instanceof ApiError) {
     if (error.kind === "unreachable") return null;
-    if (error.code === "move-not-found") return previewGone(rename);
+    if (error.code === "move-not-found") return previewGone(action);
     const gone = goneText(error);
     if (gone !== null) return { message: gone };
     if (error.details)
-      return failedError({ code: error.details.code, message: error.message }, rename);
+      return failedError({ code: error.details.code, message: error.message }, action);
   }
   return { message: reasonSentence(error instanceof Error ? error.message : String(error)) };
 }
 
-export function failedError(error: { code: string; message?: string }, rename: boolean): MoveError {
-  if (rename && error.code === "move-paths-changed") {
+export function failedError(
+  error: { code: string; message?: string },
+  action: RunAction,
+): MoveError {
+  if (action === "rename" && error.code === "move-paths-changed") {
     return { message: "The item or its location may have changed. Try renaming it again." };
   }
   if (!error.message) {
     return {
-      message: rename ? "The item couldn't be renamed." : "The move couldn't be completed.",
+      message:
+        action === "rename"
+          ? "The item couldn't be renamed."
+          : `The ${action} couldn't be completed.`,
     };
   }
   return { message: reasonSentence(error.message) };
@@ -160,10 +174,13 @@ export function failedError(error: { code: string; message?: string }, rename: b
 
 type Interrupted = Extract<MovePreview, { state: "interrupted" }>;
 
-export function interruptedError({ from, to, recovery, message }: Interrupted): MoveError {
-  const noun = parentPath(from) === parentPath(to) ? "rename" : "move";
+export function interruptedError(
+  { from, to, recovery, message }: Interrupted,
+  copy = false,
+): MoveError {
+  const noun = copy ? "copy" : parentPath(from) === parentPath(to) ? "rename" : "move";
   return recovery === "rolled-back"
-    ? { message: `${reasonSentence(message)} The ${noun} was undone.` }
+    ? { message: `${reasonSentence(message)}${copy ? "\n" : " "}The ${noun} was undone.` }
     : { message: `The ${noun} from ${code(from)} to ${code(to)} didn't finish.` };
 }
 
@@ -175,3 +192,9 @@ export const retitled = (from: string, to: string) => `Renamed ${quoted(from)} t
 
 /** "Moved `resources/notes.txt` to `archive/notes.txt`", paths from the Nest's top. */
 export const moved = (from: string, to: string) => `Moved ${code(from)} to ${code(to)}`;
+
+/**
+ * Show both paths relative to the top of the Nest, as in “Copied `inbox/notes.md` to
+ * `inbox/notes (2).md`”.
+ */
+export const copied = (from: string, to: string) => `Copied ${code(from)} to ${code(to)}`;

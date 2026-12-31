@@ -82,9 +82,11 @@ const PLUGINS = [PreventSelection];
 /**
  * Track mouse, pen, and touch drags across Explorer, Pages, Projects, and Contents even if the
  * original card or row scrolls out of view. On a touch screen, hold the item until its menu opens,
- * then move your finger to close the menu and start dragging. Call `onDrop` for a valid destination
- * or `onTrash` for Trash. Cancel on Escape, when the window loses focus, or when a list or Trash
- * row disappears. Turning off `files.dragAndDrop` cancels the drag and prevents new ones.
+ * then move your finger to close the menu and start dragging. With a mouse or pen, hold Alt (Option
+ * on a Mac) as you drop the item into a folder to copy it. Drops on Trash always move the item.
+ * Call `onDrop` for a valid destination or `onTrash` for Trash. Cancel on Escape, when the window
+ * loses focus, or when a list or Trash row disappears. Turning off `files.dragAndDrop` cancels the
+ * drag and prevents new ones.
  */
 export function ItemDragProvider({
   onDrop,
@@ -126,6 +128,8 @@ function Drags({ onDrop, onTrash, children }: DropHandlers & { children: ReactNo
   const targetNow = useRef<DropTarget | null>(null);
   const pressed = useRef<Pressed | null>(null);
   const pointer = useRef<DragPoint>({ x: 0, y: 0, touch: false });
+  /** Whether a drop on a folder would copy the item. */
+  const copying = useRef(false);
   const label = useRef<HTMLDivElement>(null);
   const drawn = useRef(0);
   const drop = useRef({ onDrop, onTrash });
@@ -145,8 +149,9 @@ function Drags({ onDrop, onTrash, children }: DropHandlers & { children: ReactNo
   }, []);
 
   /**
-   * Update the drop target only when the pointer moves or the list scrolls. If another change
-   * shifts the rows under a stationary pointer, keep the highlighted folder as the destination.
+   * Update the drop target only when the pointer moves, the list scrolls, or Alt is pressed or
+   * released. If another change shifts the rows under a stationary pointer, keep the highlighted
+   * folder as the destination.
    */
   const look = useCallback(() => {
     const drag = dragging.current;
@@ -161,9 +166,10 @@ function Drags({ onDrop, onTrash, children }: DropHandlers & { children: ReactNo
     const spot = under?.spot ?? null;
     // Keep the dragged folder closed because it can’t be dropped inside itself.
     hover.over(spot?.open && !isAtOrInside(spot.open.path, drag.item.path) ? spot.open : undefined);
+    const copy = copying.current;
     const next: DropTarget | null =
-      under && spot && canDropInto(drag.item.path, spot.folder.path)
-        ? { folder: spot.folder, list: under.added.list, element: under.added.element }
+      under && spot && canDropInto(drag.item.path, spot.folder.path, copy)
+        ? { folder: spot.folder, list: under.added.list, element: under.added.element, copy }
         : trash;
     targetNow.current = next;
     setTarget((current) => (sameTarget(current, next) ? current : next));
@@ -183,13 +189,25 @@ function Drags({ onDrop, onTrash, children }: DropHandlers & { children: ReactNo
     if (dragging.current) void manager?.actions.stop({ canceled: true });
   }, [manager]);
 
+  /** Check whether the pointer moved or the drag switched between moving and copying. */
+  const hasChanged = useCallback(
+    (event: PointerEvent) =>
+      event.clientX !== pointer.current.x ||
+      event.clientY !== pointer.current.y ||
+      copies(event) !== copying.current,
+    [],
+  );
+
   useDragDropMonitor(
     useMemo(
       () => ({
         onBeforeDragStart(event) {
           const from = event.operation.activatorEvent;
           if (!pressed.current) return event.preventDefault();
-          if (from instanceof PointerEvent) pointer.current = pointOf(from);
+          if (from instanceof PointerEvent) {
+            pointer.current = pointOf(from);
+            copying.current = copies(from);
+          }
           dragging.current = pressed.current;
           setDragged(dragging.current);
           look();
@@ -200,24 +218,24 @@ function Drags({ onDrop, onTrash, children }: DropHandlers & { children: ReactNo
           // The window can miss the release event if the user releases the mouse button or lifts
           // the pen outside it.
           if (move.buttons === 0) return cancel();
-          if (move.clientX === pointer.current.x && move.clientY === pointer.current.y) return;
+          if (!hasChanged(move)) return;
           pointer.current = pointOf(move);
+          copying.current = copies(move);
           placeDragLabel(label.current, pointer.current);
           look();
         },
         onDragEnd(event) {
           const drag = dragging.current;
           const up = event.nativeEvent;
-          // Check the drop target again only if the pointer moved since the last drag event.
-          if (
-            drag &&
-            !event.canceled &&
-            up instanceof PointerEvent &&
-            (up.clientX !== pointer.current.x || up.clientY !== pointer.current.y)
-          ) {
+          // Check the destination again if the pointer moved or the copy mode changed before
+          // release.
+          if (drag && !event.canceled && up instanceof PointerEvent && hasChanged(up)) {
             pointer.current = pointOf(up);
+            copying.current = copies(up);
             look();
           }
+          if (copying.current) window.addEventListener("keyup", ignoreAltUp, { capture: true });
+          copying.current = false;
           const target = targetNow.current;
           dragging.current = null;
           pressed.current = null;
@@ -230,10 +248,11 @@ function Drags({ onDrop, onTrash, children }: DropHandlers & { children: ReactNo
           const { item, focused } = drag;
           if ("trash" in target) return drop.current.onTrash(item);
           const { folder } = target;
-          drop.current.onDrop({ item, folder, focused, list: shownIn(target.list, drag.list) });
+          const list = shownIn(target.list, drag.list);
+          drop.current.onDrop({ item, folder, focused, list, copy: target.copy });
         },
       }),
-      [cancel, hover, look, scroll],
+      [cancel, hasChanged, hover, look, scroll],
     ),
   );
   // Position the label before the first paint so it won’t flash in the corner.
@@ -254,19 +273,34 @@ function Drags({ onDrop, onTrash, children }: DropHandlers & { children: ReactNo
       event.stopPropagation();
       cancel();
     };
+    // Switch between moving and copying even if the pointer stays still. Prevent the default action
+    // because Alt can move focus to the browser’s menu on Windows and Linux.
+    const onAlt = (event: KeyboardEvent) => {
+      if (event.key !== "Alt") return;
+      event.preventDefault();
+      const copy = event.type === "keydown" && !pointer.current.touch;
+      if (copy === copying.current) return;
+      copying.current = copy;
+      look();
+    };
     window.addEventListener("keydown", onKeyDown, { capture: true });
+    window.addEventListener("keydown", onAlt, { capture: true });
+    window.addEventListener("keyup", onAlt, { capture: true });
     window.addEventListener("blur", cancel);
     // Scroll events don’t bubble. Listen during capture to catch scrolling in any list.
     document.addEventListener("scroll", onScrolled, { capture: true });
     return () => {
       window.removeEventListener("keydown", onKeyDown, { capture: true });
+      window.removeEventListener("keydown", onAlt, { capture: true });
+      window.removeEventListener("keyup", onAlt, { capture: true });
       window.removeEventListener("blur", cancel);
       document.removeEventListener("scroll", onScrolled, { capture: true });
     };
-  }, [dragged, cancel, onScrolled]);
+  }, [dragged, cancel, look, onScrolled]);
 
   // Set the cursor for the whole window, including controls with their own cursor styles.
-  const shape = dragged ? (target ? "takes" : "refuses") : null;
+  const copy = target !== null && "folder" in target && target.copy;
+  const shape = !dragged ? null : copy ? "copies" : target ? "takes" : "refuses";
   useLayoutEffect(() => {
     if (shape === null) return;
     document.documentElement.dataset.itemDrag = shape;
@@ -364,10 +398,23 @@ const pointOf = (event: PointerEvent): DragPoint => ({
   touch: event.pointerType === "touch",
 });
 
+/** Touch drags always move the item, even with Alt held down. */
+const copies = (event: PointerEvent) => event.altKey && event.pointerType !== "touch";
+
+/**
+ * Prevent the default action when Alt is released after a copy, so focus stays on the page instead
+ * of moving to the browser’s menu.
+ */
+function ignoreAltUp(event: KeyboardEvent) {
+  if (event.key !== "Alt") return;
+  event.preventDefault();
+  window.removeEventListener("keyup", ignoreAltUp, { capture: true });
+}
+
 function sameTarget(a: DropTarget | null, b: DropTarget | null): boolean {
   if (a === null || b === null) return a === b;
   if ("trash" in a || "trash" in b) return "trash" in a && "trash" in b && a.trash === b.trash;
-  return a.element === b.element && a.folder.path === b.folder.path;
+  return a.element === b.element && a.folder.path === b.folder.path && a.copy === b.copy;
 }
 
 /**
