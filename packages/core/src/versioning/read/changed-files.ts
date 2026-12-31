@@ -25,7 +25,7 @@ function savedFile(side: FileSide, what: SavedFile["what"]): SavedFile {
 const hasOtherId = (before: FileSide, after: FileSide) =>
   before.id !== undefined && after.id !== undefined && before.id !== after.id;
 
-function countObjects(sides: Iterable<FileSide>): Map<string, number> {
+export function countObjects(sides: Iterable<FileSide>): Map<string, number> {
   const counts = new Map<string, number>();
   for (const { object } of sides) counts.set(object, (counts.get(object) ?? 0) + 1);
   return counts;

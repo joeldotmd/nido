@@ -43,7 +43,8 @@ export async function listVersionIds(
   });
 }
 
-type RawSide = { path: string; object: string; link: boolean };
+/** A file in a version, as Git lists it. */
+export type RawSide = { path: string; object: string; link: boolean };
 type RawChange = { before: RawSide | null; after: RawSide | null; isMove: boolean };
 
 /** What each version changed, compared with the first version before it. */
@@ -156,6 +157,24 @@ function parseRecord(content: Buffer): ItemIdentityRecord | null {
   }
 }
 
+/** The files in a version, or only those in one folder of it. */
+export async function listFiles(
+  git: GitRunner,
+  gitDir: string,
+  version: string,
+  folder?: string,
+): Promise<RawSide[]> {
+  const args = ["ls-tree", "-r", "-z", version];
+  if (folder !== undefined) args.push(`${folder}/`);
+  const { stdout } = await git.run(args, { gitDir, timeoutMs: READ_TIMEOUT_MS });
+  const entries = stdout.toString("utf8").split("\0").filter(Boolean);
+  return entries.flatMap((entry) => {
+    const [mode, , object = ""] = entry.split(/[ \t]/, 3);
+    if (mode === REPOSITORY) return [];
+    return [{ path: entry.slice(entry.indexOf("\t") + 1), object, link: mode === LINK }];
+  });
+}
+
 /** The ID records as they were in a version that isn't read itself. */
 async function recordsIn(
   git: GitRunner,
@@ -163,20 +182,24 @@ async function recordsIn(
   contents: Contents,
   version: string,
 ): Promise<ItemRecords> {
-  const args = ["ls-tree", "-r", "-z", version, `${RECORDS_FOLDER}/`];
-  const { stdout } = await git.run(args, { gitDir });
-  const sides = stdout
-    .toString("utf8")
-    .split("\0")
-    .filter(Boolean)
-    .map((entry): RawSide => {
-      const [mode, , object = ""] = entry.split(/[ \t]/, 3);
-      return { path: entry.slice(entry.indexOf("\t") + 1), object, link: mode === LINK };
-    });
+  const sides = await listFiles(git, gitDir, version, RECORDS_FOLDER);
   await contents.load(sides);
   const records = new ItemRecords();
   for (const side of sides) records.set(side.path, contents.record(side));
   return records;
+}
+
+/** Adds the sizes, and the IDs that the items had in this version. */
+export async function withItemIds(
+  git: GitRunner,
+  gitDir: string,
+  version: string,
+  files: readonly RawSide[],
+): Promise<FileSide[]> {
+  const contents = new Contents(git, gitDir);
+  const records = await recordsIn(git, gitDir, contents, version);
+  await contents.load(files);
+  return files.flatMap((file) => contents.side(file, records) ?? []);
 }
 
 /** The time and the message of a commit, as Git stores it. */

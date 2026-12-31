@@ -23,7 +23,7 @@ export function findVersions(versions: NestVersions, beginning: string): FoundVe
 }
 
 /** A version and the ones it goes back to, the newest first. */
-function* backFrom(versions: NestVersions, { version: { id }, history }: FoundVersion) {
+export function* backFrom(versions: NestVersions, { version: { id }, history }: FoundVersion) {
   let wanted: string | undefined = id;
   for (const version of versions[history].toReversed()) {
     if (version.id !== wanted) continue;
