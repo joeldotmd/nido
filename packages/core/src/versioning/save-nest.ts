@@ -118,7 +118,7 @@ type Attempt = SaveOutcome | { status: "start-over" };
  * Saves a Nest as a version in its main history and, for device-only files, one in its device-only
  * history. A history whose files didn't change gets a version only for a name or a note.
  *
- * It doesn't look at the setting `mode`: the caller decides whether the Nest is saved at all.
+ * It doesn't look at the setting `enabled`: the caller decides whether the Nest is saved at all.
  */
 export async function saveNestHistory(
   context: VersioningContext,
