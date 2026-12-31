@@ -18,8 +18,13 @@ import { dirname, join } from "node:path";
 import { canLockFolders } from "../../testing/index.js";
 import { nestAccess } from "./access.js";
 import { openWordIndexForSearch } from "./open.js";
-import { ensureWordIndexFolder, removeOldWordIndexes, wordIndexPath } from "./place.js";
-import { updateWordIndex, type WordIndexUpdateOptions } from "./update.js";
+import {
+  ensureWordIndexFolder,
+  removeOldWordIndexes,
+  repositoryIndexId,
+  wordIndexPath,
+} from "./place.js";
+import { updateWordIndex, updateWordIndexes, type WordIndexUpdateOptions } from "./update.js";
 
 const NEST_ID = "0199f3a2-0000-7000-8000-000000000001";
 const HOUR_MS = 60 * 60_000;
@@ -52,7 +57,7 @@ async function write(name: string, content: string | Uint8Array): Promise<void> 
 }
 
 const update = (options?: WordIndexUpdateOptions) =>
-  updateWordIndex(home, { id: NEST_ID, rootPath: nest }, options);
+  updateWordIndex(home, { id: NEST_ID, rootPath: nest, inNest: true }, options);
 
 async function inIndex<T>(
   read: (db: NonNullable<Awaited<ReturnType<typeof openWordIndexForSearch>>>) => T,
@@ -262,6 +267,53 @@ describe("updateWordIndex", () => {
   );
 });
 
+describe("updateWordIndexes", () => {
+  const git = (folder: string, ...args: string[]) =>
+    execFileSync("git", ["-c", "user.name=a", "-c", "user.email=a@example.com", ...args], {
+      cwd: folder,
+      stdio: "ignore",
+    });
+
+  async function updated(repositories: boolean) {
+    const names: string[] = [];
+    for await (const { kind, name, result } of updateWordIndexes(home, {
+      nestIds: new Set(),
+      repositories,
+    })) {
+      names.push(`${kind} ${name}: ${typeof result === "string" ? result : "error"}`);
+    }
+    return names;
+  }
+
+  test("indexes repositories under repos, skips worktrees and removes stale indexes", async () => {
+    await writeFile(join(home, ".nido", "home.json"), JSON.stringify({ version: 1, nests: [] }));
+    const [shop = "", tools = ""] = ["shop", "tools"].map((name) => join(home, "repos", name));
+    for (const folder of [shop, tools]) {
+      await mkdir(folder, { recursive: true });
+      git(folder, "init", "-q");
+      git(folder, "commit", "-q", "--allow-empty", "-m", "start");
+    }
+    git(shop, "worktree", "add", "-q", join(home, "repos", "shop-fix"));
+    const inIndexes = async (folder: string) =>
+      existsSync(wordIndexPath(home, await repositoryIndexId(folder)));
+
+    expect((await updated(true)).sort()).toEqual([
+      "repository shop: current",
+      "repository tools: current",
+    ]);
+    expect(await inIndexes(shop)).toBe(true);
+    expect(await inIndexes(join(home, "repos", "shop-fix"))).toBe(false);
+
+    const toolsIndex = wordIndexPath(home, await repositoryIndexId(tools));
+    await rm(tools, { recursive: true });
+    // Only a repository update can tell which repositories are gone.
+    expect(await updated(false)).toEqual([]);
+    expect(existsSync(toolsIndex)).toBe(true);
+    expect(await updated(true)).toEqual(["repository shop: current"]);
+    expect(existsSync(toolsIndex)).toBe(false);
+  });
+});
+
 describe("removeOldWordIndexes", () => {
   test("keeps newer local indexes for Nests still in the Home", async () => {
     await ensureWordIndexFolder(home);
@@ -270,7 +322,7 @@ describe("removeOldWordIndexes", () => {
     const kept = [`${NEST_ID}.v1.sqlite`, `${NEST_ID}.v2.sqlite`, "notes.sqlite"];
     const removed = [`${NEST_ID}.v0.sqlite`, `${NEST_ID}.v0.sqlite-wal`, `${gone}.v1.sqlite`];
     for (const name of [...kept, ...removed]) await writeFile(join(folder, name), "");
-    await removeOldWordIndexes(home, new Set([NEST_ID]));
+    await removeOldWordIndexes(home, (id) => id === NEST_ID);
     for (const name of kept) expect(existsSync(join(folder, name))).toBe(true);
     for (const name of removed) expect(existsSync(join(folder, name))).toBe(false);
   });
@@ -284,7 +336,7 @@ describe("removeOldWordIndexes", () => {
       await writeFile(file, "");
       for (const mode of [0o500, 0]) {
         await chmod(locked, mode);
-        await removeOldWordIndexes(home, new Set([NEST_ID]), Date.now() + 8 * 24 * HOUR_MS);
+        await removeOldWordIndexes(home, (id) => id === NEST_ID, Date.now() + 8 * 24 * HOUR_MS);
         await chmod(locked, 0o700);
         expect(existsSync(file)).toBe(true);
       }
@@ -302,9 +354,9 @@ describe("removeOldWordIndexes", () => {
       await writeFile(file, "");
     }
     const [other = "", notes = ""] = files;
-    await removeOldWordIndexes(home, new Set([NEST_ID]));
+    await removeOldWordIndexes(home, (id) => id === NEST_ID);
     expect(existsSync(other)).toBe(true);
-    await removeOldWordIndexes(home, new Set([NEST_ID]), Date.now() + 8 * 24 * HOUR_MS);
+    await removeOldWordIndexes(home, (id) => id === NEST_ID, Date.now() + 8 * 24 * HOUR_MS);
     expect(existsSync(dirname(other))).toBe(false);
     expect(existsSync(notes)).toBe(true);
   });

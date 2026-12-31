@@ -1,11 +1,13 @@
 import type { Database } from "bun:sqlite";
 import { statfs } from "node:fs/promises";
-import { dirname } from "node:path";
+import { dirname, join } from "node:path";
 import { isStampTrusted } from "../../filesystem/stamp-trust.js";
-import { loadRegisteredNests, type RegisteredNest } from "../catalog-home.js";
+import { listRoots } from "../../nests/roots.js";
+import { loadRegisteredNests } from "../catalog-home.js";
 import { readInOrder } from "../entry-reads.js";
 import { openNestFile } from "../file-bytes.js";
 import { readSearchedFile } from "../text-search-read.js";
+import { isPathInside } from "../transfer-path.js";
 import { nestAccess } from "./access.js";
 import {
   indexableFiles,
@@ -21,8 +23,10 @@ import {
 } from "./open.js";
 import {
   ensureWordIndexFolder,
+  isRepositoryIndexId,
   removeOldWordIndexes,
   removeWordIndex,
+  repositoryIndexId,
   wordIndexPath,
 } from "./place.js";
 import { WordIndexWriter, type ReadFile } from "./writer.js";
@@ -42,7 +46,7 @@ const CLEAN_AFTER_MS = 12 * 60 * 60_000;
 export type WordIndexUpdate =
   /** Unreadable files and files changed in the last 2s can still be pending. */
   | "current"
-  /** Exceeding either limit removes any existing index for the Nest. */
+  /** The update removes the index if the file count or text size exceeds its limit. */
   | "too-large"
   | "disk-full"
   | "busy"
@@ -59,10 +63,18 @@ async function freeBytesAt(folder: string): Promise<number> {
   return bavail * bsize;
 }
 
+export type WordIndexSource = {
+  /** The Nest ID or the repository ID from `repositoryIndexId`. */
+  id: string;
+  rootPath: string;
+  /** Only Markdown files in Nests get separate fields for titles and properties. */
+  inNest: boolean;
+};
+
 /** Each batch commits separately so the next update can resume after an interruption. */
 export async function updateWordIndex(
   homePath: string,
-  { id, rootPath }: Pick<RegisteredNest, "id" | "rootPath">,
+  { id, rootPath, inNest }: WordIndexSource,
   options: WordIndexUpdateOptions = {},
 ): Promise<WordIndexUpdate> {
   const { now = Date.now, limits = WORD_INDEX_LIMITS, freeBytes = freeBytesAt } = options;
@@ -84,7 +96,7 @@ export async function updateWordIndex(
       db = await makeWordIndex(path, access);
     }
     if (!db) return "unsupported";
-    const writer = new WordIndexWriter(db, now);
+    const writer = new WordIndexWriter(db, { now, inNest });
     const { gone, changed, hasOldWords } = writer.compare(files);
     if (!(await hasRoom())) {
       if (hasOldWords || writer.oldWordsAge() > 0) {
@@ -149,21 +161,51 @@ async function readFiles(
   return read.filter((file) => file !== null);
 }
 
-export type NestWordIndexUpdate = {
-  nest: RegisteredNest;
+export type WordIndexUpdateResult = {
+  kind: "nest" | "repository";
+  name: string;
   result: WordIndexUpdate | { error: unknown };
 };
 
-/** Only update the requested Nests. Check for obsolete indexes across the whole Home. */
+/** Skip worktrees because they share most files with the main repository. */
+async function repositoriesIn(homePath: string) {
+  const repos = join(homePath, "repos");
+  const roots = await listRoots(homePath, repos);
+  const inRepos = roots.filter(
+    ({ kind, path }) => kind === "repository" && isPathInside(repos, path),
+  );
+  return Promise.all(
+    inRepos.map(async ({ name, path }) => ({
+      kind: "repository" as const,
+      name,
+      source: { id: await repositoryIndexId(path), rootPath: path, inNest: false },
+    })),
+  );
+}
+
+/**
+ * Update the requested Nests first, then all eligible repositories if requested.
+ * Clean up obsolete Nest indexes across the Home. Only a full repository list tells us
+ * which repositories are gone.
+ */
 export async function* updateWordIndexes(
   homePath: string,
-  nestIds: ReadonlySet<string>,
-): AsyncGenerator<NestWordIndexUpdate, void> {
-  const nests = await loadRegisteredNests(homePath);
-  await removeOldWordIndexes(homePath, new Set(nests.map(({ id }) => id)));
-  for (const nest of nests) {
-    if (!nestIds.has(nest.id)) continue;
-    const result = await updateWordIndex(homePath, nest).catch((error: unknown) => ({ error }));
-    yield { nest, result };
+  { nestIds, repositories }: { nestIds: ReadonlySet<string>; repositories: boolean },
+): AsyncGenerator<WordIndexUpdateResult, void> {
+  const nests = (await loadRegisteredNests(homePath)).map(({ id, slug, rootPath }) => ({
+    kind: "nest" as const,
+    name: slug,
+    source: { id, rootPath, inNest: true },
+  }));
+  const listed = repositories ? await repositoriesIn(homePath) : null;
+  const inUse = new Set([...nests, ...(listed ?? [])].map(({ source }) => source.id));
+  await removeOldWordIndexes(
+    homePath,
+    (id) => inUse.has(id) || (listed === null && isRepositoryIndexId(id)),
+  );
+  const wanted = nests.filter(({ source }) => nestIds.has(source.id));
+  for (const { kind, name, source } of [...wanted, ...(listed ?? [])]) {
+    const result = await updateWordIndex(homePath, source).catch((error: unknown) => ({ error }));
+    yield { kind, name, result };
   }
 }

@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
+import { execFileSync } from "node:child_process";
 import { existsSync } from "node:fs";
 import { mkdir, mkdtemp, readdir, readFile, rm, utimes, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -65,7 +66,7 @@ describe("keepWordIndexes", () => {
   });
 });
 
-test("the monitor creates a word index when it first refreshes a Nest", async () => {
+test("the monitor builds word indexes for Nests and repositories at startup", async () => {
   const home = join(base, "home");
   const nest = join(home, "nests", "sample");
   const id = createId();
@@ -83,19 +84,24 @@ test("the monitor creates a word index when it first refreshes a Nest", async ()
   const written = new Date(Date.now() - 60_000);
   await utimes(join(nest, "beans.txt"), written, written);
 
+  await mkdir(join(home, "repos", "shop"), { recursive: true });
+  execFileSync("git", ["init", "-q"], { cwd: join(home, "repos", "shop") });
+
   let stop = false;
   const monitoring = monitorHome({
     homePath: home,
     stateFolder: join(base, "state"),
     releaseLock: async () => undefined,
-    wordIndex: { ...wordIndexLaunch(home), quietMs: 0 },
+    wordIndex: { ...wordIndexLaunch(home), quietMs: 0, betweenUpdatesMs: 50 },
     yieldWhen: async () => (stop ? "paused" : null),
   });
   try {
     const search = join(home, ".nido", "search");
     await waitFor(async () => {
       const names = existsSync(search) ? await readdir(search, { recursive: true }) : [];
-      return names.some((name) => name.endsWith(`${id}.v1.sqlite`));
+      return [`${id}.v1.sqlite`, "repo-"].every((part) =>
+        names.some((name) => name.includes(part)),
+      );
     });
   } finally {
     stop = true;

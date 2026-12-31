@@ -658,6 +658,6 @@ export {
 } from "./types.js";
 export {
   updateWordIndexes,
-  type NestWordIndexUpdate,
+  type WordIndexUpdateResult,
   type WordIndexUpdate,
 } from "./word-index/update.js";
