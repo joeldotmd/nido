@@ -180,6 +180,11 @@ export {
   NEW_PROJECT_TEMPLATES,
   UNTITLED_PAGE_TITLE,
 } from "./create-item.js";
+export {
+  replaceTextInFile,
+  type TextReplacement,
+  type TextReplaceOutcome,
+} from "./page-edit/text-replace.js";
 export { NewTextError, type NewTextErrorCode } from "./new-text.js";
 export { UploadError, UploadIncompleteError, type UploadErrorCode } from "./upload-names.js";
 export {

@@ -23,6 +23,7 @@ import { deleteAction, trashDeleteAction, trashEmptyAction } from "./delete-acti
 import { renameAction } from "./rename-action.js";
 import { textEditAction, textRestoreAction } from "./text-actions.js";
 import { trashAddAction, trashRestoreAction } from "./trash-actions.js";
+import { textReplaceAction } from "./text-replace-action.js";
 import { uploadAction, uploadCheckAction } from "./upload-actions.js";
 
 let folder = "";
@@ -277,6 +278,30 @@ describe("page text", () => {
       { ...more, findPage: async () => null },
     );
     expect(nowhere.result).toEqual({ status: "not-found" });
+  });
+
+  test("replaces text in one `together` turn and checks the edits first", async () => {
+    await writeFile(join(folder, "list.txt"), "milk\n");
+    const run = (...edits: z.input<typeof textReplaceAction.input>["edits"]) =>
+      answer(textReplaceAction, { path: "list.txt", edits });
+    const { result, turn } = await run({ oldText: "milk", newText: "tea" }, { newText: "string" });
+    expect(result).toEqual({ status: "replaced", path: "list.txt", replaced: 2 });
+    expect(turn).toEqual({ kind: "together" });
+    expect(await readFile(join(folder, "list.txt"), "utf8")).toBe("tea\nstring\n");
+    expect((await run({ oldText: "milk", newText: "" })).result).toEqual({
+      status: "no-match",
+      edit: 0,
+    });
+    for (const edits of [
+      [],
+      Array.from({ length: 51 }, () => ({ newText: "a" })),
+      [{ oldText: "", newText: "a" }],
+      [{ newText: "" }],
+      [{ newText: "a", all: true }],
+      [{ oldText: "tea", newText: "\0" }],
+    ]) {
+      expect(await run(...edits).catch((error: unknown) => error)).toBeInstanceOf(ActionInputError);
+    }
   });
 
   test("takes only the turns needed to save, restore, or rebuild a page", async () => {
