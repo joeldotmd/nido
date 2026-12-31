@@ -625,13 +625,15 @@ describe("a chat in its tab", () => {
     fireEvent.click(await screen.findByRole("button", { name: "Copy" }, firstPage));
     // The browser may block the clipboard write if it starts after the click handler returns.
     expect(write).toHaveBeenCalledTimes(1);
+    // The error above the oldest row may be offscreen, so the button reports the failure too.
+    expect(await screen.findByRole("button", { name: "Copy failed" })).toBeInTheDocument();
     expect(await screen.findByText("Older messages couldn't be loaded.")).toBeInTheDocument();
     await expect(write.mock.results[0]?.value).rejects.toThrow();
     expect(copied).toEqual([]);
     expect(screen.queryByRole("button", { name: "Copied" })).toBeNull();
 
     fails = false;
-    fireEvent.click(screen.getByRole("button", { name: "Copy" }));
+    fireEvent.click(screen.getByRole("button", { name: /^Copy/ }));
     expect(await screen.findByRole("button", { name: "Copied" })).toBeInTheDocument();
     expect(copied).toEqual(["Part 1\n\nPart 2\n\nPart 3\n\nPart 4"]);
     expect(limits).toEqual(["200", "200", "200"]);

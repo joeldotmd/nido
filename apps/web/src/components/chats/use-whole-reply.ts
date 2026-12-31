@@ -7,6 +7,7 @@ const PAGE = 200;
 /**
  * Load older rows until the reply's first row arrives, then return its full Markdown.
  * Reject if a load fails, so Copy never leaves out the start of a reply.
+ * `loadOlder` must resolve after the new rows render so the next check sees them.
  */
 export function useWholeReply(
   timeline: ChatTimeline | null,
