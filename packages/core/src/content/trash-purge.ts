@@ -17,6 +17,11 @@ export type TrashPurgeOptions = {
   retention: TrashRetention;
   fs?: TrashFileSystem;
   now?: () => Date;
+  /**
+   * Give each entry its own turn so saves can run between deletions. By default, deletions
+   * don't wait for other changes in the Nest.
+   */
+  inTurn?: <T>(task: () => Promise<T>) => Promise<T>;
 };
 
 export type TrashPurgeResult = {
@@ -41,27 +46,30 @@ export async function purgeExpiredTrash(
   const fs = options.fs ?? nodeFileSystem;
   if ((await trashFolderState(fs, nestRoot)) !== "folder") return result;
   const now = (options.now ?? (() => new Date()))();
+  const inTurn = options.inTurn ?? ((task) => task());
   const trashFolder = join(nestRoot, TRASH_RELATIVE_DIR);
   const known: KnownMoves = new Map();
   for (const row of await readTrashRows(fs, trashFolder)) {
     const expiresAt = trashExpiresAt(row.trashedAt, options.retention);
     if (expiresAt === null || Date.parse(expiresAt) > now.getTime()) continue;
     try {
-      const { record } = await readTrashEntry(fs, trashFolder, row.id);
-      const removed = await removeTrashEntry(
-        fs,
-        nestRoot,
-        row.id,
-        record,
-        {
-          outcome: "expired",
-          endedAt: now.toISOString(),
-          restoredTo: null,
-          endedAuthority: null,
-          endedSender: null,
-        },
-        (item) => forgetDeletedPages(nestRoot, item, known),
-      );
+      const removed = await inTurn(async () => {
+        const { record } = await readTrashEntry(fs, trashFolder, row.id);
+        return removeTrashEntry(
+          fs,
+          nestRoot,
+          row.id,
+          record,
+          {
+            outcome: "expired",
+            endedAt: now.toISOString(),
+            restoredTo: null,
+            endedAuthority: null,
+            endedSender: null,
+          },
+          (item) => forgetDeletedPages(nestRoot, item, known),
+        );
+      });
       if (removed === "removed") result.deleted += 1;
     } catch {
       result.failed += 1;

@@ -9,10 +9,12 @@ import {
   loadRegisteredNests,
   noDaemonStateFolderMessage,
   deleteExpiredBlockMoveTexts,
+  NestTurnError,
   purgeExpiredTrash,
   readSettings,
   refreshNestCatalog,
   watchDirectoryTree,
+  withNestTurn,
   type DaemonHealth,
   type DaemonRole,
   type DirectoryWatchSet,
@@ -146,6 +148,10 @@ export async function monitorHome(options: MonitorOptions): Promise<MonitorEnd> 
   const watchSets = new Map<string, DirectoryWatchSet>();
   const timers = new Map<string, ReturnType<typeof setTimeout>>();
   const queues = new Map<string, Promise<void>>();
+  /** Skip these Nests on the next run while they're waiting for a turn or deleting trash. */
+  const purging = new Set<string>();
+  /** Cancel all waits for a turn when the monitor stops. */
+  const purgeWait = new AbortController();
   /** The Nests in `home.json` when the monitor last read it. Only these are refreshed. */
   let registered = new Set<string>();
   /** Counts reads of `home.json`, so only the newest one sets `registered`. */
@@ -246,6 +252,8 @@ export async function monitorHome(options: MonitorOptions): Promise<MonitorEnd> 
    * Asks Core to delete the expired items in each registered Nest's trash, under the time in trash
    * in force. A setting that can't be read skips the run. Failures are dropped quietly, and an
    * entry that can't go is tried again at the next run.
+   *
+   * Wait for a turn outside the Nest's queue so a long move can't delay catalog refreshes.
    */
   const purgeTrash = async () => {
     if (stopping) return;
@@ -255,13 +263,41 @@ export async function monitorHome(options: MonitorOptions): Promise<MonitorEnd> 
     const retention = settings.values["trash.retention"];
     const nests = await loadRegisteredNests(options.homePath);
     await Promise.all(
-      nests.map((nest) =>
-        enqueue(nest, () => purgeExpiredTrash(nest.rootPath, { retention, now })).catch(
-          () => undefined,
-        ),
-      ),
+      nests.map(async (nest) => {
+        if (stopping || purging.has(nest.id)) return;
+        purging.add(nest.id);
+        const inTurn = purgeTurn(nest.rootPath);
+        await purgeExpiredTrash(nest.rootPath, { retention, now, inTurn }).catch(() => undefined);
+        purging.delete(nest.id);
+      }),
     );
   };
+
+  /**
+   * Delete each entry in an exclusive turn. If Core can't write the turn file, proceed
+   * without a turn. Never retry a deletion that already started.
+   */
+  const purgeTurn =
+    (nestRoot: string) =>
+    async <T>(task: () => Promise<T>): Promise<T> => {
+      let started = false;
+      const run = () => {
+        started = true;
+        return task();
+      };
+      const { signal } = purgeWait;
+      try {
+        return await withNestTurn(
+          nestRoot,
+          { kind: "alone", paths: [] },
+          { what: "change", signal },
+          run,
+        );
+      } catch (error) {
+        if (started || signal.aborted || !(error instanceof NestTurnError)) throw error;
+        return run();
+      }
+    };
 
   /** Deletes the text kept to undo moves of blocks once it's too old, whatever the time in trash. */
   const purgeUndoTexts = async () => {
@@ -490,6 +526,7 @@ export async function monitorHome(options: MonitorOptions): Promise<MonitorEnd> 
   const stop = () => (stopDone ??= stopOnce());
   const stopOnce = async () => {
     stopping = true;
+    purgeWait.abort();
     clearInterval(heartbeat);
     clearInterval(purgeInterval);
     for (const timer of timers.values()) clearTimeout(timer);

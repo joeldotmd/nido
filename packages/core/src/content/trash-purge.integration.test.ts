@@ -276,6 +276,24 @@ describe("purgeExpiredTrash", () => {
     expect(await entryIds()).toEqual([]);
   });
 
+  test("requests a turn per entry and skips only the entry that can't get one", async () => {
+    for (const name of ["a.txt", "b.txt", "c.txt"]) await trash(`inbox/${name}`);
+    const left: number[] = [];
+    const result = await purgeExpiredTrash(nest, {
+      retention: "7-days",
+      now: after(30 * DAY),
+      inTurn: async (task) => {
+        left.push((await entryIds()).length);
+        if (left.length === 2) throw new Error("no turn");
+        return task();
+      },
+    });
+
+    expect(left).toEqual([3, 2, 2]);
+    expect(result).toEqual({ deleted: 2, failed: 1 });
+    expect(await entryIds()).toHaveLength(1);
+  });
+
   test("an entry's folder that stays while another call's lock file is in it still goes", async () => {
     const entry = await trash("inbox/receipts");
     const folder = trashPath(entry.id);
