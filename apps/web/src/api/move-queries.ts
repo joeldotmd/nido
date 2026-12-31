@@ -16,8 +16,11 @@ export const moveKeys = {
   transfers: (nestId: string) => ["nest", nestId, "transfers"] as const,
 } satisfies Record<string, (...args: never[]) => QueryKey>;
 
-const movePath = (nestId: string, id: string, route = "") =>
-  nestPath(nestId, `/moves/${encodeURIComponent(id)}${route}`);
+/** Moves and copies have the same routes and answers under their own names. */
+const transfersPath = (nestId: string, copy: boolean) =>
+  nestPath(nestId, copy ? "/copies" : "/moves");
+export const movePath = (nestId: string, id: string, copy: boolean, route = "") =>
+  `${transfersPath(nestId, copy)}/${encodeURIComponent(id)}${route}`;
 
 /** What a move does when `to`'s name is taken. Without one, its preview is blocked. */
 export type MoveIfTaken = "keep-both" | "replace";
@@ -29,7 +32,7 @@ export type MoveTo = { folder: SeenPath; name: string };
  * `from` and `to` are paths from the Nest's top, and `ifTaken` is the owner's answer to a taken
  * name. Each request starts a preview of its own, planned in the background, so it's not retried.
  */
-export function useStartMove(nestId: string) {
+export function useStartMove(nestId: string, copy = false) {
   return useMutation({
     // Send the source and destination folder with their own readings. If the API rejects a path,
     // refresh both paths for the next attempt and keep the name the user entered.
@@ -37,7 +40,7 @@ export function useStartMove(nestId: string) {
       withFreshPaths(nestId, [from, to.folder], readAgain, ([source, folder]) =>
         apiSend(
           "POST",
-          nestPath(nestId, "/moves"),
+          transfersPath(nestId, copy),
           {
             from: source!.path,
             ...seenField(source!, "fromSeen"),
@@ -55,11 +58,11 @@ export function useStartMove(nestId: string) {
  * The API answers at once and moves in the background, so the preview is read again and followed
  * until the move ends. Not retried.
  */
-export function useRunMove(nestId: string) {
+export function useRunMove(nestId: string, copy = false) {
   const client = useQueryClient();
   return useMutation({
     mutationFn: (id: string) =>
-      apiSend("POST", movePath(nestId, id, "/run"), { confirmed: true }, isMoveStarted),
+      apiSend("POST", movePath(nestId, id, copy, "/run"), { confirmed: true }, isMoveStarted),
     // From the API's 202 on, the preview never reads `ready` again. Read it and the unfinished list
     // again at once, so the toast follows the move and a move that stops partway shows without a
     // reload.
@@ -78,10 +81,10 @@ const settled = (preview: MovePreview | undefined) =>
  * Read again every second until the move settles or a read fails. After a lost connection, active
  * queries load again once it's back.
  */
-export function useMovePreview(nestId: string, id: string | null) {
+export function useMovePreview(nestId: string, id: string | null, copy = false) {
   return useQuery({
     queryKey: moveKeys.move(nestId, id ?? ""),
-    queryFn: ({ signal }) => apiGet(movePath(nestId, id ?? ""), isMovePreview, { signal }),
+    queryFn: ({ signal }) => apiGet(movePath(nestId, id ?? "", copy), isMovePreview, { signal }),
     enabled: id !== null,
     refetchInterval: (query) =>
       query.state.status === "error" || settled(query.state.data) ? false : MOVE_POLL_MS,

@@ -21,7 +21,7 @@ describe("useMoveDropped", () => {
     const folder = markRead({ ...demoItem("resources") }, "demo.2");
     const onLanded = vi.fn();
     const { result } = renderHook(useMoveDropped, { wrapper });
-    result.current({ item, folder, list: "pages", focused: true }, onLanded);
+    result.current({ item, folder, list: "pages", focused: true, copy: false }, onLanded);
     expect(queueRun).toHaveBeenLastCalledWith(nest.id, nest.displayName, {
       item,
       to: {
@@ -29,14 +29,26 @@ describe("useMoveDropped", () => {
         name: "notes.txt",
       },
       rename: false,
+      copy: false,
       dropped: { list: "pages", focused: true, onLanded },
     });
 
     // The root of a Nest can’t move, so it needs no reading.
     result.current(
-      { item, folder: { ...folder, path: "." }, list: "explorer", focused: false },
+      { item, folder: { ...folder, path: "." }, list: "explorer", focused: false, copy: false },
       onLanded,
     );
     expect(queueRun.mock.lastCall?.[2].to.folder).toBe(NEST_TOP);
+  });
+
+  it("uses the item’s reading for its own folder so a copy stays beside the original", () => {
+    const item = markRead({ ...demoItem("resources/samples/notes.txt") }, "demo.1");
+    const folder = markRead({ ...demoItem("resources/samples") }, "demo.2");
+    const { result } = renderHook(useMoveDropped, { wrapper });
+    result.current({ item, folder, list: "explorer", focused: false, copy: true }, vi.fn());
+    expect(queueRun.mock.lastCall?.[2]).toMatchObject({
+      to: { folder: { path: "resources/samples", seen: "demo.1" }, name: "notes.txt" },
+      copy: true,
+    });
   });
 });

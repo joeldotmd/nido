@@ -276,7 +276,7 @@ function NestTransferToasts({ nestId }: { nestId: string }) {
         continue;
       }
       ending.current.add(id);
-      void readMoveEnd(nestId, transfer.id).then((end) => {
+      void readMoveEnd(nestId, transfer).then((end) => {
         ending.current.delete(id);
         if (left.current) return;
         if (end?.state === "complete") {

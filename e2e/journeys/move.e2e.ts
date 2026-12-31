@@ -500,6 +500,136 @@ test("moves files within Contents and between Contents and Explorer in both dire
   }
 });
 
+test("copies a page beside itself with Alt, twice, and Undo and Redo move the copy to trash and back", async ({
+  page,
+  nido,
+}) => {
+  const folder = "drag-copy-journey";
+  const id = "01937a4e-5b6c-7d8e-9f01-2345678901b1";
+  const original = `---\ntitle: Trip plan\nnido:\n  schema: nido.page.v1\n  id: ${id}\n---\n\nText.\n`;
+  await mkdir(nido.at(folder, "trip-plan"), { recursive: true });
+  await mkdir(nido.at(folder, "into"), { recursive: true });
+  await writeFile(nido.at(folder, "trip-plan/page.md"), original);
+  const text = (...path: string[]) => readFile(nido.at(folder, ...path, "page.md"), "utf8");
+  const isThere = (name: string) =>
+    access(nido.at(folder, name)).then(
+      () => true,
+      () => false,
+    );
+  const copied = (to: string) =>
+    page.getByRole("dialog", {
+      name: `Copied ${folder}/trip-plan to ${folder}/${to}`,
+      exact: true,
+    });
+  const copyRow = async (onto: string) => {
+    // Once a copy has opened `into`, its row comes before the original’s.
+    const from = await middleOf(explorerItem(page, "trip-plan").last());
+    const to = await middleOf(explorerItem(page, onto));
+    await page.mouse.move(from.x, from.y);
+    await page.mouse.down();
+    await page.mouse.move(to.x, to.y, { steps: 6 });
+    await page.keyboard.down("Alt");
+    await expect(page.locator("html")).toHaveAttribute("data-item-drag", "copies");
+    await page.mouse.up();
+    await page.keyboard.up("Alt");
+  };
+  try {
+    await page.goto(nido.nestPath);
+    await expandInExplorer(page, folder);
+    // Neither drop waits for the other copy to finish.
+    await copyRow(folder);
+    await copyRow(folder);
+    await expect(copied("trip-plan (3)")).toBeVisible();
+    await expect(page.locator(".nido-just-uploaded", { hasText: "trip-plan (3)" })).toBeVisible();
+    await expect(explorerItem(page, "trip-plan (2)")).toBeVisible();
+    expect(await text("trip-plan")).toBe(original);
+    expect(await text("trip-plan (2)")).toContain("title: Trip plan (2)");
+    expect(await text("trip-plan (2)")).not.toContain(id);
+
+    await copied("trip-plan (3)").getByRole("button", { name: "Undo" }).click();
+    const trashed = page.getByRole("dialog", { name: `Moved ${folder}/trip-plan (3) to trash` });
+    await expect(trashed).toBeVisible();
+    await expect(explorerItem(page, "trip-plan (3)")).toHaveCount(0);
+    expect(await isThere("trip-plan (3)")).toBe(false);
+    await explorerItem(page, "trip-plan").focus();
+    await page.keyboard.press("ControlOrMeta+Shift+z");
+    await expect(copied("trip-plan (3)")).toBeVisible();
+    expect(await isThere("trip-plan (3)")).toBe(true);
+
+    await copyRow("into");
+    await expect(copied("into/trip-plan")).toBeVisible();
+    // The name is taken now, so another copy asks first. Keep both gives it a number.
+    await copyRow("into");
+    await page.getByRole("dialog", { name: "Name already taken" }).getByText("Keep both").click();
+    await expect(copied("into/trip-plan (2)")).toBeVisible();
+    expect(await text("trip-plan")).toBe(original);
+  } finally {
+    await rm(nido.at(folder), { recursive: true, force: true });
+  }
+});
+
+test("copies a card in Contents and a project in the Projects list with Alt", async ({
+  page,
+  nido,
+}) => {
+  const folder = "drag-copy-lists";
+  await mkdir(nido.at(folder, "garden"), { recursive: true });
+  await writeFile(nido.at(folder, "notes.md"), "# Notes\n");
+  await writeFile(
+    nido.at(folder, "garden/page.md"),
+    "---\ntitle: Copy journey garden\nnido:\n  schema: nido.page.v1\n  id: 01937a4e-5b6c-7d8e-9f01-2345678901b2\n  role: project\n---\nText.\n",
+  );
+  const contents = page.locator("#workspace-tabpanel");
+  const says = (from: string, to: string) =>
+    expect(
+      page.getByRole("dialog", {
+        name: `Copied ${folder}/${from} to ${folder}/${to}`,
+        exact: true,
+      }),
+    ).toBeVisible();
+  try {
+    await page.goto(nido.nestPath);
+    await openInExplorer(page, folder);
+    const card = contents.getByRole("link", { name: "notes.md", exact: true });
+    const from = await middleOf(card);
+    await page.mouse.move(from.x, from.y);
+    await page.mouse.down();
+    await page.keyboard.down("Alt");
+    // Let go on the card itself: the copy goes beside it, and the card doesn’t open or download.
+    await page.mouse.move(from.x + 20, from.y + 10, { steps: 4 });
+    await expect(page.getByText(`Copy to “${folder}”`)).toBeVisible();
+    const address = page.url();
+    await page.mouse.up();
+    await page.keyboard.up("Alt");
+    await says("notes.md", "notes (2).md");
+    await expect(contents.getByRole("link", { name: "notes (2).md", exact: true })).toBeVisible();
+    expect(page.url()).toBe(address);
+
+    await page
+      .getByRole("tablist", { name: "Left panel views" })
+      .getByRole("tab", { name: "Projects" })
+      .click();
+    await page.getByRole("textbox", { name: "Search projects" }).fill("copy journey");
+    const list = page.getByRole("navigation", { name: "Projects" });
+    const project = list.getByRole("button", { name: "Copy journey garden", exact: true });
+    const at = await middleOf(project);
+    const area = await middleOf(contents);
+    await page.mouse.move(at.x, at.y);
+    await page.mouse.down();
+    await page.keyboard.down("Alt");
+    await page.mouse.move(area.x, area.y + 150, { steps: 6 });
+    await expect(page.getByText(`Copy to “${folder}”`)).toBeVisible();
+    await page.mouse.up();
+    await page.keyboard.up("Alt");
+    await says("garden", "garden (2)");
+    await expect(
+      list.getByRole("button", { name: "Copy journey garden (2)", exact: true }),
+    ).toBeVisible();
+  } finally {
+    await rm(nido.at(folder), { recursive: true, force: true });
+  }
+});
+
 test("moves a file into a folder by touch in Contents", layout, async ({ page, nido }) => {
   const folder = "touch-contents-journey";
   await mkdir(nido.at(folder, "into"), { recursive: true });

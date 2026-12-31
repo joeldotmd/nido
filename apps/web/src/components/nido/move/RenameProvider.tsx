@@ -140,7 +140,7 @@ export function RenameProvider({ children }: { children: ReactNode }) {
           if (attempt.current !== sent) return;
           update({
             busy: false,
-            error: requestError(error, true)?.message ?? null,
+            error: requestError(error, "rename")?.message ?? null,
           });
         },
       },
@@ -171,7 +171,7 @@ export function RenameProvider({ children }: { children: ReactNode }) {
       setMoveId(null);
       update({
         busy: false,
-        error: requestError(readError, true)?.message ?? null,
+        error: requestError(readError, "rename")?.message ?? null,
       });
       return;
     }
@@ -188,7 +188,10 @@ export function RenameProvider({ children }: { children: ReactNode }) {
       return;
     }
     setMoveId(null);
-    update({ busy: false, error: previewError(answer, true, nest.displayName)?.message ?? null });
+    update({
+      busy: false,
+      error: previewError(answer, "rename", nest.displayName)?.message ?? null,
+    });
   }, [answer, readError, close, nest.id, nest.displayName]);
 
   const question = useAfterPress(taken[0] ?? null);

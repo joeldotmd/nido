@@ -28,9 +28,10 @@ import { useWorkspace } from "./workspace-context";
  * placeholders. Otherwise, use this tab’s last item count, capped at the number of items that fit
  * in the window. If the count is unknown, fill the window. Drag a card or row to move the item.
  * Drop an item from Contents or the sidebar onto a folder to move it there. Drop it on a file or in
- * empty space to move it into the folder on screen. Files from the computer upload to the same
- * destinations. Read trashed folders from the trash and show their contents in a read-only table.
- * Rows can’t open or be dragged. The table has no menus, Add button, or drop targets.
+ * empty space to move it into the folder on screen. Hold Alt or Option to copy it instead. Files from
+ * the computer upload to the same destinations. Read trashed folders from the trash and show their
+ * contents in a read-only table. Rows can’t open or be dragged. The table has no menus, Add button,
+ * or drop targets.
  */
 export function ContentsMode({
   folder,
@@ -144,7 +145,7 @@ export function ContentsMode({
           area={scrollRef.current}
           folderName={target.path === "." ? nest.displayName : target.name}
           highlight={target.path === folder?.path}
-          action={drop.target ? "upload" : "move"}
+          action={drop.target ? "upload" : drags.copy ? "copy" : "move"}
         />
       ) : null}
     </div>

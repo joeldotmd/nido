@@ -1202,8 +1202,8 @@
     background-color: color-mix(in oklch, var(--primary) 26%, transparent) !important;
   }
 
-  /* Override local cursors during a drag. Show the arrow over valid destinations and the blocked
-     cursor everywhere else. */
+  /* Override local cursors during a drag. Show the arrow over valid destinations, the copy
+     cursor if a drop would copy the item, and the blocked cursor everywhere else. */
   :root[data-item-drag],
   :root[data-item-drag] * {
     cursor: default !important;
@@ -1212,6 +1212,11 @@
   /* Hide the focus ring during a drag so it’s clear which folder will receive the item. */
   :root[data-item-drag] .nido-focus-row:has(:focus-visible) {
     box-shadow: none;
+  }
+
+  :root[data-item-drag="copies"],
+  :root[data-item-drag="copies"] * {
+    cursor: copy !important;
   }
 
   :root[data-item-drag="refuses"],

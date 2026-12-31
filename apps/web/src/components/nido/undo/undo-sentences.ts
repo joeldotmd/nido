@@ -18,6 +18,8 @@ export type OriginalChange = { nestName: string } & (
   | { kind: "title"; from: string; to: string }
   | { kind: "trash"; path: string }
   | { kind: "restore"; path: string }
+  /** `path` identifies the copy, not the original. */
+  | { kind: "copy"; path: string }
   /**
    * For one replacement, `path` identifies the original item. When `several` is true, `path`
    * identifies the upload destination instead.
@@ -80,6 +82,10 @@ const nameIn = (change: Extract<OriginalChange, { from: string }>, side: "from" 
 const restores = (kind: PathChange["kind"], label: UndoLabel) =>
   kind === "upload" || (kind === "trash") === (label === "Undo");
 
+/** The first undo of a copy moves it to the trash. The other items have been there before. */
+const backTo = (change: PathChange, label: UndoLabel) =>
+  label === "Undo" && change.kind !== "copy" ? "back to" : "to";
+
 /** Undo returns the item to its original folder. Redo sends it to the original destination. */
 function destination(change: Extract<OriginalChange, { from: string }>, label: UndoLabel): string {
   return folderOf(label === "Undo" ? change.from : change.to, change.nestName);
@@ -109,11 +115,12 @@ function couldnt(change: OriginalChange, label: UndoLabel, short = false): strin
       return `${start} renamed ${undo ? "back to" : "to"} ${nameIn(change, undo ? "from" : "to")}`;
     case "trash":
     case "restore":
+    case "copy":
     case "upload":
       if (restores(change.kind, label)) {
         return short ? `${start} restored` : `${start} restored to ${homeOf(change)}`;
       }
-      return `${start} moved ${undo && !short ? "back to trash" : "to trash"}`;
+      return `${start} moved ${short ? "to" : backTo(change, label)} trash`;
   }
 }
 
@@ -131,10 +138,11 @@ function willHave(change: OriginalChange, label: UndoLabel): string {
         : `${name} is now called ${nameIn(change, "to")}`;
     case "trash":
     case "restore":
+    case "copy":
     case "upload":
       return restores(change.kind, label)
         ? `${name} ${isSeveral(change) ? "were" : "was"} restored to ${homeOf(change)}`
-        : `${name} went back to trash`;
+        : `${name} went ${change.kind === "copy" ? "to" : "back to"} trash`;
   }
 }
 
@@ -214,10 +222,11 @@ function thereText(change: OriginalChange, label: UndoLabel): string {
         : `${name} is now called ${nameIn(change, "to")}`;
     case "trash":
     case "restore":
+    case "copy":
     case "upload":
       return restores(change.kind, label)
         ? `${name} is back in ${homeOf(change)}`
-        : `${name} is back in the trash`;
+        : `${name} is ${change.kind === "copy" ? "" : "back "}in the trash`;
   }
 }
 
@@ -245,10 +254,11 @@ function stoppedText(change: OriginalChange, label: UndoLabel): string {
       return `the change ${back} ${nameIn(change, label === "Undo" ? "from" : "to")} stopped partway`;
     case "trash":
     case "restore":
+    case "copy":
     case "upload":
       return restores(change.kind, label)
         ? "the restore stopped partway"
-        : `the move ${back} trash stopped partway`;
+        : `the move ${backTo(change, label)} trash stopped partway`;
   }
 }
 
@@ -411,6 +421,8 @@ function changedText(change: OriginalChange, label: UndoLabel): string {
         return undo ? "you moved it to trash" : "you restored it";
       case "restore":
         return undo ? "you restored it" : "you moved it back to trash";
+      case "copy":
+        return undo ? "the copy" : "you undid the copy";
       case "upload":
         return undo ? "the upload" : "you undid the upload";
     }
@@ -471,6 +483,7 @@ function unfinishedText(change: OriginalChange, label: UndoLabel): string {
     title: "the original name change didn’t go through",
     trash: "the original move to trash didn’t go through",
     restore: "the original restore didn’t finish",
+    copy: "the copy didn’t finish",
     upload: "the upload didn’t finish",
   }[change.kind];
 }
@@ -505,10 +518,11 @@ function couldntTitle(change: OriginalChange, label: UndoLabel): string {
       return `Couldn’t rename ${name}${undo ? " back" : ""}`;
     case "trash":
     case "restore":
+    case "copy":
     case "upload":
       return restores(change.kind, label)
         ? `Couldn’t restore ${name}`
-        : `Couldn’t move ${name} ${undo ? "back to trash" : "to trash"}`;
+        : `Couldn’t move ${name} ${backTo(change, label)} trash`;
   }
 }
 

@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import { ApiError } from "@/api/api-client";
 import {
   conflictError,
+  copied,
   failedError,
   joinErrors,
   moved,
@@ -10,6 +11,7 @@ import {
   previewError,
   renamed,
   requestError,
+  type RunAction,
 } from "./move-sentences";
 
 const paths = {
@@ -17,36 +19,38 @@ const paths = {
   to: "resources/meeting-notes.txt",
   nestName: "Personal",
 };
-const sentence = (code: string, rename: boolean, path = paths.from) =>
+const sentence = (code: string, action: RunAction, path = paths.from) =>
   conflictError(
     { code, message: "Unable to move `a:b`: the disk is full.", path },
-    { ...paths, rename },
+    { ...paths, action },
   ).message;
 
 describe("conflictError", () => {
   it("uses the same words for a taken name before and after review", () => {
-    expect(sentence("target-exists", true)).toBe(
+    expect(sentence("target-exists", "rename")).toBe(
       "An item named “meeting-notes.txt” already exists in `resources`. Choose a different name.",
     );
-    expect(sentence("target-exists", false)).toBe(
+    expect(sentence("target-exists", "move")).toBe(
       "An item named “meeting-notes.txt” already exists in `resources`.",
     );
-    expect(sentence("source-not-found", true)).toBe("“notes.txt” couldn't be found here.");
-    expect(sentence("target-parent-missing", false)).toBe(
+    expect(sentence("source-not-found", "rename")).toBe("“notes.txt” couldn't be found here.");
+    expect(sentence("target-parent-missing", "move")).toBe(
       "The destination folder `resources` couldn't be found.",
     );
   });
   it("names the reserved name or the protected folder", () => {
-    const named = (name: string, ownName: boolean, rename: boolean) =>
+    const named = (name: string, ownName: boolean, action: RunAction) =>
       conflictError(
         { code: "target-protected", message: "", path: paths.to, protectedName: { name, ownName } },
-        { ...paths, rename },
+        { ...paths, action },
       ).message;
-    expect(named(".git", true, true)).toBe("“.git” is a reserved name.");
-    expect(named(".Nido", true, false)).toBe("“.Nido” is a reserved name.");
-    expect(named(".git", false, false)).toBe("You can't move items into “.git”.");
-    expect(sentence("source-protected", true)).toBe("Items in “.nido” or “.git” can't be renamed.");
-    expect(sentence("source-protected", false)).toBe("Items in “.nido” or “.git” can't be moved.");
+    expect(named(".git", true, "rename")).toBe("“.git” is a reserved name.");
+    expect(named(".Nido", true, "move")).toBe("“.Nido” is a reserved name.");
+    expect(named(".git", false, "move")).toBe("You can't move items into “.git”.");
+    expect(sentence("source-protected", "rename")).toBe(
+      "Items in “.nido” or “.git” can't be renamed.",
+    );
+    expect(sentence("source-protected", "move")).toBe("Items in “.nido” or “.git” can't be moved.");
   });
   it("distinguishes moving a folder into itself from replacing its parent", () => {
     const conflict = {
@@ -55,17 +59,17 @@ describe("conflictError", () => {
       message: "Transfer source cannot be the item it replaces, or inside it",
     };
     expect(
-      conflictError(conflict, { from: "docs", to: "docs/a", rename: false, nestName: "Personal" })
+      conflictError(conflict, { from: "docs", to: "docs/a", action: "move", nestName: "Personal" })
         .message,
     ).toBe("A folder can't be moved into itself.");
     expect(
-      conflictError(conflict, { from: "docs/a", to: "docs", rename: false, nestName: "Personal" })
+      conflictError(conflict, { from: "docs/a", to: "docs", action: "move", nestName: "Personal" })
         .message,
     ).toBe(conflict.message + ".");
   });
   it("shows only Core's reason for other conflicts", () => {
-    expect(sentence("source-symlink", false)).toBe("The disk is full.");
-    expect(sentence("target-protected", true)).toBe("The disk is full.");
+    expect(sentence("source-symlink", "move")).toBe("The disk is full.");
+    expect(sentence("target-protected", "rename")).toBe("The disk is full.");
   });
 });
 
@@ -79,12 +83,14 @@ describe("a request or run that failed", () => {
   const gone = new ApiError("not-found", 404, { code: "move-not-found", message: "Gone." }, "");
 
   it("says rename in a rename", () => {
-    expect(previewGone(true).message).toBe("The rename took too long to start. Try again.");
-    expect(requestError(gone, true)?.message).toBe("The rename took too long to start. Try again.");
-    expect(requestError(running, true)?.message).toBe("Another move is running in this Nest.");
-    expect(requestError(new Error("Disk full."), true)?.message).toBe("Disk full.");
-    expect(failedError({ code: "EACCES" }, true).message).toBe("The item couldn't be renamed.");
-    expect(failedError({ code: "internal-error" }, false).message).toBe(
+    expect(previewGone("rename").message).toBe("The rename took too long to start. Try again.");
+    expect(requestError(gone, "rename")?.message).toBe(
+      "The rename took too long to start. Try again.",
+    );
+    expect(requestError(running, "rename")?.message).toBe("Another move is running in this Nest.");
+    expect(requestError(new Error("Disk full."), "rename")?.message).toBe("Disk full.");
+    expect(failedError({ code: "EACCES" }, "rename").message).toBe("The item couldn't be renamed.");
+    expect(failedError({ code: "internal-error" }, "move").message).toBe(
       "The move couldn't be completed.",
     );
   });
@@ -96,14 +102,14 @@ describe("a request or run that failed", () => {
     };
     const refused = new ApiError("conflict", 409, changed, "");
     const again = "The item or its location may have changed. Try renaming it again.";
-    expect(failedError(changed, true).message).toBe(again);
-    expect(requestError(refused, true)?.message).toBe(again);
-    expect(requestError(refused, false)?.message).toBe(changed.message);
+    expect(failedError(changed, "rename").message).toBe(again);
+    expect(requestError(refused, "rename")?.message).toBe(again);
+    expect(requestError(refused, "move")?.message).toBe(changed.message);
   });
 
   it("distinguishes a missing original item from a failed lookup by ID", () => {
     const gone = (status: number, message: string) =>
-      requestError(new ApiError("conflict", status, { code: "item-gone", message }, ""), true);
+      requestError(new ApiError("conflict", status, { code: "item-gone", message }, ""), "rename");
     expect(gone(409, "The original item is no longer here. Refresh the list.")?.message).toBe(
       "The original item is no longer here. Refresh the list.",
     );
@@ -111,8 +117,8 @@ describe("a request or run that failed", () => {
   });
 
   it("says move for a move", () => {
-    expect(requestError(gone, false)?.message).toBe("The move took too long to start. Try again.");
-    expect(requestError(running, false)?.message).toBe("Another move is running in this Nest.");
+    expect(requestError(gone, "move")?.message).toBe("The move took too long to start. Try again.");
+    expect(requestError(running, "move")?.message).toBe("Another move is running in this Nest.");
   });
 });
 
@@ -136,7 +142,7 @@ describe("one message per cause", () => {
     expect(
       previewError(
         preview(link(from, "links-changed"), source("source-changed")),
-        false,
+        "move",
         "Personal",
       )?.message,
     ).toBe("“trip” has changed on disk. Try again.");
@@ -150,12 +156,12 @@ describe("one message per cause", () => {
       link("docs/trip/b.md"),
       link("docs/trips/a.md"),
     );
-    expect(previewError(answer, true, "Personal")?.message).toBe(
+    expect(previewError(answer, "rename", "Personal")?.message).toBe(
       "“trip” couldn't be found here.\n`docs/trips/a.md` couldn't be found. Try again.",
     );
   });
   it("keeps link errors when the source has no error", () => {
-    expect(previewError(preview(link("docs/trip/a.md")), false, "Personal")?.message).toContain(
+    expect(previewError(preview(link("docs/trip/a.md")), "move", "Personal")?.message).toContain(
       "`docs/trip/a.md`",
     );
   });
@@ -167,7 +173,7 @@ describe("one message per cause", () => {
       }),
       to: "docs/new",
     };
-    expect(previewError(answer, true, "Personal")?.message).toBe(
+    expect(previewError(answer, "rename", "Personal")?.message).toBe(
       "You don't have permission to change `docs`.",
     );
   });
@@ -177,7 +183,7 @@ describe("an interrupted move or rename", () => {
   const stopped = (to: string, recovery: "rolled-back" | "required") =>
     previewError(
       { id: "a", from: "docs/a", to, state: "interrupted", recovery, message: "The disk is full." },
-      false,
+      "move",
       "Personal",
     )?.message;
   it("says it was undone, or that it didn't finish", () => {
@@ -191,7 +197,12 @@ describe("an interrupted move or rename", () => {
 });
 
 describe("a preview that's out of date", () => {
-  const error = (reason: string, rename = false, from = "docs/photos", to = "archive/photos") =>
+  const error = (
+    reason: string,
+    action: RunAction = "move",
+    from = "docs/photos",
+    to = "archive/photos",
+  ) =>
     conflictError(
       {
         code: reason.startsWith("target")
@@ -203,7 +214,7 @@ describe("a preview that's out of date", () => {
         path: "trip.md",
         message: "Unable to move: the plan is incomplete.",
       },
-      { from, to, rename, nestName: "Personal" },
+      { from, to, action, nestName: "Personal" },
     );
   it.each(["target-parent-missing", "target-nest"] as const)(
     "names the Nest when %s is about its top folder",
@@ -211,7 +222,7 @@ describe("a preview that's out of date", () => {
       expect(
         conflictError(
           { code: "stale-target", message: "The plan is incomplete.", path: "photos", reason },
-          { from: "docs/photos", to: "photos", rename: false, nestName: "Personal" },
+          { from: "docs/photos", to: "photos", action: "move", nestName: "Personal" },
         ).message,
       ).toBe("The Nest's top folder couldn't be verified. Try again.");
     },
@@ -229,23 +240,26 @@ describe("a preview that's out of date", () => {
     ["plan-incomplete", "The plan is incomplete."],
     ["approval-mismatch", "The plan is incomplete."],
   ])("explains %s for moves and renames", (reason, detail) => {
-    for (const rename of [true, false]) expect(error(reason, rename).message).toBe(detail);
+    for (const action of ["rename", "move"] as const)
+      expect(error(reason, action).message).toBe(detail);
   });
   it("names the destination and distinguishes moves from renames", () => {
     expect(error("target-taken").message).toBe(
       "An item named “photos” already exists in `archive`.",
     );
-    expect(error("target-taken", true, "draft.md", "plan.md").message).toBe(
+    expect(error("target-taken", "rename", "draft.md", "plan.md").message).toBe(
       "An item named “plan.md” already exists in Personal. Choose a different name.",
     );
     for (const reason of ["source-read-only", "target-read-only"])
-      expect(error(reason, true, "draft.md", "plan.md").message).toBe(
+      expect(error(reason, "rename", "draft.md", "plan.md").message).toBe(
         "You don't have permission to change this Nest.",
       );
   });
   it("keeps the path an older server names", () => {
     for (const code of ["stale-target", "stale-source", "stale-links"])
-      expect(sentence(code, true, "docs/a.md")).toBe("`docs/a.md` has changed on disk. Try again.");
+      expect(sentence(code, "rename", "docs/a.md")).toBe(
+        "`docs/a.md` has changed on disk. Try again.",
+      );
   });
   it("shows each reason once", () => {
     const a = error("links-changed"),
@@ -267,5 +281,33 @@ describe("the toast and the Name field", () => {
 
   it("explains why the name is invalid", () => {
     expect(NAME_HAS_SLASH).toBe("A name can't contain `/`.");
+  });
+});
+
+describe("a copy", () => {
+  const at = { from: "docs", to: "docs/a", action: "copy", nestName: "Personal" } as const;
+  it("says copy where a move says move", () => {
+    const overlap = { code: "source-target-overlap", path: "docs", message: "" };
+    expect(conflictError(overlap, at).message).toBe("A folder can't be copied into itself.");
+    const reserved = { code: "target-protected", path: "docs/a", message: "" };
+    const protectedName = { name: ".git", ownName: false };
+    expect(conflictError({ ...reserved, protectedName }, at).message).toBe(
+      "You can't copy items into “.git”.",
+    );
+    expect(sentence("source-protected", "copy")).toBe(
+      "Items in “.nido” or “.git” can't be copied.",
+    );
+    expect(previewGone("copy").message).toBe("The copy took too long to start. Try again.");
+    expect(failedError({ code: "internal-error" }, "copy").message).toBe(
+      "The copy couldn't be completed.",
+    );
+    expect(copied("docs/a.md", "docs/a (2).md")).toBe("Copied `docs/a.md` to `docs/a (2).md`");
+  });
+  it("calls an interrupted copy a copy, even in the original’s folder", () => {
+    const stopped = { id: "a", from: "docs/a", to: "docs/a (2)", message: "The disk is full." };
+    const error = (recovery: "rolled-back" | "required") =>
+      previewError({ ...stopped, state: "interrupted", recovery }, "copy", "Personal")?.message;
+    expect(error("rolled-back")).toBe("The disk is full. The copy was undone.");
+    expect(error("required")).toBe("The copy from `docs/a` to `docs/a (2)` didn't finish.");
   });
 });

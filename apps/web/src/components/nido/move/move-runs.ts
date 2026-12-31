@@ -8,6 +8,7 @@ import { followShownNest, isNestShown } from "../undo/shown-nest";
 import { toast } from "@nido/ui";
 import { forgetLine, inLine, isLineBusy } from "./change-line";
 import type { RenamePlace } from "./move-actions";
+import type { RunAction } from "./move-sentences";
 import { renameToastId, showWaiting } from "./rename-toasts";
 
 /** Show a toast after 5s in the queue or 5s spent checking a move or rename. */
@@ -25,19 +26,25 @@ export type Dropped = {
 
 /**
  * `to` gives the destination folder and name. A rename includes the preview ID from the field. A
- * move gets a new preview when it starts, with `ifTaken` set if the user has already resolved a
- * name conflict.
+ * move or copy gets a new preview when it starts, with `ifTaken` set if the user has already
+ * resolved a name conflict.
  */
 export type Run = { item: ItemSummary; to: MoveTo } & (
   | { rename: true; place: RenamePlace; id: string }
   | {
       rename: false;
+      /** Copy the item and leave the original in place. */
+      copy?: boolean;
       ifTaken?: MoveIfTaken;
       /** Return focus here when the name conflict dialog closes. */
       returnFocus?: HTMLElement | null;
       dropped?: Dropped;
     }
 );
+
+/** What a run does, for its messages. */
+export const actionOf = (run: Run): RunAction =>
+  run.rename ? "rename" : run.copy ? "copy" : "move";
 
 export type MoveOnlyRun = Extract<Run, { rename: false }>;
 
@@ -77,7 +84,7 @@ const subscribe = (listener: () => void) => {
   return () => void listeners.delete(listener);
 };
 
-/** At most one move or rename can run per Nest. */
+/** At most one move, copy, or rename can run per Nest. */
 export const useStartedRuns = () => useSyncExternalStore(subscribe, () => started);
 
 /** Keep unresolved name conflicts so the user can answer them after switching back to this Nest. */
