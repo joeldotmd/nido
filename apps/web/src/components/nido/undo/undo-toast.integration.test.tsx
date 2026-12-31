@@ -430,7 +430,7 @@ describe("Switching Nests", () => {
   });
 });
 
-describe("Undo and Redo from the keyboard", () => {
+describe("Keyboard Undo and Redo", () => {
   const numbered = (index: number): UndoableChange => ({
     ...change,
     changeId: `move-${index}`,
@@ -440,11 +440,11 @@ describe("Undo and Redo from the keyboard", () => {
     pressUndoKey(client, nestId, label, target);
   const newest = (label: UndoLabel) => newestStep(nestId, label)?.changeId;
 
-  it("undoes the latest change first, then redoes in the opposite order", async () => {
+  it("undoes changes newest first and redoes them oldest first", async () => {
     const sent = serveUndos();
     recordChange(numbered(1));
     recordChange(numbered(2));
-    // Quick presses should each find the result of the one before.
+    // Send all four shortcuts without waiting so the test catches any that use stale history.
     for (const label of ["Undo", "Undo", "Redo", "Redo"] as const) expect(press(label)).toBe(true);
     await waitFor(() => expect(sent).toHaveLength(4), { timeout: 4000 });
     const [second, first] = sent;
@@ -458,7 +458,7 @@ describe("Undo and Redo from the keyboard", () => {
     expect(newest("Redo")).toBeUndefined();
   });
 
-  it("shows the result with Redo after the original message is gone", async () => {
+  it("offers Redo after keyboard Undo even when the original toast is gone", async () => {
     serveUndos();
     render(<Toaster />);
     recordChange(change);
@@ -476,11 +476,11 @@ describe("Undo and Redo from the keyboard", () => {
     expect(newest("Undo")).toBe("move-2");
   });
 
-  it("skips a change its toast already undid", async () => {
+  it("skips an older change already undone from its toast", async () => {
     const sent = serveUndos();
     recordChange(numbered(1));
     recordChange(numbered(2));
-    // The toast of the older change is still open.
+    // Use the older toast to undo the first change before the second.
     await pressUndo(numbered(1));
     await findMessage(backward);
     press("Undo");
@@ -497,7 +497,7 @@ describe("Undo and Redo from the keyboard", () => {
     expect(sent.at(-1)?.changeId).toBe("move-1");
   });
 
-  it("waits for a change that’s still running and undoes that one", async () => {
+  it("waits for the current change to finish and undoes it first", async () => {
     const sent = serveUndos();
     recordChange(numbered(1));
     let finish = () => {};
@@ -513,7 +513,7 @@ describe("Undo and Redo from the keyboard", () => {
     await waitFor(() => expect(sent.map(({ changeId }) => changeId)).toEqual(["move-2"]));
   });
 
-  it("removes a refused change and drops the presses waiting behind it", async () => {
+  it("removes a rejected change and discards the queued keypresses", async () => {
     const sent = serveUndos(failed("changed"));
     render(<Toaster />);
     recordChange(numbered(1));
@@ -523,14 +523,14 @@ describe("Undo and Redo from the keyboard", () => {
     await findMessage("some files have changed since the move");
     expect(newest("Undo")).toBe("move-1");
     expect(sent).toHaveLength(1);
-    // The next press goes on with the change before it.
+    // Only a fresh keypress should undo the earlier change.
     await waitFor(() => {
       press("Undo");
       expect(sent.map(({ changeId }) => changeId)).toEqual(["move-2", "move-1"]);
     });
   });
 
-  it("keeps a change that failed because the person is signed out", async () => {
+  it("keeps the change available for Undo when the user is signed out", async () => {
     serveUndos(failed("not-signed-in"));
     render(<Toaster />);
     recordChange(change);
@@ -539,7 +539,7 @@ describe("Undo and Redo from the keyboard", () => {
     expect(newest("Undo")).toBe("move-1");
   });
 
-  it("drops a waiting press when the person leaves the Nest", async () => {
+  it("discards a queued keypress when the user leaves the Nest", async () => {
     const sent = serveUndos();
     const nest = renderHook(() => useShownNest(nestId));
     recordChange(change);
@@ -553,7 +553,7 @@ describe("Undo and Redo from the keyboard", () => {
     expect(newest("Undo")).toBe("move-1");
   });
 
-  it("leaves the key to text, menus, and the browser when there’s nothing to undo", async () => {
+  it("leaves shortcuts alone in editors, text fields, and menus or when there’s no history", async () => {
     document.body.innerHTML = `
       <input id="field" /><textarea id="area"></textarea>
       <div contenteditable="true"><span contenteditable="false"><button id="in-page"></button></span></div>

@@ -4,7 +4,7 @@
 
 const last = new Map<string, Promise<void>>();
 
-// Changes that run outside the queue, such as saving a title or moving an item to trash.
+// Track title saves, moves to trash, and restores that run outside the move queue in this window.
 const beside = new Map<string, Set<Promise<unknown>>>();
 
 /** Whether this window has a change running or queued in this Nest. */
@@ -25,7 +25,9 @@ export function inLine<T>(nestId: string, change: () => Promise<T>): Promise<T> 
   return result;
 }
 
-/** Let the undo keys wait for a change that runs outside the queue. */
+/**
+ * Track this change so keyboard Undo and Redo can wait for it without adding it to the move queue.
+ */
 export function besideLine<T>(nestId: string, change: Promise<T>): Promise<T> {
   const running = beside.get(nestId) ?? new Set();
   beside.set(nestId, running.add(change));
@@ -37,10 +39,10 @@ export function besideLine<T>(nestId: string, change: Promise<T>): Promise<T> {
   return change;
 }
 
-/** Whether any change in this Nest is still running, in the queue or outside it. */
+/** Whether this Nest has queued changes or changes running outside the queue. */
 export const isChanging = (nestId: string) => last.has(nestId) || beside.has(nestId);
 
-/** Wait until no change is running in this Nest, including any that start meanwhile. */
+/** Wait for all tracked changes in this Nest, including any that start while we wait. */
 export async function changesSettled(nestId: string): Promise<void> {
   while (isChanging(nestId)) {
     await Promise.allSettled([last.get(nestId), ...(beside.get(nestId) ?? [])]);

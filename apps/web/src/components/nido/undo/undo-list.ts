@@ -1,10 +1,10 @@
 import type { UndoLabel } from "./undo-sentences";
 import type { UndoableChange } from "./undo-toast";
 
-// What this window can undo and redo with the keyboard, one list per Nest. Keep the lists outside
-// the Nest view because a change can finish after the user switches Nests.
+// Keep each Nest’s Undo and Redo history in this window, outside the view. Changes can finish after
+// the user switches Nests.
 
-/** Keep only the latest changes in each direction. */
+/** Limit Undo and Redo separately in each Nest. */
 export const UNDO_STEPS = 20;
 
 type Steps = Record<UndoLabel, readonly UndoableChange[]>;
@@ -13,7 +13,7 @@ const NONE: Steps = { Undo: [], Redo: [] };
 const lists = new Map<string, Steps>();
 const stepsOf = (nestId: string) => lists.get(nestId) ?? NONE;
 
-/** Add a change that `label` can reverse next, keeping the other direction as it is. */
+/** Put this change first in the history for `label` without changing the opposite history. */
 export function addStep(change: UndoableChange, label: UndoLabel): void {
   const steps = stepsOf(change.nestId);
   lists.set(change.nestId, {
@@ -22,16 +22,13 @@ export function addStep(change: UndoableChange, label: UndoLabel): void {
   });
 }
 
-/**
- * Record a change the user just made, whether or not it shows a toast. Nothing can be redone after
- * a new change. Every kind of change that can be undone comes through here.
- */
+/** Record a new change for Undo and clear Redo in this Nest, even if the change has no toast. */
 export function recordChange(change: UndoableChange): void {
   lists.set(change.nestId, { ...stepsOf(change.nestId), Redo: [] });
   addStep(change, "Undo");
 }
 
-/** Remove a change wherever it is, since a toast can undo one that isn't the latest. */
+/** Remove the change by ID from both lists. A toast can undo an older change first. */
 export function removeStep({ nestId, changeId }: UndoableChange): void {
   const { Undo, Redo } = stepsOf(nestId);
   const others = (steps: readonly UndoableChange[]) =>

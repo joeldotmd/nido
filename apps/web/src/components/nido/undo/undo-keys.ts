@@ -7,23 +7,24 @@ import type { UndoLabel } from "./undo-sentences";
 import { undoChange } from "./undo-toast";
 
 /**
- * Where Undo and Redo belong to the text: a page, including the controls inside it, and the Source
- * view. An open menu can belong to a page too.
+ * Leave Undo and Redo to the editor in page content, its embedded controls, and Source view. Also
+ * skip open menus, which can belong to the editor.
  */
 const TEXT = '[contenteditable]:not([contenteditable="false"]), .cm-editor, [role="menu"]';
 
 const isInText = (target: EventTarget | null) =>
   target instanceof Element && (takesTyping(target) || target.closest(TEXT) !== null);
 
-/** The last press in each Nest. It resolves to false if later presses shouldn't run. */
+/**
+ * The most recent shortcut in each Nest resolves to `false` if the remaining presses should be
+ * discarded.
+ */
 const last = new Map<string, Promise<boolean>>();
 
 /**
- * Undo or redo the latest change in this Nest. Return false to leave the key to the browser while
- * the user is typing or when there's nothing to undo or redo.
- *
- * Presses run one at a time, after any change still running, so each finds the result of the one
- * before it. If one fails or the user leaves the Nest, the presses waiting behind it are dropped.
+ * Return `false` in text fields, editors, and menus, or when there’s no pending work or matching
+ * history. Otherwise, process one press at a time and wait for running changes before choosing the
+ * latest step. A failure or Nest switch discards the remaining presses.
  */
 export function pressUndoKey(
   client: QueryClient,

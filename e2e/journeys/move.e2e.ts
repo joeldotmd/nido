@@ -281,7 +281,7 @@ test("undoes and redoes a move with the keyboard", async ({ page, nido }) => {
   }
 });
 
-test("undoes and redoes a title with the keyboard outside the page's text", async ({
+test("undoes and redoes the saved title from Explorer and leaves it unchanged when Undo runs in the editor", async ({
   page,
   nido,
 }) => {
@@ -303,7 +303,7 @@ test("undoes and redoes a title with the keyboard outside the page's text", asyn
     await title.press("Enter");
     await expect.poll(() => written("trip-to-porto")).toContain("title: Trip to Porto");
 
-    // In the text, the key belongs to the editor, and the title stays.
+    // Undo in the page editor must leave the saved title alone.
     await expect(page.locator(".nido-page-content [contenteditable=true]")).toBeFocused();
     await page.keyboard.press("ControlOrMeta+z");
     await expect(title).toHaveValue("Trip to Porto");
@@ -322,7 +322,7 @@ test("undoes and redoes a title with the keyboard outside the page's text", asyn
   }
 });
 
-test("undoes and redoes a move to trash with the keyboard right after a toast button", async ({
+test("uses the keyboard to redo and undo a move to trash after clicking Undo in the toast", async ({
   page,
   nido,
 }) => {

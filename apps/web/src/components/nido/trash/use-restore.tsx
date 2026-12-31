@@ -47,11 +47,11 @@ export type Restored = { path: string; beside: boolean };
 
 type Restore = (entry: RestoreEntry, label?: UndoLabel) => Promise<Restored | null>;
 
-// The open Nest’s restore. An undo can outlast the view that moved the item to trash, so it looks
-// up the one that can still show the name question.
+// Undo can outlive the view that moved the item to trash. Use the current view’s restore handler so
+// it can ask how to resolve a name conflict.
 const restorers = new Map<string, Restore>();
 
-/** Let undos in this Nest use `restore` while the calling view is mounted. */
+/** Register this view’s restore handler for Undo until the view unmounts. */
 export function useRestoreForUndo(nestId: string, restore: Restore): void {
   useEffect(() => {
     restorers.set(nestId, restore);
@@ -62,16 +62,14 @@ export function useRestoreForUndo(nestId: string, restore: Restore): void {
 }
 
 /**
- * `restore(entry)` puts it back where it was, or in the Nest's top for a damaged entry, and answers
- * where it went, or null when it didn't go. When the name is taken there, it asks: Keep both,
- * Replace or Cancel, one restore at a time. After Replace, the item that was there is in the trash,
- * and a second message says so. A recorded restore offers Undo, or Redo if the restore undid a move
- * to trash. Either button returns the item to the trash and restores anything it replaced.
- * `pending` holds the IDs being restored. Render `dialog`, the question, once.
- *
- * `offerUndo(entry)` shows Undo after a move to trash and checks the result after a disconnect. If
- * the original name is taken or the undo record is missing, use the `restore` from
- * `useRestoreForUndo` so the person can choose Keep both or Replace if needed.
+ * `restore(entry)` returns the restored path and `beside`, or `null` if the restore fails or is
+ * canceled. A damaged entry goes to the Nest root. Render `dialog` once to handle name conflicts in
+ * order. Keep both saves a second item. Replace moves the existing item to trash and shows a
+ * separate toast. A recorded restore offers Undo, or Redo if it reversed a move to trash. Either
+ * button moves the restored item back to trash and restores anything it replaced. `pending`
+ * contains the IDs being restored. `offerUndo(entry)` offers Undo after a move to trash and checks
+ * the result after a disconnect. If the name is taken or the undo record is missing, use the
+ * current Nest’s registered restore handler.
  */
 export function useRestore(nestId: string): {
   restore: Restore;
@@ -89,7 +87,8 @@ export function useRestore(nestId: string): {
   useEffect(() => {
     unanswered.current = questions;
   }, [questions]);
-  // Leaving cancels the questions. Otherwise, their restores never end and block the undo keys.
+  // Cancel unanswered prompts on unmount so pending restores can finish and release waiting
+  // shortcuts.
   useEffect(
     () => () => {
       for (const { resolve } of unanswered.current) resolve(null);

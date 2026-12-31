@@ -10,12 +10,10 @@ import { isMacPlatform } from "./use-show-hidden";
 type Modifier = "primary" | "control" | "alt" | "shift";
 
 /**
- * A key that runs a command: a physical key (`KeyboardEvent.code`) and the modifiers pressed with
- * it. `appWindow` keys work only in an app window (`useAppWindow()`), since a browser tab keeps
- * them for itself. A key with a `system` works only on macOS (`mac`) or only elsewhere (`other`).
- * With `passes`, the browser handles the key if the command returns false. A key with a `letter` is
- * the one that types it, wherever the layout puts it; `code` stands in on layouts without Latin
- * letters.
+ * Match `code` and the exact modifiers. A shortcut with `letter` follows the typed character on
+ * layouts that produce printable ASCII. `appWindow` reserves a shortcut for the app window, and
+ * `system` limits it to macOS (`mac`) or other systems (`other`). With `passes`, the browser
+ * handles the key if the command returns `false`.
  */
 type Shortcut = {
   code: string;
@@ -27,17 +25,14 @@ type Shortcut = {
 };
 
 /**
- * The shortcuts that run a command, keyed by the command's ID, so the Keyboard shortcuts section
- * can list and change them once it exists. Each names a physical key, so it stays on the same key
- * whatever the keyboard layout (except one with a `letter`), and the modifiers pressed with it,
- * exactly: no other modifier may be down. AltGr, which Windows reports as Ctrl+Alt, never matches
- * Alt (`pressesShortcut`), so the characters it types always come through. A command can have
- * several keys; an app window's keys come on top of the others, which keep working there.
+ * Group shortcuts by command ID. App windows add shortcuts to the ones available in browser tabs.
+ * Match modifiers exactly and leave AltGr combinations available for typing, even when Windows
+ * reports Ctrl+Alt.
  */
 export const COMMAND_SHORTCUTS = {
-  // Undo and redo the window's latest change to files (`undo/undo-keys.ts`). They follow the letter
-  // because German keyboards swap Z and Y. Keep them before `tabs.close`: on a French keyboard, Z
-  // is on the W key, and Ctrl+Z would close the tab in an app window.
+  // Follow the letters because German keyboards swap Z and Y. Check Undo before `tabs.close`
+  // because French keyboards put Z on the physical W key. Otherwise Ctrl+Z could close the tab in
+  // an app window.
   "changes.undo": [{ code: "KeyZ", letter: "z", modifiers: ["primary"], passes: true }],
   "changes.redo": [
     { code: "KeyZ", letter: "z", modifiers: ["primary", "shift"], passes: true },
@@ -253,7 +248,10 @@ if (typeof window !== "undefined") {
   });
 }
 
-/** Whether `event` is `shortcut`'s key. A layout without Latin letters types another character. */
+/**
+ * For a letter shortcut, compare the typed character if it’s printable ASCII other than space.
+ * Otherwise, use the physical key code.
+ */
 const isKeyOf = ({ key, code }: KeyboardEvent, shortcut: Shortcut) =>
   shortcut.letter !== undefined && /^[!-~]$/.test(key)
     ? key.toLowerCase() === shortcut.letter
@@ -390,8 +388,8 @@ export const inDialog = (target: EventTarget | null) =>
     target.closest('dialog, [role="dialog"], [role="alertdialog"]') !== null);
 
 /**
- * Whether `target` is in a toast with no dialog open. A toast has the role of a dialog, but the app
- * behind it stays in use.
+ * Toasts use the dialog role but leave the app interactive. Allow shortcuts in a toast only when no
+ * other dialog is open.
  */
 const inToast = (target: EventTarget | null) =>
   target instanceof Element &&

@@ -75,8 +75,8 @@ export function PageTitleField({ item }: { item: ItemSummary & { title: string }
   }, [nest.id, item.path]);
 
   /**
-   * Let the undo keys take the title back. It shows no toast because one after every title would
-   * get in the way of writing.
+   * Record the saved title for keyboard Undo. Showing a toast after every title edit would
+   * interrupt writing.
    */
   const record = (changeId: string, from: string, to: string) =>
     recordChange({
@@ -88,8 +88,8 @@ export function PageTitleField({ item }: { item: ItemSummary & { title: string }
       original: { kind: "title", from, to, nestName: nest.displayName },
       onDone: (label) => {
         if (!mounted.current || pending.current !== null) return;
-        // The page data might never have shown the new title, so it can’t tell the field about the
-        // old one coming back.
+        // A quick Undo can restore the old title before the page data ever shows the new one.
+        // Update the field directly without overwriting newer edits.
         const before = saved.current;
         const now = label === "Undo" ? from : to;
         saved.current = now;

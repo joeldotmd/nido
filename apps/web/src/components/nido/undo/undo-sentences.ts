@@ -14,7 +14,7 @@ export type UndoLabel = "Undo" | "Redo";
 export type OriginalChange = { nestName: string } & (
   | { kind: "move"; from: string; to: string }
   | { kind: "rename"; from: string; to: string }
-  /** A page’s old and new titles. Its folder can keep its name. */
+  /** The page title can change without renaming its folder. */
   | { kind: "title"; from: string; to: string }
   | { kind: "trash"; path: string }
   | { kind: "restore"; path: string }
@@ -69,7 +69,7 @@ function shownName(change: OriginalChange, label: UndoLabel): string {
   return nameIn(change, label === "Undo" ? "to" : "from");
 }
 
-/** The old or new name in quotes. Keep a title whole, since it can contain a slash. */
+/** Quote the full title, including any slashes. For a file path, quote only the last component. */
 const nameIn = (change: Extract<OriginalChange, { from: string }>, side: "from" | "to") =>
   change.kind === "title" ? `“${change[side]}”` : quoted(change[side]);
 
@@ -319,7 +319,11 @@ function lookText(change: OriginalChange, label: UndoLabel, dropped: boolean): s
       ? say(`check ${both} to see if ${name} moved back`)
       : say(`look in ${both} to see where ${name} is now`);
   }
-  if (isRename(change)) {
+  if (change.kind === "title") {
+    const changed = `check whether the page title changed ${undo ? "back to" : "to"} ${nameIn(change, undo ? "from" : "to")}`;
+    return say(dropped ? changed : `${changed} or is still ${name}`);
+  }
+  if (change.kind === "rename") {
     if (!undo) {
       return say(
         `check whether the item is still called ${name} or is now called ${nameIn(change, "to")}`,
@@ -343,7 +347,7 @@ function lookText(change: OriginalChange, label: UndoLabel, dropped: boolean): s
  * item stayed put and there’s no partial move to explain.
  */
 function foundText(change: OriginalChange, label: UndoLabel, places: UndoPlaces | undefined) {
-  // The lookup finds the page’s folder, which says nothing about its title.
+  // The folder path alone can’t tell us which title the page has.
   if (change.kind === "title") return null;
   const item = placeOfItem(change, label, places);
   if (!places || !item) return null;
@@ -394,12 +398,14 @@ export const undoUnconfirmedText = (
 
 function changedText(change: OriginalChange, label: UndoLabel): string {
   const undo = label === "Undo";
+  if (change.kind === "title") {
+    return `${couldnt(change, label)} because the app couldn’t match the page to its saved title and folder name.`;
+  }
   const since = () => {
     switch (change.kind) {
       case "move":
         return undo ? "the move" : `you moved it back to ${destination(change, "Undo")}`;
       case "rename":
-      case "title":
         return undo ? "the rename" : `you changed the name back to ${nameIn(change, "from")}`;
       case "trash":
         return undo ? "you moved it to trash" : "you restored it";

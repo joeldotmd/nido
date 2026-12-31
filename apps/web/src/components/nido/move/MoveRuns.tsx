@@ -183,7 +183,7 @@ function MoveRun({ started }: { started: StartedRun }) {
             replaced: replaced !== undefined,
             replacedToastId: replaced && trashedToastId(replaced),
           };
-      // The keyboard can undo it after the user comes back to this Nest.
+      // Record the move even if the user switched Nests so they can undo it when they return.
       if (undoable) recordChange(undoable);
       if (!isNestShown(nestId)) toast.close(toastId);
       else if (undoable) showUndoable(queryClient, undoable);

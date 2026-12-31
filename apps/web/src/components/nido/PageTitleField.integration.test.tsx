@@ -186,7 +186,7 @@ describe("A page's title", () => {
   });
 
   it(
-    "goes back with Ctrl+Z outside the text, though the page data never showed the new title",
+    "undoes a saved title outside the field even if the page data never showed the new title",
     firstPageTest,
     async () => {
       const sent = answerTitles();
@@ -211,7 +211,8 @@ describe("A page's title", () => {
       field.focus();
       fireEvent.change(field, { target: { value: "Trip plan" } });
       fireEvent.blur(field);
-      // The field keeps its own undo.
+      // Undo in the title field belongs to the field. It mustn’t send a request to undo the saved
+      // title.
       undo(field);
       await waitFor(() => expect(sent).toHaveLength(1));
       expect(screen.queryByText(/^Renamed/)).toBeNull();

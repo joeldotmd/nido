@@ -25,7 +25,7 @@ import {
 /** Delay in milliseconds before the toast shows progress. */
 export const SLOW_UNDO_MS = 1000;
 
-/** A completed change and the information needed to undo it from its toast or the keyboard. */
+/** The toast button and the keyboard shortcut share this record of a completed change. */
 export type UndoableChange = {
   nestId: string;
   changeId: string;
@@ -40,12 +40,12 @@ export type UndoableChange = {
   replacedToastId?: string;
   /** Undo also needs to restore the item that Replace moved to trash. */
   replaced?: boolean;
-  /** Called after each undo or redo of this change that succeeds. */
+  /** Run after each successful Undo or Redo of this change. */
   onDone?(label: UndoLabel): void;
   /**
-   * Take over a failed undo, such as by asking what to do about a taken name. The toast then closes
-   * without showing an error. The promise resolves to whether the change was undone after all.
-   * Return null to show the error.
+   * Return `null` to show the error. Otherwise, close the toast and let the handler resolve the
+   * failure, for example by asking about a name conflict. Resolve to `true` only if the change was
+   * reversed.
    */
   onFailed?(error: UndoFailure): Promise<boolean> | null;
 };
@@ -54,7 +54,7 @@ export type UndoableChange = {
 const goes = ({ from, to }: Moved, label: UndoLabel): Moved =>
   label === "Undo" ? { from: to, to: from } : { from, to };
 
-/** Whether nothing happened on the server, so the same change can still be undone later. */
+/** Keep the step available if the request never arrived or the user needs to sign in. */
 const canTryAgain = (end: UndoEnd) =>
   end.state === "not-received" || (end.state === "failed" && end.error.code === "not-signed-in");
 
@@ -93,13 +93,10 @@ export function showUndoMessage(
 }
 
 /**
- * Swap the original message and its reverse on success. The first step alone can be misleading
- * because redoing a move with Replace can start by moving an item to the trash. Keep this handler
- * independent of the view that opened the toast.
- *
- * On success, the change moves to the other side of the Nest’s undo list. A failed one leaves the
- * list, unless the server never got the request or the person needs to sign in first. Resolves to
- * whether the change was reversed.
+ * Use the saved messages in reverse order on success. The first step alone can be misleading
+ * because Redo with Replace can start by moving an item to trash. Move the reversed change to the
+ * opposite list. Remove a failed step unless the request never arrived or the user needs to sign
+ * in. The original view can unmount before this finishes. Return whether the change was reversed.
  */
 export async function undoChange(
   client: QueryClient,
@@ -137,8 +134,8 @@ export async function undoChange(
     sayProgress();
   }, SLOW_UNDO_MS);
   const reverse: UndoLabel = label === "Undo" ? "Redo" : "Undo";
-  // Queue Undo behind earlier changes in this window that can affect the same files. Update the
-  // list before the next change in the queue starts.
+  // Wait for earlier changes in this Nest and update the history before the next queued change
+  // starts.
   const { end, reversed } = await inLine(nestId, async () => {
     const end = await runUndo(nestId, change.changeId, (next) => {
       contact = next;
