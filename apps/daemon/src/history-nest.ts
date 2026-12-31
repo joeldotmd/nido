@@ -133,7 +133,7 @@ export function newNestHistory(nest: RegisteredNest): NestHistory {
   };
 }
 
-export const isOn = (nest: NestHistory): boolean => nest.settings?.mode === "nido";
+export const isOn = (nest: NestHistory): boolean => nest.settings?.enabled === true;
 
 export function refuseRequests(nest: NestHistory, code: string): void {
   for (const { resolve } of nest.requests.splice(0)) resolve({ outcome: "failed", code });
