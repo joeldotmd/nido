@@ -272,7 +272,8 @@ describe("a lookup file that can't be used as it is", () => {
     expect(await rejection(repair)).toMatchObject({ message: "canceled" });
     expect(await lookup()).toBe(old);
     expect(existsSync(`${paths.main.lookupFile}.new`)).toBe(false);
-    await withHistoryLock(paths.lock, { timeoutMs: 0 }, async () => undefined);
+    // Windows can take a moment to remove the lock file. A lock that is kept would never be free.
+    await withHistoryLock(paths.lock, { timeoutMs: 5000 }, async () => undefined);
   });
 
   test("versions can be read while it packs, saves and builds", async () => {
