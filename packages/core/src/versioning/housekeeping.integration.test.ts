@@ -208,7 +208,8 @@ test("a canceled run leaves every version and no unfinished pack", async () => {
   expect(existsSync(unfinished)).toBe(false);
   expect(await versionsOf(gitDir)).toEqual(versions);
   // The lock is free again.
-  await withHistoryLock(paths.lock, { timeoutMs: 0 }, async () => undefined);
+  // Windows can take a moment to remove the lock file. A lock that is kept would never be free.
+  await withHistoryLock(paths.lock, { timeoutMs: 5000 }, async () => undefined);
   expect(await tidyHistories(context, id, "pack")).toEqual({ status: "done" });
 });
 
