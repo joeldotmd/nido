@@ -665,6 +665,9 @@
   --content-heading-small-after: 0.5rem;
   --content-list-gap: 0.25rem;
   --content-block-gap: 1.25rem;
+  /* Space above capital letters and below the baseline in a line of page text. */
+  --content-line-above: calc(0.375 * var(--type-content-body));
+  --content-line-below: calc(0.475 * var(--type-content-body));
   /* Nido Ink, the brand's dark gray. `BRAND_INK` in brand.ts is the same color, for code. */
   --brand-ink: oklch(0.28908 0 0); /* #2B2B2B */
   /* Approved neutral-gray palette, expressed in OKLCH from the reference hex colors. */

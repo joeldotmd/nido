@@ -410,7 +410,7 @@
   }
 
   .nido-markdown :where(:is(p, ul, ol) + :is(p, ul, ol)) {
-    margin-block-start: var(--content-paragraph-gap);
+    margin-block-start: var(--gap-between-text);
   }
   .nido-markdown :where(h1, h2):not(:first-child) {
     margin-block-start: var(--content-heading-large-before);
@@ -482,7 +482,7 @@
   }
   .nido-markdown :where(hr) {
     border-color: var(--color-divider);
-    margin-block: var(--content-block-gap);
+    margin-block: var(--content-block-gap) 0;
   }
   .nido-markdown :where(a) {
     color: var(--color-link);
@@ -632,9 +632,87 @@
     :where(.nido-callout, .nido-opaque, .nido-code-block, [data-nido-code]):not(:first-child) {
     margin-block-start: var(--content-block-gap);
   }
-  /* A paragraph or a list after a callout keeps the same gap under it. */
-  .nido-markdown :where(.nido-callout) + :where(p, ul, ol) {
+  /* Keep the visible gap between blocks at --content-block-gap. Subtract the space already above
+     and below the letters in a line of text. Borders, quote bars and dividers have no extra space.
+     Keep the full margin after headings. */
+  .nido-markdown {
+    --gap-between-text: calc(
+      var(--content-block-gap) - var(--content-line-above) - var(--content-line-below)
+    );
+    --gap-below-text: calc(var(--content-block-gap) - var(--content-line-below));
+    --gap-above-text: calc(var(--content-block-gap) - var(--content-line-above));
+  }
+  .nido-markdown
+    :where(p, ul, ol)
+    + :where(blockquote, pre, table, hr, .nido-callout, .nido-opaque, [data-nido-code]):not(
+      :first-child
+    ) {
+    margin-block-start: var(--gap-below-text);
+  }
+  .nido-markdown
+    :where(blockquote, pre, table, hr, .nido-callout, .nido-opaque, [data-nido-code])
+    + :where(p, ul, ol) {
+    margin-block-start: var(--gap-above-text);
+  }
+  /* An image on its own line fills the paragraph's height. Use the full block gap
+     on the image side and allow for the space around letters on the text side. */
+  .nido-markdown :where(p, ul, ol) + :where(p.nido-image-only) {
+    margin-block-start: var(--gap-below-text);
+  }
+  .nido-markdown :where(p.nido-image-only) + :where(p, ul, ol) {
+    margin-block-start: var(--gap-above-text);
+  }
+  .nido-markdown
+    :where(
+      blockquote,
+      pre,
+      table,
+      hr,
+      .nido-callout,
+      .nido-opaque,
+      [data-nido-code],
+      p.nido-image-only
+    )
+    + :where(p.nido-image-only),
+  .nido-markdown
+    :where(p.nido-image-only)
+    + :where(blockquote, pre, table, hr, .nido-callout, .nido-opaque, [data-nido-code]):not(
+      :first-child
+    ) {
     margin-block-start: var(--content-block-gap);
+  }
+  /* The highlights for "Not saved", "My edit" and "Other edit" extend beyond their blocks. Leave
+     extra room beside text so the highlights don't overlap. */
+  .nido-markdown
+    :where(p, ul, ol)
+    + :where(p, blockquote, pre, hr, .nido-callout, .nido-opaque, [data-nido-code]):where(
+      .nido-not-saved,
+      .nido-kept
+    ):not(:first-child),
+  .nido-markdown
+    :where(blockquote, pre, table, hr, .nido-callout, .nido-opaque, [data-nido-code])
+    + :where(p):where(.nido-not-saved, .nido-kept),
+  .nido-markdown
+    :where(p):where(.nido-not-saved, .nido-kept)
+    + :where(
+      p,
+      ul,
+      ol,
+      blockquote,
+      pre,
+      table,
+      hr,
+      .nido-callout,
+      .nido-opaque,
+      [data-nido-code]
+    ):not(:first-child),
+  .nido-markdown
+    :where(blockquote, pre, hr, .nido-callout, .nido-opaque, [data-nido-code]):where(
+      .nido-not-saved,
+      .nido-kept
+    )
+    + :where(p, ul, ol) {
+    margin-block-start: var(--content-paragraph-gap);
   }
   /* A block selected as a whole, as the first Backspace below it does: a ring and a light tint. */
   .nido-markdown
@@ -1299,6 +1377,12 @@
   font-weight: inherit;
   text-decoration: underline;
   text-underline-offset: 0.2em;
+}
+/* Keep the existing spacing in chat replies. */
+.nido-markdown.nido-reply {
+  --gap-between-text: var(--content-paragraph-gap);
+  --gap-below-text: var(--content-block-gap);
+  --gap-above-text: var(--content-block-gap);
 }
 .nido-reply :where([data-streamdown="code-block"], [data-streamdown="table-wrapper"]) {
   margin-block: 0;
