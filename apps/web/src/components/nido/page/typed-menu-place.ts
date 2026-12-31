@@ -1,4 +1,5 @@
 import type { Editor } from "@tiptap/react";
+import type { SuggestionMount } from "@tiptap/suggestion";
 import { useLayoutEffect, useSyncExternalStore, type RefObject } from "react";
 
 /** How far above a phone's menu the typed trigger stays. */
@@ -37,6 +38,41 @@ function subscribeViewport(change: () => void) {
  */
 export const useVisibleBottom = () =>
   useSyncExternalStore(subscribeViewport, visibleBottom, () => 0);
+
+/** Gaps around a menu placed by `mountAt`: from its line, from the window's edge, and to the left. */
+const UNDER = 6;
+const EDGE = 8;
+const LEFT = 8;
+
+/**
+ * Places a menu under the cursor at `rect()`, or above it where there's no room below, and keeps it
+ * there as the page scrolls. A typed trigger's menu is placed by its plugin; this is for one opened
+ * without typing.
+ */
+export const mountAt =
+  (rect: () => DOMRect): SuggestionMount =>
+  (element, { onPosition } = {}) => {
+    const place = () => {
+      const at = rect();
+      const { width, height } = element.getBoundingClientRect();
+      const below = at.bottom + UNDER;
+      const fits = below + height <= window.innerHeight - EDGE;
+      const above = Math.max(EDGE, at.top - UNDER - height);
+      const x = Math.max(EDGE, Math.min(at.left - LEFT, window.innerWidth - EDGE - width));
+      const placement = fits ? "bottom-start" : "top-start";
+      onPosition?.({ x, y: fits ? below : above, placement, strategy: "fixed" });
+    };
+    place();
+    const resized = new ResizeObserver(place);
+    resized.observe(element);
+    window.addEventListener("scroll", place, { capture: true, passive: true });
+    window.addEventListener("resize", place);
+    return () => {
+      resized.disconnect();
+      window.removeEventListener("scroll", place, { capture: true });
+      window.removeEventListener("resize", place);
+    };
+  };
 
 /**
  * On a phone, scrolls the Page so what's typed, at `typed()`, stays in sight above `panel`. A Page

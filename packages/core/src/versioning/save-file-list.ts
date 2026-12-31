@@ -38,6 +38,8 @@ export type SaveWarning = {
     | "unstorable-name"
     /** A socket, a pipe or a device. */
     | "unsupported-kind"
+    /** It kept changing while it was read. The next save reads it again. */
+    | "changing"
     /** Nothing in the Nest has exactly this name, letter case included. */
     | "device-only-folder-missing"
     /**
@@ -120,7 +122,8 @@ export function isKept(
 /** Limit concurrent file system calls so a large folder can't start thousands at once. */
 const FILE_CONCURRENCY = 64;
 
-const RecordPathSchema = z.object({ path: z.string() });
+/** The part of an ID record that says where its item is. */
+export const RecordPathSchema = z.object({ path: z.string() });
 
 /** Compares by code unit, so the order is the same on every device. */
 const byText = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0);

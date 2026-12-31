@@ -16,7 +16,7 @@ import { TextSkeleton } from "../TextSkeleton";
 import { holdsItems } from "../upload/picked-files";
 import { UploadDropOverlay } from "../upload/UploadDropOverlay";
 import { useUploadDrop } from "../upload/use-upload-drop";
-import { viewportClass } from "../viewport";
+import { pageViewportClass } from "../viewport";
 import { useWorkspace } from "../workspace-context";
 import { CollectionTable } from "./CollectionTable";
 import { CollectionText } from "./CollectionText";
@@ -99,7 +99,7 @@ export function CollectionMode({
   return (
     // Capture file drops before the editor or a table cell handles them so the files upload to the
     // Collection folder.
-    <article className={viewportClass} {...drop.captureHandlers}>
+    <article className={pageViewportClass} {...drop.captureHandlers}>
       {item?.title == null ? null : (
         <PageHeading
           item={{ ...item, title: item.title }}

@@ -27,6 +27,7 @@ import { moveToTrash } from "../trash.js";
 import { listUnfinishedUndos, recoverUndo, undoChange } from "../undo/undo.js";
 import { forgetDeletedPages, type KnownMoves } from "./forget-deleted-pages.js";
 import { moveBlocksToPage } from "./move-blocks.js";
+import { moveBlocksToFolder } from "./move-to-folder.js";
 
 const TRIP = "019a4b2e-0000-7000-8000-0000000000a1";
 const LISBON = "019a4b2e-0000-7000-8000-0000000000a2";
@@ -79,6 +80,14 @@ async function keptText(): Promise<string> {
   return (await Promise.all(texts)).join("\n");
 }
 
+/** The undo files that still have page text. */
+async function keptUndoText(): Promise<string> {
+  const folder = at(".nido/undo/block-moves");
+  const files = (await readdir(folder)).map((name) => readFile(join(folder, name), "utf8"));
+  // A cleared file keeps only the path of the deleted page.
+  return (await Promise.all(files)).filter((text) => !text.includes('"pages":[]')).join("\n");
+}
+
 async function expectForgotten(id: string, path: string) {
   expect(await keptText()).not.toContain("Secret plan");
   await expect(undo(id)).rejects.toMatchObject({
@@ -121,6 +130,37 @@ describe("permanently deleting a page changed by a block move", () => {
       expect(await keptText()).toContain("Secret plan");
       await deleteForGood(entry.id);
       await expectForgotten(id, "work/trip");
+    }
+  });
+
+  test("clears undo text when a page created by the move is deleted, even after a rename", async () => {
+    const source = await read("work/trip/page.md");
+    for (const name of ["Secret plan", "journey"]) {
+      await write("work/trip/page.md", source);
+      const answer = await moveBlocksToFolder(
+        nest,
+        {
+          path: "work/trip",
+          revision: textRevision(source, false),
+          blocks: { parent: null, from: 1, to: 3 },
+          folder: "work",
+          newPages: "one",
+        },
+        { parser: mdastParser, nestId: "n", authority: "local-api" },
+      );
+      if (answer.status !== "moved" || answer.changeId === null) throw new Error(answer.status);
+      const { path } = answer.targets[0]!;
+      const now = name === "journey" ? "work/journey" : path;
+      if (now !== path) await rename(at(path), at(now));
+      expect(JSON.stringify(await readdir(at(".nido/undo/block-moves")))).toContain(
+        answer.changeId,
+      );
+      await deleteItem(nest, now, yes);
+      await expect(undo(answer.changeId)).rejects.toMatchObject({
+        code: "deleted",
+        message: `Unable to undo: the saved text for \`${path}\` was cleared for permanent deletion.`,
+      });
+      expect(await read(`.nido/undo/block-moves/${answer.changeId}.json`)).not.toContain("End");
     }
   });
 
@@ -304,6 +344,82 @@ describe("permanently deleting a page an unfinished undo needs", () => {
     await expect(recoverUndo(nest, undone, { authority: "local-api" })).rejects.toMatchObject({
       code: "deleted",
     });
+  });
+});
+
+describe("permanently deleting a new page an unfinished undo or redo needs", () => {
+  /** Move the heading and the text below it to a new page in `work`. */
+  async function moveToNewPage() {
+    const revision = textRevision(await read("work/trip/page.md"), false);
+    const answer = await moveBlocksToFolder(
+      nest,
+      {
+        path: "work/trip",
+        revision,
+        blocks: { parent: null, from: 1, to: 3 },
+        folder: "work",
+        newPages: "one",
+      },
+      { parser: mdastParser, nestId: "n", authority: "local-api" },
+    );
+    if (answer.status !== "moved" || answer.changeId === null) throw new Error(answer.status);
+    return { id: answer.changeId, path: answer.targets[0]!.path };
+  }
+
+  /** Stop the undo of `id` before it saves the record of its block move, then put `kept` back. */
+  async function stopAtRecord(id: string, kept: Record<string, string> = {}) {
+    let reads = 0;
+    let isMovingBlocks = false;
+    const now = () => {
+      if (isMovingBlocks) reads += 1;
+      if (reads === 2) throw new Error("No clock");
+      return new Date();
+    };
+    await expect(
+      undoChange(nest, id, {
+        authority: "local-api",
+        now,
+        aroundStep(action, run) {
+          isMovingBlocks = action.action === "move-blocks";
+          return run();
+        },
+      }),
+    ).rejects.toMatchObject({ code: "incomplete" });
+    for (const [path, text] of Object.entries(kept)) await write(path, text);
+    const [unfinished] = (await listUnfinishedUndos(nest)).undos;
+    return unfinished!.id;
+  }
+
+  test("puts the blocks back and deletes the new page instead of moving it to trash", async () => {
+    const { id, path } = await moveToNewPage();
+    await stopAtRecord(id);
+    await deleteItem(nest, path, yes);
+    expect((await listUnfinishedUndos(nest)).undos).toEqual([]);
+    expect(await read("work/trip/page.md")).toContain("# Secret plan");
+    await expect(readdir(at(path))).rejects.toThrow();
+    expect((await describeEmptyTrash(nest)).entryIds).toEqual([]);
+    expect(await keptUndoText()).not.toContain("Secret plan");
+  });
+
+  test("keeps the blocks in the page they came from when a redo stopped", async () => {
+    const { id, path } = await moveToNewPage();
+    const undone = await undo(id);
+    const source = await read("work/trip/page.md");
+    const redone = await stopAtRecord(undone.id, { "work/trip/page.md": source });
+    expect(await read(`${path}/page.md`)).toContain("End");
+    await deleteItem(nest, path, yes);
+    await recoverUndo(nest, redone, { authority: "local-api" }).catch(() => undefined);
+    expect(await read("work/trip/page.md")).toBe(source);
+    expect(await keptUndoText()).not.toContain("Secret plan");
+  });
+
+  test("clears the text of the move, its undo, and its redo", async () => {
+    const { id, path } = await moveToNewPage();
+    await undo((await undo(id)).id);
+    expect(await read("work/trip/page.md")).not.toContain("# Secret plan");
+    expect(await keptUndoText()).toContain("Secret plan");
+    await deleteItem(nest, path, yes);
+    expect(await keptUndoText()).not.toContain("Secret plan");
   });
 });
 

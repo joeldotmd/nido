@@ -65,7 +65,8 @@ describe("highlightCodeLines", () => {
       expect(await loadCodeLanguage(language.name)).toBe(true);
       expect(highlightCodeLines("x = 1\n", language.name)).not.toBeNull();
     }
-  });
+    // Loading grammars one at a time can take more than 5s on GitHub's Windows runners.
+  }, 30_000);
 
   it("leaves a language without a grammar uncolored", async () => {
     expect(await loadCodeLanguage("vue")).toBe(false);

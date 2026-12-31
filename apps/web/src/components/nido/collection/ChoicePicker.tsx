@@ -12,6 +12,7 @@ import {
 import { cn } from "@/lib/utils";
 import { PANEL_END, PhonePanel, PhonePanelBody } from "../PhonePanel";
 import { useMediaQuery } from "../use-media-query";
+import { PanelName } from "../properties/ValuePanel";
 import { choiceSections, rowName, type ChoiceRow } from "./choice-rows";
 import { ChoiceChip } from "./ChoiceChip";
 import { ChoiceMenu, type ChoiceChange } from "./ChoiceMenu";
@@ -37,8 +38,13 @@ type PickerProps = {
  */
 export function ChoicePicker({
   anchor,
+  named = false,
   ...props
-}: PickerProps & { anchor: RefObject<HTMLElement | null> }) {
+}: PickerProps & {
+  anchor: RefObject<HTMLElement | null>;
+  /** Puts the property's name on top, which a phone's panel always has. */
+  named?: boolean;
+}) {
   const field = useRef<HTMLInputElement>(null);
   const phone = useMediaQuery(PHONE);
   const { name } = props.definition;
@@ -55,6 +61,7 @@ export function ChoicePicker({
       aria-label={name}
       className="flex max-h-[min(28rem,var(--available-height))] w-72 max-w-[calc(100vw-20px)] flex-col p-(--menu-padding)"
     >
+      {named ? <PanelName>{name}</PanelName> : null}
       <Choices {...search} {...props} />
     </Popover>
   );

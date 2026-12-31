@@ -3,7 +3,9 @@
 import { join } from "node:path";
 import { nodeFileSystem } from "../../filesystem/filesystem.js";
 import type { ChangeSender } from "../change-sender.js";
+import { buildIdMap, type IdMap } from "../id-map.js";
 import { mdastParser } from "../markdown/mdast-parser.js";
+import { readNidoPageMetadata } from "../page-metadata.js";
 import { rewritePageFile, type PageRewrite } from "../page-edit/page-file-save.js";
 import { snapshotDigestAt } from "../transfer-snapshot.js";
 import type { TransferAuthority } from "../transfer-types.js";
@@ -20,17 +22,67 @@ import {
 import { readPage } from "./move-blocks.js";
 import { takeBackChange } from "./take-back-change.js";
 
-/** Separate unchanged new pages from those that may have changed. Skip missing pages. */
-export async function createdPages(nestRoot: string, { created }: BlockMoveRecord) {
+/** Find pages by ID in the Nest at `nestRoot`. */
+export type FindPages = (nestRoot: string) => Promise<IdMap>;
+
+/**
+ * Scan a Nest the first time a page isn't at its recorded path, then reuse the result. Create one
+ * for each undo, so its check, plan, and steps share a scan.
+ */
+export function pageFinder(): FindPages {
+  const found = new Map<string, Promise<IdMap>>();
+  return (nestRoot) => {
+    const places = found.get(nestRoot) ?? buildIdMap(nestRoot, { fresh: true });
+    found.set(nestRoot, places);
+    return places;
+  };
+}
+
+/**
+ * Separate pages that undo can safely trash from those it should keep. Count renamed or moved pages
+ * as changed and use their current paths. List pages that can't be found in `gone`.
+ */
+export async function createdPages(
+  nestRoot: string,
+  { id, created }: BlockMoveRecord,
+  findPages: FindPages,
+) {
+  const absolute = (path: string) => join(nestRoot, ...path.split("/"));
+  const saved = (await readBlockMoveTexts(nestRoot, id))?.created ?? [];
+  const idOf = (path: string) => saved.find((page) => page.path === path)?.id ?? null;
   const unchanged: string[] = [];
-  const changed: string[] = [];
+  /** `was` is the recorded path. */
+  const changed: { path: string; was: string }[] = [];
+  const missing: string[] = [];
   for (const { path, digest } of created) {
-    const at = join(nestRoot, ...path.split("/"));
-    if ((await nodeFileSystem.stat(at)) === null) continue;
-    const now = await snapshotDigestAt(nodeFileSystem, at);
-    (digest !== null && now === digest ? unchanged : changed).push(path);
+    if ((await nodeFileSystem.stat(absolute(path))) === null) {
+      missing.push(path);
+      continue;
+    }
+    const now = await snapshotDigestAt(nodeFileSystem, absolute(path));
+    if (digest !== null && now === digest) unchanged.push(path);
+    // Another page may have taken the path.
+    else if (await isOtherPage(nestRoot, path, idOf(path))) missing.push(path);
+    else changed.push({ path, was: path });
   }
-  return { unchanged, changed };
+  if (missing.length === 0) return { unchanged, changed, gone: missing };
+  const places = await findPages(nestRoot);
+  const gone: string[] = [];
+  for (const was of missing) {
+    const path = places.get(idOf(was) ?? "");
+    // The ID map can still list a page that has gone.
+    if (path !== undefined && (await nodeFileSystem.stat(absolute(path)))) {
+      changed.push({ path, was });
+    } else gone.push(was);
+  }
+  return { unchanged, changed, gone };
+}
+
+/** Whether the page at `path` has another ID. Without an ID on either side, it counts as the same. */
+async function isOtherPage(nestRoot: string, path: string, id: string | null): Promise<boolean> {
+  const page = await readPage(nestRoot, path).catch(() => null);
+  const now = page === null ? null : (readNidoPageMetadata(page.text)?.id ?? null);
+  return id !== null && now !== null && now !== id;
 }
 
 const OPPOSITE: Record<ChangedPage["role"], ChangedPage["role"]> = {
@@ -40,16 +92,16 @@ const OPPOSITE: Record<ChangedPage["role"], ChangedPage["role"]> = {
 };
 
 /**
- * Return the saved pages or throw an undo error if the text expired or was cleared before permanent
+ * Return the saved text or throw an undo error if the text expired or was cleared before permanent
  * deletion.
  */
-async function savedPages(nestRoot: string, id: string): Promise<ChangedPage[]> {
+async function savedTexts(nestRoot: string, id: string) {
   const texts = await readBlockMoveTexts(nestRoot, id);
   if (texts === null) throw new UndoError("too-old", undoText.textsDeleted(BLOCK_MOVE_TEXTS_DAYS));
   if (texts.deletedPage !== null) {
     throw new UndoError("deleted", undoText.pageDeleted(texts.deletedPage));
   }
-  return texts.pages;
+  return texts;
 }
 
 /**
@@ -60,12 +112,16 @@ async function savedPages(nestRoot: string, id: string): Promise<ChangedPage[]> 
 export async function planBlockMoveUndo(
   nestRoot: string,
   record: BlockMoveRecord,
+  findPages: FindPages,
 ): Promise<ChangedPage[]> {
-  const pages = await savedPages(nestRoot, record.id);
-  const [firstNew] = record.created;
-  const { unchanged, changed } = await createdPages(nestRoot, record);
-  if (firstNew !== undefined && unchanged.length + changed.length === 0) {
-    throw new UndoError("changed", undoText.changed(firstNew.path));
+  const { pages, created } = await savedTexts(nestRoot, record.id);
+  const { gone } = await createdPages(nestRoot, record, findPages);
+  const [firstGone] = gone;
+  // A redo takes the blocks out again, so each page that kept a copy must still be there. An undo
+  // needs one of the new pages. After a redo, the record has only those the first undo kept.
+  const restores = pages.some(({ role }) => role === "source");
+  if (firstGone !== undefined && (!restores || gone.length === created.length)) {
+    throw new UndoError("changed", undoText.changed(firstGone));
   }
   const plan: ChangedPage[] = [];
   for (const { path, role, ...change } of pages) {
@@ -144,16 +200,27 @@ export async function undoBlockMove(
     authority: TransferAuthority;
     sender?: ChangeSender;
     now: () => Date;
+    findPages: FindPages;
     resume: string | null;
     onStart: (id: string) => Promise<void>;
   },
 ): Promise<{ record: BlockMoveRecord; areBack: boolean; kept: string[] }> {
-  const { resume } = options;
+  const { resume, findPages } = options;
   const plan =
     resume === null
-      ? await planBlockMoveUndo(nestRoot, record)
-      : await savedPages(nestRoot, resume);
-  const id = resume ?? (await writeBlockMoveTexts(nestRoot, plan, options.now()));
+      ? await planBlockMoveUndo(nestRoot, record, findPages)
+      : (await savedTexts(nestRoot, resume)).pages;
+  // These stay when the others go to the trash. Record them so a redo and its undo know them.
+  const { changed: staying } = await createdPages(nestRoot, record, findPages);
+  // Keep the new pages, so deleting one for good clears this text too.
+  const saveTexts = async () => {
+    const created = (await readBlockMoveTexts(nestRoot, record.id))?.created.map((page) => ({
+      ...page,
+      path: staying.find(({ was }) => was === page.path)?.path ?? page.path,
+    }));
+    return writeBlockMoveTexts(nestRoot, plan, options.now(), created);
+  };
+  const id = resume ?? (await saveTexts());
   if (resume === null) await options.onStart(id);
 
   const done: ChangedPage[] = [];
@@ -178,7 +245,9 @@ export async function undoBlockMove(
     .filter(({ path, role }) => role === "target" && !done.some((page) => page.path === path))
     .map(({ path }) => path);
   try {
-    return { record: await writeBlockMoveRecord(nestRoot, id, done, [], options), areBack, kept };
+    const created = staying.map(({ path }) => ({ path, digest: null }));
+    const undone = await writeBlockMoveRecord(nestRoot, id, done, created, options);
+    return { record: undone, areBack, kept };
   } catch (error) {
     throw new BlockMoveUndoStopped(id, error instanceof Error ? error.message : String(error));
   }

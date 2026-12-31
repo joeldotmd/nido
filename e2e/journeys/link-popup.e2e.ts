@@ -451,8 +451,8 @@ test(
     const file = nido.at("inbox", "popup-edge", "notes.md");
     await writeFile(
       file,
-      "# Trip\n\nWe land in Lisbon at 15:40 and take the metro to the flat. Saturday is for the " +
-        `old town. On Friday, buy the [tram tickets](${href}).\n`,
+      "# Trip\n\nWe land in Lisbon at 15:40 and walk to the hotel. Saturday is for the old town. " +
+        `Before Friday, buy the [tram tickets](${href}).\n`,
     );
     await page.goto(nido.nestPath);
     await openInExplorer(page, "inbox", "popup-edge", "notes.md");

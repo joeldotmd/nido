@@ -55,6 +55,9 @@ const host: ChatsHost = {
   delete: unused,
   postBytes: unused,
   follow: () => ({ close: () => {} }),
+  fileUrl: (path) => path,
+  pdfPicture: async () => null,
+  openFile: () => {},
 };
 
 /** These stories start with search open on desktop. On phones, choose Search in More actions. */

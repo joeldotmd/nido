@@ -9,7 +9,13 @@ import { isGitVersionAtLeast } from "../git/git-program.js";
 import type { GitRunner } from "../git/git-runner.js";
 import { canLockFolders } from "../testing/unreadable-folder.js";
 import { HISTORY_BRANCH, openHistory } from "./history-store.js";
-import { saveSnapshot, type SnapshotFile, type SnapshotInput } from "./save-snapshot.js";
+import type { FileFacts } from "./save-file-list.js";
+import {
+  prepareSnapshot,
+  saveSnapshot,
+  type SnapshotInput,
+  type WriteOptions,
+} from "./save-snapshot.js";
 import {
   checkHistory,
   describeTestFile,
@@ -34,9 +40,9 @@ describe("saveSnapshot", () => {
   const indexFiles = async () => (await readdir(join(root, "histories", "a"))).sort();
 
   function input(
-    list: Map<string, SnapshotFile>,
-    extra: Partial<SnapshotInput> = {},
-  ): SnapshotInput {
+    list: Map<string, FileFacts>,
+    extra: Partial<SnapshotInput & WriteOptions> = {},
+  ): SnapshotInput & WriteOptions {
     return {
       git,
       history,
@@ -345,6 +351,54 @@ describe("saveSnapshot", () => {
     expect(await show("a.md")).toBe("a2\n");
     expect(await show("b.md")).toBe("b\n");
     expect(await indexFiles()).toEqual([`main.index.${await tip()}`]);
+  });
+
+  test("can be cancelled while Git reads the files, and leaves nothing for the next version", async () => {
+    await writeTestFile(workTree, "a.md", "a\n");
+    await writeTestFile(workTree, "b.md", "b\n");
+    await saveSnapshot(input(await wanted("a.md", "b.md")));
+    const before = { tip: await tip(), files: await indexFiles() };
+    await writeTestFile(workTree, "b.md", "b, cancelled\n");
+    const stop = new AbortController();
+    const cancelled = saveSnapshot(
+      input(await wanted("a.md", "b.md"), {
+        signal: stop.signal,
+        describe: async (path) => {
+          stop.abort(new Error("stop now"));
+          return describeFile(path);
+        },
+      }),
+    );
+    expect(await rejection(cancelled)).toEqual(new Error("stop now"));
+    expect({ tip: await tip(), files: await indexFiles() }).toEqual(before);
+
+    await writeTestFile(workTree, "a.md", "a2\n");
+    await saveSnapshot(input(await wanted("a.md"), { keep: (path) => path === "b.md" }));
+    expect(await show("b.md")).toBe("b\n");
+  });
+
+  test("puts paths back to the last version before it writes one", async () => {
+    await writeTestFile(workTree, "plans/a.md", "a\n");
+    await writeTestFile(workTree, "b.md", "b\n");
+    await saveSnapshot(input(await wanted("plans/a.md", "b.md")));
+    // The folder is replaced by a file of the same name.
+    await rm(join(workTree, "plans"), { recursive: true });
+    await writeTestFile(workTree, "plans", "now a file\n");
+    await writeTestFile(workTree, "new/c.md", "c\n");
+    await writeTestFile(workTree, "b.md", "b2\n");
+
+    const prepared = await prepareSnapshot(input(await wanted("plans", "new/c.md", "b.md")));
+    expect(await prepared.removedPaths()).toEqual(["plans/a.md"]);
+    await prepared.putBack((path) => /^(plans|new)(\/|$)/.test(path));
+    expect(await prepared.removedPaths()).toEqual([]);
+    await prepared.write({ message: "Save changes\n" });
+    await prepared.discard();
+
+    const names = await git.run(["ls-tree", "-r", "--name-only", HISTORY_BRANCH], {
+      gitDir: history.gitDir,
+    });
+    expect(gitText(names).split("\n")).toEqual(["b.md", "plans/a.md"]);
+    expect(await show("b.md")).toBe("b2\n");
   });
 
   test("keeps one index, named after the newest version", async () => {

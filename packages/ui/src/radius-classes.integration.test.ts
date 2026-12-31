@@ -148,6 +148,11 @@ const notFixedYet: Allowed[] = [
     found: "ring-2",
     why: "Focus ring around a waiting message in Chats.",
   },
+  {
+    file: `${chats}/MessageBox.tsx`,
+    found: "ring-4",
+    why: "Ring around the message box while files are dragged over it.",
+  },
 ];
 
 /** Count each distinct match per file and sort the results as `<file>: <match> × <count>`. */

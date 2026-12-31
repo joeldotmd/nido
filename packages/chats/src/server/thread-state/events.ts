@@ -1,4 +1,4 @@
-import { rm } from "node:fs/promises";
+import { rm, stat } from "node:fs/promises";
 import type { ChatsThreadPlaces } from "@nido/core";
 import { z } from "zod";
 import { ChatsEventSchema, type ChatsEvent } from "../../contract";
@@ -31,6 +31,11 @@ const EventLineSchema = z.strictObject({
 export async function readEvents(places: ChatsThreadPlaces): Promise<ChatsEvent[]> {
   const lines = await readJsonLines(places.events, EventLineSchema, eventsVersion);
   return lines.map(({ event }) => event);
+}
+
+/** Returns the events file's modification time, or null if it's unavailable. */
+export async function eventsSavedAt(places: ChatsThreadPlaces): Promise<Date | null> {
+  return (await stat(places.events).catch(() => null))?.mtime ?? null;
 }
 
 /** Adds `events` after the saved ones. Events that don't match the contract are refused. */

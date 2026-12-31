@@ -1,10 +1,10 @@
 import type { FieldType, FieldValue, PageField } from "@nido/core/fields-contract";
 import { Checkbox } from "@nido/ui";
-import type { HTMLAttributes, ReactNode } from "react";
+import type { ReactNode } from "react";
 import { cn } from "@/lib/utils";
 import { ChoiceCell } from "../collection/ChoiceCell";
 import { ChoiceChip } from "../collection/ChoiceChip";
-import { canBeEdited, choicesOf, fieldText, typedText } from "../collection/field-text";
+import { choicesOf, typedText } from "../collection/field-text";
 import { useItemSaves, type SaveResult } from "../collection/use-item-saves";
 import type { PagePlace } from "../collection/use-page-turns";
 import type { PropertyOwner } from "../collection/use-property-changes";
@@ -12,9 +12,10 @@ import { useTextEdit } from "../collection/use-text-edit";
 import { useTypedSave } from "../collection/use-typed-save";
 import { CheckboxCell } from "../collection/ValueCell";
 import { DateValue } from "./DateValue";
+import { LinkText } from "./LinkText";
 import { Problem } from "./Problem";
-import { PROPERTY_KINDS } from "./property-kinds";
 import { PropertyInput } from "./PropertyInput";
+import { INPUT_MODES, isChoice, isNested, linkText, misfit, shownText } from "./shown-value";
 
 const LAYOUT =
   "rounded-choice-preview flex min-h-8.5 w-full min-w-0 flex-wrap items-center gap-x-1.5 gap-y-1 px-2 py-1.5 leading-5 [overflow-wrap:anywhere] max-sm:min-h-10";
@@ -24,33 +25,6 @@ const BUTTON = cn(
   LIT,
   "focus-visible:ring-ring cursor-text text-left outline-none focus-visible:ring-(length:--focus-ring-width) focus-visible:ring-inset",
 );
-
-const isChoice = (type: FieldType | null) =>
-  type === "status" || type === "single-choice" || type === "multi-choice";
-
-/** What a value that doesn't fit its property is marked, or null. */
-function misfit({ definition, value }: PageField): string | null {
-  if (!definition) return null;
-  if (value.kind === "written") return PROPERTY_KINDS[definition.type].misfit;
-  const listed = (name: string) => definition.choices.some((choice) => choice.name === name);
-  return choicesOf(value).every(listed) ? null : "Not in the list of choices";
-}
-
-/** A list or a map that a change here would lose part of. Text can't stand for one with no kind. */
-const isNested = ({ definition, value }: PageField) =>
-  definition === null
-    ? value.kind === "written" && typeof value.written === "object" && value.written !== null
-    : !canBeEdited(definition.type, value);
-
-const shownText = (value: FieldValue) =>
-  value.kind === "written" &&
-  Array.isArray(value.written) &&
-  value.written.every((part) => typeof part !== "object")
-    ? value.written.join(", ")
-    : fieldText(value);
-
-/** A web address as it's shown: without `https://`, and the `/` it may end in. */
-const linkText = (url: string) => url.replace(/^https?:\/\//iu, "").replace(/\/$/u, "");
 
 /**
  * A property's value, changed in its own place by its kind. One that doesn't fit is shown as it's
@@ -163,13 +137,6 @@ export function PropertyValue({
   );
 }
 
-const INPUT_MODES: Partial<Record<FieldType, HTMLAttributes<HTMLElement>["inputMode"]>> = {
-  number: "decimal",
-  url: "url",
-  email: "email",
-  phone: "tel",
-};
-
 /** Text, a number, a link or another value that's typed. A link has Open beside it. */
 function TextValue({
   label,
@@ -234,17 +201,5 @@ function TextValue({
         </a>
       )}
     </div>
-  );
-}
-
-/** A link as the app draws one. `opens` makes it work, where a click doesn't change it. */
-function LinkText({ url, opens = false }: { url: string; opens?: boolean }) {
-  const className = "text-link underline underline-offset-3";
-  return opens ? (
-    <a href={url} target="_blank" rel="noopener noreferrer" className={className}>
-      {linkText(url)}
-    </a>
-  ) : (
-    <span className={className}>{linkText(url)}</span>
   );
 }

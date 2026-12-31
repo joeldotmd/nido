@@ -1,4 +1,9 @@
-import { mdastParser, moveBlocksToPage, type MoveBlocksOptions } from "@nido/core";
+import {
+  mdastParser,
+  moveBlocksToFolder,
+  moveBlocksToPage,
+  type MoveBlocksOptions,
+} from "@nido/core";
 import type { MoveBlocksAnswer, MoveBlocksBody } from "@nido/core/content-contract";
 import type { FastifyInstance } from "fastify";
 import { askedBy } from "./change-sender.js";
@@ -6,7 +11,7 @@ import type { KeptIdMaps } from "./kept-id-maps.js";
 import { NestQueue } from "./nest-queue.js";
 import { MOVE_COUNT_HEADER, PathLog } from "./path-log.js";
 import { nestParamsSchema, withRegisteredNest, type NestParams } from "./registered-nest.js";
-import { readWebTableColumnPadding } from "./web-settings.js";
+import { readPageNaming, readWebTableColumnPadding } from "./web-settings.js";
 
 const moveBlocksSchema = {
   type: "object",
@@ -28,6 +33,7 @@ const moveBlocksSchema = {
     },
     target: { type: "string", minLength: 1 },
     targetSeen: { type: "string", minLength: 1 },
+    newPages: { enum: ["each", "one"] },
   },
 } as const;
 
@@ -46,8 +52,8 @@ const ANSWER_STATUS: Record<MoveBlocksAnswer["status"], number> = {
 };
 
 /**
- * `POST /v1/nests/:nestId/items/document/move-blocks` appends consecutive blocks to another page in
- * the same Nest.
+ * `POST /v1/nests/:nestId/items/document/move-blocks` appends consecutive blocks to another page or
+ * creates new pages in a folder. The response follows `MoveBlocksAnswer`.
  */
 export async function registerBlockMoveRoutes(
   app: FastifyInstance,
@@ -61,7 +67,7 @@ export async function registerBlockMoveRoutes(
     },
     async (request, reply) =>
       withRegisteredNest(homePath, request.params.nestId, reply, async (nest) => {
-        const { path, seen, revision, blocks, target, targetSeen } = request.body;
+        const { path, seen, revision, blocks, target, targetSeen, newPages } = request.body;
         // Run the move exclusively because it can change the source, the destination, and pages
         // that link to the blocks. Uploads can continue because no existing file or folder changes
         // location.
@@ -77,11 +83,22 @@ export async function registerBlockMoveRoutes(
               idMap: await idMaps.get(nest),
               tableColumnPadding: await readWebTableColumnPadding(homePath),
             };
-            const answer = await moveBlocksToPage(
+            if (newPages === undefined) {
+              const answer = await moveBlocksToPage(
+                nest.rootPath,
+                { ...leaving, target: to },
+                options,
+              );
+              return { answer, label: counts.label(nest.id) };
+            }
+            const answer = await moveBlocksToFolder(
               nest.rootPath,
-              { ...leaving, target: to },
-              options,
+              { ...leaving, folder: to, newPages },
+              { ...options, naming: await readPageNaming(homePath) },
             );
+            // Refresh the ID map on the next lookup so the app can open new pages before the
+            // watcher reports them.
+            idMaps.forget(nest.id);
             return { answer, label: counts.label(nest.id) };
           },
           [],

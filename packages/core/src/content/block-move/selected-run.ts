@@ -43,7 +43,7 @@ export function selectRun(document: StartDocument, run: BlockRun): SelectedRun |
   for (;;) {
     // Keep a definition if its label appears anywhere else, even in code or HTML.
     const needed = labelsWritten(document, [...blocks, ...unused.map(({ block }) => block)]);
-    // A definition copied back to the source can use others, inside the selection or outside it.
+    // Keep every definition a restored footnote references, even outside the selection.
     const copied = inside.filter(({ label }) => needed.has(label)).map(({ block }) => block);
     for (const { label } of definitionsUsed(copied, document)) needed.add(label);
     const still = unused.filter(({ label }) => !needed.has(label));

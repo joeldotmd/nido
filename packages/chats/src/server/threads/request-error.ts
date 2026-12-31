@@ -32,6 +32,8 @@ export class ChatsRequestError extends Error {
   constructor(
     readonly code: ChatsRequestErrorCode,
     message: string,
+    /** IDs of unavailable uploads for `attachment-not-found`. */
+    readonly attachments?: readonly string[],
   ) {
     super(message);
     this.name = "ChatsRequestError";

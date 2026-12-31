@@ -17,8 +17,8 @@ import { isMacPlatform } from "../use-show-hidden";
 import { PHONE_BAR_HEIGHT } from "./phone-bar";
 import { blockLabel } from "./callout-kinds";
 import {
-  blockTypesOpen,
   closeSlashMenu,
+  closesUntypedMenu,
   inCallout,
   pickSlashRow,
   slashMenuOf,
@@ -210,16 +210,14 @@ function startOf(state: SlashMenuState, rows: SlashRow[]): Place {
 export function SlashMenuPopup({ editor }: { editor: Editor }) {
   const store = slashMenuOf(editor);
   const state = useSyncExternalStore(store.subscribe, store.current, () => null);
-  // A Page that loses the focus closes its menu, as a click elsewhere does. The block-type list,
-  // which no typed "/" holds open, also closes as the Page changes or the cursor moves.
+  // A Page that loses the focus closes its menu, as a click elsewhere does. One that no typed
+  // "/" holds open also closes as the Page changes or the cursor moves.
   useEffect(() => {
     const close = () => {
       if (store.state !== null) closeSlashMenu(editor);
     };
     const change = ({ transaction }: { transaction: Transaction }) => {
-      if (blockTypesOpen(editor) && (transaction.docChanged || transaction.selectionSet)) {
-        closeSlashMenu(editor);
-      }
+      if (closesUntypedMenu(editor, transaction)) closeSlashMenu(editor);
     };
     editor.on("blur", close);
     editor.on("transaction", change);
@@ -229,7 +227,7 @@ export function SlashMenuPopup({ editor }: { editor: Editor }) {
     };
   }, [editor, store]);
   if (state === null) return null;
-  return <OpenMenu editor={editor} state={state} />;
+  return <OpenMenu key={store.openings} editor={editor} state={state} />;
 }
 
 function OpenMenu({ editor, state }: { editor: Editor; state: SlashMenuState }) {
@@ -313,17 +311,15 @@ function OpenMenu({ editor, state }: { editor: Editor; state: SlashMenuState }) 
     closeHeadings();
     return true;
   };
+  // Cleared in the same kind of effect, so a closing menu never clears the keys of the next one.
   useLayoutEffect(() => {
     store.keyDown = keyDown;
     store.escape = escape;
-  });
-  useEffect(
-    () => () => {
+    return () => {
       store.keyDown = null;
       store.escape = null;
-    },
-    [store],
-  );
+    };
+  });
 
   // Screen readers follow the row the arrow keys are on while the focus stays in the Page.
   const active = rows.length === 0 ? null : optionId(place.row, place.heading);

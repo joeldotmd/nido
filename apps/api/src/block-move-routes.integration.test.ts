@@ -47,7 +47,7 @@ const move = (payload: object, nestId = nest.id) =>
 
 const hotel = { parent: null, from: 1, to: 2 };
 
-describe("moving blocks to another page", () => {
+describe("moving blocks between pages and into folders", () => {
   test("moves blocks, updates incoming links, and returns both page revisions", async () => {
     const revision = await revisionOf("trip.md");
     const response = await move({ path: "trip.md", revision, blocks: hotel, target: "lisbon.md" });
@@ -82,6 +82,23 @@ describe("moving blocks to another page", () => {
     expect(await revisionOf("trip.md")).toBe(revision);
     expect(await text("lisbon.md")).toBe("Plan\n");
     expect(await text("links.md")).toBe("[h](trip.md#hotel)\n");
+  });
+
+  test("creates a page that can be opened immediately and rejects invalid folder requests", async () => {
+    const revision = await revisionOf("trip.md");
+    const body = { path: "trip.md", revision, blocks: hotel, newPages: "one" };
+    const response = await move({ ...body, target: "." });
+    expect(response.statusCode).toBe(200);
+    expect(response.json<MoveBlocksAnswer>()).toMatchObject({
+      status: "moved",
+      targets: [{ path: "hotel", revision: await revisionOf("hotel") }],
+    });
+    expect(await text("links.md")).toBe("[h](hotel)\n");
+    const again = { ...body, revision: await revisionOf("trip.md") };
+    const missing = await move({ ...again, target: "missing" });
+    expect(missing.statusCode).toBe(400);
+    expect(missing.json()).toMatchObject({ error: { code: "folder-not-found" } });
+    expect((await move({ ...again, target: ".", newPages: "some" })).statusCode).toBe(400);
   });
 
   test("runs concurrent moves in sequence and rejects the stale revision", async () => {

@@ -100,6 +100,9 @@ describe("loading a step", () => {
       patch: () => Promise.reject(new Error("Not used here")),
       delete: () => Promise.reject(new Error("Not used here")),
       follow: () => ({ close() {} }),
+      fileUrl: (path) => path,
+      pdfPicture: async () => null,
+      openFile: () => {},
     };
     const signal = new AbortController().signal;
     expect(await loadStep(host, "CONV-0123456789abcdef01234567", step.id, signal)).toEqual(step);

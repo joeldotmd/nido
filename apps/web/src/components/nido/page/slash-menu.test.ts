@@ -1,11 +1,22 @@
-import { TextSelection } from "@tiptap/pm/state";
+import { undo } from "@tiptap/pm/history";
+import type { Node } from "@tiptap/pm/model";
+import { TextSelection, type Transaction } from "@tiptap/pm/state";
 import { Editor, type JSONContent } from "@tiptap/react";
 import { afterEach, describe, expect, it } from "vitest";
+import { blocksAt } from "./block-actions";
 import { pageExtensions } from "./page-schema";
 import { PageKeys } from "./page-keys";
-import { PageTyping } from "./page-typing";
+import { FROM_CORE, PageTyping } from "./page-typing";
 import { HEADING_ROWS, SLASH_ROWS, slashMatches, type SlashBlockRow } from "./slash-menu-items";
-import { inCallout, openBlockTypes, pickSlashRow, SlashMenu, slashMenuOf } from "./slash-menu";
+import {
+  addBlockBeside,
+  closesUntypedMenu,
+  inCallout,
+  openBlockTypes,
+  pickSlashRow,
+  SlashMenu,
+  slashMenuOf,
+} from "./slash-menu";
 
 const text = (value: string): JSONContent => ({ type: "text", text: value });
 const paragraph = (words = "", attrs: Record<string, unknown> = {}): JSONContent => ({
@@ -40,6 +51,7 @@ function editing(blocks: JSONContent[], at = 0) {
   return shown;
 }
 
+const fromCore = (transaction: Transaction) => transaction.setMeta(FROM_CORE, true);
 const type = (shown: Editor, letters: string) => shown.commands.insertContent(letters);
 const press = (shown: Editor, key: string) =>
   shown.view.dom.dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true }));
@@ -311,5 +323,211 @@ describe('the "/" menu in a Page', () => {
     );
     expect(shown.state.selection.$from.parent.textContent).toBe("Body.");
     expect(inCallout(shown.state, shown.state.selection.from)).toBe(true);
+  });
+});
+
+describe('the "+" beside a block', () => {
+  const shapes = (shown: Editor) =>
+    shown.state.doc.children.map((node) => `${node.type.name}:${node.textContent}`);
+
+  const words = (value: string) => paragraph(value);
+  const item = (value: string, attrs = {}, ...inside: JSONContent[]): JSONContent => ({
+    type: "listItem",
+    attrs,
+    content: [value ? words(value) : paragraph(), ...inside],
+  });
+  const list = (...content: JSONContent[]): JSONContent => ({ type: "bulletList", content });
+  const callout: JSONContent = {
+    type: "callout",
+    attrs: { kind: "tip" },
+    content: [{ type: "calloutTitle", content: [text("Title")] }, words("Body.")],
+  };
+  /** The page as nested names, with `|` for the cursor. */
+  const outline = (shown: Editor) => {
+    const at = shown.state.selection.$from.parent;
+    const line = (node: Node): string => {
+      const box = node.attrs.checked === false ? "[ ]" : node.attrs.checked === true ? "[x]" : "";
+      const inside = node.isTextblock
+        ? node.textContent + (node === at ? "|" : "")
+        : node.children.map(line).join(", ");
+      return node.type.name === "paragraph" ? inside : `${node.type.name}${box}(${inside})`;
+    };
+    return shown.state.doc.children.map(line);
+  };
+  /** Presses the "+" of the block the handle finds at the text `value`. */
+  const add = (shown: Editor, value: string, above = false) => {
+    let place = -1;
+    shown.state.doc.descendants((node, position) => {
+      if (node.isTextblock && node.textContent === value && place < 0) place = position;
+    });
+    addBlockBeside(shown, blocksAt(shown.state, place)!, above);
+  };
+
+  it.each<[string, JSONContent[], string, string[], string[]]>([
+    ["text", [words("A"), words("B")], "A", ["A", "|", "B"], ["|", "A", "B"]],
+    [
+      "a bullet, with the items under it",
+      [list(item("A", {}, list(item("A1"))), item("B"))],
+      "A",
+      ["bulletList(listItem(A, bulletList(listItem(A1))), listItem(|), listItem(B))"],
+      ["bulletList(listItem(|), listItem(A, bulletList(listItem(A1))), listItem(B))"],
+    ],
+    [
+      "a nested bullet",
+      [list(item("A", {}, list(item("A1"))))],
+      "A1",
+      ["bulletList(listItem(A, bulletList(listItem(A1), listItem(|))))"],
+      ["bulletList(listItem(A, bulletList(listItem(|), listItem(A1))))"],
+    ],
+    [
+      "a ticked to-do",
+      [list(item("A", { checked: true }))],
+      "A",
+      ["bulletList(listItem[x](A), listItem[ ](|))"],
+      ["bulletList(listItem[ ](|), listItem[x](A))"],
+    ],
+    [
+      "a line in a callout",
+      [callout],
+      "Body.",
+      ["callout(calloutTitle(Title), Body., |)"],
+      ["callout(calloutTitle(Title), |, Body.)"],
+    ],
+    [
+      "a callout, at its title",
+      [callout],
+      "Title",
+      ["callout(calloutTitle(Title), Body.)", "|"],
+      ["|", "callout(calloutTitle(Title), Body.)"],
+    ],
+    [
+      "a quote",
+      [{ type: "blockquote", content: [words("A"), words("B")] }],
+      "B",
+      ["blockquote(A, B)", "|"],
+      ["|", "blockquote(A, B)"],
+    ],
+    [
+      "a code block, also an empty one",
+      [{ type: "nidoCode" }],
+      "",
+      ["nidoCode()", "|"],
+      ["|", "nidoCode()"],
+    ],
+  ])("adds an empty block below or above %s", (_name, blocks, at, below, above) => {
+    for (const [isAbove, expected] of [
+      [false, below],
+      [true, above],
+    ] as const) {
+      const shown = editing(blocks);
+      const before = shown.state.doc;
+      add(shown, at, isAbove);
+      expect(outline(shown)).toEqual(expected);
+      expect(slashMenuOf(shown).state).toMatchObject({ query: "", current: null, typed: false });
+      expect(slashMenuOf(shown).state?.range.from).toBe(shown.state.selection.from);
+      expect(undo(shown.state, shown.view.dispatch)).toBe(true);
+      expect(shown.state.doc.eq(before)).toBe(true);
+    }
+  });
+
+  it("adds below and above a divider", () => {
+    for (const [above, expected] of [
+      [false, ["A", "horizontalRule()", "|"]],
+      [true, ["A", "|", "horizontalRule()"]],
+    ] as const) {
+      const shown = editing([words("A"), { type: "horizontalRule" }]);
+      addBlockBeside(shown, blocksAt(shown.state, 3)!, above);
+      expect(outline(shown)).toEqual(expected);
+    }
+  });
+
+  it.each<[string, JSONContent, string]>([
+    ["line", paragraph(), "|"],
+    ["heading", { type: "heading", attrs: { level: 2 } }, "heading(|)"],
+    ["item", list(item("")), "bulletList(listItem(|))"],
+    ["quote", { type: "blockquote", content: [paragraph()] }, "blockquote(|)"],
+  ])("opens the menu on an empty %s itself, also with Alt", (_name, block, expected) => {
+    for (const above of [false, true]) {
+      const shown = editing([block, words("After.")]);
+      add(shown, "", above);
+      expect(outline(shown)).toEqual([expected, "After."]);
+      expect(slashMenuOf(shown).state).not.toBeNull();
+    }
+  });
+
+  it("makes a paragraph of a new last item when Text is picked, so a page goes on after a list", () => {
+    const shown = editing([list(item("A"))]);
+    add(shown, "A");
+    pickSlashRow(shown, slashMenuOf(shown).state!.range, row("Text"));
+    expect(outline(shown)).toEqual(["bulletList(listItem(A))", "|"]);
+  });
+
+  it('ignores Enter held on the "+" until it\'s released, then takes a new one', () => {
+    const shown = editing([paragraph("Above.")]);
+    add(shown, "Above.");
+    const store = slashMenuOf(shown);
+    const taken: boolean[] = [];
+    const enter = (repeat: boolean) => {
+      const event = new KeyboardEvent("keydown", { key: "Enter", repeat, cancelable: true });
+      shown.view.dom.dispatchEvent(event);
+      return event.defaultPrevented;
+    };
+    // The first repeats can come before the menu is drawn.
+    expect(enter(true)).toBe(true);
+    store.keyDown = ({ repeat }) => {
+      taken.push(repeat);
+      return true;
+    };
+    expect(enter(true)).toBe(true);
+    expect(taken).toEqual([]);
+    expect(store.state).not.toBeNull();
+    expect(shapes(shown)).toEqual(["paragraph:Above.", "paragraph:"]);
+    enter(false);
+    expect(taken).toEqual([false]);
+  });
+
+  it("leaves only the empty line when Escape closes the menu", () => {
+    const shown = editing([paragraph("Above.")]);
+    add(shown, "Above.");
+    press(shown, "Escape");
+    expect(slashMenuOf(shown).state).toBeNull();
+    expect(shapes(shown)).toEqual(["paragraph:Above.", "paragraph:"]);
+  });
+
+  it("stays open when a save finishes, and closes when the line moves or something is typed", () => {
+    const stays = (change: (shown: Editor) => Transaction) => {
+      const shown = editing([paragraph("Above.", { key: "b0" })]);
+      add(shown, "Above.");
+      return !closesUntypedMenu(shown, change(shown));
+    };
+    // A save's answer changes keys only, or puts the empty line back where it was.
+    expect(stays(({ state }) => fromCore(state.tr.setNodeAttribute(0, "key", "b7")))).toBe(true);
+    const putBack = ({ state }: Editor) => {
+      const { tr, doc, schema } = state;
+      const line = doc.child(0).nodeSize;
+      tr.delete(line, doc.content.size).insert(line, schema.nodes.paragraph!.create());
+      return fromCore(tr.setSelection(TextSelection.create(tr.doc, line + 1)));
+    };
+    expect(stays(putBack)).toBe(true);
+    expect(stays(({ state }) => fromCore(state.tr.insertText("Outside. ", 1)))).toBe(false);
+    expect(stays(({ state }) => state.tr.insertText("a"))).toBe(false);
+    expect(stays(({ state }) => state.tr.setSelection(TextSelection.create(state.doc, 1)))).toBe(
+      false,
+    );
+  });
+
+  it("makes the picked block there", () => {
+    const shown = editing([paragraph("Above.")]);
+    add(shown, "Above.");
+    expect(pickSlashRow(shown, slashMenuOf(shown).state!.range, row("Heading 2"))).toBe(true);
+    expect(shapes(shown)).toEqual(["paragraph:Above.", "heading:"]);
+  });
+
+  it("closes when Text is picked, though the line is text already", () => {
+    const shown = editing([paragraph("Above.")]);
+    add(shown, "Above.");
+    pickSlashRow(shown, slashMenuOf(shown).state!.range, row("Text"));
+    expect(slashMenuOf(shown).state).toBeNull();
+    expect(shapes(shown)).toEqual(["paragraph:Above.", "paragraph:"]);
   });
 });

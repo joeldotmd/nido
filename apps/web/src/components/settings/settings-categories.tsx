@@ -17,7 +17,7 @@ import {
 } from "./AboutSettings";
 import { AddDevice } from "./devices/AddDevice";
 import { IconRoleSettings } from "./IconRoleSettings";
-import { ResetFolderLayouts } from "./ResetFolderLayouts";
+import { ResetFolderLayouts, ResetPageLayouts } from "./ResetLayouts";
 import { SETTINGS_HELP, SETTINGS_SECTION } from "../nido/row-buttons/row-buttons-text";
 
 export type SettingsCategoryId =
@@ -438,6 +438,11 @@ export const settingsGroups: readonly SettingsGroup[] = [
             label: "Page mode",
             blocks: [
               { kind: "number", setting: "pages.warnAboveBlocks" },
+              {
+                kind: "setting",
+                setting: "pages.propertyLayout",
+                NoteAction: ResetPageLayouts,
+              },
               { kind: "switch", setting: "pages.checkSpelling" },
               { kind: "switch", setting: "editor.tableColumnPadding" },
             ],
