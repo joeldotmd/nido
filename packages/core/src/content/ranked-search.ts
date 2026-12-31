@@ -29,7 +29,7 @@ export type RankedSearchOptions = Pick<
 > & {
   /** Recognize pages and Collection items only inside a Nest. */
   inNest: boolean;
-  /** Without an index, search reads the files directly. */
+  /** The index must cover this exact folder. Omit it to read files directly. */
   indexPath?: string;
   maxResults: number;
   maxTimeMs?: number;
@@ -183,7 +183,7 @@ type Found = Omit<RankedItem, "snippet"> & {
   length: number;
 };
 
-function partsOf({ kind }: Candidate, text: string): TextParts {
+function partsOf({ kind }: Candidate, text: string): Omit<TextParts, "leftOut"> {
   return kind === "file" ? { title: null, properties: "", body: text } : textParts(text);
 }
 
@@ -346,9 +346,8 @@ export async function searchRanked(
       return readSearchedFile(rootPath, filePath, { open: openNestFile });
     };
 
-    // Outside a Nest, search treats Markdown frontmatter as body text.
     const lookup =
-      inNest && indexPath !== undefined
+      indexPath !== undefined
         ? await stop.orStop(lookUpInIndex(indexPath, query.folded, stop.signal))
         : null;
     // Save each batch of matches before the next batch can time out.

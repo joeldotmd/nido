@@ -52,7 +52,13 @@ export function useSideSwipe(direction: SwipeDirection, onSwipe: (() => void) | 
     onTouchMove(event: TouchEvent<HTMLElement>) {
       const from = start.current;
       const touch = event.touches[0];
-      if (!from || from.sideways) return;
+      if (!from) return;
+      // Stop tracking the swipe if another gesture, such as a row drag, has claimed this touch.
+      if (event.defaultPrevented) {
+        start.current = null;
+        return;
+      }
+      if (from.sideways) return;
       if (!touch || event.touches.length !== 1) {
         start.current = null;
         return;

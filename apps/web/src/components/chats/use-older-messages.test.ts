@@ -29,6 +29,9 @@ it("keeps the reader's place when a load fails and when it's tried again", async
     postBytes: () => Promise.reject(new Error("Not used")),
     delete: () => Promise.reject(new Error("Not used")),
     follow: () => ({ close() {} }),
+    fileUrl: (path) => path,
+    pdfPicture: async () => null,
+    openFile: () => {},
   };
   const drawOlder = vi.fn((draw: () => void) => draw());
   const { result } = renderHook(() => useChatStream(host, thread.id, { drawOlder }));
@@ -64,6 +67,9 @@ it("keeps the whole reply when an event arrives as the chat loads again", async 
     patch: () => Promise.reject(new Error("Not used")),
     postBytes: () => Promise.reject(new Error("Not used")),
     delete: () => Promise.reject(new Error("Not used")),
+    fileUrl: (path) => path,
+    pdfPicture: async () => null,
+    openFile: () => {},
     follow: (path, { chats }) => {
       const stream = {
         path: path(),

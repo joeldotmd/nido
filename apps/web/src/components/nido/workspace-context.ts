@@ -1,4 +1,5 @@
 import type { ItemSummary, NestSummary } from "@nido/core/content-contract";
+import type { ViewLayout } from "@nido/core/fields-contract";
 import type { IconRoleId } from "@nido/core/icon-roles";
 import type { SidePanelPosition } from "@nido/ui";
 import type { NavigateOptions } from "@tanstack/react-router";
@@ -28,6 +29,11 @@ export type WorkspaceTab = {
    * none.
    */
   icon?: IconRoleId;
+  /**
+   * The first view determines the Collection icon on the workspace tab. Other items omit this
+   * field.
+   */
+  layout?: ViewLayout;
   /** The item's Nest path, which the sidebar marks; null for Projects and the Trash. */
   path: string | null;
   /**

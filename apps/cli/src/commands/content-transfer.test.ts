@@ -616,9 +616,7 @@ describe("content transfer CLI", () => {
     });
     expect(success).toBe(false);
     expect(executed).toBe(false);
-    expect(output).toEqual([
-      "Conflict: target-parent-missing: Import destination parent does not exist [personal]",
-    ]);
+    expect(output).toEqual(["Unable to move `projects/nido`: the folder `personal` doesn't exist"]);
   });
 
   test("a move to a place under a file says why and changes nothing", async () => {
@@ -644,9 +642,7 @@ describe("content transfer CLI", () => {
         });
         expect(success).toBe(false);
         expect(executed).toBe(false);
-        expect(output).toEqual([
-          "Conflict: target-parent-not-directory: Import destination parent is not a directory [notes.md]",
-        ]);
+        expect(output).toEqual(["Unable to move `plan.md`: `notes.md` isn't a folder"]);
       }
       expect((await readdir(nest)).sort()).toEqual([".nido", "notes.md", "plan.md"]);
       expect(await readFile(join(nest, "notes.md"), "utf8")).toBe("# Notes\n");
@@ -892,7 +888,7 @@ describe("content transfer CLI", () => {
       );
       expect(success).toBe(false);
       expect(output).toEqual([
-        "Conflict: target-exists: Import destination already exists; merge/overwrite policy is not implicit [personal/nido]",
+        "Unable to move `projects/nido`: “nido” already exists in `personal`.",
       ]);
     });
 

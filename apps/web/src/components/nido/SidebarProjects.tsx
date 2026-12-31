@@ -1,5 +1,8 @@
+import { useCallback, useEffect, useRef, useState } from "react";
 import { useProjects } from "@/api/content-queries";
 import { cn } from "@/lib/utils";
+import { useListDrags } from "./drag/item-drags";
+import { landedClass } from "./drag/landed-class";
 import { ItemIcon } from "./ItemIcon";
 import { contentKind, hiddenReason, itemTitle } from "./item-labels";
 import { rememberedRows, useRememberRows } from "./list-shapes";
@@ -9,28 +12,54 @@ import { RowButtons, useRowButtonsShown } from "./row-buttons/RowButtons";
 import { SidebarItemLabel } from "./SidebarItemLabel";
 import { ITEM_ROWS, SidebarRowsSkeleton } from "./SidebarRowsSkeleton";
 import { useListUploadDrop } from "./upload/use-upload-drop";
+import { useNavRowHeight } from "./use-nav-row-height";
 import { useShowHidden } from "./use-show-hidden";
 import { useWorkspace } from "./workspace-context";
 
 /**
- * The Projects list: the Nest's Project Pages, the same ones the Projects view shows. Files dragged
- * in from the system upload into the Project under the pointer, or below the rows, the Nest's top.
- * Each Project shows its title. A filter narrows the list by that title. On a computer each row
- * has its buttons (`RowButtons`).
+ * The sidebar shows the same projects as the Projects view. Filter them by title. On desktop, each
+ * row has its own buttons (`RowButtons`). Drag a project to move it. Drop an item from the sidebar
+ * or a file from the computer on a project to put it inside, or below the last row to put it at the
+ * top of the Nest.
  */
 export function SidebarProjects({
   activePath,
   filter = "",
+  selectedPaths = NO_PATHS,
+  tintOpenItem = false,
+  onSelectedShown,
 }: {
   activePath: string | null;
   /** Shows only the Projects whose titles hold it, ignoring case. */
   filter?: string;
+  /** Briefly highlight the projects dropped here and scroll the first one into view. */
+  selectedPaths?: ReadonlySet<string>;
+  /** Highlight the open project too if it was just dropped here. */
+  tintOpenItem?: boolean;
+  /** Called after the first project in `selectedPaths` scrolls into view. */
+  onSelectedShown?(): void;
 }) {
   const { nest } = useWorkspace();
   const [showHidden] = useShowHidden();
   const projects = useProjects(nest.id, { showHidden });
-  const drop = useListUploadDrop(projects.data?.items ?? []);
-  const dropPath = drop.target?.path ?? null;
+  const items = projects.data?.items ?? [];
+  const scrollRef = useRef<HTMLElement>(null);
+  const [element, setElement] = useState<HTMLElement | null>(null);
+  const listRef = useCallback((next: HTMLElement | null) => {
+    scrollRef.current = next;
+    setElement(next);
+  }, []);
+  const rowHeight = useNavRowHeight();
+  const drop = useListUploadDrop(items, { list: scrollRef, size: rowHeight });
+  const drags = useListDrags("projects", element, {
+    spotAt: drop.spotAt,
+    itemAt: (element) => {
+      const row = element.closest<HTMLElement>("[data-drop-path]");
+      return items.find((item) => item.path === row?.dataset.dropPath) ?? null;
+    },
+    rowHeight,
+  });
+  const dropPath = drop.target?.path ?? drags.target?.path ?? null;
   const rowButtons = useRowButtonsShown();
 
   const activeIndex = projects.data?.items.findIndex(({ path }) => path === activePath) ?? -1;
@@ -43,6 +72,19 @@ export function SidebarProjects({
     })) ?? null,
     activePath === null || activeIndex < 0 ? null : { key: activePath, index: activeIndex },
   );
+
+  // Wait for the list to include the first dropped project before scrolling to it.
+  const scrolledFor = useRef<ReadonlySet<string> | null>(null);
+  useEffect(() => {
+    if (selectedPaths.size === 0 || scrolledFor.current === selectedPaths) return;
+    const row = [...(element?.querySelectorAll<HTMLElement>("[data-drop-path]") ?? [])].find(
+      ({ dataset }) => selectedPaths.has(dataset.dropPath ?? ""),
+    );
+    if (!row) return;
+    scrolledFor.current = selectedPaths;
+    row.scrollIntoView({ block: "nearest" });
+    onSelectedShown?.();
+  }, [element, projects.data, filter, selectedPaths, onSelectedShown]);
 
   if (projects.isPending) {
     return (
@@ -76,6 +118,7 @@ export function SidebarProjects({
   }
   return (
     <nav
+      ref={listRef}
       className={cn(
         "min-h-0 flex-1 overflow-y-auto px-1.5 pb-3",
         dropPath === "." && "nido-drop-target rounded-navigation",
@@ -90,7 +133,10 @@ export function SidebarProjects({
             key={project.path}
             data-hidden={hiddenReason(project) === null ? undefined : ""}
             data-drop-path={project.path}
-            className={cn(project.path === dropPath && "nido-drop-target rounded-navigation")}
+            className={cn(
+              project.path === dropPath && "nido-drop-target rounded-navigation",
+              project.path === drags.dragged && "opacity-50",
+            )}
           >
             <ItemSidebarEntry
               item={project}
@@ -100,6 +146,9 @@ export function SidebarProjects({
               label={<SidebarItemLabel item={project} title />}
               icon={<ItemIcon kind={contentKind(project)} name={project.name} active={active} />}
               active={active}
+              rowClassName={
+                selectedPaths.has(project.path) ? landedClass(active, tintOpenItem) : undefined
+              }
               aria-current={active ? "page" : undefined}
               action={rowButtons ? <RowButtons item={project} list="projects" /> : undefined}
             />
@@ -109,3 +158,5 @@ export function SidebarProjects({
     </nav>
   );
 }
+
+const NO_PATHS: ReadonlySet<string> = new Set();

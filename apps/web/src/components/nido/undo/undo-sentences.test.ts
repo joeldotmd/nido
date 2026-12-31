@@ -118,6 +118,78 @@ describe("An earlier undo in the way", () => {
   });
 });
 
+describe("Page title changes", () => {
+  const title: OriginalChange = { kind: "title", from: "Plans A/B", to: "Trips 1/2", nestName };
+
+  it("keeps both full titles, including slashes, in Undo and Redo failures", () => {
+    expect(undoFailedText({ code: "changed" }, title, "Undo").description).toBe(
+      "“Trips 1/2” couldn’t be renamed back to “Plans A/B” because the app couldn’t match the page to its saved title and folder name.",
+    );
+    expect(undoFailedText({ code: "changed" }, title, "Redo").description).toBe(
+      "“Plans A/B” couldn’t be renamed to “Trips 1/2” because the app couldn’t match the page to its saved title and folder name.",
+    );
+  });
+
+  it("asks which title the page has even when its folder is known", () => {
+    const places = { item: inNest("work/plans") };
+    expect(undoFailedText({ code: "incomplete" }, title, "Undo", false, places)).toEqual({
+      title: "Undo didn’t finish",
+      description:
+        "Check whether the page title changed back to “Plans A/B” or is still “Trips 1/2”.",
+    });
+    expect(undoFailedText({ code: "incomplete" }, title, "Redo", false, places)).toEqual({
+      title: "Redo didn’t finish",
+      description: "Check whether the page title changed to “Trips 1/2” or is still “Plans A/B”.",
+    });
+    expect(undoUnconfirmedText(title, "Undo", true, places)).toEqual({
+      title: "The app couldn’t tell if Undo worked",
+      description:
+        "The connection dropped, so check whether the page title changed back to “Plans A/B”.",
+    });
+    expect(undoUnconfirmedText(title, "Redo", true, places)).toEqual({
+      title: "The app couldn’t tell if Redo worked",
+      description:
+        "The connection dropped, so check whether the page title changed to “Trips 1/2”.",
+    });
+  });
+});
+
+describe("Copies", () => {
+  const copy: OriginalChange = { kind: "copy", path: "work/notes (2)", nestName };
+  const inWork = { item: inNest("work/notes (2)") };
+
+  it("says Undo moves the copy to trash for the first time", () => {
+    const changed = undoFailedText({ code: "changed" }, copy, "Undo");
+    expect(changed.description).toBe(
+      "“notes (2)” couldn’t be moved to trash because some files have changed since you made the copy.",
+    );
+    expect(undoFailedText({ code: "incomplete" }, copy, "Undo", false, inWork).description).toBe(
+      "“notes (2)” is still in `work` because the move to trash stopped partway.",
+    );
+    expect(undoUnconfirmedText(copy, "Undo", true, { item: inTrash }).description).toBe(
+      "“notes (2)” is in the trash.",
+    );
+    expect(undoOfflineText(copy, "Undo", "dropped").description).toBe(
+      "Once you’re back online, the app will check whether “notes (2)” went to trash.",
+    );
+    const earlier = { code: "unfinished", cause: "earlier-undo" } as const;
+    expect(undoFailedText(earlier, copy, "Undo").title).toBe("Couldn’t move “notes (2)” to trash");
+  });
+
+  it("names the destination when a name conflict prevents Redo from restoring the copy", () => {
+    expect(undoFailedText({ code: "refused", cause: "name-taken" }, copy, "Redo").description).toBe(
+      "“notes (2)” couldn’t be restored to `work` because an item with that name already exists there.",
+    );
+  });
+
+  it("says both the copy and the item it replaced are in the trash", () => {
+    const places = { item: inTrash, replaced: inTrash };
+    expect(undoFailedText({ code: "incomplete" }, copy, "Undo", true, places).description).toBe(
+      "“notes (2)” and the item it replaced are both in the trash.",
+    );
+  });
+});
+
 describe("Undo · move", () => {
   it.each<[keyof typeof CASES, string, string]>([
     [

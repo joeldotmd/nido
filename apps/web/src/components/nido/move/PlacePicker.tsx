@@ -1,6 +1,6 @@
 import { cn, Input, UiIcon, useOnScreenKeyboard } from "@nido/ui";
 import { useEffect, useId, type KeyboardEvent } from "react";
-import type { SeenPath } from "@/api/readings";
+import type { PickedPlace } from "@/api/readings";
 import { LoadError } from "../LoadError";
 import { PageSearchRows } from "../page/PageSearchRows";
 import { SidebarRowsSkeleton } from "../SidebarRowsSkeleton";
@@ -20,14 +20,17 @@ export function PlacePicker({
   selected,
   onSelect,
   canPick,
+  blocksOf,
   labelledBy,
 }: {
   search: PlaceSearch;
-  /** The selected folder's path relative to the Nest root. */
-  selected: string;
-  onSelect(folder: SeenPath): void;
+  /** The selected place's path relative to the Nest root, or null for none. */
+  selected: string | null;
+  onSelect(place: PickedPlace): void;
   /** Whether the place at `path` can be picked. */
   canPick(path: string): boolean;
+  /** Path of the page whose blocks move, for a tree with every page (`FolderPicker`). */
+  blocksOf?: string;
   labelledBy: string;
 }) {
   const { nest } = useWorkspace();
@@ -113,6 +116,7 @@ export function PlacePicker({
           selected={selected}
           onSelect={onSelect}
           canPick={canPick}
+          blocksOf={blocksOf}
           labelledBy={labelledBy}
           className={FILLS_PHONE}
         />

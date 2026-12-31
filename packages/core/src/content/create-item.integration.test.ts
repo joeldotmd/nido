@@ -441,3 +441,21 @@ describe("createItem", () => {
     });
   });
 });
+
+test("removes a new page or file when writing its text fails halfway", async () => {
+  const fs: FileSystem = {
+    ...nodeFileSystem,
+    writeTextExclusive: async (path, text, mode) => {
+      await nodeFileSystem.writeTextExclusive!(path, text.slice(0, 2), mode);
+      throw fileError("ENOSPC");
+    },
+  };
+  const before = await readdir(join(nest, "docs"));
+  for (const item of [
+    { kind: "page", folder: "docs", name: "Plan" },
+    { kind: "file", folder: "docs", name: "plan.txt" },
+  ] as const) {
+    expect(await refusalCode(createItem(nest, item, { fs, body: "text" }))).toBe("failed");
+  }
+  expect(await readdir(join(nest, "docs"))).toEqual(before);
+});

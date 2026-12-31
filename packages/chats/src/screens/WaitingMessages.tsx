@@ -8,7 +8,7 @@ import {
 import { useLayoutEffect, useRef, useState } from "react";
 import type { WaitingMessage } from "../contract";
 import { writeClipboard } from "./MessageActions";
-import { MessageBubble } from "./Timeline";
+import { FULL_WIDTH, MessageBubble } from "./Timeline";
 
 /** `failure` is null during Undo send and holds the reason if Undo send or Send now fails. */
 export type UndoState = { failure: string | null };
@@ -19,10 +19,12 @@ export type WaitingMessagesProps = {
   unsent?: ReadonlySet<string>;
   /** Undo state by message key. A pending request disables Undo send for that message. */
   undos?: ReadonlyMap<string, UndoState>;
-  /** Takes the message out of the queue and puts its text back in the box. */
+  /** Takes the message out of the queue and puts its text and files back in the box. */
   onUndo: (message: WaitingMessage) => void;
   /** Stops the current reply and sends this message next. Messages in `unsent` don't offer it. */
   onSendNow: (message: WaitingMessage) => void;
+  /** Local previews in attachment order, available in the window that attached the files. */
+  pictures?: (key: string) => readonly (string | undefined)[];
   /** Loads the full text for Copy message when the bubble shows only a preview. */
   loadText: (message: WaitingMessage) => Promise<string>;
 };
@@ -75,6 +77,7 @@ function WaitingBubble({
   undo,
   onUndo,
   onSendNow,
+  pictures,
   loadText,
 }: { message: WaitingMessage; unsent: boolean; undo: UndoState | undefined } & Omit<
   WaitingMessagesProps,
@@ -87,15 +90,20 @@ function WaitingBubble({
   const failure = undo?.failure ?? null;
   const undoing = undo !== undefined && undo.failure === null;
   const text = message.cut ? `${message.text}…` : message.text;
+  const own = pictures?.(message.key);
+  const files = message.files?.map((file, place) => ({ ...file, picture: own?.[place] }));
+  const spoken = [text, ...(files ?? []).map(({ name }) => name)].filter((part) => part !== "");
   const canCopy =
-    "clipboard" in navigator && (!message.cut || typeof ClipboardItem !== "undefined");
+    text !== "" &&
+    "clipboard" in navigator &&
+    (!message.cut || typeof ClipboardItem !== "undefined");
 
   // Wait for the row to allow touch selection before selecting the bubble text.
   // When the selection clears, restore the press-and-hold menu on touch screens.
   useLayoutEffect(() => {
     if (selected === null) return;
     row.current?.focus({ preventScroll: true });
-    const bubble = row.current?.querySelector("p");
+    const bubble = row.current?.querySelector("[data-message-text]");
     if (bubble) document.getSelection()?.selectAllChildren(bubble);
     const onChange = () => {
       if (document.getSelection()?.isCollapsed !== false) setSelected(null);
@@ -113,12 +121,12 @@ function WaitingBubble({
           // Let keyboard users focus the message before pressing Shift+F10 or the Menu key.
           tabIndex={0}
           role="group"
-          aria-label={`Waiting message, ${text}`}
-          className={`focus-visible:ring-ring rounded-multiline ml-auto flex max-w-[82%] flex-col items-end gap-1 outline-none focus-visible:ring-2 max-sm:max-w-[88%] [&>p:first-child]:max-w-full ${
+          aria-label={`Waiting message, ${spoken.join(", ")}`}
+          className={`focus-visible:ring-ring rounded-multiline ml-auto flex max-w-[82%] flex-col items-end gap-1 outline-none focus-visible:ring-2 max-sm:max-w-[88%] ${
             selected ? "" : "pointer-coarse:select-none pointer-coarse:[-webkit-touch-callout:none]"
           }`}
         >
-          <MessageBubble text={text} />
+          <MessageBubble text={text} files={files} className={FULL_WIDTH} />
           {/* For a refused message, show the reason instead of the waiting status. */}
           {unsent && failure !== null ? null : (
             <p className="text-ui-sm text-muted-foreground flex items-center gap-1.5 pr-1">
@@ -159,13 +167,15 @@ function WaitingBubble({
             Copy message
           </ContextMenuItem>
         ) : null}
-        <ContextMenuItem
-          onSelect={() => {
-            selects.current = true;
-          }}
-        >
-          Select text
-        </ContextMenuItem>
+        {text !== "" ? (
+          <ContextMenuItem
+            onSelect={() => {
+              selects.current = true;
+            }}
+          >
+            Select text
+          </ContextMenuItem>
+        ) : null}
       </ContextMenuContent>
     </ContextMenu>
   );

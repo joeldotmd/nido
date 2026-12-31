@@ -20,14 +20,30 @@ import { asChildRender } from "./slot";
 
 function ContextMenu({
   modal: _modal,
+  forceClosed = false,
   onOpenChange,
   ...props
 }: Omit<ContextMenuPrimitive.Root.Props, "onOpenChange" | "actionsRef"> & {
   /** Every context menu here lets the page work while it's open (`MenuPopup` sees to it). */
   modal?: false;
+  /**
+   * Set `forceClosed` when a drag starts to close the menu and restore focus without scrolling.
+   */
+  forceClosed?: boolean;
   onOpenChange?(open: boolean): void;
 }) {
-  const { state, changeOpen } = useMenuRoot("context", false, onOpenChange);
+  const isOpen = React.useRef(false);
+  const { state, changeOpen } = useMenuRoot("context", false, (open) => {
+    isOpen.current = open;
+    onOpenChange?.(open);
+  });
+  // Close the menu before the next paint so the drag can find the row underneath.
+  React.useLayoutEffect(() => {
+    if (!forceClosed || !isOpen.current) return;
+    // Scrolling the focused row back into view can change which item is under the pointer.
+    state.keepScrollRef.current = true;
+    state.actionsRef.current?.close();
+  }, [forceClosed, state]);
   return (
     <MenuContext value={state}>
       <ContextMenuPrimitive.Root

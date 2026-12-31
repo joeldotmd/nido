@@ -31,6 +31,10 @@ const unfinished = ".part-";
 
 const SavedUploadSchema = AttachmentSchema.extend({ version: z.literal(1) });
 
+/** Report which uploads are unavailable for this message. */
+export const notFound = (ids: readonly string[]) =>
+  new ChatsRequestError("attachment-not-found", "File not found.", ids);
+
 /** Keeps unsent files in the private Chats state folder until cleanup. */
 export class Uploads {
   #timer: ReturnType<typeof setInterval> | undefined;
@@ -111,8 +115,8 @@ export class Uploads {
    * Returns uploads in the requested order. Extending their lifetime by 24h keeps cleanup
    * from deleting them before the service saves the message.
    */
-  find(ids: readonly string[]): Promise<Attachment[]> {
-    return Promise.all(
+  async find(ids: readonly string[]): Promise<Attachment[]> {
+    const found = await Promise.all(
       ids.map(async (id) => {
         try {
           const folder = path.join(this.folder, id);
@@ -121,10 +125,13 @@ export class Uploads {
           await utimes(folder, new Date(), new Date());
           return attachment;
         } catch {
-          throw new ChatsRequestError("attachment-not-found", "File not found.");
+          return null;
         }
       }),
     );
+    const gone = ids.filter((_, place) => found[place] === null);
+    if (gone.length > 0) throw notFound(gone);
+    return found.filter((each) => each !== null);
   }
 
   /** The upload's bytes. */

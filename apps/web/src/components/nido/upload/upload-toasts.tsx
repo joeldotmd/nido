@@ -62,9 +62,11 @@ export function showIncomplete(
     title: (
       <>
         {incomplete(sent, landed, failed, kinds)}
-        {failureMessages(failed, nestName).map((message) => (
+        {failureMessages(failed, nestName).map((message, index, all) => (
           <Fragment key={message}>
-            {" "}
+            {/* Insert a line break after a multiline error because `MessageLines` leaves its last
+                line inline. */}
+            {all[index - 1]?.includes("\n") ? <br /> : " "}
             <MessageLines message={message} />
           </Fragment>
         ))}

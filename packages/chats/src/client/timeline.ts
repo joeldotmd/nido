@@ -52,6 +52,20 @@ export function oldestRowId({ items }: ChatTimeline): string | null {
 }
 
 /**
+ * Group the supplied reply text by turn ID, with a blank line between Markdown fragments.
+ * Skip steps and turns without text. If the first rows are missing, the reply may be incomplete.
+ */
+export function replyTexts(items: readonly TimelineItem[]): ReadonlyMap<string | null, string> {
+  const texts = new Map<string | null, string>();
+  for (const item of items) {
+    if (item.kind !== "reply-text" || item.text === "") continue;
+    const before = texts.get(item.turnId);
+    texts.set(item.turnId, before === undefined ? item.text : `${before}\n\n${item.text}`);
+  }
+  return texts;
+}
+
+/**
  * Prepend the older window to the current timeline so we keep live events that arrived
  * during the request. Its copy of a repeated to-do list puts the list back in order.
  */

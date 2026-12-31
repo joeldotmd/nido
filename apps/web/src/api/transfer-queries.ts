@@ -3,7 +3,7 @@ import type { MovePreview, UnfinishedTransfers } from "@nido/core/move-review";
 import { apiGet, apiSend } from "./api-client";
 import { isMovePreview, isMoveStarted, isUnfinishedTransfers } from "./api-guards";
 import { nestPath } from "./content-queries";
-import { MOVE_POLL_MS, moveKeys } from "./move-queries";
+import { MOVE_POLL_MS, moveKeys, movePath } from "./move-queries";
 
 export type ListedTransfer = UnfinishedTransfers["transfers"][number];
 
@@ -41,12 +41,15 @@ export function useFinishTransfer(nestId: string) {
 }
 
 /**
- * How a move that left the unfinished list ended. Null when the read fails, as for a move this API
- * didn't run, such as one from the CLI.
+ * Read the result after a move or copy leaves the unfinished list. Return `null` if the lookup
+ * fails, for example when the CLI ran the operation outside this API.
  */
-export async function readMoveEnd(nestId: string, id: string): Promise<MovePreview | null> {
+export async function readMoveEnd(
+  nestId: string,
+  { id, operation }: ListedTransfer,
+): Promise<MovePreview | null> {
   try {
-    return await apiGet(nestPath(nestId, `/moves/${encodeURIComponent(id)}`), isMovePreview);
+    return await apiGet(movePath(nestId, id, operation === "copy"), isMovePreview);
   } catch {
     return null;
   }

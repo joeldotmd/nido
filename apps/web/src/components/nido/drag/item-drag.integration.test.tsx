@@ -7,6 +7,7 @@ import { demoAnswers } from "@/demo/demo-answers";
 import { stubElementSize } from "@/test/element-size";
 import { server } from "@/test/msw-server";
 import { firstPage, firstPageTest, renderNido } from "@/test/render-nido";
+import { demoItem } from "../../../../.storybook/demo-items";
 import { DEFAULT_SETTING_SOURCES, DEFAULT_SETTING_VALUES } from "@/test/settings-defaults";
 import type { SettingsStreamState } from "@/settings/settings-stream";
 import { resetShowHiddenForTests } from "../use-show-hidden";
@@ -207,6 +208,170 @@ describe("Sidebar dragging", () => {
     expect(drops).toEqual([]);
   });
 
+  it(
+    "closes the menu and starts dragging when the finger moves more than 10px after a long press",
+    firstPageTest,
+    async () => {
+      await openExplorer();
+      const touch = { pointerType: "touch" };
+      // An open menu hides the list from queries by role, so find its rows first.
+      const [inbox, resources] = [row("inbox"), rowBox("resources")];
+      const swipe = () => fireEvent.touchMove(inbox);
+      press(inbox, touch);
+      expect(swipe()).toBe(true);
+      const menu = await screen.findByRole("menu", undefined, { timeout: 5000 });
+      // Once the menu opens, small movements should neither scroll the list nor start a drag.
+      expect(swipe()).toBe(false);
+      fireEvent.pointerMove(inbox, { ...mouse, ...touch, clientX: 56, clientY: 300 });
+      expect(label()).toBeNull();
+      expect(menu).toBeVisible();
+
+      await moveTo(resources, touch);
+      await moveTo(resources, touch);
+      await waitFor(() => expect(screen.queryByRole("menu")).toBeNull());
+      expect(label()?.textContent).toBe("inbox");
+      expect(lit()).not.toBeNull();
+      await letGo(touch);
+      expect(drops.map(({ drop }) => [drop.item.path, drop.folder.path])).toEqual([
+        ["inbox", "resources"],
+      ]);
+      expect(swipe()).toBe(true);
+    },
+  );
+
+  it(
+    "keeps the menu open when the user lifts their finger without dragging",
+    firstPageTest,
+    async () => {
+      await openExplorer();
+      press(row("inbox"), { pointerType: "touch" });
+      await screen.findByRole("menu", undefined, { timeout: 5000 });
+      await letGo({ pointerType: "touch" });
+      expect(screen.getByRole("menu")).toBeVisible();
+      expect(label()).toBeNull();
+      expect(drops).toEqual([]);
+    },
+  );
+
+  it(
+    "keeps the Explorer menu open without dragging when a long press starts on the indent",
+    firstPageTest,
+    async () => {
+      await openExplorer();
+      await openFolder("inbox", "quick-note.md");
+      const [indent, resources] = [rowBox("quick-note.md"), rowBox("resources")];
+      const touch = { pointerType: "touch" };
+      press(indent, touch);
+      const menu = await screen.findByRole("menu", { name: "Explorer" }, { timeout: 5000 });
+      await moveTo(resources, touch);
+      await moveTo(resources, touch);
+      expect(label()).toBeNull();
+      expect(menu).toBeVisible();
+      await letGo(touch);
+      expect(drops).toEqual([]);
+    },
+  );
+
+  describe("Copying with Alt", () => {
+    const alt = (type: "keyDown" | "keyUp") => fireEvent[type](document.body, { key: "Alt" });
+    const shape = () => document.documentElement.dataset.itemDrag;
+    const dropped = () => drops.map(({ drop }) => [drop.item.path, drop.folder.path, drop.copy]);
+
+    it(
+      "switches between moving and copying when you press or release Alt without moving the pointer",
+      firstPageTest,
+      async () => {
+        await openExplorer();
+        await openFolder("inbox", "quick-note.md");
+        press(row("quick-note.md"));
+        await moveTo(rowBox("resources"));
+        expect(shape()).toBe("takes");
+        // `fireEvent` returns `false` when the drag handler prevents the browser’s default Alt
+        // behavior.
+        expect(alt("keyDown")).toBe(false);
+        expect(shape()).toBe("copies");
+        expect(lit()).not.toBeNull();
+        expect(alt("keyUp")).toBe(false);
+        expect(shape()).toBe("takes");
+        alt("keyDown");
+        await letGo({ altKey: true });
+        expect(dropped()).toEqual([["inbox/quick-note.md", "resources", true]]);
+        // Keep focus on the page when Alt is released after the drop. Let the browser handle the
+        // next Alt press and release.
+        expect(alt("keyUp")).toBe(false);
+        expect(alt("keyDown")).toBe(true);
+        expect(alt("keyUp")).toBe(true);
+      },
+    );
+
+    it(
+      "accepts the item’s own folder but not the item or a folder inside it",
+      firstPageTest,
+      async () => {
+        await openExplorer();
+        await openFolder("resources", "samples");
+        press(row("samples"));
+        await moveTo(rowBox("samples"), { altKey: true });
+        expect(shape()).toBe("refuses");
+        await moveTo(rowBox("resources"));
+        expect(shape()).toBe("refuses");
+        await moveTo(rowBox("resources"), { altKey: true });
+        expect(shape()).toBe("copies");
+        await letGo({ altKey: true });
+        press(row("resources"));
+        await moveTo(rowBox("samples"), { altKey: true });
+        expect(shape()).toBe("refuses");
+        await letGo({ altKey: true });
+        expect(dropped()).toEqual([["resources/samples", "resources", true]]);
+      },
+    );
+
+    it(
+      "moves the item if you release Alt before dropping it in another folder",
+      firstPageTest,
+      async () => {
+        await openExplorer();
+        await openFolder("inbox", "quick-note.md");
+        press(row("quick-note.md"));
+        await moveTo(rowBox("resources"), { altKey: true });
+        expect(shape()).toBe("copies");
+        await letGo();
+        expect(dropped()).toEqual([["inbox/quick-note.md", "resources", false]]);
+        press(row("quick-note.md"));
+        await moveTo(rowBox("inbox"), { altKey: true });
+        expect(shape()).toBe("copies");
+        await letGo();
+        expect(drops).toHaveLength(1);
+      },
+    );
+
+    it("shows the move cursor over Trash even with Alt held down", firstPageTest, async () => {
+      await openExplorer();
+      press(row("inbox"));
+      await moveTo(screen.getByRole("button", { name: "Trash" }), { altKey: true });
+      expect(lit()).not.toBeNull();
+      expect(shape()).toBe("takes");
+      await act(async () => void fireEvent.keyDown(document.body, { key: "Escape" }));
+      expect(lit()).toBeNull();
+    });
+
+    it("moves the item on a touch drop even with Alt held down", firstPageTest, async () => {
+      await openExplorer();
+      await openFolder("inbox", "quick-note.md");
+      const touch = { pointerType: "touch", altKey: true };
+      // The open menu hides the rows from queries by role.
+      const resources = rowBox("resources");
+      press(row("quick-note.md"), touch);
+      await screen.findByRole("menu", undefined, { timeout: 5000 });
+      await moveTo(resources, touch);
+      expect(shape()).toBe("takes");
+      alt("keyDown");
+      expect(shape()).toBe("takes");
+      await letGo(touch);
+      expect(dropped()).toEqual([["inbox/quick-note.md", "resources", false]]);
+    });
+  });
+
   it("opens a folder on hover and keeps the dragged folder closed", firstPageTest, async () => {
     await openExplorer();
     press(row("resources"));
@@ -308,7 +473,7 @@ describe("Sidebar dragging", () => {
   );
 
   it(
-    "doesn’t start a drag from a touch, a secondary click, or a row control",
+    "doesn’t start a drag from a swipe, a secondary click, or a row control",
     firstPageTest,
     async () => {
       await openExplorer();
@@ -346,6 +511,15 @@ describe("Sidebar dragging", () => {
       await moveTo(rowBox("resources"));
       expect(label()).toBeNull();
       await letGo();
+      // With dragging off, a long press should still open the menu and moving the finger should
+      // leave it open.
+      const [inbox, resources] = [row("inbox"), rowBox("resources")];
+      press(inbox, { pointerType: "touch" });
+      const menu = await screen.findByRole("menu", undefined, { timeout: 5000 });
+      await moveTo(resources, { pointerType: "touch" });
+      expect(label()).toBeNull();
+      expect(menu).toBeVisible();
+      await letGo({ pointerType: "touch" });
       expect(drops).toEqual([]);
     },
   );
@@ -392,6 +566,200 @@ describe("Sidebar dragging", () => {
       expect(within(explorer()).queryByRole("button", { name: "health" })).toBeNull();
     },
   );
+
+  describe("Projects", () => {
+    const projects = () => screen.getByRole("navigation", { name: "Projects" });
+    const project = (name: string) => within(projects()).getByRole("button", { name });
+    const box = (name: string) => project(name).closest<HTMLElement>("[data-drop-path]")!;
+
+    async function openProjects(state?: SettingsStreamState) {
+      const app = renderNido(nest, state);
+      fireEvent.click(await screen.findByRole("tab", { name: "Projects" }, firstPage));
+      const nav = await screen.findByRole("navigation", { name: "Projects" }, firstPage);
+      await within(nav).findByRole("button", { name: "General Project" }, firstPage);
+      return app;
+    }
+
+    it(
+      "moves a project into another project and then to the top of the Nest",
+      firstPageTest,
+      async () => {
+        await openProjects();
+        press(project("General Project"));
+        await moveTo(box("General Project"));
+        expect(label()?.textContent).toBe("General Project");
+        expect(box("General Project").classList).toContain("opacity-50");
+        expect(lit()).toBeNull();
+        await moveTo(box("Software Project"));
+        expect(lit()).toBe(box("Software Project"));
+        await letGo();
+        expect(box("General Project").classList).not.toContain("opacity-50");
+
+        // You can still drag a project after filtering the list.
+        fireEvent.change(screen.getByRole("textbox", { name: "Search projects" }), {
+          target: { value: "general" },
+        });
+        await waitFor(() => expect(within(projects()).queryByText("Software Project")).toBeNull());
+        press(project("General Project"));
+        await moveTo(projects());
+        expect(lit()).toBe(projects());
+        await letGo();
+        expect(drops.map(({ drop }) => [drop.item.path, drop.folder.path, drop.list])).toEqual([
+          ["projects/general-project", "projects/software-project", "projects"],
+          ["projects/general-project", ".", "projects"],
+        ]);
+        expect(seenPath(drops[0]!.drop.item).seen).toBe("demo.0");
+      },
+    );
+
+    it("highlights the moved project and scrolls it into view", firstPageTest, async () => {
+      await openProjects();
+      const scrolled = vi.spyOn(Element.prototype, "scrollIntoView");
+      press(project("General Project"));
+      await moveTo(box("Software Project"));
+      await letGo();
+      act(() => drops[0]!.land("projects/general-project"));
+      const tinted = () => projects().querySelector(".nido-just-uploaded");
+      await waitFor(() => expect(tinted()).not.toBeNull());
+      expect(box("General Project").contains(tinted())).toBe(true);
+      expect(scrolled.mock.contexts).toEqual([box("General Project")]);
+      await waitFor(() => expect(tinted()).toBeNull(), { timeout: 4000 });
+    });
+
+    it("moves a file from Explorer into the project it lands on", firstPageTest, async () => {
+      localStorage.setItem("nido.rightPanel.open", "true");
+      await openExplorer(
+        settings(true, { left: ["explorer", "pages", "chats"], right: ["projects", "details"] }),
+      );
+      await screen.findByRole("navigation", { name: "Projects" }, firstPage);
+      await within(projects()).findByRole("button", { name: "Software Project" });
+      await openFolder("inbox", "quick-note.md");
+      press(row("quick-note.md"));
+      await moveTo(box("Software Project"));
+      expect(lit()).toBe(box("Software Project"));
+      await letGo();
+      expect(drops.map(({ drop }) => [drop.item.path, drop.folder.path, drop.list])).toEqual([
+        ["inbox/quick-note.md", "projects/software-project", "projects"],
+      ]);
+    });
+  });
+
+  describe("Contents", () => {
+    const panel = () => document.getElementById("workspace-tabpanel")!;
+    const link = (name: string, area = panel()) => within(area).getByRole("link", { name });
+    const box = (name: string, area = panel()) =>
+      link(name, area).closest<HTMLElement>("[data-drop-path]")!;
+    const dropped = () =>
+      drops.map(({ drop }) => [drop.item.path, drop.folder.path, drop.list] as const);
+
+    async function openContents(path: string, first: string) {
+      const app = renderNido(`${nest}/d/${path}-${compactId(demoItem(path).id ?? "")}`);
+      await screen.findByRole("heading", { level: 1, name: path }, firstPage);
+      await within(panel()).findByRole("link", { name: first }, firstPage);
+      await within(explorer()).findByRole("button", { name: "inbox" }, firstPage);
+      return app;
+    }
+
+    it("moves an item into a folder in both grid and list layouts", firstPageTest, async () => {
+      const app = await openContents("resources", "syntax-tour");
+      const address = app.state.location.pathname;
+      const drag = async () => {
+        press(link("syntax-tour"));
+        await moveTo(box("syntax-tour"));
+        expect(label()?.textContent).toBe("syntax-tour");
+        expect(box("syntax-tour").classList).toContain("opacity-50");
+        // The item is already in this folder, so dragging it over itself shows no destination.
+        expect(lit()).toBeNull();
+        expect(screen.queryByText(/^Move to/)).toBeNull();
+        await moveTo(box("samples"));
+        expect(lit()).toBe(box("samples"));
+        expect(screen.getByText("Move to “samples”")).toBeDefined();
+        await letGo();
+        expect(screen.queryByText("Move to “samples”")).toBeNull();
+      };
+      await drag();
+      fireEvent.click(screen.getByRole("button", { name: "List" }));
+      await within(panel()).findByRole("table");
+      await drag();
+      expect(dropped()).toEqual([
+        ["resources/syntax-tour", "resources/samples", "explorer"],
+        ["resources/syntax-tour", "resources/samples", "explorer"],
+      ]);
+      expect(seenPath(drops[0]!.drop.item).seen).toBe("demo.0");
+      expect(app.state.location.pathname).toBe(address);
+      // Explorer opens the folder and highlights the moved item.
+      act(() => drops[1]!.land("resources/samples/notes.txt"));
+      await waitFor(() => expect(row("notes.txt").closest(".nido-just-uploaded")).not.toBeNull());
+    });
+
+    it("moves items between Contents and the sidebar", firstPageTest, async () => {
+      await openContents("resources", "syntax-tour");
+      await openFolder("inbox", "quick-note.md");
+      press(row("quick-note.md"));
+      await moveTo(box("manual-page"));
+      expect(lit()).toBe(box("manual-page"));
+      // Dropping on a file moves the item into the folder on screen, just like dropping between
+      // cards.
+      await moveTo(box("health.nido-ref"));
+      expect(screen.getByText("Move to “resources”")).toBeDefined();
+      expect(box("health.nido-ref").classList).not.toContain("nido-drop-target");
+      await letGo();
+
+      press(link("syntax-tour"));
+      await moveTo(rowBox("areas"));
+      expect(explorer().contains(lit())).toBe(true);
+      expect(screen.queryByText(/^Move to/)).toBeNull();
+      await letGo();
+      expect(dropped()).toEqual([
+        ["inbox/quick-note.md", "resources", "explorer"],
+        ["resources/syntax-tour", "areas", "explorer"],
+      ]);
+      expect(seenPath(drops[0]!.drop.folder).seen).toBe("demo.0");
+    });
+
+    it(
+      "shows the subfolder or the current folder in the Copy to label",
+      firstPageTest,
+      async () => {
+        await openContents("resources", "syntax-tour");
+        press(link("syntax-tour"));
+        await moveTo(box("samples"), { altKey: true });
+        expect(screen.getByText("Copy to “samples”")).toBeDefined();
+        await moveTo(box("health.nido-ref"), { altKey: true });
+        expect(screen.getByText("Copy to “resources”")).toBeDefined();
+        await letGo({ altKey: true });
+        expect(drops.map(({ drop }) => [drop.folder.path, drop.copy])).toEqual([
+          ["resources", true],
+        ]);
+      },
+    );
+
+    it("shows the destination only in the panel under the pointer", firstPageTest, async () => {
+      await openContents("resources", "syntax-tour");
+      fireEvent.contextMenu(row("inbox"), { clientX: 10, clientY: 10 });
+      fireEvent.click(await screen.findByRole("menuitem", { name: "Open in…" }));
+      fireEvent.click(await screen.findByRole("menuitem", { name: "Right panel" }));
+      const side = await screen.findByRole("complementary", { name: "Right panel" });
+      await within(side).findByRole("link", { name: "quick-note.md" });
+      press(link("syntax-tour"));
+      await moveTo(box("quick-note.md", side));
+      expect(screen.getAllByText(/^Move to/).map((one) => one.textContent)).toEqual([
+        "Move to “inbox”",
+      ]);
+      expect(box("syntax-tour").classList).toContain("opacity-50");
+      await letGo();
+      expect(dropped()).toEqual([["resources/syntax-tour", "inbox", "explorer"]]);
+    });
+
+    it("doesn’t start a drag on a card’s menu button", firstPageTest, async () => {
+      await openContents("resources", "syntax-tour");
+      press(within(panel()).getByRole("button", { name: "More actions for syntax-tour" }));
+      await moveTo(box("samples"));
+      expect(label()).toBeNull();
+      await letGo();
+      expect(drops).toEqual([]);
+    });
+  });
 
   it("stops waiting after 10s for a hidden item to appear", firstPageTest, async () => {
     await openExplorer();

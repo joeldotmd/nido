@@ -1,5 +1,6 @@
 import { sameChoice } from "@nido/chats/client";
 import { demoDevicesHandlers } from "./demo-devices";
+import type { CollectionAnswer } from "@nido/core/fields-contract";
 import type { ApiErrorBody, PageSaveAnswer } from "@nido/core/content-contract";
 import {
   ChangeFavoriteBodySchema,
@@ -8,6 +9,7 @@ import {
   AttachmentUploadQuerySchema,
   ChatSearchQuerySchema,
   NewThreadBodySchema,
+  SendMessageBodySchema,
   SendNowBodySchema,
   type Attachment,
   type ChatsEvent,
@@ -16,6 +18,7 @@ import {
   type RecentChoice,
   type SpeechAnswer,
   type ThreadHead,
+  type WaitingMessageAnswer,
 } from "@nido/chats/contract";
 import type { PageFieldsAnswer } from "@nido/core/fields-contract";
 import { replayEvents } from "@nido/chats/testing/replay";
@@ -30,7 +33,10 @@ import {
 import {
   changeDemoChat,
   demoMessageSent,
-  demoWaitingText,
+  addDemoUpload,
+  demoUploadAt,
+  demoUploads,
+  demoWaitingMessage,
   followDemoChat,
   retryDemoTurn,
   searchDemoChat,
@@ -83,6 +89,19 @@ function nestAnswer(answer: (url: URL) => object | undefined): HttpResponseResol
     return body ? HttpResponse.json(body, unmoved) : notFound();
   };
 }
+
+/** Reloading the demo clears uploads. Report which ones the message is missing. */
+const uploadsNotFound = (ids: readonly string[] = []) =>
+  HttpResponse.json(
+    {
+      error: {
+        code: "attachment-not-found",
+        message: "File not found.",
+        attachments: ids.filter((id) => !demoUploads([id])),
+      },
+    },
+    { status: 404 },
+  );
 
 const pathOf = (url: URL) => url.searchParams.get("path") ?? ".";
 
@@ -219,13 +238,15 @@ function demoChat(answer: (head: ThreadHead) => object): HttpResponseResolver {
 }
 
 /** Both queue routes return 409 if the message is no longer waiting. */
-function demoWaiting(read: (thread: string, key: string) => string | null): HttpResponseResolver {
+function demoWaiting(
+  read: (thread: string, key: string) => WaitingMessageAnswer | null,
+): HttpResponseResolver {
   return ({ params }) => {
     if (params.nestId !== demoAnswers.nest.id) return notFound("nest-not-found");
     const { id, key } = params;
     if (typeof id !== "string" || typeof key !== "string") return notFound("thread-not-found");
-    const text = read(id, key);
-    if (text !== null) return HttpResponse.json({ text });
+    const waiting = read(id, key);
+    if (waiting !== null) return HttpResponse.json(waiting);
     const message = demoMessageSent(id, key) ? "Message already sent." : "Message not found.";
     return HttpResponse.json({ error: { code: "message-not-waiting", message } }, { status: 409 });
   };
@@ -233,6 +254,24 @@ function demoWaiting(read: (thread: string, key: string) => string | null): Http
 
 /** The demo keeps favorites in memory until the page reloads. */
 let demoFavorites: RecentChoice[] = [];
+
+const TABLE: CollectionAnswer["view"] = {
+  name: "Table",
+  layout: "table",
+  filter: null,
+  sort: [],
+  group: null,
+  hiddenGroups: [],
+  show: [],
+};
+/** The answer for a page that isn't a Collection. */
+const NO_COLLECTION: CollectionAnswer = {
+  collection: null,
+  views: [TABLE],
+  view: TABLE,
+  run: { items: [], group: null, needsGroupField: false, dates: null, needsDateField: false },
+  issues: [],
+};
 
 /**
  * The API's answers for the demo Nest. Nothing is written: identify answers with the recorded ID,
@@ -270,22 +309,32 @@ export const demoHandlers = [
         url.searchParams.get("name") ?? ""
       ];
       if (found === undefined) return found;
-      // Match the API. `type=page` restricts results to pages. `canContain` excludes files and
+      // Match the API. `type` restricts results to the types it lists. `canContain` excludes files and
       // single-file pages. `outside` excludes an item and its contents.
-      const pages = url.searchParams.get("type") === "page";
+      const types = url.searchParams.get("type")?.split(",") ?? [];
       const holders = url.searchParams.get("canContain") === "true";
       const outside = url.searchParams.get("outside");
-      if (!pages && !holders && outside === null) return found;
+      if (types.length === 0 && !holders && outside === null) return found;
       return {
         ...found,
         items: found.items.filter(
           (item) =>
-            (!pages || item.kind === "page") &&
+            (types.length === 0 ||
+              types.includes(item.kind === "container" ? "folder" : item.kind)) &&
             (!holders || item.canContain) &&
             (outside === null || !`${item.path}/`.startsWith(`${outside}/`)),
         ),
       };
     }),
+  ),
+  // No page of the demo Nest is a Collection.
+  http.get(
+    "/v1/nests/:nestId/items/collection",
+    nestAnswer((url) =>
+      demoAnswers.byPath[pathOf(url)]?.pageRepresentation === "page-container"
+        ? NO_COLLECTION
+        : undefined,
+    ),
   ),
   // Only the answers without `force` were recorded.
   http.get(
@@ -381,9 +430,10 @@ export const demoHandlers = [
     "/v1/nests/:nestId/trash",
     nestAnswer(() => demoAnswers.trash),
   ),
-  http.get("/v1/nests/:nestId/raw", ({ request, params }) =>
-    sendRawFile(request, params, demoAnswers.raw),
-  ),
+  http.get("/v1/nests/:nestId/raw", ({ request, params }) => {
+    const attached = demoUploadAt(pathOf(new URL(request.url)));
+    return attached ? new HttpResponse(attached) : sendRawFile(request, params, demoAnswers.raw);
+  }),
   http.get(
     "/v1/nests/:nestId/chats/threads",
     nestAnswer(() => ({ threads: [...startedDemoChats(), ...demoChatThreads.threads] })),
@@ -412,9 +462,10 @@ export const demoHandlers = [
     const body = await bodyOf(request);
     if (!isNewThreadBody(body)) return invalidRequest();
     const { folder, choice, message, allowRiskyModes } = body;
-    return HttpResponse.json(
-      startDemoChat(folder, choice, message.key, message.text, allowRiskyModes),
-    );
+    const files = demoUploads(message.files);
+    return files
+      ? HttpResponse.json(startDemoChat(folder, choice, message, files, allowRiskyModes))
+      : uploadsNotFound(message.files);
   }),
   http.get(
     "/v1/nests/:nestId/chats/threads/:id",
@@ -456,14 +507,15 @@ export const demoHandlers = [
   // Each message gets the demo's one recorded reply (`demo-chat-replies.ts`).
   http.post("/v1/nests/:nestId/chats/threads/:id/messages", async ({ request, params }) => {
     if (params.nestId !== demoAnswers.nest.id) return notFound("nest-not-found");
-    const body = await bodyOf(request);
-    const key = typeof body === "object" && body !== null ? Reflect.get(body, "key") : undefined;
-    const text = typeof body === "object" && body !== null ? Reflect.get(body, "text") : undefined;
-    if (typeof key !== "string" || typeof text !== "string" || text === "") return invalidRequest();
-    const answer = typeof params.id === "string" ? sendDemoMessage(params.id, key, text) : null;
+    const body = SendMessageBodySchema.safeParse(await bodyOf(request));
+    if (!body.success) return invalidRequest();
+    const files = demoUploads(body.data.files);
+    if (!files) return uploadsNotFound(body.data.files);
+    const answer =
+      typeof params.id === "string" ? sendDemoMessage(params.id, body.data, files) : null;
     return answer ? HttpResponse.json(answer) : notFound("thread-not-found");
   }),
-  http.get("/v1/nests/:nestId/chats/threads/:id/queue/:key", demoWaiting(demoWaitingText)),
+  http.get("/v1/nests/:nestId/chats/threads/:id/queue/:key", demoWaiting(demoWaitingMessage)),
   http.delete("/v1/nests/:nestId/chats/threads/:id/queue/:key", demoWaiting(takeBackDemoMessage)),
   http.post(
     "/v1/nests/:nestId/chats/threads/:id/queue/:key/send-now",
@@ -517,6 +569,7 @@ export const demoHandlers = [
       kind: attachmentKind(bytes),
       size: bytes.length,
     };
+    addDemoUpload(answer, bytes);
     return HttpResponse.json(answer);
   }),
   http.get("/v1/chats/agents", () => HttpResponse.json(demoChatAgents)),
