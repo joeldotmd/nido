@@ -278,7 +278,7 @@ describe("Sidebar dragging", () => {
     const dropped = () => drops.map(({ drop }) => [drop.item.path, drop.folder.path, drop.copy]);
 
     it(
-      "switches between moving and copying when Alt changes and the pointer stays still",
+      "switches between moving and copying when you press or release Alt without moving the pointer",
       firstPageTest,
       async () => {
         await openExplorer();
@@ -286,7 +286,8 @@ describe("Sidebar dragging", () => {
         press(row("quick-note.md"));
         await moveTo(rowBox("resources"));
         expect(shape()).toBe("takes");
-        // `fireEvent` returns `false` when the browser’s menu can’t take the key.
+        // `fireEvent` returns `false` when the drag handler prevents the browser’s default Alt
+        // behavior.
         expect(alt("keyDown")).toBe(false);
         expect(shape()).toBe("copies");
         expect(lit()).not.toBeNull();
@@ -295,7 +296,8 @@ describe("Sidebar dragging", () => {
         alt("keyDown");
         await letGo({ altKey: true });
         expect(dropped()).toEqual([["inbox/quick-note.md", "resources", true]]);
-        // Releasing Alt after the drop stays on the page too. The next press is the browser’s.
+        // Keep focus on the page when Alt is released after the drop. Let the browser handle the
+        // next Alt press and release.
         expect(alt("keyUp")).toBe(false);
         expect(alt("keyDown")).toBe(true);
         expect(alt("keyUp")).toBe(true);
@@ -324,22 +326,26 @@ describe("Sidebar dragging", () => {
       },
     );
 
-    it("moves the item if Alt is up when the mouse is released", firstPageTest, async () => {
-      await openExplorer();
-      await openFolder("inbox", "quick-note.md");
-      press(row("quick-note.md"));
-      await moveTo(rowBox("resources"), { altKey: true });
-      expect(shape()).toBe("copies");
-      await letGo();
-      expect(dropped()).toEqual([["inbox/quick-note.md", "resources", false]]);
-      press(row("quick-note.md"));
-      await moveTo(rowBox("inbox"), { altKey: true });
-      expect(shape()).toBe("copies");
-      await letGo();
-      expect(drops).toHaveLength(1);
-    });
+    it(
+      "moves the item if you release Alt before dropping it in another folder",
+      firstPageTest,
+      async () => {
+        await openExplorer();
+        await openFolder("inbox", "quick-note.md");
+        press(row("quick-note.md"));
+        await moveTo(rowBox("resources"), { altKey: true });
+        expect(shape()).toBe("copies");
+        await letGo();
+        expect(dropped()).toEqual([["inbox/quick-note.md", "resources", false]]);
+        press(row("quick-note.md"));
+        await moveTo(rowBox("inbox"), { altKey: true });
+        expect(shape()).toBe("copies");
+        await letGo();
+        expect(drops).toHaveLength(1);
+      },
+    );
 
-    it("still moves the item to Trash", firstPageTest, async () => {
+    it("shows the move cursor over Trash even with Alt held down", firstPageTest, async () => {
       await openExplorer();
       press(row("inbox"));
       await moveTo(screen.getByRole("button", { name: "Trash" }), { altKey: true });
@@ -349,7 +355,7 @@ describe("Sidebar dragging", () => {
       expect(lit()).toBeNull();
     });
 
-    it("always moves an item dragged by touch", firstPageTest, async () => {
+    it("moves the item on a touch drop even with Alt held down", firstPageTest, async () => {
       await openExplorer();
       await openFolder("inbox", "quick-note.md");
       const touch = { pointerType: "touch", altKey: true };
@@ -712,7 +718,7 @@ describe("Sidebar dragging", () => {
     });
 
     it(
-      "names the folder that gets the copy, including the one on screen",
+      "shows the subfolder or the current folder in the Copy to label",
       firstPageTest,
       async () => {
         await openContents("resources", "syntax-tour");

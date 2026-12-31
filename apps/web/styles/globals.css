@@ -1202,8 +1202,8 @@
     background-color: color-mix(in oklch, var(--primary) 26%, transparent) !important;
   }
 
-  /* Override local cursors during a drag. Show the arrow over valid destinations, the copy
-     cursor if a drop would copy the item, and the blocked cursor everywhere else. */
+  /* Override local cursors during a drag. Show an arrow for a move, a plus for a copy, and the
+     blocked cursor for an invalid destination. */
   :root[data-item-drag],
   :root[data-item-drag] * {
     cursor: default !important;

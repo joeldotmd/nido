@@ -500,7 +500,7 @@ test("moves files within Contents and between Contents and Explorer in both dire
   }
 });
 
-test("copies a page beside itself with Alt, twice, and Undo and Redo move the copy to trash and back", async ({
+test("copies a page twice in its own folder, then undoes and redoes the second copy", async ({
   page,
   nido,
 }) => {
@@ -522,7 +522,8 @@ test("copies a page beside itself with Alt, twice, and Undo and Redo move the co
       exact: true,
     });
   const copyRow = async (onto: string) => {
-    // Once a copy has opened `into`, its row comes before the original’s.
+    // After `into` expands, the copy appears before the original. Pick the last matching row to
+    // drag the original again.
     const from = await middleOf(explorerItem(page, "trip-plan").last());
     const to = await middleOf(explorerItem(page, onto));
     await page.mouse.move(from.x, from.y);
@@ -536,10 +537,11 @@ test("copies a page beside itself with Alt, twice, and Undo and Redo move the co
   try {
     await page.goto(nido.nestPath);
     await expandInExplorer(page, folder);
-    // Neither drop waits for the other copy to finish.
+    // Start the second drag without waiting for the first copy to finish.
     await copyRow(folder);
     await copyRow(folder);
     await expect(copied("trip-plan (3)")).toBeVisible();
+    await expect(copied("trip-plan (2)").getByRole("button", { name: "Undo" })).toBeAttached();
     await expect(page.locator(".nido-just-uploaded", { hasText: "trip-plan (3)" })).toBeVisible();
     await expect(explorerItem(page, "trip-plan (2)")).toBeVisible();
     expect(await text("trip-plan")).toBe(original);
@@ -558,7 +560,7 @@ test("copies a page beside itself with Alt, twice, and Undo and Redo move the co
 
     await copyRow("into");
     await expect(copied("into/trip-plan")).toBeVisible();
-    // The name is taken now, so another copy asks first. Keep both gives it a number.
+    // The first copy took the name. Choose Keep both to give the second copy a number.
     await copyRow("into");
     await page.getByRole("dialog", { name: "Name already taken" }).getByText("Keep both").click();
     await expect(copied("into/trip-plan (2)")).toBeVisible();
@@ -568,7 +570,7 @@ test("copies a page beside itself with Alt, twice, and Undo and Redo move the co
   }
 });
 
-test("copies a card in Contents and a project in the Projects list with Alt", async ({
+test("copies a file within Contents and a project from Projects into Contents", async ({
   page,
   nido,
 }) => {
@@ -595,7 +597,7 @@ test("copies a card in Contents and a project in the Projects list with Alt", as
     await page.mouse.move(from.x, from.y);
     await page.mouse.down();
     await page.keyboard.down("Alt");
-    // Let go on the card itself: the copy goes beside it, and the card doesn’t open or download.
+    // Drop the file on its own card to copy it into the current folder without opening the file.
     await page.mouse.move(from.x + 20, from.y + 10, { steps: 4 });
     await expect(page.getByText(`Copy to “${folder}”`)).toBeVisible();
     const address = page.url();

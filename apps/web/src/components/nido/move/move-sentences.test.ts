@@ -286,7 +286,7 @@ describe("the toast and the Name field", () => {
 
 describe("a copy", () => {
   const at = { from: "docs", to: "docs/a", action: "copy", nestName: "Personal" } as const;
-  it("says copy where a move says move", () => {
+  it("uses copy wording for conflicts, errors, and the success message", () => {
     const overlap = { code: "source-target-overlap", path: "docs", message: "" };
     expect(conflictError(overlap, at).message).toBe("A folder can't be copied into itself.");
     const reserved = { code: "target-protected", path: "docs/a", message: "" };
@@ -303,11 +303,11 @@ describe("a copy", () => {
     );
     expect(copied("docs/a.md", "docs/a (2).md")).toBe("Copied `docs/a.md` to `docs/a (2).md`");
   });
-  it("calls an interrupted copy a copy, even in the original’s folder", () => {
+  it("distinguishes a failed copy in the same folder from a rename", () => {
     const stopped = { id: "a", from: "docs/a", to: "docs/a (2)", message: "The disk is full." };
     const error = (recovery: "rolled-back" | "required") =>
       previewError({ ...stopped, state: "interrupted", recovery }, "copy", "Personal")?.message;
-    expect(error("rolled-back")).toBe("The disk is full. The copy was undone.");
+    expect(error("rolled-back")).toBe("The disk is full.\nThe copy was undone.");
     expect(error("required")).toBe("The copy from `docs/a` to `docs/a (2)` didn't finish.");
   });
 });

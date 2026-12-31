@@ -82,7 +82,10 @@ const nameIn = (change: Extract<OriginalChange, { from: string }>, side: "from" 
 const restores = (kind: PathChange["kind"], label: UndoLabel) =>
   kind === "upload" || (kind === "trash") === (label === "Undo");
 
-/** The first undo of a copy moves it to the trash. The other items have been there before. */
+/**
+ * Undo moves a new copy to trash for the first time. Reserve “back to trash” for items restored
+ * from there.
+ */
 const backTo = (change: PathChange, label: UndoLabel) =>
   label === "Undo" && change.kind !== "copy" ? "back to" : "to";
 
@@ -283,6 +286,9 @@ function bothText(
       const other = shownName(change, undo ? "Redo" : "Undo");
       return `${other} went to trash, but the ${undo ? "original" : "uploaded copy"} is still in the trash.`;
     }
+    if (change.kind === "copy" && undo) {
+      return `${name} and the item it replaced are both in the trash.`;
+    }
     return restores(change.kind, label)
       ? `The original item in ${homeOf(change)} went to trash, but ${stillText(change, label)}.`
       : `${thereText(change, label)}, ${replacedStays}.`;
@@ -422,7 +428,7 @@ function changedText(change: OriginalChange, label: UndoLabel): string {
       case "restore":
         return undo ? "you restored it" : "you moved it back to trash";
       case "copy":
-        return undo ? "the copy" : "you undid the copy";
+        return undo ? "you made the copy" : "you undid the copy";
       case "upload":
         return undo ? "the upload" : "you undid the upload";
     }

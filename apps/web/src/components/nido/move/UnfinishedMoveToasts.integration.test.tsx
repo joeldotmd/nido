@@ -197,7 +197,7 @@ describe("Unfinished moves", firstPageTest, () => {
     await findToast("Moved resources/samples/notes.txt to archive/notes.txt");
   });
 
-  it("says when a copy running from before the reload is done", async () => {
+  it("reports a completed copy after the page reloads mid-copy", async () => {
     const copy = { ...stoppedMove, operation: "copy" as const };
     const { answers } = answerTransfers(listOf([runningAt(copy, "copying")]));
     server.use(

@@ -82,10 +82,11 @@ const PLUGINS = [PreventSelection];
 /**
  * Track mouse, pen, and touch drags across Explorer, Pages, Projects, and Contents even if the
  * original card or row scrolls out of view. On a touch screen, hold the item until its menu opens,
- * then move your finger to close the menu and start dragging. Hold Alt (Option on macOS) with a
- * mouse or pen to copy the item into a folder instead of moving it. Call `onDrop` for a valid
- * destination or `onTrash` for Trash. Cancel on Escape, when the window loses focus, or when a list
- * or Trash row disappears. Turning off `files.dragAndDrop` cancels the drag and prevents new ones.
+ * then move your finger to close the menu and start dragging. With a mouse or pen, hold Alt (Option
+ * on a Mac) as you drop the item into a folder to copy it. Drops on Trash always move the item.
+ * Call `onDrop` for a valid destination or `onTrash` for Trash. Cancel on Escape, when the window
+ * loses focus, or when a list or Trash row disappears. Turning off `files.dragAndDrop` cancels the
+ * drag and prevents new ones.
  */
 export function ItemDragProvider({
   onDrop,
@@ -188,7 +189,7 @@ function Drags({ onDrop, onTrash, children }: DropHandlers & { children: ReactNo
     if (dragging.current) void manager?.actions.stop({ canceled: true });
   }, [manager]);
 
-  /** Whether the pointer or Alt differs from the last drag event. */
+  /** Check whether the pointer moved or the drag switched between moving and copying. */
   const hasChanged = useCallback(
     (event: PointerEvent) =>
       event.clientX !== pointer.current.x ||
@@ -226,8 +227,8 @@ function Drags({ onDrop, onTrash, children }: DropHandlers & { children: ReactNo
         onDragEnd(event) {
           const drag = dragging.current;
           const up = event.nativeEvent;
-          // Check the drop target again only if the pointer moved or Alt changed since the last drag
-          // event.
+          // Check the destination again if the pointer moved or the copy mode changed before
+          // release.
           if (drag && !event.canceled && up instanceof PointerEvent && hasChanged(up)) {
             pointer.current = pointOf(up);
             copying.current = copies(up);
@@ -397,7 +398,7 @@ const pointOf = (event: PointerEvent): DragPoint => ({
   touch: event.pointerType === "touch",
 });
 
-/** A finger always moves the item. */
+/** Touch drags always move the item, even with Alt held down. */
 const copies = (event: PointerEvent) => event.altKey && event.pointerType !== "touch";
 
 /**

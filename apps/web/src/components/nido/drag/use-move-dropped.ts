@@ -25,7 +25,7 @@ export type MoveDropped = (drop: ItemDrop, onLanded: (path: string) => void) => 
 
 /**
  * Queue drops alongside moves from the Move dialog so both respect earlier changes in the same
- * Nest. Two copies of an item into the same folder run in turn, so each gets its own name.
+ * Nest. Run copies one at a time so the second copy sees the name the first one took.
  */
 export function useMoveDropped(): MoveDropped {
   const { id, displayName } = useWorkspace().nest;
@@ -43,8 +43,8 @@ export function useMoveDropped(): MoveDropped {
 }
 
 /**
- * For a copy beside the original, use the item’s own reading for the folder. If the item has moved
- * or changed its name since, the API then follows it and keeps the copy beside it.
+ * When copying an item into its own folder, use the item’s `seen` value for both paths. That lets
+ * the API keep the copy beside the original if the item moved or was renamed during the drag.
  */
 function destination(item: ItemSummary, folder: ItemSummary): SeenPath {
   if (folder.path === parentPath(item.path)) return seenWith(item, folder.path);

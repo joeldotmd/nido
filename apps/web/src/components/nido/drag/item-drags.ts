@@ -29,8 +29,8 @@ export type ListRows = {
 };
 
 /**
- * Identify the folder or Trash row to highlight and the list element that contains it. `copy` says
- * whether a drop would copy the item into the folder instead of moving it.
+ * Highlight the destination folder in its own list or the Trash row. Only folder targets have a
+ * `copy` flag.
  */
 export type DropTarget =
   | { folder: ItemSummary; list: DragList; element: HTMLElement; copy: boolean }

@@ -41,8 +41,8 @@ export function useFinishTransfer(nestId: string) {
 }
 
 /**
- * How a move or copy that left the unfinished list ended. Null when the read fails, as for one this
- * API didn't run, such as one from the CLI.
+ * Read the result after a move or copy leaves the unfinished list. Return `null` if the lookup
+ * fails, for example when the CLI ran the operation outside this API.
  */
 export async function readMoveEnd(
   nestId: string,

@@ -180,7 +180,7 @@ export function interruptedError(
 ): MoveError {
   const noun = copy ? "copy" : parentPath(from) === parentPath(to) ? "rename" : "move";
   return recovery === "rolled-back"
-    ? { message: `${reasonSentence(message)} The ${noun} was undone.` }
+    ? { message: `${reasonSentence(message)}${copy ? "\n" : " "}The ${noun} was undone.` }
     : { message: `The ${noun} from ${code(from)} to ${code(to)} didn't finish.` };
 }
 
@@ -193,5 +193,8 @@ export const retitled = (from: string, to: string) => `Renamed ${quoted(from)} t
 /** "Moved `resources/notes.txt` to `archive/notes.txt`", paths from the Nest's top. */
 export const moved = (from: string, to: string) => `Moved ${code(from)} to ${code(to)}`;
 
-/** "Copied `inbox/notes.md` to `inbox/notes (2).md`", paths from the Nest's top. */
+/**
+ * Show both paths relative to the top of the Nest, as in “Copied `inbox/notes.md` to
+ * `inbox/notes (2).md`”.
+ */
 export const copied = (from: string, to: string) => `Copied ${code(from)} to ${code(to)}`;

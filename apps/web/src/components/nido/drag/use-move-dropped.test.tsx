@@ -41,7 +41,7 @@ describe("useMoveDropped", () => {
     expect(queueRun.mock.lastCall?.[2].to.folder).toBe(NEST_TOP);
   });
 
-  it("uses the item’s reading for its own folder so a copy stays beside the original", () => {
+  it("uses the item’s `seen` value for both paths when copying into the same folder", () => {
     const item = markRead({ ...demoItem("resources/samples/notes.txt") }, "demo.1");
     const folder = markRead({ ...demoItem("resources/samples") }, "demo.2");
     const { result } = renderHook(useMoveDropped, { wrapper });

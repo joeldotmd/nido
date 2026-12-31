@@ -16,7 +16,10 @@ export const moveKeys = {
   transfers: (nestId: string) => ["nest", nestId, "transfers"] as const,
 } satisfies Record<string, (...args: never[]) => QueryKey>;
 
-/** Moves and copies have the same routes and answers under their own names. */
+/**
+ * Moves and copies use the same request and response formats under separate routes, `/moves` and
+ * `/copies`.
+ */
 const transfersPath = (nestId: string, copy: boolean) =>
   nestPath(nestId, copy ? "/copies" : "/moves");
 export const movePath = (nestId: string, id: string, copy: boolean, route = "") =>
