@@ -65,7 +65,7 @@ import {
   type EngineOptions,
 } from "./options";
 import type { AgentProcesses } from "./processes";
-import { arrivedRows, isOpenTurn, newerList, stateOf } from "./recover";
+import { arrivedRows, isOpenTurn, newerList, stateOf, stoppedAt } from "./recover";
 import type { SessionChoice } from "./sessions";
 import { TurnTimeline } from "./timeline";
 
@@ -694,35 +694,36 @@ export class Chat {
    * message again with the same key, which the agent inserts only if it never had it. Resolves
    * once the turn has ended, or once that wait or resume has started.
    */
-  async recover(saved: readonly ChatsEvent[]): Promise<void> {
+  async recover(saved: readonly ChatsEvent[], savedAt: Date | null): Promise<void> {
     const turn = this.parts.file.transcript.turns.at(-1);
     if (!isOpenTurn(turn)) return;
     const agent = this.options.agent(turn.record.agent);
     const session = this.#state.sessions.find(({ agent }) => agent === turn.record.agent);
     const orphan = agent?.orphan && session ? agent.orphan.bind(agent, session.sessionId) : null;
     const key = this.#state.sent.find(({ turnId }) => turnId === turn.record.id)?.key;
-    const interrupt = () => this.#interrupt(turn, saved, false);
+    const interrupt = (endedAt: string) => this.#interrupt(turn, saved, false, endedAt);
+    const stopped = stoppedAt(turn.record.startedAt, savedAt);
     // Version 1 never sends a prompt again by itself: it can't know whether the first one arrived.
     const end =
       agent && key && session?.protocolVersion === 2
-        ? () => this.#resume(turn, saved, agent, key)
+        ? (endedAt: string) => this.#resume(turn, saved, agent, key, endedAt)
         : interrupt;
     if (orphan && (await this.#orphaned(orphan))) {
       this.#index();
       this.#publishHead("running");
       const waited = this.#waitForOrphan(orphan);
-      void this.#append(() => waited.then((closed) => (closed ? null : end()))).catch(
+      void this.#append(() => waited.then((closed) => (closed ? null : end(now())))).catch(
         () => undefined,
       );
       return;
     }
     if (end === interrupt) {
-      await interrupt();
+      await interrupt(stopped);
       return;
     }
     this.#index();
     this.#publishHead("running");
-    void this.#append(end).catch(() => undefined);
+    void this.#append(() => end(stopped)).catch(() => undefined);
   }
 
   /** Ends the open `turn` as interrupted with what arrived. `prompted` says the agent had it. */
@@ -730,6 +731,7 @@ export class Chat {
     turn: TranscriptTurn,
     saved: readonly ChatsEvent[],
     prompted: boolean,
+    endedAt: string,
   ): Promise<TurnRecord> {
     const list = newerList(turn, saved);
     if (list) this.parts.file.plan(turn.record.id, list);
@@ -740,6 +742,7 @@ export class Chat {
       null,
       arrivedRows(turn, saved),
       prompted,
+      endedAt,
     );
   }
 
@@ -756,6 +759,7 @@ export class Chat {
     saved: readonly ChatsEvent[],
     agent: EngineAgent,
     key: string,
+    endedAt: string,
   ): Promise<TurnRecord> {
     const running: RunningTurn = {
       id: turn.record.id,
@@ -770,7 +774,7 @@ export class Chat {
         connection = await this.#connect(turn.record.agent, agent, { replay: true });
         await this.#apply(connection, agent);
       } catch {
-        return await this.#interrupt(turn, saved, false);
+        return await this.#interrupt(turn, saved, false, endedAt);
       }
       const turns = this.parts.file.transcript.turns;
       const message = messageOf(turns, turn);
@@ -782,7 +786,7 @@ export class Chat {
       const arrived = [...written, ...later].some((row) => !handOff(row));
       const links = message && allSaved(message) ? await this.#links(message.files) : null;
       if (!connection.replayed || message === null || links === null || arrived) {
-        return await this.#interrupt(turn, saved, arrived && connection.how !== "new");
+        return await this.#interrupt(turn, saved, arrived && connection.how !== "new", endedAt);
       }
       // A turn that handed off sends the linked transcript again, though its session is resumed
       // now. That's decided from the saved session, not the event line, which a stop may have
@@ -798,6 +802,7 @@ export class Chat {
         { text: message.text, links },
         key,
         handedOff,
+        endedAt,
       );
     } finally {
       this.#turn = null;
@@ -1016,7 +1021,8 @@ export class Chat {
    * Version 2 sends the message's `key` with it. `handedOff` is set when a restart sends a turn
    * that handed off again; `written` says the transcript has its event line already, and
    * `agentName` is the turn's heading, which its event line names, though the agent has a newer
-   * name now.
+   * name now. If the agent recognizes the key, the reply ends at `stoppedAt` because the
+   * agent already received the message before the restart.
    */
   async #prompt(
     running: RunningTurn,
@@ -1029,6 +1035,7 @@ export class Chat {
     message: PromptMessage,
     key: string,
     handedOff: { written: boolean; agentName: string } | null = null,
+    stoppedAt?: string,
   ): Promise<TurnRecord> {
     const turnId = running.id;
     let record = started;
@@ -1053,6 +1060,7 @@ export class Chat {
     // A turn stopped before this point ends without its prompt.
     let status: TurnStatus = "stopped";
     let stopReason: string | null = null;
+    let endedAt: string | undefined;
     const prompted = !running.stopped;
     if (prompted) {
       running.prompted = { timeline, agent, connection };
@@ -1070,6 +1078,7 @@ export class Chat {
         const end = await connection.driver.prompt(connection.sessionId, prompt, key);
         status = endStatus(end);
         if (end.outcome === "ended") stopReason = end.stopReason;
+        if (end.outcome === "known") endedAt = stoppedAt;
         if (end.outcome === "failed") {
           const lost = agent.sessionAfterError?.(end.message) ?? null;
           if (lost !== null) await this.#dropConnection(connection);
@@ -1105,7 +1114,7 @@ export class Chat {
     };
     const rows = timeline.finish();
     await timeline.saved();
-    return this.#end(record, status, stopReason, checkpoints, rows, prompted);
+    return this.#end(record, status, stopReason, checkpoints, rows, prompted, endedAt);
   }
 
   /** Let the next turn reconnect without shutting down a process other chats share. */
@@ -1336,6 +1345,8 @@ export class Chat {
     rows: ReturnType<TurnTimeline["finish"]>,
     /** Whether the agent got the prompt, so its session has seen this turn. */
     prompted: boolean,
+    /** Recovery supplies the end time because the chat may reopen much later. */
+    endedAt?: string,
   ): Promise<TurnRecord> {
     let record = { ...started };
     if (checkpoints && record.checkpointBefore) {
@@ -1351,7 +1362,7 @@ export class Chat {
         // The turn still ends; it has no "after" checkpoint and no counted files.
       }
     }
-    record = { ...record, status, stopReason: label(stopReason), endedAt: now() };
+    record = { ...record, status, stopReason: label(stopReason), endedAt: endedAt ?? now() };
     await this.#written(record.id, this.parts.file.end(record.id, indexedTurn(record), rows));
     this.#index();
     if (prompted) {
