@@ -137,11 +137,7 @@ test("cleaning removes leftovers, also after they were packed with newer version
   }
   expect(existsSync(objectFile(packed))).toBe(false);
   expect(await hasObject(packed)).toBe(true);
-  for (const name of await readdir(packs)) {
-    if (name.endsWith(".pack")) await makeOld(join(packs, name));
-  }
   const loose = await store("loose");
-  await makeOld(objectFile(loose));
   const unfinished = ["tmp_pack_a", ".tmp-1-pack-a.pack"];
   for (const name of unfinished) await writeFile(join(packs, name), "half");
 
@@ -161,6 +157,13 @@ test("a save that begins while a killed monitor's cleanup goes on loses nothing"
       if (args[0] === "prune") {
         created = await store("created");
         await store("reused");
+        // Git compares whole seconds, and a new monitor needs longer than one to start.
+        const later = new Date(Date.now() + 2000);
+        for (const object of [created, reused]) {
+          const { mtimeMs } = await stat(objectFile(object));
+          expect(mtimeMs).toBeGreaterThan(Date.now() - 60 * 60_000);
+          await utimes(objectFile(object), later, later);
+        }
       }
       return git.run(args, options);
     },
@@ -179,12 +182,6 @@ test("cleaning keeps versions that the branch no longer leads to", async () => {
     await git.run(["commit-tree", tree], { gitDir, input: "Save changes", env: IDENTITY }),
   );
   await git.run(["update-ref", HISTORY_BRANCH, first], { gitDir });
-  for (const name of await readdir(join(gitDir, "objects"))) {
-    if (!/^[0-9a-f]{2}$/.test(name)) continue;
-    const folder = join(gitDir, "objects", name);
-    for (const file of await readdir(folder)) await makeOld(join(folder, file));
-  }
-
   for (let run = 0; run < 2; run += 1) await tidyHistories(context, id, "clean");
   const kept = gitText(await git.run(["log", "--format=%H %T", newest], { gitDir }));
   expect(kept.split("\n")).toEqual(versions);

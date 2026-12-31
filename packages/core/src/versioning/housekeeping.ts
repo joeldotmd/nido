@@ -12,8 +12,6 @@ import { nestHistoryPaths } from "./versioning-paths.js";
 
 const DAY_MS = 24 * 60 * 60_000;
 const CLEAN_INTERVAL_MS = 30 * DAY_MS;
-/** Each packing gives leftovers a new date, so with a longer time they could stay forever. */
-const LEFTOVER_AGE_MS = 60 * 60_000;
 const LOOSE_MAX_BYTES = 100 * 1024 ** 2;
 const LOOSE_MAX_OBJECTS = 2000;
 /** Large histories can take long at low priority. A save or a stop cancels it anyway. */
@@ -204,10 +202,11 @@ async function tidy(git: GitRunner, gitDir: string, kind: HousekeepingKind): Pro
   await keepEveryVersion(git, gitDir);
   // When the monitor is killed, this Git goes on, and the next monitor may already save. So only
   // remove what's older than this cleanup. A save that uses an existing object gives it a new date.
-  const before = new Date(Date.now() - LEFTOVER_AGE_MS).toISOString();
+  // No longer time than that: packing and whole saves give leftovers a new date too.
+  const start = new Date().toISOString();
   // Unpacks what no version needs, with its pack's date. The next command removes it.
   await git.run([...repack, "-A"], run);
-  await git.run(["prune", `--expire=${before}`], run);
+  await git.run(["prune", `--expire=${start}`], run);
 }
 
 /**
