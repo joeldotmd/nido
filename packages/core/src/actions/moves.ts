@@ -29,6 +29,14 @@ export const MOVE_ACTIONS = [
     rights: ["create", "edit", "move", "delete"],
     turn: "alone",
   },
+  // `recover` covers moves and copies. Finishing a stopped undo requires the same rights as `undo`.
+  {
+    name: "undo recover",
+    ...MOVES,
+    feature: "undo",
+    rights: ["create", "edit", "move", "delete"],
+    turn: "alone",
+  },
   // Undo status lists the paths of items the undo moved, trashed, or restored.
   {
     name: "undo status",

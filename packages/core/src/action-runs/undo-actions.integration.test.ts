@@ -1,14 +1,15 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
-import { mkdir, mkdtemp, readFile, realpath, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readdir, readFile, realpath, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { withNestTurns } from "../content/nest-turns.js";
 import { executeContentTransfer } from "../content/transfer-execution.js";
 import { planContentTransfer } from "../content/transfer-plan.js";
+import { killedUndo } from "../testing/killed-undo.js";
 import { createId } from "../utils/id.js";
 import type { ActionTurn } from "./context.js";
 import { runAction } from "./define-action.js";
-import { undoAction } from "./undo-actions.js";
+import { undoAction, undoRecoverAction } from "./undo-actions.js";
 
 let home = "";
 let one = "";
@@ -109,5 +110,29 @@ describe("undo", () => {
 
     expect(await run.catch((error: unknown) => error)).toMatchObject({ code: "not-found" });
     expect(turns.map(named)).toEqual([{ paths: undefined, other: undefined }]);
+  });
+});
+
+describe("undo recover", () => {
+  test("holds both Nests while finishing an undo interrupted mid-move", async () => {
+    const changeId = await move(one, "one.md", two, "from-one.md");
+    const id = await killedUndo(one, changeId, { homePath: home, at: "copyFileExclusive" });
+
+    const recovered = await runAction(undoRecoverAction, { id }, context(one));
+
+    expect(undoRecoverAction.output.parse(recovered)).toEqual(recovered);
+    expect(recovered).toMatchObject({ id, undid: changeId, steps: [{ to: "one.md" }] });
+    expect(turns.map(named)).toEqual([
+      { paths: undefined, other: { nestRoot: two, paths: undefined } },
+    ]);
+    expect(await text(one, "one.md")).toBe("# one\n");
+    expect(await readdir(two)).not.toContain("from-one.md");
+  }, 60_000);
+
+  test("returns null if no unfinished undo in this Nest has the ID", async () => {
+    const changeId = await move(one, "one.md", one, "moved.md");
+    expect(await runAction(undoRecoverAction, { id: changeId }, context(one))).toBeNull();
+    expect(undoRecoverAction.output.parse(null)).toBeNull();
+    expect(await text(one, "moved.md")).toBe("# one\n");
   });
 });

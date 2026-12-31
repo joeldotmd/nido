@@ -158,6 +158,7 @@ export {
   readPathsUndoChanges,
   readUndoEnd,
   readUndoPlaces,
+  readUnfinishedUndo,
   recoverUndo,
   undoChange,
 } from "./undo/undo.js";

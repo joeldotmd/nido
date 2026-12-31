@@ -6,7 +6,12 @@ import {
   type UndoChangeOptions,
   type UndoResult,
 } from "../content/undo/undo-types.js";
-import { readPathsUndoChanges, undoChange } from "../content/undo/undo.js";
+import {
+  readPathsUndoChanges,
+  readUnfinishedUndo,
+  recoverUndo,
+  undoChange,
+} from "../content/undo/undo.js";
 import { findNestRootById } from "../nests/nest-details.js";
 import type { NestActionContext, WritingContext } from "./context.js";
 import { actionFacts } from "./define-action.js";
@@ -60,6 +65,32 @@ export const undoAction = defineWritingAction(
       const { paths, other } = affected;
       const otherRoot = other && homePath ? await findNestRootById(homePath, other.nestId) : null;
       return { paths, other: await otherNestTurn(nestRoot, otherRoot, other?.paths) };
+    },
+  },
+);
+
+type UndoRecoverContext = UndoRunContext<UndoResult | null> & { recoverUndo?: typeof recoverUndo };
+
+/** Returns null if no unfinished undo in this Nest has the ID. */
+export const undoRecoverAction = defineWritingAction(
+  actionFacts("undo recover"),
+  {
+    /** The stopped undo has its own ID, distinct from the original change ID. */
+    input: z.strictObject({ id: z.string() }),
+    output: UndoResultSchema.nullable(),
+  },
+  async ({ id }, context: UndoRecoverContext) => {
+    const { nestRoot, homePath = null, authority, sender, aroundStep, onMove } = context;
+    const recover = context.recoverUndo ?? recoverUndo;
+    return recover(nestRoot, id, { authority, homePath, sender, aroundStep, onMove });
+  },
+  {
+    // An interrupted move can leave files at either path. Wait for all uploads in this Nest
+    // and in the other Nest if the undo journal names one.
+    readTurn: async ({ id }, { nestRoot, homePath }) => {
+      const otherId = (await readUnfinishedUndo(nestRoot, id))?.otherNestId;
+      const otherRoot = otherId && homePath ? await findNestRootById(homePath, otherId) : null;
+      return { paths: undefined, other: await otherNestTurn(nestRoot, otherRoot, undefined) };
     },
   },
 );

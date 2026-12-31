@@ -46,5 +46,5 @@ export {
   trashShowAction,
 } from "./trash-actions.js";
 export { treeAction } from "./tree-action.js";
-export { undoAction } from "./undo-actions.js";
+export { undoAction, undoRecoverAction } from "./undo-actions.js";
 export { uploadAction, uploadCheckAction } from "./upload-actions.js";

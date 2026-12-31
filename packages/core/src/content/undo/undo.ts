@@ -473,6 +473,19 @@ async function journalNests(
 }
 
 /**
+ * Read the undo journal without changing anything. For a move between Nests, `otherNestId`
+ * identifies the other Nest. Return null if no unfinished undo in this Nest has the ID.
+ * Throw if the journal can't be read.
+ */
+export async function readUnfinishedUndo(
+  nestRoot: string,
+  id: string,
+): Promise<{ otherNestId: string | null } | null> {
+  const journal = await readJournal(nestRoot, id);
+  return journal && { otherNestId: journal.nests?.other.id ?? null };
+}
+
+/**
  * Resume an interrupted undo, finishing any pending move before the remaining steps.
  * Recover from the Nest where undo started. Return null if no unfinished undo has this ID.
  * Refuse recovery while the original undo or another recovery is running.
