@@ -1,7 +1,7 @@
 import { expect, test } from "bun:test";
 import type { ChatsEvent, TimelineItem } from "../../contract";
 import type { TranscriptTurn } from "../transcript/format";
-import { arrivedRows, newerList, withOpenTurn } from "./recover";
+import { arrivedRows, newerList, stoppedAt, withOpenTurn } from "./recover";
 
 const turnId = "019af000-0000-7000-8000-000000000001";
 const thread = "CONV-0123456789abcdef01234567";
@@ -138,4 +138,16 @@ test("only a last turn with no end marker runs again", () => {
   const ended = { ...turn, record: { ...turn.record, endedAt: at } };
   expect(withOpenTurn({ head, turns: [ended] }).turns[0]?.record.status).toBe("interrupted");
   expect(withOpenTurn({ head, turns: [turn, ended] }).turns[0]?.record.status).toBe("interrupted");
+});
+
+test("a cut-off turn ends no earlier than it started and no later than now", () => {
+  expect(stoppedAt(at, new Date("2026-12-07T10:00:30.000Z"))).toBe("2026-12-07T10:00:30.000Z");
+  expect(stoppedAt(at, new Date("2026-12-07T09:00:00.000Z"))).toBe(at);
+  expect(stoppedAt(at, null)).toBe(at);
+
+  const started = new Date(Date.now() - 60_000).toISOString();
+  const before = Date.now();
+  const ended = Date.parse(stoppedAt(started, new Date(before + 3_600_000)));
+  expect(ended).toBeGreaterThanOrEqual(before);
+  expect(ended).toBeLessThanOrEqual(Date.now());
 });

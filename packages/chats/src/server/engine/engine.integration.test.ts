@@ -31,7 +31,7 @@ import { Uploads } from "../attachments/uploads";
 import type { ChatIndex } from "../index/chat-index";
 import { openChatIndex } from "../index/open";
 import { startAgentProcess } from "../process/agent-process";
-import { appendEvents, clearEvents, readEvents } from "../thread-state/events";
+import { appendEvents, clearEvents, eventsSavedAt, readEvents } from "../thread-state/events";
 import { queuedUploads, readThreadState, writeThreadState } from "../thread-state/state";
 import { readSteps } from "../thread-state/steps";
 import { transcriptPath } from "../transcript/place";
@@ -47,6 +47,7 @@ import {
   type EngineAgent,
   type EngineLogEvent,
 } from "./options";
+import { stoppedAt } from "./recover";
 
 const nestId = "nest-1";
 const head = {
@@ -897,6 +898,8 @@ test(
       ["interrupted", null],
     ]);
     const turnId = left.turns[0]?.record.id;
+    const savedAt = await eventsSavedAt(places());
+    if (!savedAt) throw new Error("The killed engine saved no events.");
 
     const { chat } = await startEngine(fakeAgent(["reply"]), left);
     // In version 2 the engine tries to resume the session first, so the next message waits for it.
@@ -924,7 +927,7 @@ test(
         ],
       ],
     ]);
-    expect(transcript.turns[0]?.record.endedAt).toEqual(expect.any(String));
+    expect(transcript.turns[0]?.record.endedAt).toBe(savedAt.toISOString());
     expect(chatIndex.turns(head.id).map(({ status }) => status)).toEqual([
       "interrupted",
       "finished",
@@ -998,12 +1001,15 @@ test(
         chat,
         (event) => event.type === "turn" && event.turn.status === "interrupted",
       );
+      const killed = Date.now();
       orphan.process.kill();
       await within(orphan.process.exited);
       await within(interrupted);
       const next = await within(queued.ended);
       expect(next.status).toBe("finished");
       const transcript = await readNestTranscript();
+      // The agent kept working after Nido stopped, so the reply cannot end before we kill it.
+      expect(Date.parse(transcript.turns[0]?.record.endedAt ?? "")).toBeGreaterThanOrEqual(killed);
       expect(transcript.turns.map(({ record }) => record.status)).toEqual([
         "interrupted",
         "finished",
@@ -2059,7 +2065,11 @@ test(
     const sessions = await sessionsFolder();
     protocol = { sessions: { folder: sessions } };
     await crashMidTurn({ protocol });
-    const turnId = (await readNestTranscript()).turns[0]?.record.id;
+    const left = (await readNestTranscript()).turns[0]?.record;
+    if (!left) throw new Error("The killed engine left no turn.");
+    const turnId = left.id;
+    // If the engine stops before saving an event, recovery uses the turn's start time.
+    const stopped = stoppedAt(left.startedAt, await eventsSavedAt(places()));
 
     const { chat } = await startEngine(fakeAgent(["reply"]), await readNestTranscript());
     const next = await within((await send(chat, "Ping")).ended);
@@ -2076,6 +2086,7 @@ test(
         ],
       ],
     ]);
+    expect(transcript.turns[0]?.record.endedAt).toBe(stopped);
     const { saved } = await savedSession(sessions);
     // The agent got the first message once, and the history before the key again.
     expect(saved?.messages.map(({ key, text }) => [key, text])).toEqual([
