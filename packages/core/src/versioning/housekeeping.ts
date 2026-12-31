@@ -1,6 +1,6 @@
 /** Keeps a Nest's histories small. It never removes a version. */
 import { existsSync } from "node:fs";
-import { lstat, readdir, rm } from "node:fs/promises";
+import { readdir, rm, stat } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { withSignal, type GitRunner } from "../git/git-runner.js";
 import { freeBytesAt } from "./disk-space.js";
@@ -12,8 +12,6 @@ import { nestHistoryPaths } from "./versioning-paths.js";
 
 const DAY_MS = 24 * 60 * 60_000;
 const CLEAN_INTERVAL_MS = 30 * DAY_MS;
-const LEFTOVER_AGE_MS = 14 * DAY_MS;
-const LEFTOVER_AGE = "2.weeks.ago";
 const LOOSE_MAX_BYTES = 100 * 1024 ** 2;
 const LOOSE_MAX_OBJECTS = 2000;
 /** Large histories can take long at low priority. A save or a stop cancels it anyway. */
@@ -35,7 +33,7 @@ const PACK_CONFIG = [
 /** Both histories of a Nest together. Loose objects are the ones that aren't packed yet. */
 export type HistorySize = { totalBytes: number; looseBytes: number; looseObjects: number };
 
-/** `pack` packs new objects. `clean` packs everything and removes old leftovers of canceled saves. */
+/** `pack` packs new objects. `clean` packs everything and removes leftovers of canceled saves. */
 export type HousekeepingKind = "pack" | "clean";
 
 /** ISO times. Null when it isn't known yet. */
@@ -43,8 +41,8 @@ export type HousekeepingTimes = { packedAt: string | null; cleanedAt: string | n
 
 export type HousekeepingResult =
   | { status: "done" }
-  /** There's no room for a second copy of a history. */
-  | { status: "no-room"; neededBytes: number; freeBytes: number };
+  /** A history has no room for it. `packed` says that a cleanup could at least pack new objects. */
+  | { status: "no-room"; neededBytes: number; freeBytes: number; packed: boolean };
 
 export function housekeepingDue(
   { looseBytes, looseObjects }: HistorySize,
@@ -127,33 +125,71 @@ export async function tidyHistories(
   const freeBytes = context.freeBytes ?? freeBytesAt;
   const { lock } = nestHistoryPaths(context.homePath, nestId);
   return withHistoryLock(lock, { signal }, async () => {
+    let result: HousekeepingResult = { status: "done" };
     for (const gitDir of historiesOf(context, nestId)) {
       try {
         await assertOwnHistory(gitDir);
         const packs = join(gitDir, "objects", "pack");
-        await removeUnfinished(packs, async (path) => {
-          const { mtimeMs } = await lstat(path);
-          return context.now().getTime() - mtimeMs > LEFTOVER_AGE_MS;
-        });
-        const { totalBytes } = await sizeOf(git, gitDir);
-        const free = await freeBytes(gitDir);
-        if (free !== null && free < totalBytes) {
-          return { status: "no-room", neededBytes: totalBytes, freeBytes: free };
+        await removeUnfinished(packs);
+        const size = await sizeOf(git, gitDir);
+        const free = (await freeBytes(gitDir)) ?? Infinity;
+        const packBytes = size.looseBytes + (await mergedPackBytes(packs));
+        const neededBytes = kind === "clean" ? size.totalBytes : packBytes;
+        const canPack = packBytes <= free;
+        if (neededBytes > free) {
+          result = { status: "no-room", neededBytes, freeBytes: free, packed: canPack };
+          if (!canPack) continue;
         }
-        const before = new Set(await unfinishedIn(packs));
         try {
-          await tidy(git, gitDir, kind);
-        } catch (error) {
+          await tidy(git, gitDir, neededBytes > free ? "pack" : kind);
+        } finally {
           // A killed Git leaves its unfinished pack, which can be as large as the history.
-          await removeUnfinished(packs, async (_, name) => !before.has(name));
-          throw error;
+          await removeUnfinished(packs);
         }
       } catch (error) {
         throw versioningFailure(error, dirname(gitDir));
       }
     }
-    return { status: "done" };
+    return result;
   });
+}
+
+/** A pack's index has 1,072 bytes, and 28 more for each object. */
+const objectsInPack = (indexBytes: number) => Math.max(0, Math.floor((indexBytes - 1072) / 28));
+
+/**
+ * The size of the packs that `--geometric=2` merges with the new objects: small ones, until each
+ * pack has at least twice as many objects as all smaller ones together.
+ */
+async function mergedPackBytes(folder: string): Promise<number> {
+  const names = await readdir(folder).catch(() => []);
+  const packs = await Promise.all(
+    names
+      .filter((name) => name.endsWith(".idx"))
+      .map(async (name) => {
+        const index = await stat(join(folder, name));
+        const pack = await stat(join(folder, name.replace(/idx$/, "pack")));
+        return { objects: objectsInPack(index.size), bytes: index.size + pack.size };
+      }),
+  );
+  packs.sort((a, b) => b.objects - a.objects);
+  // From the largest: a pack stays when it's twice as large as the next one, and so are all before.
+  let kept = 0;
+  while (kept < packs.length) {
+    const next = packs[kept + 1];
+    if (next && (packs[kept]?.objects ?? 0) < 2 * next.objects) break;
+    kept += 1;
+  }
+  const merged = packs.splice(kept);
+  let objects = merged.reduce((sum, pack) => sum + pack.objects, 0);
+  // What's merged can outgrow the next larger pack, which is then merged too.
+  for (let last = packs.at(-1); merged.length > 0 && last; last = packs.at(-1)) {
+    if (last.objects >= 2 * objects) break;
+    objects += last.objects;
+    merged.push(last);
+    packs.pop();
+  }
+  return merged.reduce((sum, pack) => sum + pack.bytes, 0);
 }
 
 async function tidy(git: GitRunner, gitDir: string, kind: HousekeepingKind): Promise<void> {
@@ -164,9 +200,11 @@ async function tidy(git: GitRunner, gitDir: string, kind: HousekeepingKind): Pro
     return;
   }
   await keepEveryVersion(git, gitDir);
-  // This removes packed leftovers, and the next one those that aren't packed.
-  await git.run([...repack, "-A", `--unpack-unreachable=${LEFTOVER_AGE}`], run);
-  await git.run(["prune", `--expire=${LEFTOVER_AGE}`], run);
+  // Nothing is being saved while the lock is held, so whatever no version needs is a leftover. Its
+  // age wouldn't help: each packing gives it a new date. This removes packed leftovers, and the
+  // next one those that aren't packed.
+  await git.run([...repack, "-a"], run);
+  await git.run(["prune", "--expire=now"], run);
 }
 
 /**
@@ -198,16 +236,9 @@ async function unfinishedIn(folder: string): Promise<string[]> {
 }
 
 /** Call it with the history lock held. A file that can't be removed is tried again next time. */
-async function removeUnfinished(
-  folder: string,
-  shouldRemove: (path: string, name: string) => Promise<boolean>,
-): Promise<void> {
+async function removeUnfinished(folder: string): Promise<void> {
   for (const name of await unfinishedIn(folder)) {
-    const path = join(folder, name);
-    try {
-      if (await shouldRemove(path, name)) await rm(path, { force: true });
-    } catch {
-      // On Windows, another program can have it open.
-    }
+    // On Windows, another program can have it open.
+    await rm(join(folder, name), { force: true }).catch(() => undefined);
   }
 }

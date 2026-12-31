@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, expect, setDefaultTimeout, test } from "bun:test";
 import { createHash } from "node:crypto";
 import { existsSync } from "node:fs";
-import { chmod, readdir, stat, utimes, writeFile } from "node:fs/promises";
+import { readdir, stat, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import type { GitRunner } from "../git/git-runner.js";
 import { createId } from "../utils/id.js";
@@ -72,13 +72,6 @@ const hasObject = async (object: string) => {
   return (await git.run(["cat-file", "-e", object], run)).exitCode === 0;
 };
 
-/** Gives a file an older time. Windows refuses that for read-only files. */
-async function makeOld(file: string, days = 21): Promise<void> {
-  const time = new Date(Date.now() - days * 24 * 60 * 60_000);
-  await chmod(file, 0o644);
-  await utimes(file, time, time);
-}
-
 const store = async (text: string) =>
   gitText(
     await git.run(["hash-object", "-w", "--stdin"], { gitDir: paths.main.gitDir, input: text }),
@@ -127,26 +120,24 @@ test.each(["pack", "clean"] as const)("%s makes both histories small", async (ki
   }
 });
 
-test("cleaning removes old leftovers, packed or not, and keeps new ones", async () => {
+test("cleaning removes leftovers, also after they were packed with newer versions", async () => {
   const { gitDir } = paths.main;
   const packs = join(gitDir, "objects", "pack");
-  const [old, packed, recent] = [await store("old"), await store("packed"), await store("new")];
-  await makeOld(objectFile(old));
-  const args = ["pack-objects", "-q", join(packs, "pack")];
-  const pack = gitText(await git.run(args, { gitDir, input: `${packed}\n` }));
-  await git.run(["prune-packed"], { gitDir });
-  await makeOld(join(packs, `pack-${pack}.pack`));
-  const unfinished = (age: string) => [`tmp_pack_${age}`, `.tmp-1-pack-${age}.pack`];
-  for (const name of [...unfinished("old"), ...unfinished("new")]) {
-    await writeFile(join(packs, name), "half");
+  const packed = await store("packed");
+  for (let round = 0; round < 3; round += 1) {
+    await store(`round ${round}`);
+    await tidyHistories(context, id, "pack");
   }
-  for (const name of unfinished("old")) await makeOld(join(packs, name));
+  expect(existsSync(objectFile(packed))).toBe(false);
+  expect(await hasObject(packed)).toBe(true);
+  const loose = await store("loose");
+  const unfinished = ["tmp_pack_a", ".tmp-1-pack-a.pack"];
+  for (const name of unfinished) await writeFile(join(packs, name), "half");
 
   await tidyHistories(context, id, "clean");
-  expect(await Promise.all([old, packed, recent].map(hasObject))).toEqual([false, false, true]);
+  expect(await Promise.all([packed, loose].map(hasObject))).toEqual([false, false]);
   const names = await readdir(packs);
-  for (const name of unfinished("old")) expect(names).not.toContain(name);
-  for (const name of unfinished("new")) expect(names).toContain(name);
+  for (const name of unfinished) expect(names).not.toContain(name);
 });
 
 test("cleaning keeps versions that the branch no longer leads to", async () => {
@@ -159,12 +150,6 @@ test("cleaning keeps versions that the branch no longer leads to", async () => {
     await git.run(["commit-tree", tree], { gitDir, input: "Save changes", env: IDENTITY }),
   );
   await git.run(["update-ref", HISTORY_BRANCH, first], { gitDir });
-  for (const name of await readdir(join(gitDir, "objects"))) {
-    if (!/^[0-9a-f]{2}$/.test(name)) continue;
-    const folder = join(gitDir, "objects", name);
-    for (const file of await readdir(folder)) await makeOld(join(folder, file));
-  }
-
   for (let run = 0; run < 2; run += 1) await tidyHistories(context, id, "clean");
   const kept = gitText(await git.run(["log", "--format=%H %T", newest], { gitDir }));
   expect(kept.split("\n")).toEqual(versions);
@@ -195,16 +180,28 @@ test("a canceled run leaves every version and no unfinished pack", async () => {
   expect(await tidyHistories(context, id, "pack")).toEqual({ status: "done" });
 });
 
-test("packs nothing without room for a second copy", async () => {
+test("packs nothing without room for the new objects", async () => {
   const before = await measureHistories(context, id);
   const full = { ...context, freeBytes: async () => 1000 };
-  const result = await tidyHistories(full, id, "pack");
-  expect(result).toEqual({
-    status: "no-room",
-    neededBytes: before.totalBytes / 2,
-    freeBytes: 1000,
-  });
+  const result = await tidyHistories(full, id, "clean");
+  const neededBytes = before.totalBytes / 2;
+  expect(result).toEqual({ status: "no-room", neededBytes, freeBytes: 1000, packed: false });
   expect(await measureHistories(context, id)).toEqual(before);
+});
+
+test("without room for a second copy, new objects are still packed", async () => {
+  await tidyHistories(context, id, "pack");
+  const { totalBytes } = await measureHistories(context, id);
+  await store("new");
+  const freeBytes = Math.floor(totalBytes / 4);
+  const nearlyFull = { ...context, freeBytes: async () => freeBytes };
+  expect(await tidyHistories(nearlyFull, id, "clean")).toMatchObject({
+    status: "no-room",
+    packed: true,
+  });
+  expect(await measureHistories(context, id)).toMatchObject({ looseObjects: 0 });
+  await store("newer");
+  expect(await tidyHistories(nearlyFull, id, "pack")).toEqual({ status: "done" });
 });
 
 test("versions can be read while it packs", async () => {
