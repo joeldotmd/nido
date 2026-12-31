@@ -50,14 +50,15 @@ export async function purgeExpiredTrash(
   if (trashRetentionMs(options.retention) === null) return result;
   const fs = options.fs ?? nodeFileSystem;
   if ((await trashFolderState(fs, nestRoot)) !== "folder") return result;
-  const now = (options.now ?? (() => new Date()))();
+  const now = options.now ?? (() => new Date());
+  const startedAt = now().getTime();
   const inTurn = options.inTurn ?? ((task) => task());
   const trashFolder = join(nestRoot, TRASH_RELATIVE_DIR);
   const known: KnownMoves = new Map();
   for (const row of await readTrashRows(fs, trashFolder)) {
     const hasExpired = (retention: TrashRetention) => {
       const expiresAt = trashExpiresAt(row.trashedAt, retention);
-      return expiresAt !== null && Date.parse(expiresAt) <= now.getTime();
+      return expiresAt !== null && Date.parse(expiresAt) <= startedAt;
     };
     if (!hasExpired(options.retention)) continue;
     try {
@@ -71,7 +72,7 @@ export async function purgeExpiredTrash(
           record,
           {
             outcome: "expired",
-            endedAt: now.toISOString(),
+            endedAt: now().toISOString(),
             restoredTo: null,
             endedAuthority: null,
             endedSender: null,

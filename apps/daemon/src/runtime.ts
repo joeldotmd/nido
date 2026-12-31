@@ -266,7 +266,9 @@ export async function monitorHome(options: MonitorOptions): Promise<MonitorEnd> 
         const inTurn = purgeTurn(nest.rootPath);
         await purgeExpiredTrash(nest.rootPath, {
           retention,
-          retentionNow: readRetention,
+          // Keep the entry if the Nest left the Home or shutdown began during the wait.
+          retentionNow: async () =>
+            stopping || !registered.has(nest.id) ? "never" : readRetention(),
           now,
           inTurn,
         }).catch(() => undefined);

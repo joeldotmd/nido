@@ -1460,7 +1460,7 @@ describe("expired trash", () => {
     }
   }, 60_000);
 
-  test.each<[string, (home: string) => Promise<unknown>]>([
+  test.each<[string, (home: string, stateFolder: string) => Promise<unknown>]>([
     ["Never", (home) => updateSettings(home, { set: { "trash.retention": "never" } })],
     ["a longer time", (home) => updateSettings(home, { set: { "trash.retention": "90-days" } })],
     [
@@ -1468,6 +1468,18 @@ describe("expired trash", () => {
       async (home) => {
         await mkdir(join(home, ".nido", "settings"), { recursive: true });
         await writeFile(join(home, ".nido", "settings", "settings.json"), "{");
+      },
+    ],
+    [
+      "the Nest missing from the Home",
+      async (home, stateFolder) => {
+        await writeFile(
+          join(home, ".nido", "home.json"),
+          JSON.stringify({ version: 1, nests: [] }),
+        );
+        await waitFor(
+          async () => !(await readFile(join(stateFolder, "status.json"), "utf8")).includes("notes"),
+        );
       },
     ],
   ])(
@@ -1481,7 +1493,7 @@ describe("expired trash", () => {
       });
       try {
         await waitFor(async () => (await waiting(nest)) === 1);
-        await change(home);
+        await change(home, stateDir);
         await other.release();
         // The monitor removes its ticket when it finishes its turn.
         await waitFor(async () => (await tickets(nest)).length === 0);
