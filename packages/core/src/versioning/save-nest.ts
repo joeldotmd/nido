@@ -7,6 +7,7 @@ import { createId } from "../utils/id.js";
 import { gitIgnoreCheck, trackedIgnoredFiles } from "./git-ignore-check.js";
 import { heldBackPaths } from "./held-back.js";
 import { HISTORY_BRANCH, openHistory, withHistoryLock } from "./history-store.js";
+import { addToLookup } from "./lookup-file.js";
 import {
   listChangeRecords,
   listChangesSince,
@@ -41,7 +42,12 @@ import {
 } from "./version-history-settings.js";
 import type { VersioningContext } from "./versioning-context.js";
 import { VersioningError, versioningFailure } from "./versioning-errors.js";
-import { nestHistoryPaths, type HistoryPaths, type NestHistoryPaths } from "./versioning-paths.js";
+import {
+  nestHistoryPaths,
+  type HistoryPaths,
+  type LookedUpHistoryPaths,
+  type NestHistoryPaths,
+} from "./versioning-paths.js";
 
 export type SaveNestInput = SaveText & {
   nestRoot: string;
@@ -86,6 +92,8 @@ type SaveOutcome =
       warnings: SaveWarning[];
       skipped: SaveFileList["skipped"];
       repositories: SaveFileList["repositories"];
+      /** A lookup file misses versions. `repairLookups` adds them. */
+      isLookupBehind: boolean;
     }
   /** Nothing was saved. `savePauseText` has the sentence for users. */
   | { status: "paused"; pause: SavePause }
@@ -286,6 +294,10 @@ async function trySave(
       main,
       deviceOnly,
     });
+    const isLookupBehind = !(await addToLookups(git, [
+      [histories.main, written.main],
+      [histories.deviceOnly, written.deviceOnly],
+    ]));
     const warnings = [
       ...list.warnings,
       ...main.warnings,
@@ -300,6 +312,7 @@ async function trySave(
       warnings: warnings.sort((a, b) => (a.path < b.path ? -1 : a.path > b.path ? 1 : 0)),
       skipped: list.skipped,
       repositories: list.repositories,
+      isLookupBehind,
     };
   } finally {
     for (const snapshot of prepared) await snapshot.discard();
@@ -349,6 +362,19 @@ async function writeVersions(
       : { status: "absent" };
   const main = await write(save.main, mainMessage, texts.main.hasOwnText);
   return { main, deviceOnly };
+}
+
+/** Never fails the save: the versions count, and the lookup files can be read from them later. */
+async function addToLookups(
+  git: GitRunner,
+  saved: [LookedUpHistoryPaths, HistorySaveResult][],
+): Promise<boolean> {
+  let isDone = true;
+  for (const [history, { status }] of saved) {
+    if (status !== "saved") continue;
+    isDone = (await addToLookup(git, history).catch(() => false)) && isDone;
+  }
+  return isDone;
 }
 
 async function readNest(nestRoot: string): Promise<{

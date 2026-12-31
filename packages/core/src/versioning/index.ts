@@ -8,6 +8,8 @@ export {
 export { HISTORY_BRANCH, openHistoryForReading } from "./history-store.js";
 export { type HistoryStatus, readHistoryStatus } from "./history-status.js";
 export { historyNoticeText, historyPauseText, otherWriterText } from "./history-texts.js";
+export type { SavedFile, SavedVersion } from "./read/saved-version.js";
+export { type NestVersions, readNestVersions } from "./read/version-lookup.js";
 export { type SavePause, savePauseText } from "./save-pause.js";
 export {
   parseVersionHistorySettings,

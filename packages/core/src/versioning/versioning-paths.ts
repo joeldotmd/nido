@@ -8,13 +8,16 @@ export type HistoryPaths = {
   indexBase: string;
 };
 
+/** The lookup file says which files each version changed. It's derived from the history. */
+export type LookedUpHistoryPaths = HistoryPaths & { lookupFile: string };
+
 /** Omit `stateDir` for the Home so locking preserves the privacy settings on `home/`. */
 export type HistoryLockPaths = { lockFile: string; stateDir?: string };
 
 export type NestHistoryPaths = {
-  main: HistoryPaths;
+  main: LookedUpHistoryPaths;
   /** Holds the folders that never leave this device. It's never pushed. */
-  deviceOnly: HistoryPaths;
+  deviceOnly: LookedUpHistoryPaths;
   lock: Required<HistoryLockPaths>;
 };
 
@@ -39,10 +42,15 @@ export function nestHistoryPaths(homePath: string, nestId: string): NestHistoryP
   const { nests } = historyFolders(homePath);
   const stateDir = join(nests, nestId);
   return {
-    main: { gitDir: join(nests, `${nestId}.git`), indexBase: join(stateDir, "main.index") },
+    main: {
+      gitDir: join(nests, `${nestId}.git`),
+      indexBase: join(stateDir, "main.index"),
+      lookupFile: join(stateDir, "lookup.jsonl"),
+    },
     deviceOnly: {
       gitDir: join(nests, `${nestId}.device.git`),
       indexBase: join(stateDir, "device.index"),
+      lookupFile: join(stateDir, "lookup-device.jsonl"),
     },
     lock: { lockFile: join(stateDir, "history.lock"), stateDir },
   };
