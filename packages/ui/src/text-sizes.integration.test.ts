@@ -38,6 +38,7 @@ const pageContent = [
   `${nido}/preview/FileCard.tsx`,
   `${nido}/properties/PageProperties.tsx`,
   `${nido}/properties/Problem.tsx`,
+  `${nido}/properties/PropertiesLine.tsx`,
   `${nido}/properties/PropertyValue.tsx`,
   `${nido}/trash/TrashTable.tsx`,
   `${nido}/trash/TrashView.tsx`,

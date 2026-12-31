@@ -4,8 +4,10 @@ import { BYTE_ORDER_MARK, isPlainObject, PARSE_OPTIONS } from "./settings-evalua
 import {
   FOLDER_LAYOUTS_KEY,
   ICON_OVERRIDES_KEY,
+  PROPERTY_LAYOUTS_KEY,
   type FolderLayoutEdit,
   type IconOverrideEdit,
+  type PropertyLayoutEdit,
   type SettingsEdit,
 } from "./settings-edits.js";
 import {
@@ -58,20 +60,21 @@ function applyIconOverrideEdit(
 }
 
 /**
- * Changes one `contents.folderLayouts` entry and leaves every other entry as written. Removing the
- * last entry removes the key.
+ * Changes one entry of `key`, a setting that keeps layouts by ID, and leaves every other entry as
+ * written. Removing the last entry removes the key.
  */
-function applyFolderLayoutEdit(
+function applyLayoutEdit(
   text: string,
-  { id, layout }: FolderLayoutEdit,
+  key: typeof FOLDER_LAYOUTS_KEY | typeof PROPERTY_LAYOUTS_KEY,
+  { id, layout }: FolderLayoutEdit | PropertyLayoutEdit,
   formattingOptions: DetectedFormatting,
 ): string {
   const root: unknown = text === "" ? {} : parse(text, [], PARSE_OPTIONS);
-  const layouts = isPlainObject(root) ? root[FOLDER_LAYOUTS_KEY] : undefined;
+  const layouts = isPlainObject(root) ? root[key] : undefined;
   if (layouts !== undefined && !isPlainObject(layouts)) {
     throw new SettingsError(
       "settings-file-invalid",
-      `${FOLDER_LAYOUTS_KEY} in settings.json isn't an object. Fix it first; nothing was changed.`,
+      `${key} in settings.json isn't an object. Fix it first; nothing was changed.`,
     );
   }
   const edit = (path: JSONPath, value: unknown) =>
@@ -80,16 +83,13 @@ function applyFolderLayoutEdit(
     // As for icon overrides: only jsonc-parser's own formatting lays out an empty object's braces.
     const parent = layouts ?? root;
     if (isPlainObject(parent) && Object.keys(parent).length === 0) {
-      return applyEdits(
-        text,
-        modify(text, [FOLDER_LAYOUTS_KEY, id], layout, { formattingOptions }),
-      );
+      return applyEdits(text, modify(text, [key, id], layout, { formattingOptions }));
     }
-    return edit([FOLDER_LAYOUTS_KEY, id], layout);
+    return edit([key, id], layout);
   }
   if (!isPlainObject(layouts) || !Object.hasOwn(layouts, id)) return text;
-  if (Object.keys(layouts).length > 1) return edit([FOLDER_LAYOUTS_KEY, id], undefined);
-  return edit([FOLDER_LAYOUTS_KEY], undefined);
+  if (Object.keys(layouts).length > 1) return edit([key, id], undefined);
+  return edit([key], undefined);
 }
 
 type DetectedFormatting = { tabSize: number; insertSpaces: boolean; eol: string };
@@ -186,7 +186,12 @@ export function applySettingsEdits(text: string, edit: SettingsEdit): string {
     next = withoutEmptyBlock(next, block, formattingOptions);
   }
   if (edit.iconOverride) next = applyIconOverrideEdit(next, edit.iconOverride, formattingOptions);
-  if (edit.folderLayout) next = applyFolderLayoutEdit(next, edit.folderLayout, formattingOptions);
+  if (edit.folderLayout) {
+    next = applyLayoutEdit(next, FOLDER_LAYOUTS_KEY, edit.folderLayout, formattingOptions);
+  }
+  if (edit.propertyLayout) {
+    next = applyLayoutEdit(next, PROPERTY_LAYOUTS_KEY, edit.propertyLayout, formattingOptions);
+  }
 
   if (!startsEmpty) return next;
   return next === "" ? text : `${next}${formattingOptions.eol}`;

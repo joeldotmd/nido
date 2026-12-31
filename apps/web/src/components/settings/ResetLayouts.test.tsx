@@ -1,4 +1,4 @@
-import type { SettingsSnapshot } from "@nido/core/settings-contract";
+import type { NidoSettings, SettingsSnapshot } from "@nido/core/settings-contract";
 import { QueryClientProvider } from "@tanstack/react-query";
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { http, HttpResponse } from "msw";
@@ -12,25 +12,37 @@ import { DEFAULT_SETTING_SOURCES, DEFAULT_SETTING_VALUES } from "@/test/settings
 import { SettingsWindow } from "./SettingsWindow";
 
 const samplesId = demoAnswers.byPath["resources/samples"]?.id ?? "";
+const pageId = demoAnswers.byPath["resources/manual-page"]?.id ?? "";
 const goneId = "01900000-0000-7000-8000-0000000000ff";
 
-function state(
-  folders: Record<string, "grid" | "list">,
+const state = (
+  folders: NidoSettings["contents.folderLayouts"],
+  connection?: SettingsStreamState["connection"],
+) => stateWith({ "contents.folderLayouts": folders }, connection);
+
+const pagesState = (pages: NidoSettings["pages.ownPropertyLayouts"]) =>
+  stateWith({ "pages.ownPropertyLayouts": pages });
+
+function stateWith(
+  own: Partial<NidoSettings>,
   connection: SettingsStreamState["connection"] = "live",
 ): SettingsStreamState {
   const snapshot: SettingsSnapshot = {
     status: "ok",
     revision: "0".repeat(64),
     client: "web",
-    values: { ...DEFAULT_SETTING_VALUES, "contents.folderLayouts": folders },
+    values: { ...DEFAULT_SETTING_VALUES, ...own },
     sources: DEFAULT_SETTING_SOURCES,
     issues: [],
   };
   return { connection, snapshot, ready: true };
 }
 
-/** The Settings window on Editor, with the demo answers for Nests and items. */
-function openEditor(settings: SettingsStreamState) {
+const openEditor = (settings: SettingsStreamState) =>
+  openSettings(settings, "Editor", "Contents mode");
+
+/** A section of the Settings window, with the demo answers for Nests and items. */
+function openSettings(settings: SettingsStreamState, category: string, name: string) {
   const queryClient = createNidoQueryClient();
   const tree = (value: SettingsStreamState) => (
     <QueryClientProvider client={queryClient}>
@@ -41,8 +53,8 @@ function openEditor(settings: SettingsStreamState) {
   );
   const view = render(tree(settings));
   const nav = screen.getByRole("navigation", { name: "Settings categories" });
-  fireEvent.click(within(nav).getByRole("button", { name: "Editor" }));
-  const section = screen.getByRole("region", { name: "Contents mode" });
+  fireEvent.click(within(nav).getByRole("button", { name: category }));
+  const section = screen.getByRole("region", { name });
   return { section, rerender: (value: SettingsStreamState) => view.rerender(tree(value)) };
 }
 
@@ -93,7 +105,7 @@ describe("Reset selections", () => {
     fireEvent.click(within(section).getByRole("button", { name: "Reset selections" }));
     const dialog = await screen.findByRole("dialog", { name: "Reset selections" });
     expect(dialog).toHaveAccessibleDescription(
-      "These are the folders in which you manually selected the layout. Resetting will set them to the current global layout setting.",
+      "You chose a layout for each of these folders. Select Reset all to make these folders follow the default layout again.",
     );
     expect(
       within(dialog)
@@ -121,6 +133,37 @@ describe("Reset selections", () => {
     rerender(state({}));
     expect(within(section).queryByRole("button", { name: "Reset selections" })).toBeNull();
     await waitFor(() => expect(within(section).getByRole("radio", { name: "Grid" })).toHaveFocus());
+  });
+
+  it("lists every page with its own property layout, and Reset all clears them", async () => {
+    const saves = recordSaves();
+    const { section, rerender } = openSettings(
+      pagesState({ [pageId]: "compact", [goneId]: "hidden" }),
+      "Pages",
+      "Page mode",
+    );
+    fireEvent.click(within(section).getByRole("button", { name: "Reset selections" }));
+    const dialog = await screen.findByRole("dialog", { name: "Reset selections" });
+    expect(dialog).toHaveAccessibleDescription(
+      "You chose a layout for each of these pages. Select Reset all to make these pages follow the default layout again.",
+    );
+    expect(within(dialog).getByRole("columnheader", { name: "Page" })).toBeInTheDocument();
+    await waitFor(() =>
+      expect(rowTexts(dialog).slice(1)).toEqual([
+        ["Personal", "resources/manual-page", "Compact"],
+        ["—", "Missing", "Hidden"],
+      ]),
+    );
+    fireEvent.click(within(dialog).getByRole("button", { name: "Reset all" }));
+    await waitFor(() =>
+      expect(saves).toEqual([{ unset: ["pages.ownPropertyLayouts"], client: "web" }]),
+    );
+    await waitFor(() => expect(screen.queryByRole("dialog", { name: /Reset/ })).toBeNull());
+    rerender(pagesState({}));
+    expect(within(section).queryByRole("button", { name: "Reset selections" })).toBeNull();
+    await waitFor(() =>
+      expect(within(section).getByRole("combobox", { name: "Property layout" })).toHaveFocus(),
+    );
   });
 
   it("changes nothing on Cancel, and gives focus back to the button", async () => {

@@ -50,6 +50,9 @@ export const TRANSPARENT_IMAGES_VALUES = [
 
 export const CONTENTS_LAYOUT_VALUES = ["grid", "list"] as const;
 
+// How a page shows its properties, from the most to the least. The default comes first.
+export const PROPERTY_LAYOUT_VALUES = ["full", "compact", "minimized", "hidden"] as const;
+
 // What Maximize hides besides the other panels, from the least to the most. The default comes first.
 export const MAXIMIZE_HIDE_VALUES = ["other-panels", "panels-and-tabs", "everything-else"] as const;
 
@@ -294,6 +297,12 @@ export const SETTING_CHOICES = {
     none: "None",
   }),
   "contents.layout": choices(CONTENTS_LAYOUT_VALUES, { grid: "Grid", list: "List" }),
+  "pages.propertyLayout": choices(PROPERTY_LAYOUT_VALUES, {
+    full: "Full",
+    compact: "Compact",
+    minimized: "Minimized",
+    hidden: "Hidden",
+  }),
   "pages.nameSeparator": choices(PAGE_NAME_SEPARATOR_VALUES, {
     dash: "Dash (trip-plan)",
     underscore: "Underscore (trip_plan)",
@@ -803,6 +812,16 @@ export const SETTING_TEXT = {
     title: "Warning limit",
     description: "Ask before opening a page with more blocks than this.",
   },
+  "pages.propertyLayout": {
+    title: "Property layout",
+    description: "Choose how properties appear below the page title.",
+    note: "Changing the default layout won't affect layouts you chose for individual pages.",
+  },
+  // Not a row of its own: a page's own layout is chosen on the page.
+  "pages.ownPropertyLayouts": {
+    title: "Pages with custom property layouts",
+    description: "Pages with their own property layout.",
+  },
   "pages.checkSpelling": {
     title: "Check spelling",
     description: "Underline misspelled words while editing.",
@@ -932,6 +951,7 @@ export type TitledSettingKey =
   | "preview.autoplayVideos"
   | "preview.loop"
   | "pages.checkSpelling"
+  | "pages.ownPropertyLayouts"
   | NumberSettingKey;
 
 /** What each number setting counts, shown after its field. */

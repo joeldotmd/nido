@@ -243,6 +243,20 @@ describe("setting choices", () => {
     ]);
   });
 
+  test("titles a page's properties Property layout, with its four layouts as choices", () => {
+    expect(SETTING_TEXT["pages.propertyLayout"]).toEqual({
+      title: "Property layout",
+      description: "Choose how properties appear below the page title.",
+      note: "Changing the default layout won't affect layouts you chose for individual pages.",
+    });
+    expect(SETTING_CHOICES["pages.propertyLayout"]).toEqual([
+      { value: "full", label: "Full" },
+      { value: "compact", label: "Compact" },
+      { value: "minimized", label: "Minimized" },
+      { value: "hidden", label: "Hidden" },
+    ]);
+  });
+
   test("titles the theme setting Color theme", () => {
     expect(SETTING_TEXT["appearance.theme"]).toEqual({
       title: "Color theme",

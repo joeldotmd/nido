@@ -1,13 +1,17 @@
+import type { NidoSettings, SettingKey } from "@nido/core/settings-contract";
 import type { Decorator, Meta, StoryObj } from "@storybook/react-vite";
 import { expect, screen, userEvent, waitFor, within } from "storybook/test";
 import { demoAnswers } from "@/demo/demo-answers";
 import { SettingsContext } from "@/settings/settings-context";
 import { DEFAULT_SETTING_SOURCES, DEFAULT_SETTING_VALUES } from "@/test/settings-defaults";
 import { demoItem } from "../../../.storybook/demo-items";
-import { ResetFolderLayouts } from "./ResetFolderLayouts";
+import { ResetFolderLayouts, ResetPageLayouts } from "./ResetLayouts";
 
-/** Settings in which `folders` have their own layout. */
-function withFolderLayouts(folders: Record<string, "grid" | "list">): Decorator {
+const withFolderLayouts = (folders: NidoSettings["contents.folderLayouts"]) =>
+  withSettings({ "contents.folderLayouts": folders }, "contents.folderLayouts");
+
+/** Settings in which some folders or pages have their own layout. */
+function withSettings(own: Partial<NidoSettings>, key: SettingKey): Decorator {
   return (Story) => (
     <SettingsContext.Provider
       value={{
@@ -17,8 +21,8 @@ function withFolderLayouts(folders: Record<string, "grid" | "list">): Decorator 
           status: "ok",
           revision: "0".repeat(64),
           client: "web",
-          values: { ...DEFAULT_SETTING_VALUES, "contents.folderLayouts": folders },
-          sources: { ...DEFAULT_SETTING_SOURCES, "contents.folderLayouts": "file" },
+          values: { ...DEFAULT_SETTING_VALUES, ...own },
+          sources: { ...DEFAULT_SETTING_SOURCES, [key]: "file" },
           issues: [],
         },
       }}
@@ -31,14 +35,14 @@ function withFolderLayouts(folders: Record<string, "grid" | "list">): Decorator 
 }
 
 const meta = {
-  title: "Settings/ResetFolderLayouts",
+  title: "Settings/ResetLayouts",
   component: ResetFolderLayouts,
   tags: ["autodocs"],
   parameters: {
     docs: {
       description: {
         component:
-          "Layout's Reset selections, beside its note in Settings › Editor › Contents mode. Shown only while a folder has its own layout. It opens a dialog listing each such folder by Nest, path inside the Nest (Top folder for a Nest's top) and layout, read from the demo answers; a folder whose item no longer exists shows Missing. Reset all removes every folder's own layout, so they follow the Layout setting again; Cancel changes nothing.",
+          "Layout's Reset selections, beside its note in Settings › Editor › Contents mode. Shown only while a folder has its own layout. It opens a dialog listing each such folder by Nest, path inside the Nest (Top folder for a Nest's top) and layout, read from the demo answers; a folder whose item no longer exists shows Missing. Reset all removes every folder's own layout, so they follow the Layout setting again; Cancel changes nothing. `ResetPageLayouts` does the same for pages with their own property layout, beside Property layout's note in Settings › Pages › Page mode.",
       },
       story: { inline: false, height: "28rem" },
     },
@@ -69,6 +73,28 @@ export const ListsTheFolders: Story = {
     await waitFor(() => expect(cancel).toHaveFocus());
     await userEvent.click(cancel);
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+  },
+};
+
+/** Pages with their own property layout. */
+export const ListsThePages: Story = {
+  decorators: [
+    withSettings(
+      {
+        "pages.ownPropertyLayouts": {
+          [demoItem("resources/manual-page").id ?? ""]: "compact",
+          "01900000-0000-7000-8000-0000000000ff": "hidden",
+        },
+      },
+      "pages.ownPropertyLayouts",
+    ),
+  ],
+  render: () => <ResetPageLayouts />,
+  play: async ({ canvasElement }) => {
+    await userEvent.click(within(canvasElement).getByRole("button", { name: "Reset selections" }));
+    const dialog = await screen.findByRole("dialog", { name: "Reset selections" });
+    await waitFor(() => expect(within(dialog).getByText("resources/manual-page")).toBeVisible());
+    await expect(within(dialog).getByText("Compact")).toBeVisible();
   },
 };
 

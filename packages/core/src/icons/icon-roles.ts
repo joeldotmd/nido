@@ -948,6 +948,27 @@ export const ICON_ROLES = defineIconRoles({
     hasActiveState: false,
     group: "controls",
   },
+  "ui.property.layout-full": {
+    title: "Full property layout",
+    keywords: ["properties", "layout", "full", "rows", "list"],
+    default: { library: "hugeicons", name: "LeftToRightListBulletIcon" },
+    hasActiveState: false,
+    group: "controls",
+  },
+  "ui.property.layout-compact": {
+    title: "Compact property layout",
+    keywords: ["properties", "layout", "compact", "row", "values"],
+    default: { library: "hugeicons", name: "RectangleEllipsisIcon" },
+    hasActiveState: false,
+    group: "controls",
+  },
+  "ui.property.layout-minimized": {
+    title: "Minimized property layout",
+    keywords: ["properties", "layout", "minimized", "collapsed", "line"],
+    default: { library: "hugeicons", name: "MinusSignIcon" },
+    hasActiveState: false,
+    group: "controls",
+  },
   "ui.property.hidden": {
     title: "Hidden property",
     keywords: ["hidden", "hide", "eye", "off"],
