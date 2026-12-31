@@ -21,11 +21,9 @@ export const DEFAULT_EXCLUDE_PATTERNS: readonly string[] = [
   "**/*.key",
 ];
 
-const ModeSchema = z.enum(["nido", "own-git", "off"]);
 const BrainFolderSchema = z.enum(["profile", "memory"]);
 const RepositoryChoiceSchema = z.enum(["save-files", "own-git"]);
 
-export type VersionHistoryMode = z.infer<typeof ModeSchema>;
 /** The folders in `.nido/brain/` that a version can contain. */
 export type BrainFolder = z.infer<typeof BrainFolderSchema>;
 /** `save-files` also saves the repository's files. `own-git` leaves them to its own Git. */
@@ -33,8 +31,8 @@ export type RepositoryChoice = z.infer<typeof RepositoryChoiceSchema>;
 
 /** A Nest's `versionHistory` settings with the defaults filled in. */
 export type VersionHistorySettings = {
-  /** Nothing is saved while the mode is unset (null). */
-  mode: VersionHistoryMode | null;
+  /** Whether versions of the Nest are saved. */
+  enabled: boolean;
   saveDelayMinutes: number;
   /** Never shorter than `saveDelayMinutes`. */
   maximumDelayMinutes: number;
@@ -55,7 +53,7 @@ export type VersionHistorySettings = {
 
 export function defaultVersionHistorySettings(): VersionHistorySettings {
   return {
-    mode: null,
+    enabled: false,
     saveDelayMinutes: 2,
     maximumDelayMinutes: 10,
     sizeLimitBytes: megabytes(DEFAULT_SIZE_LIMIT_MB),
@@ -149,7 +147,7 @@ export function parseVersionHistorySettings(value: unknown): {
     DEFAULT_SIZE_LIMIT_MB,
   );
   const settings: VersionHistorySettings = {
-    mode: read<VersionHistoryMode | null>("mode", ModeSchema, defaults.mode),
+    enabled: read("enabled", z.boolean(), defaults.enabled),
     saveDelayMinutes,
     maximumDelayMinutes: read(
       "maximumDelayMinutes",

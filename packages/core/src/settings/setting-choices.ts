@@ -663,6 +663,10 @@ export const SETTING_TEXT = {
     title: "Sign out inactive devices",
     description: "Signs out devices you haven't used for the selected time.",
   },
+  "versionHistory.readableByOtherAccounts": {
+    title: "Allow other accounts to read versions",
+    description: "Includes versions of files they can't open in the Nest.",
+  },
   "appearance.toastPosition": {
     title: "Notification position",
     description: "Choose where notifications appear on the screen.",
@@ -928,7 +932,10 @@ export const SETTING_TEXT = {
   },
 } as const satisfies Record<TitledSettingKey, SettingText>;
 
-/** The settings the Settings window shows by name. */
+/**
+ * The settings the Settings window shows by name. It lists only those in its categories, so it
+ * doesn't show `versionHistory.readableByOtherAccounts` yet.
+ */
 export type TitledSettingKey =
   | SimpleSettingKey
   | "layout.views"
@@ -938,6 +945,7 @@ export type TitledSettingKey =
   | "files.hide"
   | "files.dragAndDrop"
   | "trash.retention"
+  | "versionHistory.readableByOtherAccounts"
   | "explorer.sortOrder"
   | "pages.sortOrder"
   | "editor.openInNewTab"

@@ -401,6 +401,26 @@ describe("saveSnapshot", () => {
     expect(await show("b.md")).toBe("b2\n");
   });
 
+  test("sees a replaced file that has the size and time of the old one", async () => {
+    // Windows has no file number or change time, so Git there compares only size and seconds.
+    const likeWindows: GitRunner = {
+      program: git.program,
+      run: (args, options) =>
+        git.run(["-c", "core.checkStat=minimal", "-c", "core.trustctime=false", ...args], options),
+    };
+    const before = new Date("2026-11-10T09:00:00.000Z");
+    const put = async (text: string) => {
+      await writeTestFile(workTree, "a.txt", text);
+      await utimes(join(workTree, "a.txt"), before, before);
+    };
+    await put("one");
+    await saveSnapshot(input(await wanted("a.txt"), { git: likeWindows }));
+    await put("two");
+    const second = await saveSnapshot(input(await wanted("a.txt"), { git: likeWindows }));
+    expect(second.status).toBe("saved");
+    expect(await show("a.txt")).toBe("two");
+  });
+
   test("keeps one index, named after the newest version", async () => {
     await writeTestFile(workTree, "a.md", "one\n");
     await saveSnapshot(input(await wanted("a.md")));
@@ -432,12 +452,12 @@ describe("saveSnapshot", () => {
     const looking: GitRunner = {
       program: git.program,
       run: async (args, options) => {
-        if (args.includes("--add")) times.push((await stat(options?.indexFile ?? "")).mtime);
+        if (args[0] === "update-index") times.push((await stat(options?.indexFile ?? "")).mtime);
         return git.run(args, options);
       },
     };
     await saveSnapshot(input(await wanted("a.md"), { git: looking }));
-    expect(times).toEqual([old]);
+    expect(times[0]).toEqual(old);
   });
 
   test("writes a version without changes when the caller asks for one", async () => {

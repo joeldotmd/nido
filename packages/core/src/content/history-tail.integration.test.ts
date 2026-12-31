@@ -74,6 +74,21 @@ describe("following the content history", () => {
     expect(await readPaths(tail)).toEqual(["after.md"]);
   });
 
+  test("goes on from a stored place, unless the history was replaced or cut short", async () => {
+    const first = await openHistoryTail(root);
+    const stored = first.place();
+    await appendFile(historyPath, line("a.md"));
+    const later = await openHistoryTail(root, stored);
+    expect(await readPaths(later)).toEqual(["a.md"]);
+    expect(await (await openHistoryTail(root, later.place())).read()).toEqual([]);
+
+    await writeFile(historyPath, "");
+    expect(await (await openHistoryTail(root, later.place())).read()).toBe("reset");
+    await writeFile(`${historyPath}.new`, line("a.md").repeat(5));
+    await rename(`${historyPath}.new`, historyPath);
+    expect(await (await openHistoryTail(root, stored)).read()).toBe("reset");
+  });
+
   test("starts with an empty history when there is none yet", async () => {
     await rm(historyPath);
     const tail = await openHistoryTail(root);

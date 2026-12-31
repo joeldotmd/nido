@@ -10,12 +10,15 @@ import * as writing from "./versioning-write.js";
 const repoRoot = path.resolve(import.meta.dir, "../../../..");
 const versioning = "packages/core/src/versioning/";
 const writingModules = new Set([
+  "history-state",
+  "history-status",
   "history-store",
   "own-access",
   "save-nest",
   "save-snapshot",
   "versioning-context",
   "versioning-write",
+  "writer-lock",
 ]);
 
 // A match inside a comment or string counts too, which only makes the test stricter.
