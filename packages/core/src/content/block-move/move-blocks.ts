@@ -16,6 +16,7 @@ import {
   type PageRewrite,
 } from "../page-edit/page-file-save.js";
 import { isWithin, readDocument, type StartDocument } from "../page-edit/start-document.js";
+import { readNidoPageMetadata } from "../page-metadata.js";
 import { textRevision } from "../page-edit/text-revision.js";
 import { savePageText, type PageSaveFile } from "../page-merge/page-save.js";
 import { ContentReadError, decodeText } from "../read.js";
@@ -248,7 +249,13 @@ async function recorded(
       })),
     );
     const changed = [...pages.values()];
-    const id = await writeBlockMoveTexts(nestRoot, changed, new Date());
+    const withIds = await Promise.all(
+      created.map(async (path) => ({
+        path,
+        id: readNidoPageMetadata((await readPage(nestRoot, path)).text)?.id ?? null,
+      })),
+    );
+    const id = await writeBlockMoveTexts(nestRoot, changed, new Date(), withIds);
     return (await writeBlockMoveRecord(nestRoot, id, changed, digests, options)).id;
   } catch {
     return null;

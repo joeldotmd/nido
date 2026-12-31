@@ -32,7 +32,7 @@ const isInlineLink = (source: string, end: number, text: string) =>
   !text.startsWith("^") && INLINE_TARGET.test(source.slice(end));
 
 /** Match the entire reference, including any brackets nested in its text. */
-const WHOLE_REFERENCE = /^!?\[[\s\S]*\]$/u;
+export const WHOLE_REFERENCE = /^!?\[[\s\S]*\]$/u;
 
 /** A label for comparing. It can wrap onto the next line, after the quote marks there. */
 export const comparable = (label: string) =>
@@ -193,7 +193,7 @@ export function definitionsUsed(blocks: PageBlock[], document: StartDocument): D
   return [...used.values()];
 }
 
-/** The labels a footnote's own text uses. A link definition uses none. */
+/** Return the labels referenced in a footnote. Link definitions have none. */
 export const labelsInNote = ({ label, text }: Definition): string[] =>
   label.startsWith("^") ? labelsIn(text.replace(DEFINITION, "")) : [];
 
@@ -214,10 +214,13 @@ export function labelsFor(
   target: Map<string, Definition>,
   /** Labels that should stay plain text on the destination page. */
   plainThere: ReadonlySet<string> = new Set(),
+  /** Reserve labels used on either page so a new definition can't turn plain text into a link. */
+  written: Iterable<string> = [],
 ): { renamed: Map<string, string>; repeated: Set<string> } {
   const taken = new Set([
     ...target.keys(),
     ...plainThere,
+    ...written,
     ...definitions.map(({ label }) => label),
   ]);
   const renamed = new Map<string, string>();
@@ -233,7 +236,8 @@ export function labelsFor(
     if (there?.meaning === meaning) repeated.add(label);
     else rename(label);
   }
-  // Two footnotes with the same text differ when a label in it means something else on each page.
+  // Identical footnote text can refer to different links on each page. Follow references through
+  // nested footnotes too.
   for (let before = -1; before !== renamed.size;) {
     before = renamed.size;
     for (const each of definitions) {

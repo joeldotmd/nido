@@ -35,6 +35,8 @@ export type ChangedPage = z.infer<typeof ChangedPageSchema>;
 const TextsSchema = z.object({
   schema: z.literal("nido.block-move-texts.v1"),
   pages: z.array(ChangedPageSchema),
+  /** The new pages that hold the moved blocks. */
+  created: z.array(z.object({ path: z.string().min(1), id: z.string().nullable() })).default([]),
   /** The recorded path of the page that triggered cleanup. */
   deletedPage: z.string().min(1).nullable().default(null),
 });
@@ -48,9 +50,15 @@ export async function writeBlockMoveTexts(
   nestRoot: string,
   pages: ChangedPage[],
   now: Date,
+  created: Texts["created"] = [],
 ): Promise<string> {
   const id = createId();
-  await saveTexts(nestRoot, id, { schema: "nido.block-move-texts.v1", pages, deletedPage: null });
+  await saveTexts(nestRoot, id, {
+    schema: "nido.block-move-texts.v1",
+    pages,
+    created,
+    deletedPage: null,
+  });
   await deleteExpiredBlockMoveTexts(nestRoot, now).catch(() => undefined);
   return id;
 }
@@ -68,7 +76,12 @@ async function saveTexts(nestRoot: string, id: string, texts: Texts): Promise<vo
 
 /** Replace all saved text for the move with the affected page's recorded path. */
 export const clearBlockMoveTexts = (nestRoot: string, id: string, deletedPage: string) =>
-  saveTexts(nestRoot, id, { schema: "nido.block-move-texts.v1", pages: [], deletedPage });
+  saveTexts(nestRoot, id, {
+    schema: "nido.block-move-texts.v1",
+    pages: [],
+    created: [],
+    deletedPage,
+  });
 
 /** The texts of the move with this ID, or null when they're gone or can't be read. */
 export async function readBlockMoveTexts(nestRoot: string, id: string): Promise<Texts | null> {
