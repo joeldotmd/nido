@@ -23,22 +23,48 @@ export function changeCalloutKind(state: EditorState, position: number, kind: st
 }
 
 /**
- * The callout at `position` as a quote: its title, if it has one, the quote's first line, then its
- * body. The quote keeps the callout's key, so the save sends it as the same block.
+ * Return the body with any nonempty title as the first paragraph. For an empty callout, return one
+ * empty paragraph.
+ */
+export function calloutLines(callout: ProseMirrorNode): ProseMirrorNode[] {
+  const { paragraph } = callout.type.schema.nodes;
+  const lines = callout.children.flatMap((child) => {
+    if (child.type.name !== "calloutTitle") return [child];
+    return child.content.size > 0 ? [paragraph!.create(null, child.content)] : [];
+  });
+  return lines.length > 0 ? lines : [paragraph!.create()];
+}
+
+/** These prefixes can start a list or link definition when the paragraph leaves the callout. */
+const NEEDS_ESCAPE = /^(?:(?:\d{1,9}[.)]|[-+*])(?:\s|$)|\[)/u;
+
+/**
+ * A line such as “3. Boxes” can be plain text below the callout marker but start a list on its own.
+ * Clear the first body paragraph's key and range so the writer can escape the prefix. Keep them if
+ * the paragraph has its own ID.
+ */
+export function linesOutside(callout: ProseMirrorNode): ProseMirrorNode[] {
+  const under = callout.children.find((child) => child.type.name !== "calloutTitle");
+  return calloutLines(callout).map((line) =>
+    line === under &&
+    line.type.name === "paragraph" &&
+    !hasId(line.attrs.blockId) &&
+    NEEDS_ESCAPE.test(line.textContent)
+      ? line.type.create({ ...line.attrs, key: null, range: null }, line.content)
+      : line,
+  );
+}
+
+/**
+ * Turn the whole callout into a quote, with the title first if present. Keep the callout's key and
+ * ID so the save updates the same block.
  */
 export function turnIntoQuote(state: EditorState, position: number): Transaction {
   const callout = state.doc.nodeAt(position);
-  const { schema } = state;
-  const quote = schema.nodes.blockquote;
-  const paragraph = schema.nodes.paragraph;
-  if (callout === null || quote === undefined || paragraph === undefined) return state.tr;
-  const lines: ProseMirrorNode[] = [];
-  callout.forEach((child) => {
-    if (child.type.name !== "calloutTitle") lines.push(child);
-    else if (child.content.size > 0) lines.push(paragraph.create(null, child.content));
-  });
-  if (lines.length === 0) lines.push(paragraph.create());
-  const made = quote.create({ key: callout.attrs.key }, lines);
+  const quote = state.schema.nodes.blockquote;
+  if (callout === null || quote === undefined) return state.tr;
+  const { key, blockId } = callout.attrs;
+  const made = quote.create({ key, blockId }, linesOutside(callout));
   return state.tr.replaceWith(position, position + callout.nodeSize, made);
 }
 
@@ -128,14 +154,9 @@ export function addCallout(editor: Editor, kind: string): boolean {
  */
 export function turnIntoBlocks(state: EditorState, position: number): Transaction {
   const callout = state.doc.nodeAt(position);
-  const paragraph = state.schema.nodes.paragraph;
-  if (callout === null || paragraph === undefined) return state.tr;
-  const blocks: ProseMirrorNode[] = [];
-  callout.forEach((child) => {
-    if (child.type.name !== "calloutTitle") blocks.push(child);
-    else if (child.content.size > 0) blocks.push(paragraph.create(null, child.content));
-  });
-  const [first = paragraph.create(), ...rest] = blocks;
+  if (callout === null) return state.tr;
+  const [first, ...rest] = linesOutside(callout);
+  if (first === undefined) return state.tr;
   // A table in the callout's place is refused by the save, so it keeps its own key.
   const kept =
     hasId(first.attrs.blockId) || first.type.name === "table"
@@ -145,8 +166,8 @@ export function turnIntoBlocks(state: EditorState, position: number): Transactio
           first.content,
           first.marks,
         );
-  blocks.splice(0, blocks.length, kept, ...rest);
-  const tr = closeHistory(state.tr).replaceWith(position, position + callout.nodeSize, blocks);
+  const end = position + callout.nodeSize;
+  const tr = closeHistory(state.tr).replaceWith(position, end, [kept, ...rest]);
   tr.setSelection(TextSelection.near(tr.doc.resolve(position + 1)));
   return tr.scrollIntoView();
 }

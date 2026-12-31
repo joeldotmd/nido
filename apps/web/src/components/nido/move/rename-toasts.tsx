@@ -53,7 +53,7 @@ export const closeChecking = () => toast.close(CHECKING_TOAST_ID);
 export function showProgress(
   id: string,
   progress: TransferProgressReport | null,
-  label: "Rename" | "Move" = "Rename",
+  label: "Rename" | "Move" | "Copy" = "Rename",
 ) {
   toast.add({
     id,

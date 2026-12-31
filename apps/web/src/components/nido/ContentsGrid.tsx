@@ -49,7 +49,11 @@ function PlaceholderCard({ placeholder }: { placeholder: ContentsPlaceholder }) 
   return (
     <div className="bg-subtle rounded-card relative h-(--contents-card-height) p-(--contents-card-padding)">
       <div className="flex h-(--contents-card-head-height) items-center gap-(--contents-card-gap) px-(--contents-card-text-inset)">
-        <ItemIconSkeleton kind={placeholder.kind} name={placeholder.name} />
+        <ItemIconSkeleton
+          kind={placeholder.kind}
+          name={placeholder.name}
+          layout={placeholder.layout}
+        />
         {/* Transparent, so the ellipsis of a name cut short is too. */}
         <span className="text-ui-base min-w-0 flex-1 truncate font-medium text-transparent">
           <TextSkeleton length={placeholder.nameLength} />
@@ -75,13 +79,16 @@ export function ContentsGrid({
   scrollRef,
   onShowDetails,
   dropPath = null,
+  draggedPath = null,
 }: {
   items?: ItemSummary[];
   placeholders?: ContentsPlaceholder[];
   scrollRef: RefObject<HTMLElement | null>;
   onShowDetails(item: ItemSummary): void;
-  /** The folder files dragged in would upload into, highlighted when it's one of the cards. */
+  /** Highlight the folder’s card if a drop would move or upload items into it. */
   dropPath?: string | null;
+  /** Fade the card for the item being dragged. */
+  draggedPath?: string | null;
 }) {
   const columns = useGridColumns();
   const rowHeight = useContentsGridRowHeight();
@@ -115,10 +122,15 @@ export function ContentsGrid({
                   className={cn(
                     "nido-rename-row rounded-card relative h-(--contents-card-height) p-(--contents-card-padding)",
                     item.path === dropPath ? "nido-drop-target" : "bg-subtle hover:bg-accent",
+                    item.path === draggedPath && "opacity-50",
                   )}
                 >
                   <div className="text-ui-base flex h-(--contents-card-head-height) items-center gap-(--contents-card-gap) px-(--contents-card-text-inset)">
-                    <ItemIcon kind={contentKind(item)} name={item.name} />
+                    <ItemIcon
+                      kind={contentKind(item)}
+                      name={item.name}
+                      layout={item.collectionLayout}
+                    />
                     {/* The link covers the card, so the whole card opens the item. */}
                     <ItemLink
                       item={item}

@@ -214,7 +214,7 @@ export function ActivityBar<Id extends string>({
         open={named === context.id}
         onOpenChange={(open) => showName(context.id, buttons.current.get(context.id), open)}
       >
-        <TooltipTrigger asChild>
+        <TooltipTrigger asChild pressAndHold={!movable}>
           <button
             ref={(button) => {
               if (button) buttons.current.set(context.id, button);

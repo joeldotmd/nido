@@ -1,4 +1,5 @@
 import { mkdir, readFile, rm, writeFile } from "node:fs/promises";
+import type { Locator } from "@playwright/test";
 import { expect, test } from "../support/fixtures.js";
 
 test("changes a page's properties, also while its text is being saved", async ({ page, nido }) => {
@@ -86,6 +87,85 @@ test("changes a page's properties, also while its text is being saved", async ({
     await expect(properties.getByRole("button", { name: "Cost: 1500" })).toBeVisible();
     await expect.poll(saved).toContain("Cost: 1500");
     expect(await saved()).toContain("Four days. The last one is free.");
+  } finally {
+    await rm(nido.at(folder), { recursive: true, force: true });
+  }
+});
+
+test("opens page search and saves the edited property value", async ({ page, nido }) => {
+  const folder = "page-properties-search";
+  const file = nido.at(folder, "page.md");
+  await mkdir(nido.at(folder), { recursive: true });
+  try {
+    await writeFile(
+      file,
+      `---
+title: Trip
+Budget: 1200
+nido:
+  schema: nido.page.v1
+  id: 01900000-0000-7000-8000-0000000a0006
+  fields:
+    Budget: { type: number }
+---
+
+Pack the lantern.
+`,
+    );
+    await page.goto(`${nido.nestPath}/open?path=${folder}`);
+    // Properties can show just before the page text. Search opens only once the text shows.
+    await expect(page.locator(".nido-page-content [contenteditable=true]")).toBeVisible();
+    await page.getByRole("button", { name: "Budget: 1200" }).click();
+    await page.keyboard.type("5");
+    await page.keyboard.press("ControlOrMeta+KeyF");
+    const search = page.getByRole("search");
+    const field = search.getByRole("textbox", { name: "Search text" });
+    await expect(field).toBeFocused();
+    await field.fill("lantern");
+    await expect(search).toContainText("1/1");
+    await expect.poll(() => readFile(file, "utf8")).toContain("Budget: 12005");
+    await field.press("Escape");
+    await expect(search).toHaveCount(0);
+
+    // Opening search removes the field, so Escape should focus its replacement.
+    const properties = page.getByRole("group", { name: "Properties" });
+    const closesOn = async (button: Locator, words?: string) => {
+      await page.keyboard.press("ControlOrMeta+KeyF");
+      await expect(field).toBeFocused();
+      if (words !== undefined) {
+        await field.fill(words);
+        await expect(search).toContainText("0/0");
+      }
+      // The replacement button may appear after search opens.
+      await expect(button).toBeVisible();
+      await field.press("Escape");
+      await expect(button).toBeFocused();
+    };
+    await properties.getByRole("button", { name: "Budget: 12005" }).click();
+    await page.keyboard.type("7");
+    await closesOn(properties.getByRole("button", { name: "Budget: 120057" }));
+    await page.keyboard.press("Enter");
+    await page.keyboard.type("9");
+    await closesOn(properties.getByRole("button", { name: "Budget: 1200579" }), "zebra");
+
+    const name = properties.getByRole("textbox", { name: "Property name" });
+    await properties.getByRole("button", { name: "Budget", exact: true }).click();
+    await page.getByRole("menuitem", { name: "Rename" }).click();
+    await expect(name).toBeFocused();
+    await name.fill("Cost");
+    await closesOn(properties.getByRole("button", { name: "Cost", exact: true }));
+
+    await properties.getByRole("button", { name: "Add property" }).click();
+    await page.getByRole("menuitem", { name: "Number" }).click();
+    await expect(name).toBeFocused();
+    await name.fill("Days");
+    await closesOn(properties.getByRole("button", { name: "Days", exact: true }));
+
+    // Leaving the name blank creates no row, so focus returns to Add property.
+    await properties.getByRole("button", { name: "Add property" }).click();
+    await page.getByRole("menuitem", { name: "Number" }).click();
+    await expect(name).toBeFocused();
+    await closesOn(properties.getByRole("button", { name: "Add property" }));
   } finally {
     await rm(nido.at(folder), { recursive: true, force: true });
   }

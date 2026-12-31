@@ -41,6 +41,13 @@ test("replaces a file on upload and checks its contents after Undo and Redo", as
     await restored.getByRole("button", { name: "Redo" }).click();
     await expect(uploaded.getByRole("button", { name: "Undo" })).toBeVisible();
     expect(await readFile(notes, "utf8")).toBe("second");
+
+    await page.keyboard.press("ControlOrMeta+z");
+    await expect(restored).toBeVisible();
+    expect(await readFile(notes, "utf8")).toBe("first");
+    await page.keyboard.press("ControlOrMeta+Shift+z");
+    await expect(uploaded).toBeVisible();
+    expect(await readFile(notes, "utf8")).toBe("second");
   } finally {
     await rm(nido.at(folder), { recursive: true, force: true });
   }

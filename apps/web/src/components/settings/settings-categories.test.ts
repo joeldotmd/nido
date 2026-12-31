@@ -209,7 +209,7 @@ describe("the Files category", () => {
     ).toEqual([
       ["Hidden files", expect.any(Array)],
       ["Names", [{ kind: "setting", setting: "files.duplicateNames" }]],
-      ["Explorer and Pages", [{ kind: "switch", setting: "files.dragAndDrop" }]],
+      ["Drag and drop", [{ kind: "switch", setting: "files.dragAndDrop" }]],
       ["Trash", [{ kind: "trash-retention" }]],
     ]);
   });

@@ -27,7 +27,6 @@ export const TurnFooter = memo(function TurnFooter({
   text: string | null;
   /**
    * Loads the full Markdown on click when `text` is null. If both are missing, Copy stays hidden.
-   * No screen supplies `loadText` yet because chats don't load older rows.
    */
   loadText?: () => Promise<string>;
   status: TurnStatus;

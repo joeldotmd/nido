@@ -157,6 +157,8 @@ function isAnswerItem(value: unknown): value is CollectionAnswerItem {
     isString(value.name) &&
     isStringOrNull(value.id) &&
     (value.representation === "page-container" || value.representation === "standalone-markdown") &&
+    (value.collectionLayout === undefined ||
+      Object.hasOwn(LAYOUTS, String(value.collectionLayout))) &&
     isArrayOf(value.issues, isFieldIssue) &&
     (value.card === undefined || isPageCard(value.card)) &&
     typeof value.cut === "boolean"

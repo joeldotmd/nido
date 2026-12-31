@@ -13,7 +13,7 @@ import { readPageCard, type PageCard } from "../page-card.js";
 import { readStart } from "../page-head-cache.js";
 import { ContentInspectError } from "../types.js";
 import { readCollection, type Collection } from "./collection.js";
-import type { CollectionView } from "./collection-views.js";
+import type { CollectionView, ViewLayout } from "./collection-views.js";
 import { fieldIssue, type FieldDefinition, type FieldIssue } from "./field-definitions.js";
 import { readPageFields, type PageField } from "./page-fields.js";
 import { checkRunOptions, collator, runView, type ViewItem, type ViewRun } from "./view-run.js";
@@ -24,6 +24,8 @@ export interface CollectionItem extends ViewItem {
   /** The item's ID when it has one already. Reading never makes one. */
   id: string | null;
   representation: "page-container" | "standalone-markdown";
+  /** For an item that's a Collection itself, and not a project: its first view's layout. */
+  collectionLayout?: ViewLayout;
   /** What in its fields can't be read. */
   issues: FieldIssue[];
   /** Picture or text preview. Only galleries with pictures enabled include this card. */
@@ -195,6 +197,7 @@ export async function runCollectionView(
       name: summary.name,
       id: summary.id,
       representation,
+      collectionLayout: summary.role === "project" ? undefined : summary.collectionLayout,
       // The listing's title; a one-file page outside any Collection has none and shows its name.
       title: summary.title ?? summary.name,
       fields: read.fields,

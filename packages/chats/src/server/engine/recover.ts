@@ -26,6 +26,16 @@ export function withOpenTurn(transcript: Transcript): Transcript {
 }
 
 /**
+ * The chat may reopen hours after the engine stopped. Estimate when the turn ended from
+ * the last saved event, or use the start time if no events remain.
+ */
+export function stoppedAt(startedAt: string, savedAt: Date | null): string {
+  const started = Date.parse(startedAt);
+  const saved = Math.min(savedAt?.getTime() ?? started, Date.now());
+  return new Date(Math.max(started, saved)).toISOString();
+}
+
+/**
  * The reply's rows that a stopped engine saved only as live events, after the rows the transcript
  * already has. Rows keep their places, so the transcript gives them the IDs the events had. Keep only
  * the latest version of the list. Omit thoughts because they have no transcript rows.

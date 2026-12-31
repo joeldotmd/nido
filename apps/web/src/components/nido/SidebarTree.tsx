@@ -14,6 +14,7 @@ import { isAtOrInside, parentPath } from "@/lib/nest-path";
 import { cn } from "@/lib/utils";
 import type { DropSpot } from "./drag/drop-spot";
 import { useListDrags } from "./drag/item-drags";
+import { landedClass } from "./drag/landed-class";
 import { ItemIcon } from "./ItemIcon";
 import { ancestorPaths, contentKind, hiddenReason, itemTitle } from "./item-labels";
 import { MOST_ROWS, rememberedRows, useRememberRows, type RowShape } from "./list-shapes";
@@ -180,7 +181,7 @@ export function SidebarTree({
     },
     rowHeight,
   });
-  const dropPath = drop.target?.path ?? drags.target;
+  const dropPath = drop.target?.path ?? drags.target?.path ?? null;
   // Highlight the destination folder and its visible contents together.
   const dropStart =
     dropPath === null || dropPath === "."
@@ -420,18 +421,13 @@ function TreeRow({
             <ItemIcon
               kind={contentKind(item)}
               name={item.name}
+              layout={item.collectionLayout}
               expanded={row.open}
               active={active}
             />
           }
           active={active}
-          rowClassName={
-            selected && active && tintOpenItem
-              ? "nido-just-uploaded nido-just-moved-open"
-              : selected && !active
-                ? "nido-just-uploaded"
-                : undefined
-          }
+          rowClassName={selected ? landedClass(active, tintOpenItem) : undefined}
           aria-current={active ? "page" : undefined}
           action={
             rowButtons ? (

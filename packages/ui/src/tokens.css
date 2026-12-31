@@ -167,6 +167,7 @@
   --radius-radio: var(--shape-radio);
   --radius-switch: var(--shape-switch);
   --radius-chip: var(--shape-chip);
+  --radius-corner-label: var(--shape-corner-label);
   --radius-inset: var(--shape-inset);
   --radius-sheet: var(--shape-sheet);
   --radius-choice-card: var(--shape-choice-card);
@@ -271,6 +272,8 @@
   /* A choice drawn as a card, such as a Style template card, and the picture inside it. */
   --shape-choice-card: var(--shape-navigation);
   --shape-choice-preview: calc(var(--shape-choice-card) * 0.7);
+  /* The type in the corner of an attached file's square. */
+  --shape-corner-label: calc(var(--shape-choice-card) * 3 / 7);
 }
 
 /*
@@ -2005,7 +2008,7 @@
   --shape-field: 0;
   --shape-message-box: var(--shape-field);
   /* Sidebar rows, menu rows and multi-line fields. */
-  /* Keep the unit so the calculation for `--shape-choice-preview` produces a length. */
+  /* Keep the unit so calculations from `--shape-choice-card` produce a length. */
   --shape-navigation: 0px;
   --shape-menu-item: 0;
   --shape-multiline: 0;

@@ -1,17 +1,8 @@
-import type { CollectionView, ViewLayout } from "@nido/core/fields-contract";
-import type { IconRoleId } from "@nido/core/icon-roles";
+import type { CollectionView } from "@nido/core/fields-contract";
 import { UiIcon } from "@nido/ui";
 import { useRef, type KeyboardEvent } from "react";
 import { cn } from "@/lib/utils";
-
-const LAYOUT_ICONS: Record<ViewLayout | "gallery", IconRoleId> = {
-  table: "ui.layout.table",
-  list: "ui.layout.list",
-  board: "ui.layout.board",
-  calendar: "ui.layout.calendar",
-  timeline: "ui.layout.timeline",
-  gallery: "ui.layout.grid",
-};
+import { VIEW_LAYOUT_ICONS } from "../view-layout-icons";
 
 /** The element ID of the tab at `index`, which names the panel under the tabs. */
 export const viewTabId = (id: string, index: number) => `${id}-tab-${index}`;
@@ -77,7 +68,7 @@ export function ViewTabs({
             )}
             onClick={() => onChange(name)}
           >
-            <UiIcon icon={LAYOUT_ICONS[layout]} size="text" />
+            <UiIcon icon={VIEW_LAYOUT_ICONS[layout]} size="text" />
             {name}
           </button>
         );

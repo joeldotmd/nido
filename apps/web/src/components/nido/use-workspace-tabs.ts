@@ -20,6 +20,7 @@ import {
   type TabTarget,
   type WorkspaceTab,
 } from "./workspace-context";
+import { isViewLayout } from "./view-layout-icons";
 import type { NidoContentKind } from "./workspace-types";
 
 const CONTENT_KINDS: readonly NidoContentKind[] = [
@@ -43,6 +44,7 @@ const isTab = (value: unknown): value is SavedTab =>
   typeof value.label === "string" &&
   CONTENT_KINDS.some((kind) => kind === value.kind) &&
   (value.icon === undefined || (typeof value.icon === "string" && isIconRoleId(value.icon))) &&
+  (value.layout === undefined || isViewLayout(value.layout)) &&
   (typeof value.path === "string" || value.path === null) &&
   (value.canContain === undefined || typeof value.canContain === "boolean") &&
   typeof value.href === "string" &&
@@ -87,6 +89,7 @@ const sameTab = (left: WorkspaceTab, right: WorkspaceTab) =>
   left.label === right.label &&
   left.kind === right.kind &&
   left.icon === right.icon &&
+  left.layout === right.layout &&
   left.path === right.path &&
   left.canContain === right.canContain &&
   left.href === right.href;

@@ -19,7 +19,15 @@ const HIDDEN: HiddenRules = {
   showHidden: false,
 };
 
-export type IndexableFile = { path: string; stamp: string; size: number; mtimeMs?: number };
+export type IndexableFile = {
+  path: string;
+  stamp: string;
+  /** Media count as zero bytes toward the index limit. We check the start for binary data. */
+  size: number;
+  mtimeMs?: number;
+  /** For media, the index can rule out a match only if the file is binary. */
+  isMedia: boolean;
+};
 
 /** Every reader of a shared index must be able to open the file and enter its parent folders. */
 export async function indexableFiles(
@@ -29,11 +37,11 @@ export async function indexableFiles(
   const walk = await walkFiles(rootPath, ".", { hidden: HIDDEN });
   if (walk.stopped) return null;
   const wanted = walk.entries.filter(
-    ({ kind, path }) =>
-      (kind === "directory" && isOpenToReaders !== null) ||
-      (kind === "file" && mediaInfoFor(posix.basename(path)).text),
+    ({ kind, path }) => kind === "file" || (kind === "directory" && isOpenToReaders !== null),
   );
-  if (wanted.filter(({ kind }) => kind === "file").length > limits.files) return null;
+  const isText = (path: string) => mediaInfoFor(posix.basename(path)).text;
+  const texts = wanted.filter(({ kind, path }) => kind === "file" && isText(path));
+  if (texts.length > limits.files) return null;
   const details = await readInOrder(rootPath, wanted, async ({ path }) => {
     const absolutePath = join(rootPath, path);
     const found = await nodeFileSystem.describe(absolutePath).catch(() => null);
@@ -52,11 +60,12 @@ export async function indexableFiles(
       continue;
     }
     if (kind !== "file" || found.size === undefined) continue;
-    const size = Number(found.size);
+    const isMedia = !isText(path);
+    const size = isMedia ? 0 : Number(found.size);
     if (size > MAX_SEARCHED_BYTES) continue;
     bytes += size;
     if (bytes > limits.bytes) return null;
-    files.push({ path, size, stamp: detailsRevision(found), mtimeMs: found.mtimeMs });
+    files.push({ path, size, stamp: detailsRevision(found), mtimeMs: found.mtimeMs, isMedia });
   }
   return files;
 }
