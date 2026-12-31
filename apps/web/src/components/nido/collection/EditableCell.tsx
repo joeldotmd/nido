@@ -25,7 +25,7 @@ export function EditableCell({
   show(text: string): string;
   type?: HTMLInputTypeAttribute;
   className?: string;
-  /** Changes after Undo or Redo, so the cell stops showing what was typed. */
+  /** Increment after Undo or Redo to clear the cell’s submitted text. */
   undone?: number;
   /** Called when the cell opens for editing, before the first change. */
   onOpen?(): void;

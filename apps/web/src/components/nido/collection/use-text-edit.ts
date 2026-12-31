@@ -27,7 +27,7 @@ export function useTextEdit({
   itemTitle: string;
   /** Opens the input at once. */
   startOpen?: boolean;
-  /** Changes after Undo or Redo of a save, to show the saved text again. */
+  /** When this counter changes, show the saved text again even if the view hasn’t refreshed. */
   undone?: number;
   /**
    * Called when the button opens the input. Skip this callback if `startOpen` opens it on the first

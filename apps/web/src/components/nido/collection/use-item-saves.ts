@@ -57,8 +57,8 @@ export function useItemSaves(page: PagePlace) {
   // The last text saved here for each property, which the view may not show yet.
   const savedHere = useRef(new Map<string, string>());
 
-  // The last title saved here, or put back by Undo or Redo, and the one it replaced. The view may
-  // still show the older one.
+  // Keep the previous and current titles after a save, Undo, or Redo. The view can still show the
+  // previous title when the next save starts.
   const titleHere = useRef<{ before: string; now: string } | null>(null);
 
   /** `shown` is the title in the view. `onUndone` runs after each Undo or Redo of this save. */

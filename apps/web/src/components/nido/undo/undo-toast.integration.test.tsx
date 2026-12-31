@@ -513,7 +513,7 @@ describe("Keyboard Undo and Redo", () => {
     await waitFor(() => expect(sent.map(({ changeId }) => changeId)).toEqual(["move-2"]));
   });
 
-  it("leaves older changes alone when the change it waited for fails", async () => {
+  it("discards queued Undo presses when the pending change fails and leaves the older change available", async () => {
     const sent = serveUndos();
     recordChange(numbered(1));
     let fail = () => {};
@@ -531,7 +531,7 @@ describe("Keyboard Undo and Redo", () => {
     await waitFor(() => expect(newest("Redo")).toBeDefined());
   });
 
-  it("goes on to the next change when pressed while a toast’s Undo runs", async () => {
+  it("undoes the previous change when keyboard Undo follows a toast’s Undo", async () => {
     const sent = serveUndos();
     recordChange(numbered(1));
     recordChange(numbered(2));
@@ -582,7 +582,7 @@ describe("Keyboard Undo and Redo", () => {
     expect(newest("Undo")).toBe("move-1");
   });
 
-  it("leaves shortcuts alone in editors, text fields, properties, and menus or when there’s no history", async () => {
+  it("ignores Undo in editors, text fields, property controls, and menus, or when history is empty", async () => {
     document.body.innerHTML = `
       <input id="field" /><textarea id="area"></textarea>
       <div contenteditable="true"><span contenteditable="false"><button id="in-page"></button></span></div>

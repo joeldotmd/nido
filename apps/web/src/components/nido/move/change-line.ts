@@ -7,7 +7,8 @@ const last = new Map<string, Promise<void>>();
 // Track title saves, moves to trash, and restores that run outside the move queue in this window.
 const beside = new Map<string, Set<Promise<unknown>>>();
 
-// How many of the user’s own changes are running or waiting in each Nest, without Undo and Redo.
+// Count queued and running changes per Nest. Undo and Redo move existing steps between lists, so
+// they don’t count as new changes.
 const running = new Map<string, number>();
 
 function countWhileRunning(nestId: string, change: Promise<unknown>): void {
@@ -43,7 +44,8 @@ export function inLine<T>(nestId: string, change: () => Promise<T>, isUndo = fal
 
 /**
  * Track this change so keyboard Undo and Redo can wait for it without adding it to the move queue.
- * Set `isUndo` if the change is itself an Undo.
+ * Set `isUndo` when a restore reverses a move to trash. The shortcut must wait for it without
+ * expecting a new history entry.
  */
 export function besideLine<T>(nestId: string, change: Promise<T>, isUndo = false): Promise<T> {
   if (!isUndo) countWhileRunning(nestId, change);

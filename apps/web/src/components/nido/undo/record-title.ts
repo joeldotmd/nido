@@ -3,8 +3,8 @@ import { retitled } from "../move/move-sentences";
 import { recordChange } from "./undo-list";
 
 /**
- * Record a saved page title for keyboard Undo. Showing a toast after every title edit would
- * interrupt writing. `onChanged` gets the title before and after each Undo or Redo.
+ * Record the saved title for keyboard Undo without showing a toast after every edit. After Undo or
+ * Redo, `onChanged` receives the current title first and the previous title second.
  */
 export function recordTitle(
   nest: Pick<NestSummary, "id" | "displayName">,

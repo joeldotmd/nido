@@ -11,7 +11,7 @@ type Steps = Record<UndoLabel, readonly UndoableChange[]>;
 
 const NONE: Steps = { Undo: [], Redo: [] };
 const lists = new Map<string, Steps>();
-// How many changes each Nest has recorded, including those that have left its history.
+// Keep a running total for each Nest even when older changes drop out of the history.
 const recorded = new Map<string, number>();
 const stepsOf = (nestId: string) => lists.get(nestId) ?? NONE;
 

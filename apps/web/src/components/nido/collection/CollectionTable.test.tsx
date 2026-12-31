@@ -217,7 +217,7 @@ describe("CollectionTable", () => {
     );
   });
 
-  it("undoes a title from its cell even if the view never showed the new one, but not from a value", async () => {
+  it("undoes a saved title from its cell before the view refreshes and ignores Undo in a property cell", async () => {
     answer("/items/title", { path: "tasks/roses", moved: true, changeId: "c1" });
     const undone: unknown[] = [];
     server.use(

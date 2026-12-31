@@ -7,9 +7,9 @@ import type { UndoLabel } from "./undo-sentences";
 import { undoChange } from "./undo-toast";
 
 /**
- * Leave Undo and Redo to the editor in page content, its embedded controls, and Source view. Also
- * skip open menus, which can belong to the editor, and properties, whose changes can’t be undone
- * yet. Otherwise, the key would undo an unrelated change instead.
+ * Leave Undo and Redo to the editor in page content, embedded controls, and Source view. Skip open
+ * menus and property fields too. Property edits don’t enter the file history, so Undo there could
+ * reverse an unrelated change.
  */
 const TEXT =
   '[contenteditable]:not([contenteditable="false"]), .cm-editor, [role="menu"], [data-property-area]';
@@ -37,7 +37,7 @@ export function pressUndoKey(
   if (isInText(target)) return false;
   const before = last.get(nestId);
   if (!before && !isChanging(nestId) && !newestStep(nestId, label)) return false;
-  // Each running change adds to the history if it succeeds.
+  // Expect one new history entry for each pending change, excluding Undo and Redo.
   const expected = changesRecorded(nestId) + changesRunning(nestId);
   let left = false;
   const nest = followShownNest(() => (left = true));
@@ -45,7 +45,8 @@ export function pressUndoKey(
     if (goesOn) await changesSettled(nestId);
     nest.stop();
     if (!goesOn || left) return false;
-    // A change this press waited for failed. The latest step is an older change.
+    // A pending change didn’t add a history entry. Stop here so this keypress won’t undo an older
+    // change.
     if (changesRecorded(nestId) < expected) return false;
     const step = newestStep(nestId, label);
     return step ? undoChange(client, step, label) : true;
