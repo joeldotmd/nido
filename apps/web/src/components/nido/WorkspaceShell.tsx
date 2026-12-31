@@ -50,6 +50,8 @@ import { hiddenRowClasses, MaximizedLayoutContext, useMaximize } from "./use-max
 import { useMediaQuery } from "./use-media-query";
 import { useOpenFolders } from "./use-open-folders";
 import { usePanelLayout } from "./use-panel-layout";
+import { pressUndoKey } from "./undo/undo-keys";
+import type { UndoLabel } from "./undo/undo-sentences";
 import { useSidePanels } from "./use-side-panels";
 import { useShowHiddenShortcut } from "./use-show-hidden";
 import { useSideSwipe } from "./use-side-swipe";
@@ -389,7 +391,9 @@ export function WorkspaceShell({
   // Expand the parent folders and highlight the new path in the list that received the drop.
   const showDropped = useCallback(
     (list: DragList, path: string) => {
-      (list === "pages" ? revealPageFolders : revealExplorerFolders)(ancestorPaths(path));
+      // Projects is a flat list, so it has no folders to expand.
+      if (list === "pages") revealPageFolders(ancestorPaths(path));
+      else if (list === "explorer") revealExplorerFolders(ancestorPaths(path));
       setSelection({ list, paths: new Set([path]), tintOpenItem: true, seen: false });
     },
     [revealExplorerFolders, revealPageFolders],
@@ -900,7 +904,11 @@ export function WorkspaceShell({
       },
       (shown) => setTabStatus(`Switched to ${tabNameInSentence(shown)}`),
     );
+  const undoShortcut = (label: UndoLabel, event: KeyboardEvent) =>
+    moves && pressUndoKey(queryClient, nest.id, label, event.target);
   useCommandShortcuts({
+    "changes.undo": (event) => undoShortcut("Undo", event),
+    "changes.redo": (event) => undoShortcut("Redo", event),
     "tabs.close": () => {
       // With no tab open, Ctrl+W in an app window goes on to close the window.
       if (tabs.length === 0) return false;
@@ -1111,7 +1119,7 @@ export function WorkspaceShell({
       <NewChatShortcut />
       <OutboxSender />
       <MaybeMoves moves={moves} onDropped={showDropped}>
-        <main className="bg-chrome text-foreground h-app flex min-h-[520px] overflow-hidden">
+        <main className="bg-chrome text-foreground h-app flex min-h-[520px] overflow-hidden max-sm:min-h-0 pointer-coarse:min-h-0">
           {sidePanel("left")}
 
           {/* Beside the side panels, it keeps as much room as they do, and they give way. */}

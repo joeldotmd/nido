@@ -183,7 +183,7 @@ type Found = Omit<RankedItem, "snippet"> & {
   length: number;
 };
 
-function partsOf({ kind }: Candidate, text: string): TextParts {
+function partsOf({ kind }: Candidate, text: string): Omit<TextParts, "leftOut"> {
   return kind === "file" ? { title: null, properties: "", body: text } : textParts(text);
 }
 

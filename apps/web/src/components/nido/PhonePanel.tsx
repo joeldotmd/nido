@@ -1,4 +1,10 @@
-import { Sheet, SheetContent, SheetTitle, useOnScreenKeyboardHeight } from "@nido/ui";
+import {
+  Sheet,
+  SheetContent,
+  SheetTitle,
+  useOnScreenKeyboard,
+  useOnScreenKeyboardHeight,
+} from "@nido/ui";
 import type { ReactNode, RefObject } from "react";
 import { cn } from "@/lib/utils";
 
@@ -22,11 +28,13 @@ export function PhonePanel({
   returnFocus: RefObject<HTMLElement | null>;
   children: ReactNode;
 }) {
+  const keyboardOpen = useOnScreenKeyboard();
   const keyboard = useOnScreenKeyboardHeight();
   return (
     <Sheet open onOpenChange={(open) => (open ? undefined : onClose(false))}>
       <SheetContent
         side="bottom"
+        data-on-keyboard={keyboardOpen ? "popover" : undefined}
         showCloseButton={false}
         aria-describedby={undefined}
         onOpenAutoFocus={(event) => {

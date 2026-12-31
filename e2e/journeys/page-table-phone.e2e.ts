@@ -99,6 +99,11 @@ test(
     await expect(handle(page, "Row actions")).toBeVisible();
     await expect(handle(page, "Column actions")).toBeVisible();
     await expect(page.getByRole("menu")).toHaveCount(0);
+    // The handles are glass, just as on desktop.
+    await expect(handle(page, "Row actions").locator("span").first()).toHaveCSS(
+      "backdrop-filter",
+      "blur(12px)",
+    );
 
     // Both outside the table: the row's beside its row, the column's above its column.
     const box = (await page.locator(".nido-page-content table").boundingBox())!;

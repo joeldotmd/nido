@@ -18,6 +18,7 @@ export function useTextEdit({
   text,
   itemTitle,
   startOpen = false,
+  undone = 0,
   onOpen,
   onSave,
 }: {
@@ -26,6 +27,8 @@ export function useTextEdit({
   itemTitle: string;
   /** Opens the input at once. */
   startOpen?: boolean;
+  /** When this counter changes, show the saved text again even if the view hasn’t refreshed. */
+  undone?: number;
   /**
    * Called when the button opens the input. Skip this callback if `startOpen` opens it on the first
    * render.
@@ -38,16 +41,17 @@ export function useTextEdit({
     startOpen ? { typed: text, unfinished: false, refused: false } : null,
   );
   const [problem, setProblem] = useState<string | null>(null);
-  // Show the submitted text until the saved value changes.
-  const [sent, setSent] = useState<{ from: string; typed: string } | null>(null);
+  // Show the submitted text until the saved value changes or the save is undone.
+  const [sent, setSent] = useState<{ from: string; typed: string; undone: number } | null>(null);
   const button = useRef<HTMLButtonElement>(null);
   const refocus = useRef(false);
   const mounted = useRef(false);
   const sends = useRef(0);
   // Clear the pending text as soon as the saved text changes. Otherwise a later edit back to the
   // original text would stay hidden.
-  if (sent && sent.from !== text) setSent(null);
-  const current = sent?.from === text ? sent.typed : text;
+  const isPending = sent !== null && sent.from === text && sent.undone === undone;
+  if (sent && !isPending) setSent(null);
+  const current = isPending ? sent.typed : text;
 
   const close = (keepFocus: boolean) => {
     refocus.current = keepFocus;
@@ -82,7 +86,7 @@ export function useTextEdit({
       setProblem(saving.problem);
       return setDraft({ ...draft, refused: true });
     }
-    setSent({ from: text, typed });
+    setSent({ from: text, typed, undone });
     const turn = (sends.current += 1);
     close(!left);
     void saving.then((result) => {

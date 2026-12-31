@@ -8,6 +8,9 @@ import {
   type RefObject,
 } from "react";
 import { cn } from "@/lib/utils";
+import { useAppWindow } from "../app-window";
+import { isCommandShortcut } from "../keyboard-shortcuts";
+import { isMacPlatform } from "../use-show-hidden";
 import { Problem } from "./Problem";
 
 /**
@@ -44,6 +47,7 @@ export function PropertyInput({
 }) {
   const own = useRef<HTMLTextAreaElement>(null);
   const field = inputRef ?? own;
+  const appWindow = useAppWindow();
   const errorId = useId();
   const [hasLines] = useState(() => value.includes("\n"));
   const takesFocus = useRef(focus);
@@ -82,6 +86,10 @@ export function PropertyInput({
           onChange(hasLines ? target.value : target.value.replace(/\s*[\r\n]+\s*/gu, " "))
         }
         onKeyDown={(event) => {
+          // Let the page handle Ctrl/Cmd+F. The browser handles it if the page text hasn't loaded.
+          if (isCommandShortcut(event.nativeEvent, "source.search", isMacPlatform(), appWindow)) {
+            return;
+          }
           event.stopPropagation();
           if (event.nativeEvent.isComposing) return;
           if (event.key === "Enter" && !(hasLines && event.shiftKey)) {

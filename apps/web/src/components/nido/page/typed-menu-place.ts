@@ -1,6 +1,6 @@
 import type { Editor } from "@tiptap/react";
 import type { SuggestionMount } from "@tiptap/suggestion";
-import { useLayoutEffect, useSyncExternalStore, type RefObject } from "react";
+import { useLayoutEffect, type RefObject } from "react";
 
 /** How far above a phone's menu the typed trigger stays. */
 const KEEP_ABOVE = 8;
@@ -13,31 +13,6 @@ export function scrollerOf(element: Element): Element | null {
   }
   return document.scrollingElement;
 }
-
-/** The bottom of the part of the window the page shows in, above an on-screen keyboard. */
-function visibleBottom() {
-  const viewport = window.visualViewport;
-  return viewport ? viewport.offsetTop + viewport.height : window.innerHeight;
-}
-
-function subscribeViewport(change: () => void) {
-  const viewport = window.visualViewport;
-  viewport?.addEventListener("resize", change);
-  viewport?.addEventListener("scroll", change);
-  window.addEventListener("resize", change);
-  return () => {
-    viewport?.removeEventListener("resize", change);
-    viewport?.removeEventListener("scroll", change);
-    window.removeEventListener("resize", change);
-  };
-}
-
-/**
- * Where a menu opened by typing sits on a phone: its bottom at the bottom of what shows above the
- * keyboard.
- */
-export const useVisibleBottom = () =>
-  useSyncExternalStore(subscribeViewport, visibleBottom, () => 0);
 
 /** Gaps around a menu placed by `mountAt`: from its line, from the window's edge, and to the left. */
 const UNDER = 6;

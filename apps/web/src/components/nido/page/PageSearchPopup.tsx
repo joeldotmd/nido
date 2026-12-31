@@ -1,5 +1,5 @@
 import type { ItemSummary } from "@nido/core/content-contract";
-import { cn, useOnScreenKeyboard, usePortalContainer } from "@nido/ui";
+import { cn, useOnScreenKeyboard, useOnScreenKeyboardBottom, usePortalContainer } from "@nido/ui";
 import type { Editor } from "@tiptap/react";
 import { useEffect, useId, useLayoutEffect, useRef, useSyncExternalStore } from "react";
 import { createPortal } from "react-dom";
@@ -8,7 +8,7 @@ import { closePageSearch, pageSearchOf } from "./page-search-menu";
 import { PHONE_BAR_HEIGHT } from "./phone-bar";
 import { PageSearchRows } from "./PageSearchRows";
 import { useMarkedPage, type PagesFound } from "./use-marked-page";
-import { useTypedInSight, useVisibleBottom } from "./typed-menu-place";
+import { useTypedInSight } from "./typed-menu-place";
 
 /**
  * The focus stays in the Page while the arrow keys, Enter or a click pick a row. `onQuery` gets
@@ -67,7 +67,7 @@ function OpenSearch({
 }) {
   const store = pageSearchOf(editor);
   const phone = useOnScreenKeyboard();
-  const bottom = useVisibleBottom();
+  const bottom = useOnScreenKeyboardBottom();
   const container = usePortalContainer() ?? document.body;
   const baseId = useId();
   const rowId = (index: number) => `${baseId}-${index}`;

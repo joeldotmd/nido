@@ -1,7 +1,8 @@
 import type { Database } from "bun:sqlite";
 import { setImmediate as nextTurn } from "node:timers/promises";
 import { hasWordStart, matchesOnlyAtStart } from "../folded-words.js";
-import { wordsAreListed } from "./schema.js";
+import { folded } from "../name-search.js";
+import { FOLDED_FURTHER, wordsAreListed } from "./schema.js";
 
 export type IndexedFile = {
   stamp: string;
@@ -19,6 +20,12 @@ export type WordLookup = {
   unsure: Set<string>;
 };
 
+export type TextLookup = {
+  files: Map<string, Pick<IndexedFile, "stamp" | "length">>;
+  /** An unchanged file in `files` can match only if it's in this set. */
+  mayMatch: Set<string>;
+};
+
 type FileRow = {
   id: number;
   path: string;
@@ -34,6 +41,9 @@ type Part = { text: string; startsWord: boolean; endsWord: boolean };
 /** FTS5 uses an older Unicode version, so a missing non-ASCII word may still be in the file. */
 const isKnown = (word: string) => /^[a-z\d]+$/u.test(word);
 
+/** Shorter parts occur in too many files to be worth looking up. */
+const SHORTEST_PART = 3;
+
 const TERMS_AT_ONCE = 500;
 
 const WORDS_AT_ONCE = 20_000;
@@ -42,6 +52,9 @@ const WORDS_AT_ONCE = 20_000;
 const AFTER_ALL_WORDS = "\u{10FFFF}";
 
 const PAUSE_AFTER_MS = 50;
+
+/** A query can match half a surrogate pair even when the index treats the pair as one letter. */
+const needsDirectSearch = (word: string) => FOLDED_FURTHER.test(word) || !word.isWellFormed();
 
 const quoted = (words: string) => `"${words}"`;
 
@@ -70,9 +83,28 @@ export async function lookUpWords(
   }
 }
 
+/**
+ * Find files that might contain the text, even within a word. Return null if no part
+ * is long enough to look up or the query requires a direct search.
+ */
+export async function lookUpText(
+  db: Database,
+  text: string,
+  signal: AbortSignal,
+): Promise<TextLookup | null> {
+  db.run("BEGIN");
+  try {
+    return await new Lookup(db, signal).runText(folded(text));
+  } finally {
+    db.run("ROLLBACK");
+  }
+}
+
 class Lookup {
   readonly #db: Database;
   readonly #signal: AbortSignal;
+  /** Only plain text search includes `left_out`. */
+  #columns = "";
   #pausedAt = performance.now();
 
   constructor(db: Database, signal: AbortSignal) {
@@ -90,6 +122,7 @@ class Lookup {
   }
 
   async run(words: readonly string[], phrase: readonly string[]): Promise<WordLookup | null> {
+    this.#columns = "{properties body} : ";
     const split = words.map((word) => {
       const parts = partsOf(word);
       const onlyAtStart = matchesOnlyAtStart(word);
@@ -98,11 +131,10 @@ class Lookup {
       return { word, onlyAtStart, parts, isPlain: first?.text === word };
     });
     if (split.some(({ parts }) => parts.length === 0)) return null;
-    // SQLite treats σ and ς as the same letter, but direct search distinguishes them.
-    if (words.some((word) => /[σς]/u.test(word))) return null;
+    if (words.some(needsDirectSearch)) return null;
 
     const byId = new Map<number, { path: string; file: IndexedFile }>();
-    for (const { id, path, ...row } of this.#db.query<FileRow, []>("SELECT * FROM files").all()) {
+    for (const { id, path, ...row } of this.#files()) {
       byId.set(id, { path, file: { ...row, counts: [] } });
     }
     const unsure = new Set<number>();
@@ -148,6 +180,33 @@ class Lookup {
     return { files, unsure: new Set(paths) };
   }
 
+  async runText(text: string): Promise<TextLookup | null> {
+    const parts = partsOf(text).filter((part) => part.text.length >= SHORTEST_PART);
+    if (parts.length === 0 || needsDirectSearch(text)) return null;
+    const inner = await this.#termsWithInner(parts);
+    let having: Set<number> | undefined;
+    for (const part of parts) {
+      const files = await this.#having(part, inner.get(part));
+      if (this.#signal.aborted || (files.size === 0 && !isKnown(part.text))) return null;
+      having = having ? having.intersection(files) : files;
+    }
+    const files: TextLookup["files"] = new Map();
+    const mayMatch = new Set<string>();
+    for (const { id, path, stamp, length } of this.#files()) {
+      files.set(path, { stamp, length });
+      if (having?.has(id)) mayMatch.add(path);
+    }
+    return { files, mayMatch };
+  }
+
+  #files(): FileRow[] {
+    return this.#db
+      .query<FileRow, []>(
+        "SELECT id, path, stamp, title, length FROM files WHERE NOT read_directly",
+      )
+      .all();
+  }
+
   /**
    * FTS5 matches whole words and prefixes. Scan the word list once for all other matches.
    */
@@ -191,7 +250,7 @@ class Lookup {
   #placesOf(term: string): PlaceRow[] {
     return this.#db
       .query<PlaceRow, [string]>(
-        "SELECT doc, col, count(*) AS count FROM temp.places WHERE term = ? GROUP BY doc, col",
+        "SELECT doc, col, count(*) AS count FROM temp.places WHERE term = ? AND col <> 'left_out' GROUP BY doc, col",
       )
       .all(term);
   }
@@ -229,7 +288,7 @@ class Lookup {
   #matching(query: string): number[] {
     return this.#db
       .query<{ rowid: number }, [string]>("SELECT rowid FROM text WHERE text MATCH ?")
-      .all(query)
+      .all(`${this.#columns}(${query})`)
       .map(({ rowid }) => rowid);
   }
 }
