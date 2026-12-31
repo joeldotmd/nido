@@ -8,7 +8,7 @@ const MINUTE_MS = 60_000;
 export const CHANGE_LIMIT_MS = 30 * MINUTE_MS;
 
 const WHOLE_SAVE_INTERVAL_MS = 24 * 60 * MINUTE_MS;
-/** A daily save waits when another save is due this soon. */
+/** Daily saves and housekeeping wait when another save is due this soon. */
 const QUIET_MS = MINUTE_MS;
 
 const RETRY_MINUTES = [1, 2, 5, 10, 30] as const;
@@ -47,7 +47,11 @@ export function retryDelayMs(failures: number): number {
 }
 
 /** `nextSaveAt` is null when nothing waits to be saved. */
+export function isQuiet(now: number, nextSaveAt: number | null): boolean {
+  return nextSaveAt === null || nextSaveAt - now > QUIET_MS;
+}
+
+/** `nextSaveAt` is null when nothing waits to be saved. */
 export function isDailySaveDue(now: number, lastWholeAt: number, nextSaveAt: number | null) {
-  const isQuiet = nextSaveAt === null || nextSaveAt - now > QUIET_MS;
-  return isQuiet && now - lastWholeAt >= WHOLE_SAVE_INTERVAL_MS;
+  return isQuiet(now, nextSaveAt) && now - lastWholeAt >= WHOLE_SAVE_INTERVAL_MS;
 }
