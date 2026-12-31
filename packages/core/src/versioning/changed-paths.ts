@@ -37,6 +37,13 @@ export async function changedPaths(input: {
   if (events === "reset") return { kind: "whole" };
 
   const isLeftOut = leftOutCheck(settings, state.repositories);
+  // Its rules also change when it becomes a folder or stops being one. Such a line stands for the
+  // folder's `page.md`, so `eventPaths` doesn't name it.
+  const isIgnoreFile = (path: string | undefined) =>
+    path !== undefined && nameOf(path) === ".gitignore" && !isLeftOut(path);
+  if (events.some(({ path, fromPath }) => isIgnoreFile(path) || isIgnoreFile(fromPath))) {
+    return { kind: "whole" };
+  }
   const paths = new Set<string>();
   for (const path of events.flatMap(eventPaths)) {
     const folder = folderOf(path);
@@ -46,7 +53,6 @@ export async function changedPaths(input: {
       const others = state.repositories.filter((repository) => repository !== folder);
       if (folder === "" || !leftOutCheck(settings, others)(folder)) return { kind: "whole" };
     } else if (!isLeftOut(path)) {
-      if (name === ".gitignore") return { kind: "whole" };
       paths.add(path);
     }
   }

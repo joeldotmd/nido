@@ -59,6 +59,7 @@ async function saveWhole(to: VersioningContext) {
     rules: saveRulesMark(settings),
     lastWholeSaveAt: "2026-11-10T09:30:00.000Z",
     repositories: result.repositories.map(({ path }) => path),
+    unread: [],
   };
 }
 
@@ -110,6 +111,20 @@ describe("changed paths", () => {
 
   test.each<[string, () => Promise<unknown>]>([
     ["a .gitignore changed", () => write(".gitignore", "other/\n")],
+    [
+      "a .gitignore became a Page folder",
+      async () => {
+        await rm(join(nest.root, ".gitignore"));
+        await write(".gitignore/page.md", "page\n");
+      },
+    ],
+    [
+      "a .gitignore became an empty folder",
+      async () => {
+        await rm(join(nest.root, ".gitignore"));
+        await mkdir(join(nest.root, ".gitignore"));
+      },
+    ],
     ["a repository appeared", () => writeGitRepository(join(nest.root, "Code"))],
     [
       "too many paths changed",

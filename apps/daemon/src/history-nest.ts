@@ -7,6 +7,9 @@ import {
   type UnsavedChanges,
 } from "@nido/core/versioning-write";
 
+/** The notice for files whose newest text is in no version, because they can't be read. */
+const FILES_UNREADABLE = "files-unreadable";
+
 /** The notice for a damaged history that was moved away. */
 export const SET_ASIDE = "history-set-aside";
 
@@ -51,6 +54,11 @@ export type NestHistory = {
   setAside: readonly string[];
   /** The last save couldn't read some of Nido's own records, and the log never mentions those. */
   hasOldRecords: boolean;
+  /** When to try the files again that saves couldn't read, and how often that was in vain. */
+  unreadCheckAt: number;
+  unreadTries: number;
+  /** How often in a row the catalog couldn't be refreshed before a save. */
+  refreshFailures: number;
   /** The last limited save couldn't do without a whole one, and none has worked since. */
   needsWholeAgain: boolean;
   lastSavedAt: string | null;
@@ -85,6 +93,9 @@ export function newNestHistory(nest: RegisteredNest): NestHistory {
     stuck: null,
     setAside: [],
     hasOldRecords: false,
+    unreadCheckAt: -Infinity,
+    unreadTries: 0,
+    refreshFailures: 0,
     needsWholeAgain: false,
     lastSavedAt: null,
     publishedAs: "",
@@ -114,9 +125,11 @@ export function statusOf(
   nextSaveAt: number | null;
 } {
   const { isSaving, isBlocked, pause, unsaved, whole } = nest;
-  const notices = [nest.stuck, nest.settingsUnreadable ? "settings-unreadable" : null].flatMap(
-    (code) => (code === null ? [] : [{ code }]),
-  );
+  const notices = [
+    nest.stuck,
+    nest.settingsUnreadable ? "settings-unreadable" : null,
+    nest.state?.unread.length ? FILES_UNREADABLE : null,
+  ].flatMap((code) => (code === null ? [] : [{ code }]));
   const places = nest.setAside.map((place) => ({ code: SET_ASIDE, place }));
   const dueAt = isStopping || isSaving || isBlocked ? null : nextSaveAt(nest);
   return {

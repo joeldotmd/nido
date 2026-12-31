@@ -50,6 +50,8 @@ let answer: ((input: SaveNestInput) => SaveNestResult | null) | null;
 let adjust: (result: SaveNestResult) => SaveNestResult;
 /** Runs before each save, and can make it wait or fail. */
 let beforeSave: (input: SaveNestInput) => Promise<void> | void;
+/** Runs before each refresh that a save asks for, and can make it fail. */
+let beforeRefresh: () => void;
 
 const now = () => new Date(Date.UTC(2026, 10, 10, 9) + time + shift);
 const nest = (index = 0) => {
@@ -65,6 +67,7 @@ function createSaver(stateFolder = join(base, "state")): HistorySaver {
     now,
     clock: () => time,
     catchUp: async (one) => {
+      beforeRefresh();
       created.noteRefresh(one.id, await refreshNestCatalog(one.rootPath));
     },
     save: async (context, input) => {
@@ -159,6 +162,7 @@ beforeEach(async () => {
   answer = null;
   adjust = (result) => result;
   beforeSave = () => undefined;
+  beforeRefresh = () => undefined;
   await mkdir(join(home, ".nido"), { recursive: true });
   await writeFile(join(home, ".nido", "home.json"), JSON.stringify({ version: 1, nests: [] }));
   await addNest("personal");
@@ -460,6 +464,75 @@ describe("when a save can't be made", () => {
     expect(saves).toHaveLength(3);
   });
 
+  test("a file that couldn't be read is tried again without a new change", async () => {
+    await passAndSave(0);
+    adjust = (result) =>
+      result.status === "done"
+        ? { ...result, warnings: [...result.warnings, { path: "a.txt", reason: "unreadable" }] }
+        : result;
+    await change("a.txt", "two");
+    await passAndSave(2 * MINUTE);
+    const notices = [{ code: "files-unreadable" }];
+    expect(await status()).toMatchObject({ state: "saved", pause: null, notices });
+
+    // The next monitor still knows it, and its whole save tries the file too.
+    await saver.stop(null);
+    saver = createSaver();
+    await passAndSave(0);
+    expect((await status())?.notices).toEqual(notices);
+    const before = saves.length;
+    adjust = (result) => result;
+    await passAndSave(MINUTE);
+    await passAndSave(2 * MINUTE);
+    expect(saves.slice(before).map(({ paths }) => paths?.[0])).toEqual(["a.txt"]);
+    expect((await status())?.notices).toEqual([]);
+    await passAndSave(60 * MINUTE);
+    expect(saves).toHaveLength(before + 1);
+  });
+
+  test("a failed refresh keeps the changes, and the third one brings a whole save", async () => {
+    await passAndSave(0);
+    beforeRefresh = () => {
+      throw new Error("The catalog can't be refreshed");
+    };
+    await change("a.txt", "two");
+    await passAndSave(2 * MINUTE);
+    expect(await status()).toMatchObject({ state: "unsaved" });
+    expect(saves).toHaveLength(1);
+    await passAndSave(MINUTE);
+    expect(saves).toHaveLength(1);
+    await passAndSave(2 * MINUTE);
+    expect(saves).toHaveLength(2);
+    expect(saves[1]?.paths).toBeUndefined();
+    expect(await saved("a.txt")).toBe("two");
+    expect(await status()).toMatchObject({ state: "saved" });
+  });
+
+  test("a request whose refresh fails saves the whole Nest", async () => {
+    await passAndSave(0);
+    beforeRefresh = () => {
+      throw new Error("The catalog can't be refreshed");
+    };
+    await change("a.txt", "two");
+    expect(await saver.saveNow(nest().id)).toEqual({ outcome: "saved" });
+    expect(await saved("a.txt")).toBe("two");
+  });
+
+  test("a Nest that's turned off during a save doesn't stay at saving", async () => {
+    await passAndSave(0);
+    const held = gate();
+    beforeSave = held.wait;
+    await change("a.txt", "two");
+    await pass(2 * MINUTE);
+    await held.reached;
+    await useHistory({ mode: "off" });
+    await pass(HISTORY_CHECK_MS);
+    expect((await status())?.state).toBe("saving");
+    held.open();
+    await saver.idle();
+    expect((await status())?.state).toBe("saved");
+  });
+
   test("whole saves that limited ones keep asking for wait 30m, but not for a request", async () => {
     await passAndSave(0);
     answer = ({ paths }) => (paths ? { status: "whole-save-needed", setAside: [] } : null);
@@ -660,5 +733,19 @@ test.skipIf(process.platform === "win32")(
     await rm(join(home, ".nido", "settings", "settings.json"));
     await passAndSave(HISTORY_CHECK_MS);
     expect(await modes()).toEqual([0o700, 0o700]);
+
+    // Older versions stay after version history is turned off, also for the next monitor.
+    await allow(true);
+    await passAndSave(HISTORY_CHECK_MS);
+    await useHistory({ mode: "off" });
+    await passAndSave(HISTORY_CHECK_MS);
+    await allow(false);
+    await passAndSave(HISTORY_CHECK_MS);
+    expect(await modes()).toEqual([0o700, 0o700]);
+    await saver.stop(null);
+    await allow(true);
+    saver = createSaver();
+    await passAndSave(0);
+    expect(await modes()).toEqual([0o755, 0o755]);
   },
 );

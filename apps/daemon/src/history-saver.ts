@@ -21,6 +21,7 @@ import {
   type HistoryState,
   isDailySaveDue,
   joinChanges,
+  LIMITED_SAVE_MAX_PATHS,
   listRunningChanges,
   nextSave,
   readHistoryState,
@@ -61,6 +62,9 @@ const HELD_CHECK_MS = 60_000;
  * go on, except while a stuck change holds back lines of the log. The first one doesn't wait.
  */
 const WHOLE_AGAIN_MS = 30 * 60_000;
+
+/** After this many failed refreshes, a save looks at the whole Nest, which needs no log. */
+const MAX_REFRESH_FAILURES = 3;
 
 /** More files than this can't be saved in the time a stop has. */
 const LAST_SAVE_MAX_PATHS = 100;
@@ -165,8 +169,9 @@ export function createHistorySaver(options: HistorySaverOptions): HistorySaver {
   const runCheck = async () => {
     for (const nest of nests.values()) await followSettings(nest).catch(() => undefined);
     const on = [...nests.values()].filter(isOn);
-    // Without such a Nest, nothing is created in the Home.
-    if (on.length === 0 || isStopping) return;
+    // Without such a Nest, nothing is created in the Home. Older versions still follow the setting
+    // that says who can read them.
+    if ((on.length === 0 && !existsSync(versioningFolder)) || isStopping) return;
     const state = await home.check();
     if (state.status === "not-ours") {
       ours = null;
@@ -182,6 +187,7 @@ export function createHistorySaver(options: HistorySaverOptions): HistorySaver {
     if (didOpen) {
       for (const nest of on) {
         await checkHeldChanges(nest);
+        checkUnreadFiles(nest);
         const { lastWholeAt, whole } = nest;
         if (!whole && lastWholeAt !== null) {
           if (isDailySaveDue(clock(), lastWholeAt, nextSaveAt(nest))) {
@@ -207,6 +213,13 @@ export function createHistorySaver(options: HistorySaverOptions): HistorySaver {
     nest.held = new Set();
     nest.stuck = null;
     nest.unsaved = addChange(nest.unsaved, clock());
+  };
+
+  /** Nothing says when a file can be read again, so it's tried now and then. */
+  const checkUnreadFiles = (nest: NestHistory) => {
+    if (!nest.state?.unread.length || nest.isBusy || clock() < nest.unreadCheckAt) return;
+    nest.unreadCheckAt = Infinity;
+    nest.unsaved ??= addChange(null, clock());
   };
 
   const startDueSaves = () => {
@@ -268,7 +281,8 @@ export function createHistorySaver(options: HistorySaverOptions): HistorySaver {
         else if (isStopping) refuseRequests(nest, "stopping");
         else if (nests.get(nest.nest.id) !== nest) refuseRequests(nest, "off");
         startDueSaves();
-        publish(nest);
+        // Also when it was turned off or left the Home meanwhile, or it would say `saving` forever.
+        publish(nest, true);
       });
     jobs.set(job, done);
     return done;
@@ -308,10 +322,20 @@ export function createHistorySaver(options: HistorySaverOptions): HistorySaver {
       return null;
     };
     nest.isCatchingUp = true;
-    // Without the refresh, the log misses some changes. They're saved after the next one.
-    await catchUp(nest.nest).catch(() => undefined);
+    const isCaughtUp = await catchUp(nest.nest).then(
+      () => true,
+      () => false,
+    );
     nest.isCatchingUp = false;
     signal.throwIfAborted();
+    nest.refreshFailures = isCaughtUp ? 0 : nest.refreshFailures + 1;
+    if (!isCaughtUp && kind === "limited") {
+      // The log misses what the refresh would have found.
+      if (isLast) return null;
+      if (request || nest.refreshFailures >= MAX_REFRESH_FAILURES) return requireWhole(true);
+      nest.notBefore = clock() + retryDelayMs(nest.refreshFailures);
+      return null;
+    }
 
     const overdue = await overdueChanges(nest);
     if (overdue === null) return null;
@@ -333,13 +357,15 @@ export function createHistorySaver(options: HistorySaverOptions): HistorySaver {
         return requireWhole(nest.held.size > 0);
       }
       place = changed.place;
-      if (isLast && changed.paths.length > LAST_SAVE_MAX_PATHS) return null;
-      if (changed.paths.length === 0 && !request && !nest.hasOldRecords) {
+      const unread = nest.state?.unread ?? [];
+      const all = [...new Set([...changed.paths, ...unread])];
+      if (isLast && all.length > LAST_SAVE_MAX_PATHS) return null;
+      if (all.length === 0 && !request && !nest.hasOldRecords) {
         if (nest.state) await keepState(nest, { ...nest.state, log: place });
         clearFailure(nest);
         return { outcome: "unchanged" };
       }
-      paths = [...changed.paths, ...RECORD_PATHS];
+      paths = [...all, ...RECORD_PATHS];
     }
 
     nest.isSaving = true;
@@ -390,19 +416,29 @@ export function createHistorySaver(options: HistorySaverOptions): HistorySaver {
       ({ path, reason }) => reason === "changing" && path.startsWith(".nido/"),
     );
     if (nest.hasOldRecords) nest.unsaved = addChange(nest.unsaved, clock());
+    const unread = [
+      ...new Set(
+        result.warnings.flatMap(({ path, reason }) =>
+          reason === "unreadable" && path !== "." ? [path] : [],
+        ),
+      ),
+    ].slice(0, LIMITED_SAVE_MAX_PATHS);
+    nest.unreadTries = unread.length > 0 ? nest.unreadTries + 1 : 0;
+    nest.unreadCheckAt = clock() + retryDelayMs(nest.unreadTries);
     if (kind === "whole") {
       await keepState(nest, {
         log,
         rules: saveRulesMark(settings),
         lastWholeSaveAt: now().toISOString(),
         repositories: result.repositories.map(({ path }) => path),
+        unread,
       });
       nest.whole = null;
       nest.wasInterrupted = false;
       nest.lastWholeAt = clock();
     } else if (nest.state) {
       nest.needsWholeAgain = false;
-      await keepState(nest, { ...nest.state, log });
+      await keepState(nest, { ...nest.state, log, unread });
     }
     clearFailure(nest);
     nest.lastSavedAt = now().toISOString();

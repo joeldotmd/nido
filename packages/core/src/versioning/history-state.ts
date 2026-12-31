@@ -19,6 +19,8 @@ const HistoryStateSchema = z.object({
   lastWholeSaveAt: z.string().datetime({ offset: true }),
   /** The Nest paths of the repositories inside the Nest. */
   repositories: z.array(z.string()),
+  /** Nest paths that the last save couldn't read. The log won't mention them again. */
+  unread: z.array(z.string()).default([]),
 });
 
 /** What the monitor remembers between two saves of a Nest. */
