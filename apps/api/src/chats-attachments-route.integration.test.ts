@@ -107,9 +107,12 @@ describe("attaching a file", () => {
       choice: { agent: "fake", model: null, effort: null, mode: null },
       message: { key: `message-${files.length}-${files[0]}`, text: "", files },
     });
-    expect(await post("threads", chat([crypto.randomUUID()]))).toMatchObject({
+    const gone = crypto.randomUUID();
+    expect(await post("threads", chat([gone]))).toMatchObject({
       status: 404,
-      body: { error: { code: "attachment-not-found", message: "File not found." } },
+      body: {
+        error: { code: "attachment-not-found", message: "File not found.", attachments: [gone] },
+      },
     });
     expect((await post("threads", chat([]))).status).toBe(400);
 

@@ -1,4 +1,5 @@
 // Entry for the React screens. They import only @nido/ui, the client logic and the contract's types.
+export { AttachButton, BoxFiles, type BoxFile, type FileProblem } from "./Attachments";
 export { ChatView } from "./ChatView";
 export { MessageBubble, type TimelineHandle, type TurnReply } from "./Timeline";
 export { ReplyText } from "./ReplyText";

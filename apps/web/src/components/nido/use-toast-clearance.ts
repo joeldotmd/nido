@@ -1,13 +1,26 @@
+import { useOnScreenKeyboard } from "@nido/ui";
 import { useLayoutEffect } from "react";
 import { useSettings } from "@/settings/settings-context";
 
 /** How far in from the window's edge toasts sit with nothing in the way (`bottom-4`, `top-4`). */
 const TOAST_INSET = 16;
 
+/** The largest offset in pixels keeps toasts clear of all overlapping elements. */
+const clearances = new Map<HTMLElement, number>();
+
+function setClearance(element: HTMLElement, clearance: number) {
+  if (clearance > 0) clearances.set(element, clearance);
+  else clearances.delete(element);
+  const { style } = document.documentElement;
+  if (clearances.size === 0) style.removeProperty("--toast-clearance");
+  else style.setProperty("--toast-clearance", `${Math.max(...clearances.values())}px`);
+}
+
 /**
  * Moves toasts clear of `element` when they'd overlap it, `gap` pixels away, through
  * `--toast-clearance` on the page, which the toasts' viewport adds to its offset. `top` says
- * `element` is at the top edge. Toasts at the other edge, or beside it, stay where they are.
+ * `element` is at the top edge. Toasts at the other edge, or beside it, stay where they are. The
+ * on-screen keyboard moves all toasts to the top when it opens.
  */
 export function useToastClearance(
   element: HTMLElement | null,
@@ -15,9 +28,9 @@ export function useToastClearance(
 ) {
   const { snapshot } = useSettings();
   const toastPosition = snapshot?.values["appearance.toastPosition"] ?? "bottom-right";
+  const toastsAtTop = useOnScreenKeyboard() || toastPosition.startsWith("top");
   useLayoutEffect(() => {
     if (!element) return;
-    const root = document.documentElement;
     function update() {
       if (!element) return;
       const viewport = document.querySelector('[data-slot="toast-viewport"]');
@@ -25,18 +38,11 @@ export function useToastClearance(
       const toasts = viewport?.getBoundingClientRect();
       const overlaps =
         toasts !== undefined &&
-        toastPosition.startsWith("top") === top &&
+        toastsAtTop === top &&
         toasts.left < box.right &&
         box.left < toasts.right;
       const clearance = top ? box.bottom : window.innerHeight - box.top;
-      if (overlaps && clearance > 0) {
-        root.style.setProperty(
-          "--toast-clearance",
-          `${Math.max(0, clearance + gap - TOAST_INSET)}px`,
-        );
-      } else {
-        root.style.removeProperty("--toast-clearance");
-      }
+      setClearance(element, overlaps && clearance > 0 ? clearance + gap - TOAST_INSET : 0);
     }
     update();
     const observer = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(update);
@@ -47,7 +53,7 @@ export function useToastClearance(
     return () => {
       observer?.disconnect();
       window.removeEventListener("resize", update);
-      root.style.removeProperty("--toast-clearance");
+      setClearance(element, 0);
     };
-  }, [element, top, gap, toastPosition]);
+  }, [element, top, gap, toastPosition, toastsAtTop]);
 }

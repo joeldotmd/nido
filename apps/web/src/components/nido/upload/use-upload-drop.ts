@@ -9,6 +9,9 @@ import { carriesFiles } from "./dropped-files";
 import { holdsItems } from "./picked-files";
 import { useUploads } from "./UploadProvider";
 
+/** The list to scroll and the distance in pixels from either edge that starts scrolling. */
+type DropEdges = { list: RefObject<HTMLElement | null>; size: number };
+
 /**
  * Drag and drop to upload over one area. `spotAt` says where a drop on the element under the
  * pointer uploads, or null where it can't. Only files dragged in from the system count, and where
@@ -18,10 +21,7 @@ import { useUploads } from "./UploadProvider";
  *
  * With `edges`, dragging files within one row of the top or bottom scrolls the list.
  */
-export function useUploadDrop(
-  spotAt: (element: Element) => DropSpot | null,
-  edges?: { list: RefObject<HTMLElement | null>; size: number },
-) {
+export function useUploadDrop(spotAt: (element: Element) => DropSpot | null, edges?: DropEdges) {
   const uploads = useUploads();
   const [target, setTarget] = useState<ItemSummary | null>(null);
   // Enters and leaves of the area and everything in it: it's left once they balance.
@@ -106,17 +106,19 @@ export function useUploadDrop(
 }
 
 /**
- * Over a list of items, a row marked `data-drop-path` takes the drop when its item can hold
- * others; other rows and headings don't. The list's empty space is the Nest's top.
+ * A row with `data-drop-path` accepts uploads if it can hold items. Other rows and headings ignore
+ * drops. Dropping in empty space uploads to the top of the Nest. Return `spotAt` so items dragged
+ * within the app use the same destinations.
  */
-export function useListUploadDrop(items: readonly ItemSummary[]) {
+export function useListUploadDrop(items: readonly ItemSummary[], edges: DropEdges) {
   const { nest } = useWorkspace();
   const [showHidden] = useShowHidden();
   const top = useFolder(nest.id, ".", { showHidden }).data?.parent ?? null;
-  return useUploadDrop((element) => {
+  const spotAt = (element: Element): DropSpot | null => {
     const row = element.closest<HTMLElement>("[data-drop-path], h2");
     if (!row) return top && holdsItems(top) ? { folder: top } : null;
     const item = items.find((candidate) => candidate.path === row.dataset.dropPath);
     return item && holdsItems(item) ? { folder: item } : null;
-  });
+  };
+  return { ...useUploadDrop(spotAt, edges), spotAt };
 }

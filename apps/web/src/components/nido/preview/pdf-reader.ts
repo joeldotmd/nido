@@ -1,8 +1,10 @@
 import workerUrl from "pdfjs-dist/build/pdf.worker.min.mjs?url";
 
+type Pdf = typeof import("pdfjs-dist");
+
 /** pdf.js and its viewer, loaded together the first time a PDF opens. */
 export type PdfJs = {
-  pdfjs: typeof import("pdfjs-dist");
+  pdfjs: Pdf;
   viewer: typeof import("pdfjs-dist/web/pdf_viewer.mjs");
 };
 
@@ -17,17 +19,31 @@ export const PDF_ASSET_URLS = {
   iccUrl: `${assets}iccs/`,
 };
 
+let loadingPdf: Promise<Pdf> | null = null;
 let loading: Promise<PdfJs> | null = null;
 
 /**
- * Loads pdf.js, its worker, its viewer and the viewer's styles once. A failed load is tried again
- * on the next call. The viewer reads `globalThis.pdfjsLib`, which pdf.js sets as it loads, so
- * pdf.js is imported first.
+ * Loads pdf.js once without the viewer and sets the worker URL.
+ * Retries on the next call if loading fails.
+ */
+export function loadPdf(): Promise<Pdf> {
+  loadingPdf ??= import("pdfjs-dist").then((pdfjs) => {
+    pdfjs.GlobalWorkerOptions.workerSrc = workerUrl;
+    return pdfjs;
+  });
+  loadingPdf.catch(() => {
+    loadingPdf = null;
+  });
+  return loadingPdf;
+}
+
+/**
+ * Loads pdf.js, the viewer, and its styles once. Retries on the next call if loading fails.
+ * Import pdf.js first because it sets `globalThis.pdfjsLib`, which the viewer reads.
  */
 export function loadPdfJs(): Promise<PdfJs> {
   loading ??= (async () => {
-    const pdfjs = await import("pdfjs-dist");
-    pdfjs.GlobalWorkerOptions.workerSrc = workerUrl;
+    const pdfjs = await loadPdf();
     const [viewer] = await Promise.all([
       import("pdfjs-dist/web/pdf_viewer.mjs"),
       import("./pdf-viewer.css"),

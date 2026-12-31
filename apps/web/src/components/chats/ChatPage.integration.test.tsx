@@ -588,6 +588,58 @@ describe("a chat in its tab", () => {
     expect(screen.queryByRole("button", { name: "Copy" })).toBeNull();
   });
 
+  it("copies nothing when loading fails and copies the whole reply on the next try", async () => {
+    const turn = recorded.timeline.turns[0]!;
+    const part = (index: number) => ({
+      id: `${turn.id}:${index}`,
+      turnId: turn.id,
+      kind: "reply-text",
+      text: `Part ${index}`,
+    });
+    const asked = recorded.timeline.items.find(({ kind }) => kind === "message")!;
+    // The service returns rows newest first. Copy needs two more requests to reach the start.
+    const windows = [[part(4)], [part(3), part(2)], [part(1), asked]];
+    let fails = true;
+    const limits: (string | null)[] = [];
+    server.use(
+      http.get("/v1/nests/:nestId/chats/threads/:id/timeline", ({ request }) => {
+        const { searchParams } = new URL(request.url);
+        const before = searchParams.get("before");
+        if (before !== null) limits.push(searchParams.get("limit"));
+        if (before !== null && fails) {
+          return HttpResponse.json({ error: { code: "internal-error" } }, { status: 500 });
+        }
+        const at =
+          before === null ? 0 : windows.findIndex((items) => items.at(-1)?.id === before) + 1;
+        const hasMore = at < windows.length - 1;
+        return HttpResponse.json({ ...recorded.timeline, items: windows[at], hasMore });
+      }),
+    );
+    const copied: string[] = [];
+    const write = vi.fn(async ([item]: ClipboardItem[]) => {
+      copied.push(await (await item!.getType("text/plain")).text());
+    });
+    Object.defineProperty(navigator, "clipboard", { configurable: true, value: { write } });
+
+    renderNido(`${nest}/chats/${chatId}`);
+    fireEvent.click(await screen.findByRole("button", { name: "Copy" }, firstPage));
+    // The browser may block the clipboard write if it starts after the click handler returns.
+    expect(write).toHaveBeenCalledTimes(1);
+    // The error above the oldest row may be offscreen, so the button reports the failure too.
+    expect(await screen.findByRole("button", { name: "Copy failed" })).toBeInTheDocument();
+    expect(await screen.findByText("Older messages couldn't be loaded.")).toBeInTheDocument();
+    await expect(write.mock.results[0]?.value).rejects.toThrow();
+    expect(copied).toEqual([]);
+    expect(screen.queryByRole("button", { name: "Copied" })).toBeNull();
+
+    fails = false;
+    fireEvent.click(screen.getByRole("button", { name: /^Copy/ }));
+    expect(await screen.findByRole("button", { name: "Copied" })).toBeInTheDocument();
+    expect(copied).toEqual(["Part 1\n\nPart 2\n\nPart 3\n\nPart 4"]);
+    expect(limits).toEqual(["200", "200", "200"]);
+    expect(screen.queryByText("Older messages couldn't be loaded.")).toBeNull();
+  });
+
   it("offers Retry under the last reply alone, and keeps its key when a retry fails", async () => {
     const [turn] = recorded.timeline.turns;
     const second = "00000000-0000-7000-8000-0000000000f2";

@@ -181,6 +181,17 @@ describe("PageProperties", () => {
     await waitFor(() => expect(sent).toMatchObject([{ body: { name: "Budget", value: 12005 } }]));
   });
 
+  it("lets only Ctrl+F reach the page while editing a property value", async () => {
+    await show([BUDGET]);
+    await userEvent.click(await value("Budget: 1200"));
+    const pressed: string[] = [];
+    const listen = ({ code }: KeyboardEvent) => void pressed.push(code);
+    window.addEventListener("keydown", listen);
+    await userEvent.keyboard("{Control>}[KeyF][KeyB]{/Control}5");
+    window.removeEventListener("keydown", listen);
+    expect(pressed).toEqual(["KeyF"]);
+  });
+
   it("keeps the line breaks of a text with several lines", async () => {
     const lines = "Call first\nThen visit";
     const sent = await show([property("Notes", "text", { kind: "text", text: lines })]);

@@ -17,6 +17,10 @@ export const WHOLE_BLOCKS = "nidoWholeBlocks";
  */
 export type Blocks = { from: number; to: number };
 
+/** Whether `blocks` is a single block. */
+export const isOneBlock = ({ doc }: EditorState, { from, to }: Blocks) =>
+  from + (doc.nodeAt(from)?.nodeSize ?? 0) === to;
+
 /** Containers whose child blocks can move independently. */
 const HOLDERS = new Set(["callout", "colonFence"]);
 

@@ -395,7 +395,7 @@ export const settingsGroups: readonly SettingsGroup[] = [
           },
           {
             id: "files.drag",
-            label: "Explorer and Pages",
+            label: "Drag and drop",
             blocks: [{ kind: "switch", setting: "files.dragAndDrop" }],
           },
           {

@@ -55,6 +55,9 @@ const host: ChatsHost = {
   delete: unused,
   postBytes: unused,
   follow: () => ({ close: () => {} }),
+  fileUrl: (path) => path,
+  pdfPicture: async () => null,
+  openFile: () => {},
 };
 
 /** These stories start with search open on desktop. On phones, choose Search in More actions. */
@@ -186,6 +189,23 @@ export const ClosedAtEnd: Story = {
   },
 };
 
+/** Closing search restores the syntax colors of both matched keywords. */
+export const MatchedKeywords: Story = {
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    const field = await canvas.findByRole("textbox", { name: "Search text" });
+    await userEvent.type(field, "export function");
+    const words = () => [...(CSS.highlights.get("nido-find-text") ?? [])].map(String);
+    await waitFor(() => expect(words()).toEqual(["export", "function"]));
+    // The language name above the code changes color too.
+    await userEvent.clear(field);
+    await userEvent.type(field, "ts");
+    await waitFor(() => expect(words()).toEqual(["ts"]));
+    await userEvent.type(field, "{Escape}");
+    await waitFor(() => expect(words()).toEqual([]));
+  },
+};
+
 /** When nothing matches, the count is a red 0/0 and the arrows are disabled. */
 export const NoResults: Story = {
   play: async ({ canvasElement }) => {
@@ -303,6 +323,11 @@ export const PhoneKeyboard: Story = {
     await userEvent.click(canvas.getByRole("button", { name: "Find next" }));
     await userEvent.click(canvas.getByRole("textbox", { name: "Search text" }));
     keyboard.open();
+    // The match can already be in view before the keyboard makes the chat scroll.
+    // Wait for that scroll before recording the position.
+    const space = canvasElement.querySelector<HTMLElement>("[data-footer-space]")!;
+    await waitFor(() => expect(space.offsetHeight).toBe(300));
+    await new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done)));
     await waitFor(inView);
 
     // Simulate dictating a message and then sending it while the keyboard covers the box.
@@ -319,11 +344,7 @@ export const PhoneKeyboard: Story = {
     messageBox.style.height = "400px";
     keyboard.open();
     messageBox.style.height = "60px";
-    await waitFor(() =>
-      expect(canvasElement.querySelector<HTMLElement>("[data-footer-space]")!.offsetHeight).toBe(
-        300,
-      ),
-    );
+    await waitFor(() => expect(space.offsetHeight).toBe(300));
   },
 };
 

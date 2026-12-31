@@ -48,6 +48,12 @@ describe("placeTab", () => {
     expect(placeTab(open, tab("c"), "a", false)).toBe(open);
   });
 
+  it("brings a Collection's tab up to date when its first view's layout changes", () => {
+    const board = placeTab(open, { ...tab("c"), layout: "board" }, "a", false);
+    expect(board[2]?.layout).toBe("board");
+    expect(placeTab(board, { ...tab("c"), layout: "list" }, "a", false)[2]?.layout).toBe("list");
+  });
+
   it("keeps when a tab was last used while bringing it up to date", () => {
     const used = markUsed(open, "c", 7);
     expect(placeTab(used, tab("c", "/c?mode=source"), "a", false)[2]?.usedAt).toBe(7);
@@ -181,6 +187,20 @@ describe("fixed tabs", () => {
     );
     const hook = renderHook(() => useWorkspaceTabs("n"));
     expect(hook.result.current.tabs.map(tabPanel)).toEqual(["main", "right", "main"]);
+  });
+
+  it("keeps a Collection's layout across reloads, and doesn't load one it doesn't know", () => {
+    const load = (layout: string) => {
+      // The Nest's tabs are kept here too, for a window with none of its own.
+      localStorage.clear();
+      sessionStorage.setItem("nido.tabs.n", JSON.stringify([{ ...tab("a"), layout }]));
+      const { result, unmount } = renderHook(() => useWorkspaceTabs("n"));
+      const { tabs } = result.current;
+      unmount();
+      return tabs.map((open) => open.layout);
+    };
+    expect(load("board")).toEqual(["board"]);
+    expect(load("shelf")).toEqual([]);
   });
 
   it("doesn't load saved tabs with a panel it doesn't know", () => {

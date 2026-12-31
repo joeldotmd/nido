@@ -178,6 +178,14 @@ export const fakeAgentScripts = {
     ]).flat(),
     { type: "say", chunks: ["All ten notes are done."] },
   ],
+  /** The chat loads the newest 50 rows, leaving the first 11 of this 61-row reply unloaded. */
+  "many-notes": [
+    ...Array.from({ length: 30 }, (_, index): ScriptStep[] => [
+      { type: "say", chunks: [`Long note ${index + 1}.`] },
+      { type: "step", tool: readAnswer },
+    ]).flat(),
+    { type: "say", chunks: ["All 30 notes are done."] },
+  ],
   /**
    * A read, then an edit of `.env` that asks first, then a reply. The file is sensitive, so Chats
    * always shows the request.

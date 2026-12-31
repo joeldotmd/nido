@@ -167,6 +167,28 @@ export const Search: Story = {
   },
 };
 
+/** Both the current match and the other match use the normal text color for `export`. */
+export const MatchedKeywords: Story = {
+  args: { language: "typescript", source: "export const first = 1;\nexport const second = 2;\n" },
+  play: async ({ canvasElement }) => {
+    const text = await textOf(canvasElement);
+    const keyword = () => canvasElement.querySelector(".nido-syntax-keyword");
+    await waitFor(() => expect(keyword()).not.toBeNull());
+    const { color } = getComputedStyle(text);
+    await expect(keyword()).not.toHaveStyle({ color });
+    await pressSearch();
+    const field = await within(canvasElement).findByRole("textbox", { name: "Search text" });
+    await userEvent.type(field, "export");
+    await waitFor(async () => {
+      const matches = [...canvasElement.querySelectorAll(".cm-searchMatch")];
+      await expect(matches).toHaveLength(2);
+      for (const match of matches) {
+        await expect(match.querySelector("span") ?? match).toHaveStyle({ color });
+      }
+    });
+  },
+};
+
 const keyboard = fakeKeyboard();
 
 /** Provide the same search slot as WorkspacePage on phones. */

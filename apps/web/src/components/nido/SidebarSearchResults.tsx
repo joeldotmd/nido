@@ -70,7 +70,13 @@ export function SidebarSearchResults({
                     </span>
                   </span>
                 }
-                icon={<ItemIcon kind={contentKind(item)} name={item.name} />}
+                icon={
+                  <ItemIcon
+                    kind={contentKind(item)}
+                    name={item.name}
+                    layout={item.collectionLayout}
+                  />
+                }
               />
             </li>
           ))}

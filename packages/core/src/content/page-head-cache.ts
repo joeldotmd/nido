@@ -3,6 +3,7 @@ import { isStampTrusted } from "../filesystem/stamp-trust.js";
 import type { ItemRole } from "./content-contract.js";
 import { parseFrontmatter } from "../utils/frontmatter.js";
 import { invalidPageMetadataMessage, nidoMetadataFrom } from "./page-metadata.js";
+import type { ViewLayout } from "./fields/collection-views.js";
 import { readCollection } from "./fields/collection.js";
 import { savedTitle } from "./page-title.js";
 
@@ -14,8 +15,11 @@ export type PageHead = {
   title: string | null;
   /** Why the `nido:` block is invalid, or null when it's fine or absent. */
   issue: string | null;
-  /** Whether the page is a Collection: its `nido:` has a `collection` key. */
-  collection: boolean;
+  /**
+   * Use the first readable view's layout, or `table` if the Collection has no readable views. Return
+   * null for other pages.
+   */
+  collectionLayout: ViewLayout | null;
 };
 
 /**
@@ -73,7 +77,7 @@ export async function readStart(
 
 /** `complete` means that `text` is the whole file, not just its start. */
 export function headFrom(text: string, complete: boolean): PageHead {
-  const none = { id: null, role: null, title: null, collection: false };
+  const none = { id: null, role: null, title: null, collectionLayout: null };
   if (!OPENING.test(text)) return { ...none, issue: null };
   const closing = CLOSING.exec(text);
   if (!closing && !complete) {
@@ -93,13 +97,20 @@ export function headFrom(text: string, complete: boolean): PageHead {
   const { data } = frontmatter;
   // The title sits beside the `nido:` block, so an invalid block leaves it readable.
   const title = savedTitle(data, head);
-  const collection = readCollection(frontmatter) !== null;
+  const collection = readCollection(frontmatter);
+  const collectionLayout = collection && (collection.views[0]?.layout ?? "table");
   try {
     const metadata = nidoMetadataFrom(data);
     const { id = null, role = null } = metadata ?? {};
-    return { id, role, title, issue: null, collection };
+    return { id, role, title, issue: null, collectionLayout };
   } catch (error) {
-    return { id: null, role: null, title, issue: invalidPageMetadataMessage(error), collection };
+    return {
+      id: null,
+      role: null,
+      title,
+      issue: invalidPageMetadataMessage(error),
+      collectionLayout,
+    };
   }
 }
 

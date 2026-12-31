@@ -11,7 +11,7 @@ import { SidebarProjects } from "./SidebarProjects";
 import { SidebarSearchResults } from "./SidebarSearchResults";
 import { SidebarTree } from "./SidebarTree";
 import { TrashSidebarEntry } from "./trash/TrashSidebarEntry";
-import type { DragList } from "./drag/item-drags";
+import type { SidebarList } from "./drag/item-drags";
 import type { ActivityContext } from "./workspace-types";
 import type { SeenPath } from "@/api/readings";
 
@@ -45,7 +45,7 @@ type ListViewsProps = {
  * Only the destination list highlights these paths. Set `tintOpenItem` to include the open item.
  */
 export type SelectedItems = {
-  list: DragList;
+  list: SidebarList;
   paths: ReadonlySet<string>;
   tintOpenItem: boolean;
 };
@@ -109,7 +109,7 @@ export function ListViews({
 }: ListViewsProps) {
   const label = ACTIVITY_CONTEXTS.find((entry) => entry.id === context)?.label;
   const setFilter = (list: keyof ListFilters) => (filter: string) => onFilterChange(list, filter);
-  const selectedIn = (list: DragList) =>
+  const selectedIn = (list: SidebarList) =>
     selected.list === list
       ? { selectedPaths: selected.paths, tintOpenItem: selected.tintOpenItem, onSelectedShown }
       : {};
@@ -125,7 +125,11 @@ export function ListViews({
             onFilterChange={setFilter("projects")}
             folder={newItemFolder}
           >
-            <SidebarProjects activePath={activePath} filter={filters.projects} />
+            <SidebarProjects
+              activePath={activePath}
+              filter={filters.projects}
+              {...selectedIn("projects")}
+            />
           </ProjectsListHeader>
           <TrashSidebarEntry show="projects" />
         </>

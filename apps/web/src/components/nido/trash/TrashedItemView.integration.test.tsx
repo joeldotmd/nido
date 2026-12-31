@@ -1,6 +1,6 @@
 import { compactId } from "@nido/core/addresses";
 import type { ApiErrorBody, TrashListItem } from "@nido/core/content-contract";
-import { cleanup, fireEvent, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { http, HttpResponse } from "msw";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { demoAnswers } from "@/demo/demo-answers";
@@ -191,6 +191,14 @@ describe("a trashed item", () => {
           .map((cell) => cell.textContent),
       ).toEqual(["Name", "Date modified", "Size", "Type"]);
       expect(screen.queryByRole("button", { name: "Add" })).toBeNull();
+      // Items in a trashed folder can’t be dragged.
+      const mouse = { pointerId: 1, pointerType: "mouse", isPrimary: true, buttons: 1 };
+      document.elementFromPoint = () => null;
+      fireEvent.pointerDown(within(table).getByText("notes.log"), { ...mouse, button: 0 });
+      fireEvent.pointerMove(document.body, { ...mouse, clientX: 60 });
+      await act(() => new Promise((resolve) => setTimeout(resolve, 40)));
+      expect(document.querySelector("[data-drag-label]")).toBeNull();
+      fireEvent.pointerUp(document.body, { ...mouse, buttons: 0 });
       const listing = reads.find(
         (url) => url.pathname.endsWith("/items") && url.searchParams.has("entry"),
       );

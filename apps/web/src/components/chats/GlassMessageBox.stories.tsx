@@ -1,9 +1,9 @@
 import { timelineFromWindow } from "@nido/chats/client";
 import { isTimelineWindow } from "@nido/chats/contract/guards";
-import { ChatView, MessageBox } from "@nido/chats/screens";
+import { BoxFiles, ChatView, MessageBox, type BoxFile } from "@nido/chats/screens";
 import type { Meta, StoryObj } from "@storybook/react-vite";
 import { useRef, useState } from "react";
-import { expect, userEvent, waitFor, within } from "storybook/test";
+import { expect, screen, userEvent, waitFor, within } from "storybook/test";
 import answers from "@/demo/chats-answers.json";
 import { StoryRouter, withWorkspace } from "../../../.storybook/story-router";
 import { WorkspacePage } from "../nido/WorkspacePage";
@@ -13,7 +13,15 @@ if (!isTimelineWindow(window007)) throw new Error("Unable to read the demo chats
 const { items } = timelineFromWindow(window007);
 
 /** A chat page with a glass message box over a demo conversation. */
-function ChatWithBox({ draft = "", notice }: { draft?: string; notice?: string }) {
+function ChatWithBox({
+  draft = "",
+  notice,
+  files = [],
+}: {
+  draft?: string;
+  notice?: string;
+  files?: BoxFile[];
+}) {
   const [text, setText] = useState(draft);
   const scrollRef = useRef<HTMLDivElement>(null);
   return (
@@ -29,6 +37,12 @@ function ChatWithBox({ draft = "", notice }: { draft?: string; notice?: string }
             placeholder="Message Fake agent"
             working={false}
             notice={notice}
+            hasFiles={files.length > 0}
+            above={
+              files.length > 0 ? (
+                <BoxFiles files={files} mostBytes={20 * 1_048_576} onRemove={() => {}} />
+              ) : undefined
+            }
             onSend={async () => setText("")}
             onStop={() => {}}
           />
@@ -124,5 +138,55 @@ export const Solid: Story = {
     await waitFor(() => expect(getComputedStyle(box).backdropFilter).toBe("blur(0px)"));
     const canvas = getComputedStyle(canvasElement.querySelector(".bg-canvas")!).backgroundColor;
     await expect(getComputedStyle(area).backgroundColor).toBe(canvas);
+  },
+};
+
+/** When a file is too large, only its square appears in the glass message box. */
+export const RefusedFile: Story = {
+  args: {
+    draft: "Which one is newer?",
+    files: [
+      {
+        key: "holiday",
+        name: "holiday.mov",
+        kind: "file",
+        size: 21 * 1_048_576,
+        progress: null,
+        failure: "too-large",
+      },
+    ],
+  },
+  play: async ({ canvasElement }) => {
+    const { box } = parts(canvasElement);
+    await waitFor(() => expect(getComputedStyle(box).backdropFilter).toBe("blur(10px)"));
+    await expect(within(box).getByRole("group", { name: /^holiday\.mov/ })).toBeVisible();
+  },
+};
+
+/** The tooltip fits on a phone screen even when a long file name has no spaces. */
+export const RefusedLongName: Story = {
+  args: {
+    files: [
+      {
+        ...RefusedFile.args!.files![0]!,
+        key: "report",
+        name: "Quarterly_report_2026_final_version_with_all_comments_and_changes_from_the_team_meeting.pdf",
+        kind: "pdf",
+      },
+    ],
+  },
+  globals: { viewport: { value: "phone" } },
+  play: async ({ canvasElement }) => {
+    const { box } = parts(canvasElement);
+    within(box)
+      .getByRole("group", { name: /^Quarterly_report/ })
+      .focus();
+    const tooltip = await screen.findByRole("tooltip");
+    await waitFor(() => {
+      const { left, right } = tooltip.getBoundingClientRect();
+      expect(left).toBeGreaterThanOrEqual(0);
+      expect(right).toBeLessThanOrEqual(window.innerWidth);
+    });
+    await expect(tooltip.scrollWidth).toBeLessThanOrEqual(tooltip.clientWidth);
   },
 };

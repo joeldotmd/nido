@@ -160,19 +160,37 @@ describe("byte limits", () => {
     } finally {
       await file.close();
     }
-    Bun.gc(true);
-    const before = process.memoryUsage().rss;
-    let highest = before;
-    const watch = setInterval(() => {
-      highest = Math.max(highest, process.memoryUsage().rss);
-    }, 1);
-    try {
-      const read = await readLines(root, "large.log", { startLine: 499_991, endLine: 500_000 });
-      expect(read).toMatchObject({ endLine: 500_000, totalLines: 500_000, nextStartLine: null });
-    } finally {
-      clearInterval(watch);
-    }
-    highest = Math.max(highest, process.memoryUsage().rss);
-    expect(highest - before).toBeLessThan(50 * block.length);
+    // Run the read in a separate process to isolate it from earlier tests. The operating system
+    // records peaks that polling can miss. On Linux, use `VmHWM` because a high initial `maxRSS`
+    // from the parent can hide an increase during the read.
+    const script = `
+      const { readLines } = await import(${JSON.stringify(import.meta.resolve("./line-read.js"))});
+      const [root, path] = process.argv.slice(1);
+      const peak = async () => {
+        if (process.platform !== "linux") return process.resourceUsage().maxRSS * 1024;
+        const status = await Bun.file("/proc/self/status").text();
+        return Number(/VmHWM:\\s+(\\d+) kB/.exec(status)[1]) * 1024;
+      };
+      const before = await peak();
+      const read = await readLines(root, path, { startLine: 499_991, endLine: 500_000 });
+      const used = (await peak()) - before;
+      const file = Bun.file(root + "/" + path);
+      const copies = [await file.bytes(), await file.bytes()];
+      const usedByCopies = (await peak()) - before;
+      console.log(JSON.stringify({ read, used, usedByCopies, size: copies[0].length }));
+    `;
+    const child = Bun.spawn([process.execPath, "-e", script, root, "large.log"], {
+      stdout: "pipe",
+      stderr: "inherit",
+    });
+    const output = await new Response(child.stdout).text();
+    expect(await child.exited).toBe(0);
+    const { read, used, usedByCopies, size } = JSON.parse(output);
+    expect(read).toMatchObject({ endLine: 500_000, totalLines: 500_000, nextStartLine: null });
+    expect(size).toBe(50 * block.length);
+    expect(used).toBeLessThan(size);
+    // Holding two copies must push the measured increase above the file size. Otherwise a broken
+    // measurement could let the read pass.
+    expect(usedByCopies).toBeGreaterThan(size);
   });
 });

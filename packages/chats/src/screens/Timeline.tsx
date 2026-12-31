@@ -20,8 +20,10 @@ import {
   summaryWords,
 } from "../client/reply-folds";
 import type { ChatStatus } from "../client/status-words";
+import { replyTexts } from "../client/timeline";
 import { type TodoListLength, type TodoListPlacement, placeTodoLists } from "../client/todo-list";
 import type { TimelineItem, TurnRecord } from "../contract";
+import { type FileActions, MessageFiles, type SquareFile } from "./Attachments";
 import { RecordRow } from "./RecordRow";
 import { ReplyText } from "./ReplyText";
 import { type ActivityIndicator, StatusLine } from "./StatusLine";
@@ -38,6 +40,8 @@ export const timelineColumn =
   "relative mx-auto flex w-full max-w-[768px] flex-col gap-6 px-5 pt-6 pb-10 max-sm:px-4";
 export const bubbleShape =
   "text-ui-base ml-auto max-w-[82%] rounded-multiline px-4 py-2.5 break-words whitespace-pre-wrap max-sm:max-w-[88%]";
+/** For a bubble whose parent already limits its width. */
+export const FULL_WIDTH = "max-w-full max-sm:max-w-full";
 /** Step lists and expanded summaries share a left border. */
 const runList = "border-divider ml-2 flex flex-col border-l pl-3";
 
@@ -108,6 +112,8 @@ export type TimelineProps = {
   turnFooter?: (reply: TurnReply) => ReactNode;
   /** Content above the oldest loaded row in the same scrolling column. */
   start?: ReactNode;
+  /** Previews and opens sent files. Without these actions, squares show a file icon and type. */
+  fileActions?: FileActions;
   /** Content after the status line in the same scrolling column. */
   end?: ReactNode;
   /** Lets the caller reveal a row. */
@@ -163,6 +169,7 @@ export function Timeline({
   todoListLength = "around-current",
   turnFooter,
   start,
+  fileActions,
   end,
   ref,
 }: TimelineProps) {
@@ -341,7 +348,15 @@ export function Timeline({
         );
       }
       if (item.kind === "message") {
-        return <MessageBubble key={item.id} data-row-id={item.id} text={item.text} />;
+        return (
+          <MessageBubble
+            key={item.id}
+            data-row-id={item.id}
+            text={item.text}
+            files={item.files}
+            fileActions={fileActions}
+          />
+        );
       }
       if (item.kind === "plan") {
         return (
@@ -430,14 +445,40 @@ export function Timeline({
 /**
  * Your message in a soft gray bubble on the right. Other message rows can reuse
  * this bubble to keep the same appearance. The caller's `className` merges last.
+ * File squares appear above the message text. When there are files, the wrapper around both
+ * receives the caller's props.
  */
 export const MessageBubble = memo(function MessageBubble({
   text,
+  files,
+  fileActions,
   className,
   ...props
-}: { text: string } & Omit<ComponentProps<"p">, "children">) {
+}: {
+  text: string;
+  files?: readonly SquareFile[];
+  fileActions?: FileActions;
+} & Omit<ComponentProps<"p">, "children" | "ref">) {
+  if (files && files.length > 0) {
+    return (
+      <div
+        {...props}
+        className={cn(
+          "ml-auto flex max-w-[82%] flex-col items-end gap-1.5 max-sm:max-w-[88%]",
+          className,
+        )}
+      >
+        <MessageFiles files={files} actions={fileActions} />
+        {text === "" ? null : (
+          <p dir="auto" data-message-text className={cn(bubbleShape, "bg-muted", FULL_WIDTH)}>
+            {text}
+          </p>
+        )}
+      </div>
+    );
+  }
   return (
-    <p dir="auto" {...props} className={cn(bubbleShape, "bg-muted", className)}>
+    <p dir="auto" data-message-text {...props} className={cn(bubbleShape, "bg-muted", className)}>
       {text}
     </p>
   );
@@ -488,11 +529,7 @@ function repliesByPlace(
   // Without a message row we can't tell where the oldest reply began. If the whole reply
   // is already here, treating it as incomplete costs just one more load.
   const cutTurn = hasMore && oldest?.kind !== "message" ? oldest?.turnId : undefined;
-  const texts = new Map<string | null, string[]>();
-  for (const item of items) {
-    if (item.kind !== "reply-text" || item.text === "") continue;
-    texts.set(item.turnId, [...(texts.get(item.turnId) ?? []), item.text]);
-  }
+  const texts = replyTexts(items);
   const lastPlaces = new Map(
     parts.map((part, index) => ["whole" in part ? part.summary.turnId : part.turnId, index]),
   );
@@ -502,7 +539,7 @@ function repliesByPlace(
     place = Math.max(place, lastPlaces.get(turn.id) ?? -1);
     const reply = {
       turn,
-      text: (texts.get(turn.id) ?? []).join("\n\n"),
+      text: texts.get(turn.id) ?? "",
       last: turn === turns.at(-1),
       complete: turn.id !== cutTurn,
     };
