@@ -265,7 +265,7 @@ function Handle({
       <span
         aria-hidden
         className={cn(
-          "bg-popover text-muted-foreground rounded-menu absolute flex items-center justify-center border-(length:--menu-border-width) border-(--menu-edge) shadow-(--menu-shadow)",
+          "nido-floating-surface rounded-menu absolute flex items-center justify-center border-(length:--menu-border-width) border-(--menu-edge) shadow-(--menu-shadow)",
           open && "border-primary bg-primary text-primary-foreground",
         )}
         style={{
