@@ -21,6 +21,9 @@ const HistoryStateSchema = z.object({
   repositories: z.array(z.string()),
   /** Nest paths that the last save couldn't read. The log won't mention them again. */
   unread: z.array(z.string()).default([]),
+  /** When the histories were last packed and cleaned. They count from the first whole save. */
+  packedAt: z.string().datetime({ offset: true }).nullable().default(null),
+  cleanedAt: z.string().datetime({ offset: true }).nullable().default(null),
 });
 
 /** What the monitor remembers between two saves of a Nest. */

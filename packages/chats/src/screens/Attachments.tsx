@@ -5,7 +5,7 @@ import type { ChatsHost } from "../client";
 import type { Attachment } from "../contract";
 
 /** File details for an attachment square. */
-export type SquareFile = Pick<Attachment, "name" | "kind"> & {
+export type SquareFile = Pick<Attachment, "name" | "kind" | "dimensions"> & {
   size?: number;
   /** Path of a sent file relative to the Nest root. */
   path?: string | null;
@@ -59,6 +59,13 @@ function typeLabel({ name, kind }: SquareFile): string {
   return /[^.]\.([^.\s]+)$/.exec(name)?.[1]?.toUpperCase() ?? "File";
 }
 
+/** The file's type in the bottom left corner. */
+export const TypeTag = ({ file }: { file: SquareFile }) => (
+  <span className="bg-background/90 text-foreground rounded-corner-label absolute bottom-1 left-1 max-w-[calc(100%-0.5rem)] truncate px-1 text-[10px] leading-4 font-semibold">
+    {typeLabel(file)}
+  </span>
+);
+
 /** The type and, when known, size of the file, such as "PDF, 3.2 MB". */
 function detailWords(file: SquareFile): string {
   const { size } = file;
@@ -67,13 +74,13 @@ function detailWords(file: SquareFile): string {
   return `${typeLabel(file)}, ${sizeWords(size === 0 ? 0 : Math.max(size, 103))}`;
 }
 
-const spokenName = (file: SquareFile) => `${file.name}, ${detailWords(file)}`;
+export const spokenName = (file: SquareFile) => `${file.name}, ${detailWords(file)}`;
 
-const squareShape =
+export const squareShape =
   "bg-muted relative block size-[72px] shrink-0 overflow-hidden rounded-choice-card border outline-none focus-visible:border-ring focus-visible:ring-(length:--focus-ring-width) focus-visible:ring-ring";
 
 /** Show a preview when available. Otherwise, show a file or error icon with the type in the corner. */
-function SquareFace({
+export function SquareFace({
   file,
   src,
 }: {
@@ -92,7 +99,12 @@ function SquareFace({
       loading="lazy"
       draggable={false}
       onError={() => setBroken(src)}
-      className={cn("pointer-events-none size-full object-cover", faded)}
+      className={cn(
+        "pointer-events-none size-full object-cover",
+        // Show the top of a tall page.
+        file.kind === "pdf" && "object-top",
+        faded,
+      )}
     />
   );
   if (picture && file.kind !== "pdf") return picture;
@@ -110,9 +122,7 @@ function SquareFace({
             )}
           </span>
         ))}
-      <span className="bg-background/90 text-foreground rounded-corner-label absolute bottom-1 left-1 max-w-[calc(100%-0.5rem)] truncate px-1 text-[10px] leading-4 font-semibold">
-        {typeLabel(file)}
-      </span>
+      <TypeTag file={file} />
     </>
   );
 }
@@ -121,7 +131,7 @@ function SquareFace({
  * The tooltip shows the file name, type, and size when available. If the file can't be attached,
  * the tooltip shows only the error and can also open on tap.
  */
-function WithName({
+export function WithName({
   file,
   problem,
   children,
@@ -156,7 +166,7 @@ function WithName({
 }
 
 /** Keyboard users can focus the square to read the file name even when the file can't open. */
-function StillSquare({
+export function StillSquare({
   file,
   problem,
   className,
@@ -173,101 +183,6 @@ function StillSquare({
         {...props}
       />
     </WithName>
-  );
-}
-
-/** The nearest ancestor with vertical scrolling, or null for the window. */
-function scrollArea(element: Element): Element | null {
-  for (let area = element.parentElement; area; area = area.parentElement) {
-    if (/auto|scroll/.test(getComputedStyle(area).overflowY)) return area;
-  }
-  return null;
-}
-
-/** Requests a sent PDF's first page when its square nears the screen. */
-function PdfFace({
-  file,
-  path,
-  pdfPicture,
-}: {
-  file: SquareFile;
-  path: string;
-  pdfPicture: FileActions["pdfPicture"];
-}) {
-  const place = useRef<HTMLSpanElement>(null);
-  const [done, setDone] = useState<{ path: string; picture: string | null } | null>(null);
-  useEffect(() => {
-    if (!place.current) return;
-    const stop = new AbortController();
-    const observer = new IntersectionObserver(
-      (entries) => {
-        if (!entries.some((entry) => entry.isIntersecting)) return;
-        observer.disconnect();
-        void pdfPicture(path, stop.signal).then((picture) => {
-          if (!stop.signal.aborted) setDone({ path, picture });
-        });
-      },
-      // Measure the 400px margin from the chat's visible edges when it scrolls inside the window.
-      { root: scrollArea(place.current), rootMargin: "400px" },
-    );
-    observer.observe(place.current);
-    return () => {
-      observer.disconnect();
-      stop.abort();
-    };
-  }, [path, pdfPicture]);
-  const picture = done?.path === path ? done.picture : undefined;
-  return (
-    <span ref={place} className="block size-full">
-      <SquareFace file={{ ...file, drawing: picture === undefined }} src={picture ?? undefined} />
-    </span>
-  );
-}
-
-/** Click a file in a message to open it if it's saved in the Nest. */
-export function MessageFiles({
-  files,
-  actions,
-}: {
-  files: readonly SquareFile[];
-  actions?: FileActions;
-}) {
-  return (
-    <div className="flex flex-wrap justify-end gap-1.5">
-      {files.map((file, place) => {
-        const { path } = file;
-        if (!actions || !path) {
-          return (
-            <StillSquare key={place} file={file}>
-              <SquareFace file={file} src={file.picture} />
-            </StillSquare>
-          );
-        }
-        return (
-          <WithName key={place} file={file}>
-            <button
-              type="button"
-              aria-label={spokenName(file)}
-              className={cn(squareShape, "cursor-pointer")}
-              onClick={(event) => actions.openFile(path, event)}
-              onAuxClick={(event) => {
-                if (event.button === 1) actions.openFile(path, event);
-              }}
-              onMouseDown={(event) => {
-                // The middle button would start the browser's autoscroll.
-                if (event.button === 1) event.preventDefault();
-              }}
-            >
-              {file.kind === "pdf" ? (
-                <PdfFace file={file} path={path} pdfPicture={actions.pdfPicture} />
-              ) : (
-                <SquareFace file={file} src={actions.fileUrl(path)} />
-              )}
-            </button>
-          </WithName>
-        );
-      })}
-    </div>
   );
 }
 

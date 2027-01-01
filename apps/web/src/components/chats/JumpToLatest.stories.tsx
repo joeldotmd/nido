@@ -88,10 +88,10 @@ export const Glass: Story = {
   play: async ({ canvasElement }) => {
     const button = within(canvasElement).getByRole("button");
     const { backdropFilter, backgroundColor, backgroundImage, color } = getComputedStyle(button);
-    await expect(backdropFilter).toBe("blur(10px)");
+    await expect(backdropFilter).toBe("blur(12px)");
     await expect(backgroundImage).toBe("none");
     // The button must use the same fill that surface-contrast.test.ts checks for text contrast.
-    await expect(backgroundColor).toBe(drawnColor(canvasElement, "--message-glass-tall"));
+    await expect(backgroundColor).toBe(drawnColor(canvasElement, "--glass-fill"));
     // The timer and arrow use the text color because gray is too faint on glass.
     const timer = within(button).getByText(/^\d+s$/);
     await expect(getComputedStyle(timer).color).toBe(color);

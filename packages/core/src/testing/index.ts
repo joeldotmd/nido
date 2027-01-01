@@ -7,6 +7,8 @@ export { nodeFileSystem } from "../filesystem/filesystem.js";
 export { processCommandLine } from "../filesystem/process-command-line.js";
 export { writeGitRepository } from "./git-repository.js";
 export { hostileFolder, type HostileFolder, linkProgram } from "./hostile-folder.js";
+// Simulate a crash while an undo moves an item.
+export { killedUndo } from "./killed-undo.js";
 export { temporaryLocatorEnv, useTemporaryHome } from "./home-locator-env.js";
 export {
   buildSampleHome,

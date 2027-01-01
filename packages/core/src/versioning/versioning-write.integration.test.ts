@@ -13,6 +13,7 @@ const writingModules = new Set([
   "history-state",
   "history-status",
   "history-store",
+  "housekeeping",
   "own-access",
   "save-nest",
   "save-snapshot",

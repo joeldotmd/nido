@@ -856,6 +856,8 @@ Do not invent different type labels or icons just because the command is differe
 
 ## Help output
 
+Follow [Interface Text](writing-style.md#interface-text) for command and flag descriptions.
+
 Top-level help should stay compact and ordered rather than creating one-item categories. Put setup first because it is the natural entry point, then common navigation/analysis commands, then mutation commands:
 
 ```text

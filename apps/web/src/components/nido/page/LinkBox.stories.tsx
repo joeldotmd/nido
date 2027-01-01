@@ -339,6 +339,9 @@ export const FindsPages: Story = {
       "Backpacking routes.md",
     ]);
     await expect(rows[0]).toHaveAttribute("aria-selected", "true");
+    // The page behind the box must not show through the gray patch under a folder's path.
+    const path = screen.getByText("ideas", { selector: ".nido-inline-code" });
+    await expect(getComputedStyle(path).backgroundColor).not.toMatch(/rgba|\//);
     await expect(await apply()).toBeDisabled();
     await userEvent.keyboard("{ArrowDown}{Enter}");
     await expect(args.onPick).toHaveBeenCalledWith(TRIP_PAGES[1], null);

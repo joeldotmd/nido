@@ -2,6 +2,8 @@ import type { Meta, StoryObj } from "@storybook/react-vite";
 import { useState } from "react";
 import { Button } from "@nido/ui";
 import { expect, fn, userEvent, waitFor, within } from "storybook/test";
+import { InlineCodeText } from "../InlineCodeText";
+import { deleteSeveralQuestion } from "../several/several-sentences";
 import { DeleteDialog } from "./DeleteDialog";
 import { deleteQuestion, emptyTrashQuestion } from "./delete-text";
 
@@ -106,6 +108,42 @@ export const FolderWithHistory: Story = {
     },
   },
 };
+
+/**
+ * The dialog lists three paths in each group and counts the rest. Ten folders will lose their
+ * version history and 30 will keep it.
+ */
+export const Several: Story = {
+  args: {
+    question: {
+      title: "Delete",
+      text: (
+        <InlineCodeText
+          message={deleteSeveralQuestion(
+            Array.from({ length: 40 }, (_, index) => ({
+              path: `projects/website-redesign/${index < 10 ? "repository" : "meeting-notes"}-${index}`,
+              name: `${index}`,
+              kind: "container",
+              items: 3,
+              versionHistory: index < 10 ? "deleted-too" : "kept",
+            })),
+          )}
+        />
+      ),
+    },
+  },
+  play: async () => {
+    const dialog = await within(document.body).findByRole("dialog", { name: "Delete" });
+    await expect(dialog).toHaveTextContent("7 more items");
+    await expect(dialog).not.toHaveTextContent("`");
+    await waitFor(() => {
+      const { top, bottom } = dialog.getBoundingClientRect();
+      return expect(top >= 0 && bottom <= window.innerHeight).toBe(true);
+    });
+  },
+};
+export const SeveralDark: Story = { ...Several, ...dark };
+export const SeveralPhone: Story = { ...Several, ...phone };
 
 /** "Empty trash", with the count. */
 export const EmptyTrash: Story = {

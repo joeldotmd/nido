@@ -32,7 +32,6 @@ import {
 } from "./slash-menu";
 import { useTypedInSight } from "./typed-menu-place";
 import {
-  blockTypeGroups,
   HEADING_ROWS,
   HEADINGS_ROW,
   slashGroups,
@@ -192,14 +191,6 @@ type Place = { row: number; open: boolean; heading: number | null };
 
 const START: Place = { row: 0, open: false, heading: null };
 
-/** Where the menu starts: on its first row, or for the block-type list on the block's type. */
-function startOf(state: SlashMenuState, rows: SlashRow[]): Place {
-  const { current } = state;
-  if (current === null) return START;
-  const row = rows.indexOf(current.look === "heading" ? HEADINGS_ROW : current);
-  return { row: Math.max(0, row), open: false, heading: null };
-}
-
 /**
  * The "/" menu `editor`'s Page opens (`SlashMenu`): eight text blocks, then Table and Callout after a
  * line (no Callout inside a callout), the six headings behind
@@ -244,14 +235,12 @@ function OpenMenu({ editor, state }: { editor: Editor; state: SlashMenuState }) 
   const baseId = useId();
   const filtered = state.query.trim() !== "";
   /** The rows, in the order the arrow keys go through them. */
-  // The phone bar's block-type list has the blocks the cursor's block can turn into. Inside a
-  // callout, neither offers "Callout".
+  // Inside a callout there's no "Callout".
   const [inside] = useState(() => inCallout(editor.state, state.range.from));
-  const groups =
-    state.current === null ? slashGroups(inside) : blockTypeGroups(state.current, inside);
+  const groups = slashGroups(inside);
   const rows: SlashRow[] = filtered ? slashMatches(state.query, inside) : groups.flat();
   const headingsAt = rows.indexOf(HEADINGS_ROW);
-  const [place, setPlace] = useState<Place>(() => startOf(state, rows));
+  const [place, setPlace] = useState<Place>(START);
   // On desktop the six open at the side of "Headings" where there's room, and in place under it
   // where there isn't; each time they open they look for room again.
   const [noRoom, setNoRoom] = useState(false);
@@ -263,9 +252,6 @@ function OpenMenu({ editor, state }: { editor: Editor; state: SlashMenuState }) 
     setQuery(state.query);
     setPlace(START);
   }
-  // In the block-type list, a heading's own level is marked once the six are open.
-  const level = state.current?.look === "heading" ? HEADING_ROWS.indexOf(state.current) : -1;
-  const currentHeading = level < 0 ? null : level;
   const optionId = (row: number, heading: number | null = null) =>
     `${baseId}-${row}${heading === null ? "" : `-${heading}`}`;
 
@@ -391,7 +377,7 @@ function OpenMenu({ editor, state }: { editor: Editor; state: SlashMenuState }) 
         onPick={() => {
           if (!headings) pick(row);
           else if (inPlace && place.open) closeHeadings();
-          else openHeadings(phone ? currentHeading : 0);
+          else openHeadings(phone ? null : 0);
         }}
       />
     );
@@ -507,7 +493,8 @@ function OpenMenu({ editor, state }: { editor: Editor; state: SlashMenuState }) 
 }
 
 /** The light gray patch the six headings open on, in place under "Headings". */
-const PATCH = "my-0.5 rounded-menu-item bg-[color-mix(in_oklab,var(--foreground)_5%,transparent)]";
+const PATCH =
+  "my-0.5 rounded-menu-item bg-[color-mix(in_oklab,var(--foreground)_5%,var(--popover))]";
 
 /**
  * The six headings beside the "Headings" row, lined up with its top, on its right. Where they

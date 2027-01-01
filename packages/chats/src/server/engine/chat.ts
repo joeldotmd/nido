@@ -6,6 +6,7 @@ import {
   KeySchema,
   LabelSchema,
   MessageUploadsSchema,
+  type PageSizes,
   type AgentChoice,
   type ChatsEvent,
   type MessageFile,
@@ -51,7 +52,7 @@ import type { TranscriptFile } from "../transcript/transcript-file";
 import { AgentConnection } from "./connection";
 import type { ChatEvents } from "./events";
 import { handOffEvent, handOffPrompt, handsOff, isHandOffRow, readsOnlyInside } from "./hand-off";
-import { allSaved, fileLinks, saveFiles, withImages } from "./message-files";
+import { allSaved, fileLinks, saveFiles, withImages, withPageSize } from "./message-files";
 import { movedFirst, startsAtOnce, waitingMessages } from "./queue";
 import { messageOf, nothingToHandOff, retryMessage } from "./retry";
 import { KeepWarm } from "./idle";
@@ -239,7 +240,7 @@ export class Chat {
    * Reusing a client key returns the original response even if the text changes.
    * After Undo send, the same key queues a new message.
    */
-  async send({ key, text, files }: SendMessageBody): Promise<SentMessage> {
+  async send({ key, text, files, pageSizes }: SendMessageBody): Promise<SentMessage> {
     KeySchema.parse(key);
     if (files) MessageUploadsSchema.parse(files);
     if ((!text.trim() && !files) || text.length > ChatsLimits.textChars) {
@@ -254,7 +255,7 @@ export class Chat {
     // Discard the previous undo result so the next undo returns the new text.
     this.#takenBack.delete(key);
     const message = { key, turnId: Bun.randomUUIDv7(), text: text.trim() ? text : "" };
-    return this.#store(message, files);
+    return this.#store(message, files, pageSizes);
   }
 
   /**
@@ -288,11 +289,16 @@ export class Chat {
   }
 
   /** Reserve a place in the queue so a slow upload lookup can't reorder messages. */
-  #store(message: StoredMessage, uploads?: readonly string[]): Promise<SentMessage> {
+  #store(
+    message: StoredMessage,
+    uploads?: readonly string[],
+    pageSizes: PageSizes = [],
+  ): Promise<SentMessage> {
     const { key } = message;
     const answer = { key, turnId: message.turnId, queued: this.#queued > 0 };
     const stored = this.#updateState(async (state) => {
-      const files = uploads && (await this.options.uploads.find(uploads));
+      const found = uploads && (await this.options.uploads.find(uploads));
+      const files = found?.map((file) => withPageSize(file, pageSizes));
       // The first message removes the upload when it runs, so the next one can't save it.
       const taken = new Set(state.queue.flatMap((each) => (each.files ?? []).map(({ id }) => id)));
       const gone = (uploads ?? []).filter((id) => taken.has(id));

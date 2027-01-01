@@ -16,7 +16,13 @@ export {
   useSpeechInstallView,
   type DictationInstall,
 } from "./DictationInstall";
-export { accuracyOf, errorRateOf } from "./speech-model-facts";
+export {
+  accuracyOf,
+  errorRateOf,
+  languageCount,
+  languagesFor,
+  speedWords,
+} from "./speech-model-facts";
 export { AgentMenu, agentUnready } from "./AgentMenu";
 export {
   AgentIcon,
@@ -40,3 +46,5 @@ export { ThinkingRow } from "./ThinkingRow";
 export { TodoList, TodoStrip } from "./TodoList";
 export { TurnFooter } from "./TurnFooter";
 export { WaitingMessages, type UndoState } from "./WaitingMessages";
+export { SpeechModelCard } from "./SpeechModelCard";
+export { SpeechModelIcons } from "./SpeechModelIcons";

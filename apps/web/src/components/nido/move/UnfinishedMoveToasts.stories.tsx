@@ -200,8 +200,8 @@ export const Moved: Story = {
   play: async () => {
     const shown = await shownToast();
     await expect(shown).toHaveTextContent("Moved resources/samples/notes.txt to archive/notes.txt");
-    // A result goes after the usual time, so it has no Close.
-    await expect(shown.querySelector('[data-slot="toast-close"]')).toBeNull();
+    // The result closes automatically after the usual delay. It also has a Close button.
+    await expect(shown.querySelector('[data-slot="toast-close"]')).not.toBeNull();
   },
 };
 

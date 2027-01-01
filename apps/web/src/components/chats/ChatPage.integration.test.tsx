@@ -292,9 +292,10 @@ describe("a chat in its tab", () => {
       within(screen.getByRole("tablist", { name: "Open tabs" })).queryAllByRole("tab");
     await waitFor(() => expect(tabs()).toHaveLength(1));
     const explorer = screen.getByRole("navigation", { name: "Explorer" });
-    fireEvent.click(await within(explorer).findByRole("button", { name: "resources" }), {
-      ctrlKey: true,
-    });
+    fireEvent(
+      await within(explorer).findByRole("button", { name: "resources" }),
+      new MouseEvent("auxclick", { bubbles: true, cancelable: true, button: 1 }),
+    );
     await screen.findByRole("heading", { level: 1, name: "resources" }, firstPage);
     expect(screen.queryByText("pong")).toBeNull();
     await waitFor(() => expect(tabs()).toHaveLength(2));

@@ -19,7 +19,12 @@ import {
   linkEditedSourcePaths,
   updateTransferLinks,
 } from "./transfer-links.js";
-import { claimTransfer, lockRecovery, releaseTransfer } from "./transfer-runner.js";
+import {
+  claimTransfer,
+  lockRecovery,
+  releaseTransfer,
+  StillRunningError,
+} from "./transfer-runner.js";
 import { absoluteFromSnapshot, verifySnapshotAt } from "./transfer-snapshot.js";
 import {
   TransferRecordError,
@@ -72,6 +77,19 @@ function unreadableReason(error: unknown): Pick<UnreadableTransfer, "reason"> {
   if (error instanceof TransferRecordError) return { reason: error.reason };
   const code = fileErrorCode(error);
   return code === "EACCES" || code === "EPERM" ? { reason: "not-allowed" } : {};
+}
+
+/**
+ * Read the source Nest's root path from the unfinished transfer's record without changing anything.
+ * Return null if the item came from outside every Nest or no unfinished transfer has this ID.
+ */
+export async function readTransferSourceNest(
+  nestRootPath: string,
+  id: string,
+): Promise<string | null> {
+  if (!isValidUuidv7(id)) return null;
+  const tx = await peekTransferTransaction(nodeFileSystem, resolve(nestRootPath), id);
+  return tx?.sourceNestRootPath ?? null;
 }
 
 /**
@@ -137,7 +155,7 @@ export async function recoverContentTransfer(
     }
     const tx = await loadRecord(fs, nestRootPath, id);
     if (await isChangeRunning(tx)) {
-      throw new Error(`Unable to recover "${id}": it's still running.`);
+      throw new StillRunningError(id);
     }
     return await recoverClaimed(fs, tx, now);
   } finally {

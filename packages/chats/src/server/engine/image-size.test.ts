@@ -26,6 +26,20 @@ describe("image dimensions", () => {
     expect(imageSize(bytes)).toEqual({ mimeType, width: 640, height: 480 });
   });
 
+  const jpeg = (orientation: string) =>
+    Buffer.from(
+      `ffd8ffe10022457869660000${orientation}ffc200110801e00280`.replaceAll(" ", ""),
+      "hex",
+    );
+  test.each([
+    ["upright", "49492a0008000000 0100 1201 0300 01000000 01000000 00000000", 640, 480],
+    ["turned right", "49492a0008000000 0100 1201 0300 01000000 06000000 00000000", 480, 640],
+    ["turned left", "4d4d002a00000008 0001 0112 0003 00000001 00080000 00000000", 480, 640],
+    ["damaged Exif data", "49492a00ffffff00 0100 1201 0300 01000000 06000000 00000000", 640, 480],
+  ])("reads the displayed JPEG dimensions (%s)", (_what, exif, width, height) => {
+    expect(imageSize(jpeg(exif))).toEqual({ mimeType: "image/jpeg", width, height });
+  });
+
   test("returns null for non-image files and incomplete headers", () => {
     expect(imageSize(Buffer.from(""))).toBeNull();
     expect(imageSize(Buffer.from("not an image"))).toBeNull();

@@ -1,5 +1,5 @@
 import { spawn } from "node:child_process";
-import { tmpdir } from "node:os";
+import { constants, setPriority, tmpdir } from "node:os";
 import { dirname } from "node:path";
 import { endWindowsProcessTree } from "../filesystem/windows-process-tree.js";
 import {
@@ -33,6 +33,8 @@ export type GitRunOptions = {
   allowProtocol?: GitProtocol;
   /** Ask Git to sync new objects and, on Git 2.36 or later, branch updates to disk. */
   syncWrites?: boolean;
+  /** Lets other programs go first. The helpers that Git starts get the same priority. */
+  lowPriority?: boolean;
   /** Exit codes that aren't a failure. Only 0 by default. */
   okExitCodes?: number[];
 };
@@ -107,6 +109,14 @@ function stop(child: GitChild, signal: "SIGTERM" | "SIGKILL", platform: NodeJS.P
   child.kill(signal);
 }
 
+function lowerPriority(pid: number): void {
+  try {
+    setPriority(pid, constants.priority.PRIORITY_LOW);
+  } catch {
+    // It has ended already, or the system doesn't allow it.
+  }
+}
+
 /**
  * Run all version history commands here to isolate them from the user's Git setup.
  * The runner ignores user, global and system config and inherited `GIT_*` variables.
@@ -156,6 +166,7 @@ export function createGitRunner(options: {
         // history directory.
         const cwd = run.workTree ?? (run.gitDir ? dirname(run.gitDir) : tmpdir());
         const child = start(options.program.path, argv, { cwd, env });
+        if (run.lowPriority && child.pid !== undefined) lowerPriority(child.pid);
         const out: Buffer[] = [];
         let stderr = "";
         /** The first cancellation or timeout determines why the call rejects. */

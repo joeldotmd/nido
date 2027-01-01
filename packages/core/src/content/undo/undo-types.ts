@@ -153,6 +153,17 @@ export type UnfinishedUndo = {
   running: boolean;
 };
 
+/** State of an unfinished undo when recovery checks its journal. */
+export type UnfinishedUndoState = {
+  /** ID of the change being undone. */
+  undoes: string;
+  running: boolean;
+  /** ID of the other Nest if the move crossed Nest boundaries. */
+  otherNestId: string | null;
+  /** Recovery must finish or roll back this move before the next step. */
+  pendingMove: Extract<UndoAction, { action: "move" }> | null;
+};
+
 /** An undo journal that can't be read. A person has to fix or delete the file. */
 export type UnreadableUndo = { id: string; path: string; message: string };
 

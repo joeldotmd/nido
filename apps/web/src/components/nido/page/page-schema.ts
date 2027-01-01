@@ -6,7 +6,7 @@ import { TableCell, TableHeader, TableKit } from "@tiptap/extension-table";
 import TaskItem from "@tiptap/extension-task-item";
 import { DOMSerializer, type DOMOutputSpec, type Node as ProseMirrorNode } from "@tiptap/pm/model";
 import { Plugin } from "@tiptap/pm/state";
-import type { NodeView } from "@tiptap/pm/view";
+import { Decoration, DecorationSet, type NodeView } from "@tiptap/pm/view";
 import {
   Extension,
   Mark,
@@ -665,6 +665,50 @@ const NidoHtml = Node.create({
   renderText: ({ node }) => text(node.attrs.source),
 });
 
+/** Return true if the paragraph contains at least one image and nothing else except whitespace. */
+function holdsOnlyImages(paragraph: ProseMirrorNode): boolean {
+  let images = 0;
+  let others = 0;
+  paragraph.forEach((child) => {
+    if (child.type.name === "nidoImage") images += 1;
+    else if (child.type.name !== "hardBreak" && (!child.isText || child.text?.trim() !== ""))
+      others += 1;
+  });
+  return images > 0 && others === 0;
+}
+
+/**
+ * CSS can't tell whether an image shares a paragraph with text. Mark paragraphs that contain only
+ * images so they get block spacing.
+ */
+const markImageParagraphs = () =>
+  new Plugin<DecorationSet>({
+    state: {
+      init: (_, { doc }) => imageParagraphs(doc),
+      apply: (transaction, marked) =>
+        transaction.docChanged ? imageParagraphs(transaction.doc) : marked,
+    },
+    props: {
+      decorations(state) {
+        return this.getState(state);
+      },
+    },
+  });
+
+function imageParagraphs(doc: ProseMirrorNode): DecorationSet {
+  const marked: Decoration[] = [];
+  doc.descendants((node, position) => {
+    if (!node.isTextblock) return true;
+    if (node.type.name === "paragraph" && holdsOnlyImages(node)) {
+      marked.push(
+        Decoration.node(position, position + node.nodeSize, { class: "nido-image-only" }),
+      );
+    }
+    return false;
+  });
+  return DecorationSet.create(doc, marked);
+}
+
 /**
  * An image in the Nest loads from `src`. One elsewhere is never loaded, so the Page doesn't tell
  * another site it was read: it shows as a box that opens `href`. A broken one shows its alt text in
@@ -707,6 +751,7 @@ const NidoImage = Node.create({
       text(alt),
     ];
   },
+  addProseMirrorPlugins: () => [markImageParagraphs()],
 });
 
 /** Every extension a Page shows with; `code` replaces the plain code node, as PageEditor does. */

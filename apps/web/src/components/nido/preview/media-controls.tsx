@@ -20,7 +20,7 @@ import { cn } from "@/lib/utils";
 import { InfoTooltip } from "../InfoTooltip";
 import { MEDIA_SHORTCUTS, type MediaCommand } from "../keyboard-shortcuts";
 import { clockTime, seekTarget, timeReadout } from "./media-time";
-import { MENU_SURFACE, type ControlContext, type ControlPart } from "./PreviewControls";
+import { type ControlContext, type ControlPart } from "./PreviewControls";
 
 /**
  * The audio player, and the hook both players' controls read it with: every Video.js player gives
@@ -161,7 +161,7 @@ export function sharedParts(
       menu: (
         <DropdownMenuSub>
           <DropdownMenuSubTrigger>Playback speed</DropdownMenuSubTrigger>
-          <DropdownMenuSubContent className={MENU_SURFACE}>
+          <DropdownMenuSubContent>
             <SpeedChoices />
           </DropdownMenuSubContent>
         </DropdownMenuSub>
@@ -367,12 +367,7 @@ function SpeedMenu({ context }: PartProps) {
           </Button>
         </DropdownMenuTrigger>
       </InfoTooltip>
-      <DropdownMenuContent
-        aria-label="Playback speed"
-        side={context.side}
-        align="center"
-        className={MENU_SURFACE}
-      >
+      <DropdownMenuContent aria-label="Playback speed" side={context.side} align="center">
         <SpeedChoices />
       </DropdownMenuContent>
     </DropdownMenu>

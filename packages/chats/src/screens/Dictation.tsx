@@ -1,7 +1,21 @@
-import { Button, UiIcon } from "@nido/ui";
+import {
+  Button,
+  cn,
+  ContextMenu,
+  ContextMenuContent,
+  ContextMenuItem,
+  ContextMenuRadioGroup,
+  ContextMenuRadioItem,
+  ContextMenuSeparator,
+  ContextMenuTrigger,
+  UiIcon,
+} from "@nido/ui";
 import { useEffect, useId, useLayoutEffect, useRef, useState, type CSSProperties } from "react";
 import { joinWords, type DictationProblem, type DictationState } from "../client";
+import type { SpeechModel } from "../contract";
 import type { DictationInstall } from "./DictationInstall";
+import { SpeechModelCard } from "./SpeechModelCard";
+import { SpeechModelIcons } from "./SpeechModelIcons";
 
 export type BoxDictation = {
   state: DictationState;
@@ -13,6 +27,21 @@ export type BoxDictation = {
   discard(): void;
   /** The open install card, or null when it's closed. */
   install: DictationInstall | null;
+  /**
+   * Installed speech models for the menu on Dictate. When no model is in use,
+   * this is null and Dictate has no menu.
+   */
+  models: DictationModels | null;
+};
+
+export type DictationModels = {
+  installed: readonly SpeechModel[];
+  inUse: string;
+  onUse(id: string): void;
+  /** Opens the model list in Settings. */
+  onSettings(): void;
+  /** Why the last switch failed, or null. */
+  error: unknown;
 };
 
 /** Match the background of the model and mode buttons. */
@@ -21,17 +50,26 @@ const fill = "bg-foreground/8 hover:bg-foreground/12 dark:hover:bg-foreground/12
 export function DictateButton({
   expanded,
   controls,
+  models,
   onClick,
 }: {
   expanded?: boolean;
   controls?: string;
+  models: DictationModels | null;
   onClick(byKey: boolean): void;
 }) {
-  return (
+  const toSettings = useRef(false);
+  const button = useRef<HTMLButtonElement>(null);
+  const menu = useRef<HTMLDivElement>(null);
+  const dictate = (
     <Button
+      ref={button}
       variant="ghost"
       size="icon"
-      className={fill}
+      className={cn(
+        fill,
+        models && "pointer-coarse:select-none pointer-coarse:[-webkit-touch-callout:none]",
+      )}
       aria-label="Dictate"
       aria-expanded={expanded}
       aria-controls={controls}
@@ -41,6 +79,61 @@ export function DictateButton({
     >
       <UiIcon icon="ui.chats.dictate" />
     </Button>
+  );
+  if (models === null) return dictate;
+  return (
+    <ContextMenu>
+      <ContextMenuTrigger asChild>{dictate}</ContextMenuTrigger>
+      <ContextMenuContent
+        aria-label="Speech models"
+        ref={menu}
+        onCloseAutoFocus={(event) => {
+          if (!toSettings.current) return;
+          // Settings returns focus to whatever had it when it opened, so focus Dictate first.
+          toSettings.current = false;
+          event.preventDefault();
+          button.current?.focus();
+          models.onSettings();
+        }}
+      >
+        <ContextMenuRadioGroup value={models.inUse}>
+          {models.installed.map((model) => (
+            <SpeechModelCard
+              key={model.id}
+              model={model}
+              side={window.matchMedia("(pointer: fine)").matches ? "right" : "top"}
+              // Show the card beside the menu for a mouse. On touch screens, show it above
+              // the menu so a finger won't cover it.
+              list={menu}
+            >
+              <ContextMenuRadioItem
+                value={model.id}
+                indicator="check"
+                aria-label={model.shortName}
+                onSelect={() => {
+                  if (model.id !== models.inUse) models.onUse(model.id);
+                }}
+              >
+                <span className="flex flex-col gap-1 py-0.5">
+                  {model.shortName}
+                  <span className="text-sub text-muted-foreground flex items-center gap-3">
+                    <SpeechModelIcons model={model} />
+                  </span>
+                </span>
+              </ContextMenuRadioItem>
+            </SpeechModelCard>
+          ))}
+        </ContextMenuRadioGroup>
+        <ContextMenuSeparator />
+        <ContextMenuItem
+          onSelect={() => {
+            toSettings.current = true;
+          }}
+        >
+          Dictation settings
+        </ContextMenuItem>
+      </ContextMenuContent>
+    </ContextMenu>
   );
 }
 

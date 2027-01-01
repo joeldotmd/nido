@@ -12,6 +12,7 @@ import { rememberedCount, useRememberCount } from "./list-shapes";
 import { LoadError } from "./LoadError";
 import { usePlaceholders } from "./page-loading";
 import { rowsThatFit } from "./placeholder-shapes";
+import { SelectableItems } from "./several/SelectableItems";
 import { useTrashedPlace } from "./trash/trashed-place";
 import { useShowHidden } from "./use-show-hidden";
 import { holdsItems } from "./upload/picked-files";
@@ -119,25 +120,29 @@ export function ContentsMode({
         <LoadError subject="Folder" error={listing.error} onRetry={() => void listing.refetch()} />
       ) : items?.length === 0 ? (
         <p className="text-ui-base text-muted-foreground py-10">Nothing inside</p>
-      ) : layout === "list" ? (
-        <ContentsTable
-          items={items ?? undefined}
-          placeholders={items ? undefined : placeholders}
-          scrollRef={scrollRef}
-          onShowDetails={onShowDetails}
-          dropPath={dropPath}
-          draggedPath={drags.dragged}
-          readOnly={trashed !== null}
-        />
       ) : (
-        <ContentsGrid
-          items={items ?? undefined}
-          placeholders={items ? undefined : placeholders}
-          scrollRef={scrollRef}
-          onShowDetails={onShowDetails}
-          dropPath={dropPath}
-          draggedPath={drags.dragged}
-        />
+        <SelectableItems items={trashed ? null : items}>
+          {layout === "list" ? (
+            <ContentsTable
+              items={items ?? undefined}
+              placeholders={items ? undefined : placeholders}
+              scrollRef={scrollRef}
+              onShowDetails={onShowDetails}
+              dropPath={dropPath}
+              draggedPath={drags.dragged}
+              readOnly={trashed !== null}
+            />
+          ) : (
+            <ContentsGrid
+              items={items ?? undefined}
+              placeholders={items ? undefined : placeholders}
+              scrollRef={scrollRef}
+              onShowDetails={onShowDetails}
+              dropPath={dropPath}
+              draggedPath={drags.dragged}
+            />
+          )}
+        </SelectableItems>
       )}
       <FolderAddButton folder={folder} buttonRef={addButton} />
       {target ? (

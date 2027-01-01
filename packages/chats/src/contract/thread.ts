@@ -27,7 +27,7 @@ export const WaitingMessageSchema = z.strictObject({
   cut: z.boolean(),
   /** Omitted when the message has none. */
   files: z
-    .array(AttachmentSchema.pick({ name: true, kind: true }))
+    .array(AttachmentSchema.pick({ name: true, kind: true, dimensions: true }))
     .max(ChatsLimits.messageFiles)
     .optional(),
 });

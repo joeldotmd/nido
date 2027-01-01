@@ -2,6 +2,7 @@ import { Popover as PopoverPrimitive } from "@base-ui/react/popover";
 import * as React from "react";
 
 import { cn } from "../cn";
+import { useMenuSurface } from "./menu-surface";
 import { usePortalContainer } from "./portal-container";
 
 /** What a popover is placed against: an element, or a box such as a text selection's. */
@@ -34,6 +35,7 @@ function Popover({
   alignOffset = 0,
   collisionPadding = 10,
   coversAnchor = false,
+  glass = true,
   initialFocus,
   className,
   positionerClassName,
@@ -50,10 +52,13 @@ function Popover({
   collisionPadding?: number;
   /** Allow the panel to overlap its anchor when space is tight instead of flipping or shrinking. */
   coversAnchor?: boolean;
+  /** Set to false for popovers that must stay solid, such as a table cell error. */
+  glass?: boolean;
   initialFocus?: React.RefObject<HTMLElement | null>;
   positionerClassName?: string;
   positionerStyle?: React.CSSProperties;
 }) {
+  const surface = useMenuSurface();
   return (
     <PopoverPrimitive.Root
       open
@@ -85,12 +90,14 @@ function Popover({
           style={positionerStyle}
         >
           <PopoverPrimitive.Popup
+            {...(glass ? surface : null)}
             data-slot="popover"
             initialFocus={initialFocus ?? true}
             finalFocus={false}
             className={cn(
-              "nido-motion-fast bg-popover text-popover-foreground rounded-menu border-(length:--menu-border-width) border-(--menu-edge) shadow-(--menu-shadow) outline-none",
+              "nido-motion-fast rounded-menu border-(length:--menu-border-width) border-(--menu-edge) shadow-(--menu-shadow) outline-none",
               "data-open:animate-in data-open:fade-in-0 data-open:zoom-in-95 origin-(--transform-origin)",
+              glass ? surface.className : "bg-popover text-popover-foreground",
               className,
             )}
             {...props}

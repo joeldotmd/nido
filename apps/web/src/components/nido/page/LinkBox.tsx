@@ -2,12 +2,13 @@ import type { ItemSummary } from "@nido/core/content-contract";
 import {
   Button,
   cn,
+  FIELD_ON_GLASS,
   Input,
   Popover,
+  type PopoverAnchor,
   UiIcon,
   useOnScreenKeyboard,
   useOnScreenKeyboardHeight,
-  type PopoverAnchor,
 } from "@nido/ui";
 import {
   useCallback,
@@ -161,7 +162,9 @@ export function LinkBox({
       aria-controls={found === null ? undefined : ids.pages}
       aria-activedescendant={row < 0 ? undefined : rowId(row)}
       className={cn(
-        chip !== null && "h-auto border-0 bg-transparent p-0 shadow-none dark:bg-transparent",
+        !keyboard && FIELD_ON_GLASS,
+        chip !== null &&
+          "h-auto border-0 bg-transparent bg-none p-0 shadow-none dark:bg-transparent",
       )}
       onChange={(event) => {
         setChip(null);
@@ -172,7 +175,7 @@ export function LinkBox({
   );
   // One frame around the field either way, so clearing the chip keeps the field and its focus.
   const shownField = (
-    <div className={chip === null ? "contents" : FIELD_FRAME}>
+    <div className={chip === null ? "contents" : cn(FIELD_FRAME, !keyboard && FIELD_ON_GLASS)}>
       {chip === null ? null : (
         <span className="bg-background dark:bg-accent text-menu rounded-chip -ml-1.5 inline-flex h-[26px] min-w-0 flex-none items-center gap-1.5 pr-1 pl-2">
           {chip.icon}
@@ -255,6 +258,7 @@ export function LinkBox({
       initialFocus={field}
       aria-label={withText ? undefined : "Link"}
       data-on-keyboard={keyboard ? "chrome" : undefined}
+      glass={!keyboard}
       // On a phone, full width above the keyboard: the same box, so the focus stays in it.
       positionerClassName={
         keyboard
@@ -285,6 +289,7 @@ export function LinkBox({
           <div className={cn("flex items-center gap-2", !keyboard && "flex-col items-stretch")}>
             <Input
               id={ids.text}
+              className={keyboard ? undefined : FIELD_ON_GLASS}
               value={text}
               placeholder="Text"
               autoComplete="off"

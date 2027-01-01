@@ -74,8 +74,6 @@ describe("cn semantic typography merging", () => {
     expect(cn("border-(length:--menu-border-width) border-(--menu-edge)")).toBe(
       "border-(length:--menu-border-width) border-(--menu-edge)",
     );
-    expect(cn("border-(--menu-edge)", "border-(--surface-floating-border)")).toBe(
-      "border-(--surface-floating-border)",
-    );
+    expect(cn("border-(--menu-edge)", "border-(--glass-border)")).toBe("border-(--glass-border)");
   });
 });

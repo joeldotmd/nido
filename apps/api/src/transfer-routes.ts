@@ -9,7 +9,7 @@ import {
 } from "@nido/core";
 import type { UnfinishedTransfers } from "@nido/core/move-review";
 import type { FastifyInstance } from "fastify";
-import { takeTurn } from "./action-turn.js";
+import { otherNestOf, takeTurn } from "./action-turn.js";
 import type { KeptIdMaps } from "./kept-id-maps.js";
 import { MOVE_PREVIEW_LIMIT, MOVE_PREVIEW_MAX_AGE_MS } from "./move-previews.js";
 import { ANOTHER_MOVE_RUNNING, fromNestTop, sendError, thrownAnswer } from "./move-routes.js";
@@ -148,6 +148,9 @@ export async function registerTransferRoutes(
         const unsure = [
           { kind: "unsure" as const, paths: [transfer.sourcePath, transfer.targetPath] },
         ];
+        // Queue recovery before replying so later requests can't jump ahead.
+        let isQueued = () => {};
+        const queued = new Promise<void>((resolve) => (isQueued = resolve));
         void runAction(
           recoverAction,
           { id },
@@ -156,14 +159,16 @@ export async function registerTransferRoutes(
             nestRoot: nest.rootPath,
             recover: recoverContentTransfer,
             inTurn: async (turn, task) => {
-              const { value } = await takeTurn(moves, nest.id, turn, () =>
+              const run = () =>
                 counts.during(nest.id, task, {
                   after: () => idMaps.forget(nest.id),
                   changes: () => unsure,
                   failed: () => unsure,
-                }),
-              );
-              return value;
+                });
+              const other = await otherNestOf(homePath, nest, turn);
+              const running = takeTurn(moves, nest.id, turn, run, other);
+              isQueued();
+              return (await running).value;
             },
           },
         )
@@ -189,7 +194,9 @@ export async function registerTransferRoutes(
             finish.running = false;
             idMaps.forget(nest.id);
             movingNests.delete(nest.id);
+            isQueued();
           });
+        await queued;
         return reply.code(202).send({ id });
       }),
   );
