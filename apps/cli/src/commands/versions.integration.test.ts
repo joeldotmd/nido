@@ -491,6 +491,16 @@ describe("nido versions status", () => {
     ]);
   });
 
+  test("an old status doesn't hide a full disk or a folder of another account", async () => {
+    await useStatus({});
+    deps.freeBytes = async () => 0;
+    expect(await status()).toEqual([
+      "Version history paused: not enough disk space. Free up at least 500 MB to continue.",
+    ]);
+    deps = { accountOf: async () => ({ id: 4_000_000, name: "monitor" }) };
+    expect((await status())[1]).toStartWith("  sudo chown -R monitor ");
+  });
+
   test("a replaced status folder is named, because the monitor can't tell about it", async () => {
     const folder = join(home, ".nido", "versioning", "status");
     await writeFile(folder, "");
