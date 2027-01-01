@@ -67,11 +67,7 @@ export class NestQueue {
    *
    * Pass a function if earlier tasks can move these paths. The queue calls it on every scan.
    */
-  run<T>(
-    nestId: string,
-    task: () => Promise<T>,
-    paths?: readonly string[] | (() => readonly string[] | undefined),
-  ): Promise<T> {
+  run<T>(nestId: string, task: () => Promise<T>, paths?: PathsHint): Promise<T> {
     const hint = typeof paths === "function" ? paths : () => paths;
     return this.#add(nestId, () => ({ kind: "alone", paths: hint() }), "change", task);
   }
@@ -258,7 +254,9 @@ export class NestQueue {
 }
 
 /** Paths a change moves or removes in one Nest. */
-type NestPaths = { nestId: string; paths: readonly string[] };
+type NestPaths = { nestId: string; paths: PathsHint };
+
+type PathsHint = readonly string[] | (() => readonly string[] | undefined);
 
 type Queued = QueuedNestTurn & { task: Task };
 

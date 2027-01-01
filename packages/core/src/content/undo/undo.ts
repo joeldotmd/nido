@@ -11,7 +11,7 @@ import { refreshNestCatalog, type CatalogIntent } from "../catalog.js";
 import { ensureManagedDirectory } from "../catalog-state.js";
 import { claimChange, isChangeRunning, releaseChange } from "../change-runner.js";
 import { recoverContentTransfer } from "../transfer-recovery.js";
-import { lockRecovery } from "../transfer-runner.js";
+import { lockRecovery, StillRunningError } from "../transfer-runner.js";
 import { findChange, UNDO_RECORDS_RELATIVE_DIR } from "./change-lookup.js";
 import {
   checkChange,
@@ -50,6 +50,7 @@ import {
   type UndoRecord,
   type UndoResult,
   type UnfinishedUndo,
+  type UnfinishedUndoState,
   type UndoStep,
   type UnreadableUndo,
 } from "./undo-types.js";
@@ -473,6 +474,26 @@ async function journalNests(
 }
 
 /**
+ * Read the undo journal without changing anything. For a move between Nests, `otherNestId`
+ * identifies the other Nest. Return null if no unfinished undo in this Nest has the ID.
+ * Throw if the journal can't be read.
+ */
+export async function readUnfinishedUndo(
+  nestRoot: string,
+  id: string,
+): Promise<UnfinishedUndoState | null> {
+  const journal = await readJournal(nestRoot, id);
+  if (!journal) return null;
+  const next = journal.actions[journal.done.length];
+  return {
+    undoes: journal.undoes,
+    running: await isChangeRunning(journal),
+    otherNestId: journal.nests?.other.id ?? null,
+    pendingMove: journal.pendingTransferId !== null && next?.action === "move" ? next : null,
+  };
+}
+
+/**
  * Resume an interrupted undo, finishing any pending move before the remaining steps.
  * Recover from the Nest where undo started. Return null if no unfinished undo has this ID.
  * Refuse recovery while the original undo or another recovery is running.
@@ -514,7 +535,7 @@ async function recoverJournal(
   const { id } = journal;
   // Keep this error consistent with `recoverContentTransfer`.
   if (await isChangeRunning(journal)) {
-    throw new Error(`Unable to recover "${id}": it's still running.`);
+    throw new StillRunningError(id);
   }
   const nests = await journalNests(nestRoot, journal, options.homePath);
   const context: UndoContext = {

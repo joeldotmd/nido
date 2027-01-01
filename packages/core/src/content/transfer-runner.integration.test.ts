@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, test } from "bun:test";
 import { existsSync } from "node:fs";
-import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, rm, utimes, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { nodeFileSystem } from "../filesystem/filesystem.js";
@@ -237,6 +237,19 @@ describe("a transfer's runner", () => {
       child.kill();
       await child.exited;
     }
+  });
+
+  test("leaves a fresh empty lock alone and takes it over after 1m", async () => {
+    await nestWithFolder();
+    const id = await stoppedMove();
+    await writeFile(lockPath(id), "");
+    await expect(recoverContentTransfer(nest, id)).rejects.toThrow("it's still running");
+    expect(existsSync(lockPath(id))).toBe(true);
+
+    const old = new Date(Date.now() - 61_000);
+    await utimes(lockPath(id), old, old);
+    expect(await recoverContentTransfer(nest, id)).toMatchObject({ status: "complete" });
+    expect(existsSync(lockPath(id))).toBe(false);
   });
 
   test("two recoveries started at once: one recovers, the other is refused", async () => {

@@ -191,6 +191,13 @@ export type ApiErrorBody = {
        * `changeId`.
        */
       places?: UndoPlaces;
+      /**
+       * If recovery can't read an undo journal, the `unfinished` error includes `earlier-undo`
+       * so clients can show the same message as for a failed undo.
+       */
+      cause?: UndoCause;
+      /** For `unfinished`, the path to the unreadable undo journal relative to the Nest root. */
+      damagedFile?: string;
       retryAfterSeconds?: number;
       /** Details of the trash action that failed. */
       refusal?: TrashRefusal;

@@ -179,3 +179,67 @@ describe("recovery", () => {
     expect(await readdir(join(nest, "archive"))).toEqual(["notes.md"]);
   });
 });
+
+describe("moves into a Nest", () => {
+  let source = "";
+
+  beforeEach(async () => {
+    source = await realpath(await mkdtemp(join(tmpdir(), "nido-move-actions-source-")));
+    await mkdir(join(source, ".nido"));
+    await writeFile(join(source, "there.md"), "# There\n");
+  });
+
+  afterEach(async () => {
+    await rm(source, { recursive: true, force: true });
+  });
+
+  const others = () =>
+    turns.map(
+      (turn) =>
+        turn.kind === "alone" &&
+        turn.other && { nestRoot: turn.other.nestRoot, paths: turn.other.paths() },
+    );
+
+  const preview = (sourceFolder: string) =>
+    runAction(
+      movePreviewAction,
+      { from: "there.md", to: "archive/there.md" },
+      { ...previewContext(), sourceFolder },
+    );
+
+  test("a move and its recovery name both Nests, but only the move names paths", async () => {
+    const { id } = await preview(source);
+    const fs = {
+      ...nodeFileSystem,
+      removeFile: async (path: string) => {
+        if (path === join(source, "there.md")) throw new Error("stopped");
+        return nodeFileSystem.removeFile(path);
+      },
+    };
+    const stopped = await runAction(
+      moveAction,
+      { previewId: id },
+      {
+        ...runContext(),
+        execute: (plan, approval) => executeContentTransfer(plan, approval, { fs }),
+      },
+    );
+    expect(stopped).toMatchObject({ status: "interrupted", recovery: "required" });
+    expect(paths()).toEqual([["archive/there.md"]]);
+    expect(others()).toEqual([{ nestRoot: source, paths: ["there.md"] }]);
+
+    turns = [];
+    const result = await runAction(recoverAction, { id }, runContext());
+    expect(result).toMatchObject({ status: "complete", recovered: true });
+    expect(paths()).toEqual([undefined]);
+    expect(others()).toEqual([{ nestRoot: source, paths: undefined }]);
+  });
+
+  test("a move from outside every Nest names only the destination Nest", async () => {
+    await rm(join(source, ".nido"), { recursive: true });
+    const { id } = await preview(source);
+    await runAction(moveAction, { previewId: id }, runContext());
+    expect(paths()).toEqual([["archive/there.md"]]);
+    expect(others()).toEqual([undefined]);
+  });
+});

@@ -4,6 +4,7 @@ export type {
   KeptLists,
   ManyTurnsContext,
   NestActionContext,
+  OtherNestTurn,
   WritingContext,
 } from "./context.js";
 export {
@@ -47,4 +48,5 @@ export {
 } from "./trash-actions.js";
 export { textReplaceAction } from "./text-replace-action.js";
 export { treeAction } from "./tree-action.js";
+export { undoAction, undoRecoverAction } from "./undo-actions.js";
 export { uploadAction, uploadCheckAction } from "./upload-actions.js";

@@ -14,6 +14,7 @@ import type {
 import type { ActionContext, NestActionContext, WritingContext } from "./context.js";
 import { actionFacts, defineAction, type Action } from "./define-action.js";
 import { defineWritingAction } from "./define-writing-action.js";
+import { otherNestTurn } from "./other-nest.js";
 import { TransferConflictSchema, TransferResultSchema } from "./transfer-schemas.js";
 
 type PreviewContext = ActionContext & {
@@ -138,7 +139,16 @@ function runOf(
       const { plan, confirmed, authority, sender, execute = executeContentTransfer } = context;
       return execute(plan, { confirmed, planId: plan.id, authority, sender });
     },
-    (_input, { nestRoot, plan }) => pathsInNest(nestRoot, plan),
+    {
+      readTurn: async (_input, { nestRoot, plan }) => {
+        const source = plan.sourceNestRootPath;
+        const sourcePaths = source ? pathsInNest(source, plan) : [];
+        return {
+          paths: pathsInNest(nestRoot, plan),
+          other: await otherNestTurn(nestRoot, source, sourcePaths),
+        };
+      },
+    },
   );
   return {
     ...running,

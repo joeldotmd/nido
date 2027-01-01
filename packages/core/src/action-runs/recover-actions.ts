@@ -1,12 +1,17 @@
 import { z } from "zod";
 import type { UnfinishedTransfer, UnreadableTransfer } from "../content/move-review.js";
-import { listUnfinishedTransfers, recoverContentTransfer } from "../content/transfer-recovery.js";
+import {
+  listUnfinishedTransfers,
+  readTransferSourceNest,
+  recoverContentTransfer,
+} from "../content/transfer-recovery.js";
 import type { ContentTransferExecutionResult } from "../content/transfer-types.js";
 import type { UnfinishedUndo, UnreadableUndo } from "../content/undo/undo-types.js";
 import { listUnfinishedUndos } from "../content/undo/undo.js";
 import type { NestActionContext, WritingContext } from "./context.js";
 import { actionFacts, defineAction } from "./define-action.js";
 import { defineWritingAction } from "./define-writing-action.js";
+import { otherNestTurn } from "./other-nest.js";
 import { TransferResultSchema } from "./transfer-schemas.js";
 
 const UnfinishedTransferSchema = z.strictObject({
@@ -87,6 +92,11 @@ export const recoverAction = defineWritingAction(
         recover?: typeof recoverContentTransfer;
       },
   ) => recover(nestRoot, id),
-  // Recovery reads the paths from the transfer record after its turn starts, so wait for all uploads.
-  () => undefined,
+  {
+    // A stopped transfer can leave files at either path. Wait for all uploads in both Nests.
+    readTurn: async ({ id }, { nestRoot }) => {
+      const source = await readTransferSourceNest(nestRoot, id);
+      return { paths: undefined, other: await otherNestTurn(nestRoot, source, undefined) };
+    },
+  },
 );

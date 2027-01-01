@@ -74,7 +74,7 @@ export const COMMAND_ACTIONS: Readonly<Record<string, ActionName | readonly Acti
   move: ["move", "move preview", "trash add"],
   // For fields and views, `rename` and `delete` edit the page or Collection.
   rename: ["rename", "fields change", "collection change"],
-  recover: ["recover list", "recover", "undo"],
+  recover: ["recover list", "recover", "undo recover"],
   undo: "undo",
   "trash add": "trash add",
   "trash list": "trash list",

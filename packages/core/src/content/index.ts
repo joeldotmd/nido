@@ -158,9 +158,11 @@ export {
   readPathsUndoChanges,
   readUndoEnd,
   readUndoPlaces,
+  readUnfinishedUndo,
   recoverUndo,
   undoChange,
 } from "./undo/undo.js";
+export { StillRunningError } from "./transfer-runner.js";
 export { undoText } from "./undo/undo-text.js";
 export {
   EarlierUndoInterrupted,
@@ -172,6 +174,7 @@ export {
   type UndoResult,
   type UndoStep,
   type UnfinishedUndo,
+  type UnfinishedUndoState,
   type UnreadableUndo,
 } from "./undo/undo-types.js";
 export {
