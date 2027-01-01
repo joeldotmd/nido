@@ -439,7 +439,7 @@ function MenuSubTrigger({
       data-slot={slot}
       data-inset={inset}
       className={cn(
-        "text-menu focus:bg-accent focus:text-accent-foreground data-popup-open:bg-accent data-popup-open:text-accent-foreground [&_svg:not([class*='text-'])]:text-muted-foreground rounded-menu-item flex min-h-(--menu-row-min-height) items-center gap-(--submenu-trigger-gap) px-(--menu-row-padding-x) py-(--menu-row-padding-y) leading-(--menu-check-line) font-(--menu-row-weight) outline-hidden select-none [--ui-icon-size:var(--menu-icon-size)] data-[inset]:pl-(--menu-row-inset) [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-(--menu-icon-size)",
+        "text-menu focus:bg-accent focus:text-accent-foreground data-popup-open:bg-accent data-popup-open:text-accent-foreground [&_svg:not([class*='text-'])]:text-muted-foreground rounded-menu-item flex min-h-(--menu-row-min-height) items-center gap-(--menu-row-gap) px-(--menu-row-padding-x) py-(--menu-row-padding-y) leading-(--menu-check-line) font-(--menu-row-weight) outline-hidden select-none [--ui-icon-size:var(--menu-icon-size)] data-[inset]:pl-(--menu-row-inset) [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-(--menu-icon-size)",
         className,
       )}
       {...props}

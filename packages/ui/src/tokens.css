@@ -903,10 +903,8 @@
   --checkbox-shadow: 0 0 #0000;
   --switch-shadow: 0 0 #0000;
   --outline-shadow: 0 0 #0000;
-  /* The gap between radios, between a submenu row's text and its arrow, and a menu heading's
-     weight. */
+  /* The gap between radios, and a menu heading's weight. */
   --radio-group-gap: calc(var(--size-unit) * 3);
-  --submenu-trigger-gap: calc(var(--size-unit) * 2);
   /* A dropdown menu\'s submenu shadow. */
   --submenu-shadow: var(--menu-shadow);
   --menu-label-weight: 400;
@@ -1112,10 +1110,8 @@
   --checkbox-shadow: 0 0 #0000;
   --switch-shadow: 0 0 #0000;
   --outline-shadow: 0 0 #0000;
-  /* The gap between radios, between a submenu row's text and its arrow, and a menu heading's
-     weight. */
+  /* The gap between radios, and a menu heading's weight. */
   --radio-group-gap: calc(var(--size-unit) * 3);
-  --submenu-trigger-gap: calc(var(--size-unit) * 2);
   /* A dropdown menu\'s submenu shadow. */
   --submenu-shadow: var(--menu-shadow);
   --menu-label-weight: 400;
@@ -1317,10 +1313,8 @@
   --checkbox-shadow: 0 0 #0000;
   --switch-shadow: 0 0 #0000;
   --outline-shadow: 0 0 #0000;
-  /* The gap between radios, between a submenu row's text and its arrow, and a menu heading's
-     weight. */
+  /* The gap between radios, and a menu heading's weight. */
   --radio-group-gap: calc(var(--size-unit) * 3);
-  --submenu-trigger-gap: calc(var(--size-unit) * 2);
   /* A dropdown menu\'s submenu shadow. */
   --submenu-shadow: var(--menu-shadow);
   --menu-label-weight: 400;
@@ -1522,10 +1516,8 @@
   --checkbox-shadow: 0 1px 2px 0 rgb(0 0 0 / 0.05);
   --switch-shadow: 0 1px 2px 0 rgb(0 0 0 / 0.05);
   --outline-shadow: 0 1px 2px 0 rgb(0 0 0 / 0.05);
-  /* The gap between radios, between a submenu row's text and its arrow, and a menu heading's
-     weight. */
+  /* The gap between radios, and a menu heading's weight. */
   --radio-group-gap: calc(var(--size-unit) * 3);
-  --submenu-trigger-gap: calc(var(--size-unit) * 2);
   /* A dropdown menu\'s submenu shadow. */
   --submenu-shadow: var(--context-submenu-shadow);
   --menu-label-weight: 500;
@@ -1727,10 +1719,8 @@
   --checkbox-shadow: 0 0 #0000;
   --switch-shadow: 0 0 #0000;
   --outline-shadow: 0 0 #0000;
-  /* The gap between radios, between a submenu row's text and its arrow, and a menu heading's
-     weight. */
+  /* The gap between radios, and a menu heading's weight. */
   --radio-group-gap: calc(var(--size-unit) * 2);
-  --submenu-trigger-gap: calc(var(--size-unit) * 1.5);
   /* A dropdown menu\'s submenu shadow. */
   --submenu-shadow: var(--context-submenu-shadow);
   --menu-label-weight: 500;
@@ -1932,10 +1922,8 @@
   --checkbox-shadow: 0 0 #0000;
   --switch-shadow: 0 0 #0000;
   --outline-shadow: 0 0 #0000;
-  /* The gap between radios, between a submenu row's text and its arrow, and a menu heading's
-     weight. */
+  /* The gap between radios, and a menu heading's weight. */
   --radio-group-gap: calc(var(--size-unit) * 3);
-  --submenu-trigger-gap: calc(var(--size-unit) * 2);
   /* A dropdown menu\'s submenu shadow. */
   --submenu-shadow: var(--menu-shadow);
   --menu-label-weight: 400;
@@ -2146,10 +2134,8 @@
   --checkbox-shadow: 0 0 #0000;
   --switch-shadow: 0 0 #0000;
   --outline-shadow: 0 0 #0000;
-  /* The gap between radios, between a submenu row's text and its arrow, and a menu heading's
-     weight. */
+  /* The gap between radios, and a menu heading's weight. */
   --radio-group-gap: calc(var(--size-unit) * 2);
-  --submenu-trigger-gap: calc(var(--size-unit) * 2);
   /* A dropdown menu\'s submenu shadow. */
   --submenu-shadow: var(--context-submenu-shadow);
   --menu-label-weight: 400;
