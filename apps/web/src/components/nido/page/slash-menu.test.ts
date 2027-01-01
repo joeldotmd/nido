@@ -459,27 +459,27 @@ describe('the "+" beside a block', () => {
     shown.view.dispatch(shown.state.tr.setSelection(TextSelection.create(shown.state.doc, end)));
   };
 
-  describe("adding a block from the phone toolbar", () => {
-    const TABLE = `table(${["Header", "Cell", "Cell"]
-      .map((cell, line) => {
-        const one = `table${cell}()`;
-        const first = line === 0 ? `table${cell}(|)` : one;
-        return `tableRow(${[first, one, one].join(", ")})`;
-      })
-      .join(", ")})`;
-    const ROWS: [string, string][] = [
-      ["Text", "|"],
-      ["Heading 1", "heading(|)"],
-      ["Heading 6", "heading(|)"],
-      ["Bulleted list", "bulletList(listItem(|))"],
-      ["Numbered list", "orderedList(listItem(|))"],
-      ["To-do", "bulletList(listItem[ ](|))"],
-      ["Quote", "blockquote(|)"],
-      ["Code block", "nidoCode(|)"],
-      ["Table", TABLE],
-      ["Callout", "callout(calloutTitle(), |)"],
-    ];
+  const TABLE = `table(${["Header", "Cell", "Cell"]
+    .map((cell, line) => {
+      const one = `table${cell}()`;
+      const first = line === 0 ? `table${cell}(|)` : one;
+      return `tableRow(${[first, one, one].join(", ")})`;
+    })
+    .join(", ")})`;
+  const ROWS: [string, string][] = [
+    ["Text", "|"],
+    ["Heading 1", "heading(|)"],
+    ["Heading 6", "heading(|)"],
+    ["Bulleted list", "bulletList(listItem(|))"],
+    ["Numbered list", "orderedList(listItem(|))"],
+    ["To-do", "bulletList(listItem[ ](|))"],
+    ["Quote", "blockquote(|)"],
+    ["Code block", "nidoCode(|)"],
+    ["Table", TABLE],
+    ["Callout", "callout(calloutTitle(), |)"],
+  ];
 
+  describe("adding a block from the phone toolbar", () => {
     it.each(ROWS)("adds %s below the current block in one undo step", (name, expected) => {
       const shown = editing([words("A"), words("B")]);
       // Typing just before stays, and so does the block when what's typed in it is undone.
@@ -735,6 +735,93 @@ describe('the "+" beside a block', () => {
       adds({ ...place, at: "Title" }, "Heading 1", [`${held})), listItem(B))`, "heading(|)"]);
     });
 
+    describe.each<[string, JSONContent[], string, string]>([
+      [
+        "the body of a callout in a bullet",
+        [list(item("A", {}, callout), item("B"))],
+        "Body.",
+        "bulletList(listItem(A, callout(calloutTitle(Title), Body., *)), listItem(B))",
+      ],
+      [
+        "the body of a callout in a numbered to-do",
+        [numbers(item("A", { checked: false }, callout), item("B"))],
+        "Body.",
+        "orderedList(listItem[ ](A, callout(calloutTitle(Title), Body., *)), listItem(B))",
+      ],
+      [
+        "a list in a callout in a bullet",
+        [list(item("X", {}, inBody), item("Y"))],
+        "B",
+        "bulletList(listItem(X, callout(calloutTitle(Title), bulletList(listItem(A), listItem(B)), *)), listItem(Y))",
+      ],
+      [
+        "a list in a quote in a bullet",
+        [list(item("X", {}, quote(list(item("A"), item("B")))), item("Y"))],
+        "B",
+        "bulletList(listItem(X, blockquote(bulletList(listItem(A), listItem(B)), *)), listItem(Y))",
+      ],
+      [
+        "a numbered list in a quote in a bullet",
+        [list(item("X", {}, quote(numbers(item("A"), item("B")))), item("Y"))],
+        "B",
+        "bulletList(listItem(X, blockquote(orderedList(listItem(A), listItem(B)), *)), listItem(Y))",
+      ],
+      [
+        "a list in a callout in a quote",
+        [quote(inBody, words("Q"))],
+        "B",
+        "blockquote(callout(calloutTitle(Title), bulletList(listItem(A), listItem(B)), *), Q)",
+      ],
+    ])("from %s", (_name, page, at, outside) => {
+      const place = { page, at, bullet: [], toDo: [], below: [] };
+      const inList = at === "B";
+      const same = outside.includes("orderedList(listItem(A), listItem(B))")
+        ? "Numbered list"
+        : "Bulleted list";
+      it.each(ROWS)("keeps %s in the same callout or quote", (name, made) => {
+        // The editor keeps a callout out of another one.
+        if (name === "Callout" && outside.includes("callout(")) return;
+        const box = name === "To-do" ? "[ ]" : "";
+        if (inList && (name === same || name === "To-do")) {
+          adds(place, name, [
+            outside.replace("listItem(B)), *", `listItem(B), listItem${box}(|))`),
+          ]);
+          return;
+        }
+        const inQuote = /blockquote\((bullet|ordered)List/.test(outside);
+        adds(place, name, [outside.replace("*", name === "Quote" && inQuote ? "|" : made)]);
+      });
+    });
+
+    it("joins a new list with one of its kind beside it in a callout in a bullet", () => {
+      const body = (...content: JSONContent[]): JSONContent => ({
+        ...callout,
+        content: [callout.content![0]!, ...content],
+      });
+      const held = (inside: string) => [
+        `bulletList(listItem(A, callout(calloutTitle(Title), ${inside})))`,
+      ];
+      const place = { bullet: [], toDo: [], below: [] };
+      const from = (at: string, ...content: JSONContent[]) => ({
+        ...place,
+        page: [list(item("A", {}, body(...content)))],
+        at,
+      });
+      const one = list(item("1"));
+      const two = list(item("2"));
+      adds(
+        from("Body.", words("Body."), one),
+        "Bulleted list",
+        held("Body., bulletList(listItem(|), listItem(1))"),
+      );
+      adds(from("", one, paragraph()), "To-do", held("bulletList(listItem(1), listItem[ ](|))"));
+      adds(
+        from("", one, paragraph(), two),
+        "Bulleted list",
+        held("bulletList(listItem(1), listItem(|), listItem(2))"),
+      );
+    });
+
     it("adds a block below a divider selected in a callout", () => {
       const inside = { ...callout, content: [...callout.content!, { type: "horizontalRule" }] };
       const shown = editing([inside]);
@@ -767,6 +854,14 @@ describe('the "+" beside a block', () => {
       undo(shown.state, shown.view.dispatch);
       expect(shown.state.doc.eq(before)).toBe(true);
     }
+  });
+
+  it("keeps earlier typing when it reuses an empty block and one undo is asked for", () => {
+    const shown = editing([words("A"), paragraph()], 1);
+    shown.view.dispatch(shown.state.tr.insertText("Typed. ", 1));
+    addBlockBeside(shown, blocksToAddBelow(shown.state)!, false, true);
+    pickSlashRow(shown, slashMenuOf(shown).state!.range, row("Quote"));
+    expect(outline(shown)).toEqual(["Typed. A", "blockquote(|)"]);
   });
 
   it('ignores Enter held on the "+" until it\'s released, then takes a new one', () => {

@@ -158,10 +158,10 @@ function addEmptyBlock(editor: Editor, blocks: Blocks, above: boolean) {
 
 /**
  * Open the block menu in an empty block without typing /. Closing the menu leaves the cursor in
- * that block. Set `oneStep` when `blocks` isn't empty to undo the new block and the picked type
- * together.
+ * that block. Set `oneStep` to undo the new block and the picked type together.
  */
 export function addBlockBeside(editor: Editor, blocks: Blocks, above = false, oneStep = false) {
+  const adds = emptyLineIn(editor.state, blocks) === null;
   addEmptyBlock(editor, blocks, above);
   const { from } = editor.state.selection;
   const rect = cursorRect(editor, from);
@@ -172,7 +172,8 @@ export function addBlockBeside(editor: Editor, blocks: Blocks, above = false, on
     query: "",
     range: { from, to: from },
     typed: false,
-    oneStep,
+    // An empty block is used as it is, so there's no new block to undo.
+    oneStep: oneStep && adds,
     rect,
     mount: mountAt(rect),
   });
@@ -203,7 +204,19 @@ function makeRow(editor: Editor, row: SlashBlockRow, joins = false): boolean {
   if (row.id === "table") return addTable(editor, joins);
   if (row.id === "callout") return addCallout(editor, row.kind ?? "note", joins);
   if (row.command === null) return editor.chain().focus().setHorizontalRule().run();
-  if (rowAround(editor.state.selection.$from) !== row.id) runPageKey(editor, row.command);
+  const { $from } = editor.state.selection;
+  if (joins) {
+    // The line is new or empty and in no list of its own, but its callout or quote may be in a list
+    // item or quote. Text and Quote must leave that one as it is.
+    if (row.id === "text" && $from.parent.type.name === "paragraph") return true;
+    if (row.id === "quote") {
+      if ($from.node(-1).type.name === "blockquote") return true;
+      return editor.chain().focus().wrapIn("blockquote").run();
+    }
+    runPageKey(editor, row.command);
+    return true;
+  }
+  if (rowAround($from) !== row.id) runPageKey(editor, row.command);
   return true;
 }
 
