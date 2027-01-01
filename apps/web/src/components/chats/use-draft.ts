@@ -1,4 +1,10 @@
-import { joinWords, newMessageKey, uploadAttachment, type ChatsHost } from "@nido/chats/client";
+import {
+  discardUpload,
+  joinWords,
+  newMessageKey,
+  uploadAttachment,
+  type ChatsHost,
+} from "@nido/chats/client";
 import {
   ChatsLimits,
   type Attachment,
@@ -47,6 +53,11 @@ const pictures = new Map<string, string>();
  * message first appears in the chat's queue.
  */
 const sentFiles = new Map<string, { draft: string; ids: string[]; seen: boolean }>();
+/**
+ * Upload IDs in messages on their way to the server, which may not have claimed them yet. The value
+ * deletes an upload the user removed meanwhile, in case its message fails.
+ */
+const sendingUploads = new Map<string, (() => void) | null>();
 /**
  * Upload one file at a time per draft to keep browser connections free for the rest of the app.
  * A stuck upload blocks only that draft's remaining uploads.
@@ -174,6 +185,7 @@ export function resetDrafts(): void {
   for (const key of [...drawing.keys()]) stopDrawing(key);
   for (const uploadId of [...pictures.keys()]) forgetPicture(uploadId);
   sentFiles.clear();
+  sendingUploads.clear();
   drafts.clear();
   lastUploads.clear();
   notify();
@@ -238,7 +250,8 @@ async function upload(id: string, key: string, host: ChatsHost, file: File, sign
           withFile(read(id), key, (each) => ({ ...each, progress })),
         ),
     });
-    if (signal.aborted) return;
+    // The file was removed just as its upload finished.
+    if (signal.aborted) return discardUpload(host, uploaded.id);
     const shown = read(id).files.find((each) => each.key === key);
     if (shown?.picture !== undefined) pictures.set(uploaded.id, shown.picture);
     // Keep the page size if the PDF preview was ready before the upload finished.
@@ -286,6 +299,15 @@ async function drawPdf(id: string, key: string, file: File): Promise<void> {
       upload: each.upload && { ...each.upload, dimensions },
     })),
   );
+}
+
+/** Drop a file the user removed, and delete its upload unless a message needs it. */
+function discard(host: ChatsHost, file: DraftFile): void {
+  drop(file);
+  if (!file.upload) return;
+  const { id } = file.upload;
+  if (sendingUploads.has(id)) sendingUploads.set(id, () => discardUpload(host, id));
+  else discardUpload(host, id);
 }
 
 /** Cancel any pending upload and release the file's preview URL. */
@@ -364,7 +386,7 @@ export function useDraft(id: string) {
           files: [...draft.files, ...added.map((each) => uploadedFile(each))],
         });
       },
-      removeFile(key: string) {
+      removeFile(host: ChatsHost, key: string) {
         const draft = read(id);
         const file = draft.files.find((each) => each.key === key);
         if (!file) return;
@@ -372,12 +394,12 @@ export function useDraft(id: string) {
           ...draft,
           files: draft.files.filter((each) => each !== file),
         });
-        drop(file);
+        discard(host, file);
       },
-      clear() {
+      clear(host: ChatsHost) {
         const { files: dropped } = read(id);
         write(id, empty);
-        dropped.forEach(drop);
+        for (const file of dropped) discard(host, file);
       },
       /**
        * After sending, remove the sent and failed files. Clear the text only if it hasn't changed.
@@ -411,10 +433,12 @@ export function useDraft(id: string) {
         write(id, { ...draft, tried: { ...message, to } });
         // The message can appear in the queue before the server responds.
         if (ids.length > 0) sentFiles.set(message.key, { draft: id, ids, seen: false });
+        for (const upload of ids) sendingUploads.set(upload, null);
         let answer: Answer;
         try {
           answer = await deliver(message);
         } catch (error) {
+          for (const upload of ids) sendingUploads.get(upload)?.();
           const lost = goneUploads(error);
           if (lost.size === 0) throw error;
           const refused = read(id);
@@ -429,6 +453,8 @@ export function useDraft(id: string) {
           lost.forEach(forgetPicture);
           sentFiles.delete(message.key);
           return null;
+        } finally {
+          for (const upload of ids) sendingUploads.delete(upload);
         }
         const now = read(id);
         now.files.filter(({ key }) => failed.has(key)).forEach(drop);

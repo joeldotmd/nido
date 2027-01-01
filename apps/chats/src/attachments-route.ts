@@ -1,4 +1,10 @@
-import { AttachmentUploadQuerySchema, ChatsLimits, type Attachment } from "@nido/chats/contract";
+import {
+  AttachmentUploadQuerySchema,
+  ChatsLimits,
+  UploadParamsSchema,
+  type Attachment,
+  type UploadRemoved,
+} from "@nido/chats/contract";
 import type { Uploads } from "@nido/chats/server";
 import type { FastifyInstance } from "fastify";
 import { withByteBody } from "./byte-body.js";
@@ -9,4 +15,12 @@ export function registerAttachmentsRoute(app: FastifyInstance, uploads: Uploads)
     const { name } = checked(AttachmentUploadQuerySchema, request.query);
     return withByteBody(request, ChatsLimits.attachmentBytes, (body) => uploads.add(name, body));
   });
+
+  app.delete(
+    "/v1/nests/:nestId/chats/attachments/:uploadId",
+    async (request): Promise<UploadRemoved> => {
+      const { uploadId } = checked(UploadParamsSchema, request.params);
+      return { removed: await uploads.discard(uploadId) };
+    },
+  );
 }

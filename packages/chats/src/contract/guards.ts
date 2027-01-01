@@ -22,7 +22,7 @@ import type {
   TimelineWindow,
   WaitingMessageAnswer,
 } from "./api";
-import type { Attachment, AttachmentKind, MessageFile } from "./attachments";
+import type { Attachment, AttachmentKind, MessageFile, UploadRemoved } from "./attachments";
 import type { AgentChoice, FileChange } from "./basics";
 import type { ChatsEvent } from "./events";
 import type { AgentInstallEvent, InstallEnd, InstallFailureReason, InstallStep } from "./installs";
@@ -367,6 +367,10 @@ const isAttachmentKind = isOneOf<AttachmentKind>({
 
 export function isAttachment(value: unknown): value is Attachment {
   return isRecord(value) && isString(value.id) && isCount(value.size) && isNamedFile(value);
+}
+
+export function isUploadRemoved(value: unknown): value is UploadRemoved {
+  return isRecord(value) && typeof value.removed === "boolean";
 }
 
 const isDimensions = (value: unknown) =>

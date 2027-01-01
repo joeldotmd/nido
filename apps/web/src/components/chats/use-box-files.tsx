@@ -77,7 +77,7 @@ export function useBoxFiles(
             files={files}
             mostBytes={ChatsLimits.attachmentBytes}
             onRemove={(key) => {
-              draft.removeFile(key);
+              draft.removeFile(host, key);
               if (files.length === 1) focusBox();
             }}
           />
