@@ -1,5 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import type { ConnectedApp, ConnectedAppList } from "@nido/core/content-contract";
+import type { AppRequest, ConnectedApp, ConnectedAppList } from "@nido/core/content-contract";
 import { isRecord } from "@nido/ui";
 import { ApiError, apiGet, apiSend } from "./api-client";
 import { accessErrorReason } from "./devices-queries";
@@ -64,6 +64,40 @@ export function useSetAppChanges() {
       );
     },
     onError: () => void queryClient.invalidateQueries({ queryKey: APPS_KEY }),
+  });
+}
+
+const isAppRequest = (value: unknown): value is AppRequest => {
+  if (!isRecord(value)) return false;
+  if (value.status === "expired") return value.app === null || typeof value.app === "string";
+  return (
+    (value.status === "waiting" || value.status === "allowed" || value.status === "denied") &&
+    typeof value.app === "string"
+  );
+};
+
+const requestUrl = (code: string) => `${APPS_URL}/requests/${encodeURIComponent(code)}`;
+const requestKey = (code: string) => ["app-request", code] as const;
+
+/** The request may also be answered in Settings or the terminal while its page is open. */
+export function useAppRequest(code: string) {
+  return useQuery({
+    queryKey: requestKey(code),
+    queryFn: ({ signal }) => apiGet(requestUrl(code), isAppRequest, { signal }),
+    staleTime: 0,
+    refetchInterval: ({ state }) => (state.data?.status === "waiting" ? REFRESH_LIST_MS : false),
+  });
+}
+
+export function useAnswerAppRequest(code: string) {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (allowed: boolean) => apiSend("POST", requestUrl(code), { allowed }, isAppRequest),
+    onSuccess: async (answered) => {
+      await queryClient.cancelQueries({ queryKey: requestKey(code) });
+      queryClient.setQueryData(requestKey(code), answered);
+      void queryClient.invalidateQueries({ queryKey: APPS_KEY });
+    },
   });
 }
 
