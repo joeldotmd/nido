@@ -9,7 +9,7 @@ import {
 } from "@nido/core";
 import { timeAgo } from "@nido/core/durations";
 import { alignColumns } from "../ui/columns.js";
-import { formatDisplayPath } from "../ui/setup-format.js";
+import { formatDisplayPath, formatShellPath } from "../ui/setup-format.js";
 import { danger, secondary } from "../ui/style.js";
 
 /** What `nido mcp <action>` can do. Without an action, an app talks to Nido. */
@@ -95,7 +95,7 @@ async function requireOwnList(apps: ConnectedApps): Promise<void> {
   const exposed = await apps.exposedPlace();
   if (!exposed) return;
   const path = formatDisplayPath(exposed.path);
-  const fix = `Run \`chmod ${exposed.mode} ${path}\` to limit it to your account, then try again.`;
+  const fix = `Run \`chmod ${exposed.mode} ${formatShellPath(exposed.path)}\` to limit it to your account, then try again.`;
   throw new Error(`other accounts can change \`${path}\`.${exposed.mode ? ` ${fix}` : ""}`);
 }
 
