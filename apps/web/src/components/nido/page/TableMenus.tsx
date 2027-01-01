@@ -275,15 +275,17 @@ const COLUMN_HANDLE: HandleKind<ColumnPlace> = {
 };
 
 /**
- * A table's row and column handles and their menus, and the right-click menu on a cell, on
- * desktop. The pointer over a cell of a table Core can save shows its row's
- * handle at the table's left and its column's above the table; hovering never opens a menu. A
- * click on a handle, or a right-click, opens its row's or column's actions; the row is tinted
- * while its menu is open. Right-click in a cell, or the Menu key with the cursor in one, opens
- * "Row" and "Column", whose actions open at their side, or in place under them where there's no
- * room there, and "Clear contents", for the cell or, when it's among cells selected as cells, every
- * selected cell. Below are the block menu's actions for the whole table. None shows on a touch screen or in a table Core can't save. Above a phone's
- * on-screen keyboard, the phone's own handles and menus show instead (`PhoneTableMenus`).
+ * On desktop, hover over a cell to show its row handle on the left and its
+ * column handle above the table. Click or right-click a handle to open its menu.
+ * The row stays highlighted while its menu is open.
+ *
+ * Right-click a cell or press the Menu key to open the cell menu. Row and
+ * Column open submenus beside the menu or below each label if space is tight.
+ * Clear contents empties the cell or all selected cells. The actions below
+ * Clear contents apply to the whole table.
+ *
+ * These controls are hidden on touch screens and in tables Core can't save.
+ * On phones, PhoneTableMenus shows the controls above the keyboard.
  */
 export function TableMenus({
   editor,
@@ -477,7 +479,7 @@ type CellMenuState = {
   open: boolean;
 };
 
-/** The table at `position`, as a block, or null if there's none there. */
+/** Return the range of the table that starts at `position`, or null if no table starts there. */
 function tableAt({ doc }: EditorState, position: number): Blocks | null {
   const table = doc.nodeAt(position);
   if (table?.type.spec.tableRole !== "table") return null;
@@ -495,7 +497,7 @@ function CellMenu({
 }) {
   const canMoveTo = onMoveTo !== undefined;
   const [menu, setMenu] = useState<CellMenuState | null>(null);
-  /** The whole table's actions, kept while the menu closes. */
+  /** Keep the table actions visible until the menu finishes closing. */
   const [rows, setRows] = useState<BlockRow[][]>([]);
   const row = usePlace(editor, menu?.row ?? null);
   const column = usePlace(editor, menu?.column ?? null);
@@ -598,7 +600,7 @@ function CellMenu({
     };
   }, [editor, menu]);
 
-  // The rows follow the page's changes too, and the menu closes once its table is gone.
+  // Update the available actions as the page changes. Close the menu if the table disappears.
   useEffect(() => {
     if (menu === null || !menu.open) return;
     const update = () => {
@@ -635,7 +637,7 @@ function CellMenu({
         anchor={anchor}
         onCloseAutoFocus={(event) => {
           event.preventDefault();
-          // Unless Move to… has already put focus in its window.
+          // Don't return focus to the editor if the Move to… window already has focus.
           const focused = document.activeElement;
           if (focused === document.body || focused?.closest('[role="menu"]')) editor.view.focus();
         }}
@@ -655,7 +657,7 @@ function CellMenu({
           <UiIcon icon="ui.table.cell.clear" />
           Clear contents
         </ContextMenuItem>
-        {/* The last group is Delete, which this menu has below. */}
+        {/* Skip the last group because this menu already has its own Delete action. */}
         {rows.slice(0, -1).map((group) => (
           <Fragment key={group[0]!.action.label}>
             <ContextMenuSeparator />
@@ -735,7 +737,7 @@ function Group({
   }
   return (
     <ContextMenuSub>
-      {/* The same gap as the rows below, so the labels line up. */}
+      {/* Match the icon spacing below so all the labels line up. */}
       <ContextMenuSubTrigger ref={trigger} className="gap-(--menu-row-gap)">
         <UiIcon icon={icon} />
         {label}

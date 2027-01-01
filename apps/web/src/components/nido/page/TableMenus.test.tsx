@@ -47,7 +47,7 @@ const item = (name: string) => screen.getByRole("menuitem", { name });
 const labels = () => screen.getAllByRole("menuitem").map((each) => each.textContent);
 const dimmed = () => MOVES.filter((name) => item(name).getAttribute("aria-disabled") === "true");
 
-/** The outline of the page, one name for each block and the text of each paragraph. */
+/** Show block order and nesting, using paragraph text and a single label for each table. */
 const outline = (node = editor.state.doc): string =>
   node.children
     .map((child) => {
@@ -56,7 +56,7 @@ const outline = (node = editor.state.doc): string =>
     })
     .join(" ");
 
-/** The table's range, from its place in the page. */
+/** Find the table's current range in the document. */
 function tableRange(): Blocks {
   let range: Blocks = { from: -1, to: -1 };
   editor.state.doc.descendants((node, from) => {
@@ -67,7 +67,7 @@ function tableRange(): Blocks {
 
 beforeEach(() => {
   onMoveTo.mockClear();
-  // A computer: a mouse and no on-screen keyboard.
+  // Simulate a desktop browser with a mouse.
   vi.stubGlobal("ClipboardItem", class {});
   vi.stubGlobal("matchMedia", (query: string) => ({
     matches: query.includes("fine") || query.includes("hover: hover"),
@@ -83,14 +83,14 @@ afterEach(() => {
 });
 
 describe("a table's right-click menu", () => {
-  it("lists the table's moves and copies between Clear contents and Delete", async () => {
+  it("lists Move up, Move down, Move to…, Copy and Duplicate between Clear contents and Delete", async () => {
     open([p("before"), table(), p("after")]);
     await rightClick("Study");
     expect(labels()).toEqual(["Row", "Column", "Clear contents", ...MOVES, "Delete"]);
     expect(dimmed()).toEqual([]);
   });
 
-  it("leaves out Move to… when the page can't open its window", async () => {
+  it("omits Move to… when the editor can't open the destination window", async () => {
     open([p("before"), table(), p("after")], { canMoveTo: false });
     await rightClick("Study");
     expect(labels()).not.toContain("Move to…");
@@ -98,7 +98,7 @@ describe("a table's right-click menu", () => {
   });
 
   it.each([
-    ["in the page", [p("before"), table(), p("after")], "table before after"],
+    ["on the page", [p("before"), table(), p("after")], "table before after"],
     [
       "in a quote",
       [p("before"), block("blockquote", p("said"), table())],
@@ -109,7 +109,7 @@ describe("a table's right-click menu", () => {
       [block("bulletList", block("listItem", p("pack"), p("first"), table()))],
       "bulletList(listItem(pack table first))",
     ],
-  ])("moves only the table %s, and one undo puts it back", async (_, content, moved) => {
+  ])("moves only the table %s and restores it with one undo", async (_, content, moved) => {
     open(content);
     const before = outline();
     await rightClick("Study");
@@ -119,21 +119,21 @@ describe("a table's right-click menu", () => {
     expect(outline()).toBe(before);
   });
 
-  it("dims Move up and Move down where the table has nowhere to go", async () => {
+  it("dims moves that would leave a quote or displace the first paragraph of a list item", async () => {
     open([p("before"), block("blockquote", table()), p("after")]);
     await rightClick("Study");
     expect(dimmed()).toEqual(expect.arrayContaining(["Move up", "Move down"]));
     cleanup();
     editor.destroy();
 
-    // The item's own text stays first.
+    // The table can't move above the first paragraph of a list item.
     open([block("bulletList", block("listItem", p("pack"), table(), p("last")))]);
     await rightClick("Study");
     expect(dimmed()).toContain("Move up");
     expect(dimmed()).not.toContain("Move down");
   });
 
-  it("gives Move to… the table's place after the page changes above it", async () => {
+  it("passes the updated table range to Move to… after an edit above the table", async () => {
     open([p("before"), table()]);
     await rightClick("Study");
     act(() => void editor.view.dispatch(editor.state.tr.insertText("just ", 1)));
@@ -141,7 +141,7 @@ describe("a table's right-click menu", () => {
     expect(onMoveTo).toHaveBeenCalledExactlyOnceWith(tableRange());
   });
 
-  it("updates the dimmed rows when the page changes while the menu is open", async () => {
+  it("enables Move up when a paragraph is inserted above the table while the menu is open", async () => {
     open([table(), p("after")]);
     await rightClick("Study");
     expect(dimmed()).toContain("Move up");
@@ -151,7 +151,7 @@ describe("a table's right-click menu", () => {
     expect(dimmed()).not.toContain("Move up");
   });
 
-  it("closes when its table is gone", async () => {
+  it("closes when the table is removed", async () => {
     open([p("before"), table(), p("after")]);
     await rightClick("Study");
     const { from, to } = tableRange();

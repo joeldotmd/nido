@@ -265,7 +265,7 @@ for (const { where, folder, lines } of [
     lines: (text: string) => `- Pack.\n\n${text.replace(/^(?=.)/gm, "  ")}`,
   },
 ])
-  test(`Move up and Duplicate in the right-click menu change a table ${where}, each with one undo`, async ({
+  test(`one undo restores the table ${where} after Move up or Duplicate`, async ({
     page,
     nido,
   }) => {
@@ -288,7 +288,7 @@ for (const { where, folder, lines } of [
     await expect.poll(body).toBe(start);
   });
 
-test("Move to… in the right-click menu opens its window for the whole table", async ({
+test("right-clicking a cell and choosing Move to… opens the window for the whole table", async ({
   page,
   nido,
 }) => {
@@ -299,7 +299,6 @@ test("Move to… in the right-click menu opens its window for the whole table", 
   await expect(window).toBeVisible();
   await expect(cellMenu(page)).toHaveCount(0);
   await expect(page.locator("table.nido-picked-block, .nido-picked-block table")).toHaveCount(1);
-  // The window has the focus, so Escape closes it.
   await expect(window).toBeFocused();
   await page.keyboard.press("Escape");
   await expect(window).toHaveCount(0);

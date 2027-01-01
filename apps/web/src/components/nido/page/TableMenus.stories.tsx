@@ -76,7 +76,7 @@ const meta = {
     docs: {
       description: {
         component:
-          "A table's row and column handles and their menus, and the right-click menu on a cell, on desktop. The pointer over a cell shows its row's handle at the table's left and its column's above the table; a click on one opens its actions, and the row's tints the row. The column's menu checks its alignment. Right-click in a cell opens \"Row\" and \"Column\", whose actions open at their side, or in place under them where there's no room, and \"Clear contents\" for the cell or the selected cells. Below are Move up, Move down, Move to…, Copy, Duplicate, and Delete for the whole table.",
+          "On desktop, hover over a cell to show the row handle on the left and the column handle above the table. Click either handle to open its menu. The row menu highlights the row. The column menu marks the current alignment. Right-click a cell to open Row and Column submenus, clear the cell or selected cells, or move, copy, duplicate or delete the whole table. If a submenu doesn't fit beside the menu, it opens below its label.",
       },
       story: { inline: false, height: "34rem" },
     },
@@ -184,8 +184,8 @@ const rightClick = async (canvas: HTMLElement, text: string, end = false) => {
 };
 
 /**
- * Right-click the cell containing "Stove" to see Row, Column, and Clear contents, then the actions
- * for the whole table. Delete appears in red, and all the labels line up.
+ * Right-click “Stove” to see the cell and table actions. All labels should line up, and Delete
+ * should appear in red.
  */
 export const RightClick: Story = {
   play: async ({ canvasElement }) => {
