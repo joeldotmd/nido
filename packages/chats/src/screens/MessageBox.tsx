@@ -237,6 +237,8 @@ export function MessageBox({
       ? null
       : dictationProblemLines(dictationProblem);
 
+  const problem = pickerError ?? dictation?.models?.error ?? null;
+
   const send = () => {
     if (!sendOff) deliver();
   };
@@ -397,6 +399,7 @@ export function MessageBox({
                 <DictateButton
                   expanded={dictation.install !== null || undefined}
                   controls={dictation.install === null ? undefined : installId}
+                  models={dictation.models}
                   onClick={(byKey) => {
                     setOpenedByKey(byKey);
                     if (settled()) dictation.start();
@@ -473,9 +476,9 @@ export function MessageBox({
             <p className="text-muted-foreground">{dictationLines.help}</p>
           ) : null}
         </div>
-      ) : pickerError !== null ? (
+      ) : problem !== null ? (
         <p role="alert" className="text-ui-sm text-destructive-text px-3">
-          {reasonOf(pickerError)}
+          {reasonOf(problem)}
         </p>
       ) : null}
       {notice !== null ? (

@@ -45,7 +45,7 @@ const meta = {
     docs: {
       description: {
         component:
-          "The message box starts on one row. Focus the text field or type a message to move the controls below it. On phones and whenever an on-screen keyboard is open, the box grows to about half the screen or the space available above the keyboard, whichever is smaller. Otherwise, the field grows to eight lines. The text then scrolls. With the on-screen keyboard open, press Enter for a new line and tap Send to send the message. On a hardware keyboard, Enter sends and Shift+Enter starts a new line. When the agent is working and dictation is off, the empty box shows Stop and hides Send. Type a message or add a file and Send appears to the right of Stop. Tap Send or press Enter on a hardware keyboard to queue the message. If sending fails, the draft stays in the box and the error appears below it. When the agent lists models, the expanded box shows the model button on the left of the bottom row. The button shows only the model name, without an arrow. Once the agent lists its permission modes, the mode button follows the model button. The warning for Bypass permissions stays below the box even on one row. If the Home supports speech models, select Dictate to install one or start dictating. Select Dictate again to close the install card without stopping the download. Words that can still change appear dimmed as you speak. Stop dictating keeps the words in your draft. If transcription takes over 1s, three gray dots appear only when no words are dimmed. They pulse softly unless you prefer reduced motion. You can tap Send at any time during dictation, even after you tap Stop dictating. A small spinner replaces the arrow until the last words arrive. The whole message then goes out once, even if you tap again. While you wait, Discard dictation cancels the send and restores your original draft. If transcription fails, nothing is sent. The box keeps the text and shows why. The app uses `leading` for the plus button, `above` for attachments and errors, and `hasFiles` to tell the box when it contains files.",
+          "The message box starts on one row. Focus the text field or type a message to move the controls below it. On phones and whenever an on-screen keyboard is open, the box grows to about half the screen or the space available above the keyboard, whichever is smaller. Otherwise, the field grows to eight lines. The text then scrolls. With the on-screen keyboard open, press Enter for a new line and tap Send to send the message. On a hardware keyboard, Enter sends and Shift+Enter starts a new line. When the agent is working and dictation is off, the empty box shows Stop and hides Send. Type a message or add a file and Send appears to the right of Stop. Tap Send or press Enter on a hardware keyboard to queue the message. If sending fails, the draft stays in the box and the error appears below it. When the agent lists models, the expanded box shows the model button on the left of the bottom row. The button shows only the model name, without an arrow. Once the agent lists its permission modes, the mode button follows the model button. The warning for Bypass permissions stays below the box even on one row. If the Home supports speech models, select Dictate to install one or start dictating. Select Dictate again to close the install card without stopping the download. Use the menu on Dictate to switch speech models. Words that can still change appear dimmed as you speak. Stop dictating keeps the words in your draft. If transcription takes over 1s, three gray dots appear only when no words are dimmed. They pulse softly unless you prefer reduced motion. You can tap Send at any time during dictation, even after you tap Stop dictating. A small spinner replaces the arrow until the last words arrive. The whole message then goes out once, even if you tap again. While you wait, Discard dictation cancels the send and restores your original draft. If transcription fails, nothing is sent. The box keeps the text and shows why. The app uses `leading` for the plus button, `above` for attachments and errors, and `hasFiles` to tell the box when it contains files.",
       },
     },
   },
@@ -502,6 +502,7 @@ const dictationIn = (state: Partial<DictationState>): BoxDictation => ({
   finish: fn(async () => null),
   discard: fn(),
   install: null,
+  models: null,
 });
 
 const speechModel: SpeechModel = {
@@ -525,6 +526,277 @@ const installing = (progress: SpeechInstallProgress): BoxDictation => ({
 });
 const installCard = (canvasElement: HTMLElement) =>
   within(within(canvasElement).getByRole("region", { name: "Dictation" }));
+
+const menuModel = (facts: Partial<SpeechModel>): SpeechModel => ({
+  id: "sample",
+  name: "Sample",
+  shortName: "Sample",
+  maker: "Sample",
+  license: "MIT",
+  credit: null,
+  downloadBytes: 0,
+  installedBytes: 1,
+  memoryBytes: 1,
+  wordErrorRate: null,
+  speed: null,
+  languages: Array.from({ length: 99 }, (_, at) => `Language ${at + 1}`),
+  state: "installed",
+  ...facts,
+});
+
+const twoModels = (): BoxDictation => ({
+  ...dictationIn({}),
+  models: {
+    installed: [
+      menuModel({
+        id: "parakeet",
+        shortName: "Parakeet",
+        wordErrorRate: 6.34,
+        speed: { kind: "live", sentenceMs: 600 },
+        languages: Array.from({ length: 25 }, (_, at) => `Language ${at + 1}`),
+      }),
+      // This model has no accuracy figure and hasn't run on this computer.
+      menuModel({ id: "small", shortName: "Whisper small" }),
+    ],
+    inUse: "parakeet",
+    onUse: fn(),
+    onSettings: fn(),
+    error: null,
+  },
+});
+
+/**
+ * Right-click or hold Dictate, or press Shift+F10 with Dictate focused.
+ * The menu lists installed models with a check next to the one in use.
+ * A tap still starts dictation.
+ */
+export const DictationModelMenu: Story = {
+  args: { dictation: twoModels() },
+  play: async ({ canvasElement, args }) => {
+    const { models, start } = args.dictation!;
+    const dictate = within(canvasElement).getByRole("button", { name: "Dictate" });
+    const menu = within(document.body);
+    fireEvent.contextMenu(dictate);
+    const inUse = await menu.findByRole("menuitemradio", { name: "Parakeet" });
+    await expect(inUse).toBeChecked();
+    await userEvent.click(menu.getByRole("menuitemradio", { name: "Whisper small" }));
+    await expect(models?.onUse).toHaveBeenCalledWith("small");
+    await waitFor(() => expect(menu.queryByRole("menu")).toBeNull());
+
+    fireEvent.contextMenu(dictate);
+    await userEvent.click(await menu.findByRole("menuitem", { name: "Dictation settings" }));
+    await waitFor(() => expect(models?.onSettings).toHaveBeenCalledOnce());
+    await expect(dictate).toHaveFocus();
+    await expect(start).not.toHaveBeenCalled();
+
+    await userEvent.click(dictate);
+    await expect(start).toHaveBeenCalledOnce();
+    fireEvent.contextMenu(dictate);
+    await menu.findByRole("menu");
+  },
+};
+
+/** Hover over a model in the microphone menu to see its speed, accuracy, and languages. */
+export const DictationModelFacts: Story = {
+  args: { dictation: twoModels() },
+  play: async ({ canvasElement, args }) => {
+    const models = args.dictation!.models!;
+    const dictate = within(canvasElement).getByRole("button", { name: "Dictate" });
+    const menu = within(document.body);
+    dictate.focus();
+    fireEvent.contextMenu(dictate);
+    const parakeet = await menu.findByRole("menuitemradio", { name: "Parakeet" });
+    const small = menu.getByRole("menuitemradio", { name: "Whisper small" });
+    const labels = (row: HTMLElement) =>
+      within(row)
+        .getAllByRole("img")
+        .map((icon) => icon.getAttribute("aria-label"));
+    await expect(labels(parakeet)).toEqual(["Speed: Fast", "Accuracy: 93.7%", "25 languages"]);
+    await expect(labels(small)).toEqual(["99 languages"]);
+    const card = (text: string) =>
+      waitFor(() => expect(menu.getByRole("tooltip")).toHaveTextContent(text));
+
+    await userEvent.hover(within(parakeet).getByText("Parakeet"));
+    await card(
+      "ParakeetSpeedFastDisplays words as you speakAccuracy93.7%Correct words in English testsLanguages25Language 1, Language 10, Language 11 +22 more",
+    );
+    // Expanding the language list keeps the menu open. The menu may still be fading in.
+    await userEvent.click(within(menu.getByRole("tooltip")).getByRole("button"));
+    await card("Language 8, Language 9");
+    await waitFor(() => expect(menu.getByRole("menu")).toBeVisible());
+
+    await userEvent.keyboard("{ArrowDown}");
+    await card("Whisper smallSpeedNot availableShown after first useAccuracyNot available");
+    await userEvent.keyboard("{ArrowRight}");
+    await card("Language 98, Language 99");
+    await userEvent.keyboard("{ArrowLeft}");
+    await card("+96 more");
+    // Escape closes the card and leaves the menu open.
+    await userEvent.keyboard("{Escape}");
+    await waitFor(() => expect(menu.queryByRole("tooltip")).toBeNull());
+    await waitFor(() => expect(menu.getByRole("menu")).toBeVisible());
+
+    // A long press opens the card without selecting the model. The next tap selects it.
+    fireEvent.pointerDown(small, { pointerType: "touch" });
+    await card("Not available");
+    fireEvent.pointerUp(small, { pointerType: "touch" });
+    fireEvent.click(small, { detail: 1 });
+    await expect(models.onUse).not.toHaveBeenCalled();
+    await waitFor(() => expect(menu.getByRole("tooltip")).toBeVisible());
+    fireEvent.pointerDown(small, { pointerType: "touch" });
+    fireEvent.pointerUp(small, { pointerType: "touch" });
+    fireEvent.click(small, { detail: 1 });
+    await expect(models.onUse).toHaveBeenCalledWith("small");
+    await waitFor(() => expect(menu.queryByRole("menu")).toBeNull());
+    await expect(menu.queryByRole("tooltip")).toBeNull();
+  },
+};
+
+/** In a narrow window, the card opens above the menu so every model stays within reach. */
+export const DictationModelFactsNarrow: Story = {
+  globals: { viewport: { value: "phone" } },
+  args: { dictation: twoModels() },
+  play: async ({ canvasElement }) => {
+    const menu = within(document.body);
+    fireEvent.contextMenu(within(canvasElement).getByRole("button", { name: "Dictate" }), {
+      clientX: 320,
+      clientY: 800,
+    });
+    const parakeet = await menu.findByRole("menuitemradio", { name: "Parakeet" });
+    const small = menu.getByRole("menuitemradio", { name: "Whisper small" });
+    await userEvent.hover(small);
+    const card = await menu.findByRole("tooltip");
+    await expect(card).toHaveTextContent("Whisper small");
+    const clear = () => {
+      const [over, under] = [card, menu.getByRole("menu")].map((box) =>
+        box.getBoundingClientRect(),
+      );
+      return over!.bottom <= under!.top || over!.top >= under!.bottom;
+    };
+    await waitFor(() => expect(clear()).toBe(true));
+    // The first model must still be clickable while the second model’s card is open.
+    const row = parakeet.getBoundingClientRect();
+    const hit = document.elementFromPoint(row.x + row.width / 2, row.y + row.height / 2);
+    await expect(parakeet.contains(hit)).toBe(true);
+
+    // The keyboard must reach the last language without moving focus off the model.
+    small.focus();
+    // The card zooms in as it opens. Measure it at its full size.
+    await waitFor(() => expect(card.getBoundingClientRect().width).toBe(card.offsetWidth));
+    const from = card.getBoundingClientRect().left;
+    await userEvent.keyboard("{ArrowRight}");
+    await waitFor(() => expect(card).toHaveTextContent("Language 99"));
+    // The card grows upward without moving sideways. It covers the menu until it has moved up.
+    await waitFor(() => expect(card.getBoundingClientRect().height).toBeGreaterThan(400));
+    await waitFor(() => expect(clear()).toBe(true));
+    await expect(card.getBoundingClientRect().left).toBeCloseTo(from, 0);
+    await expect(card.scrollHeight).toBeGreaterThan(card.clientHeight);
+    const left = () => card.scrollHeight - card.clientHeight - card.scrollTop;
+    for (let presses = 0; presses < 60 && left() > 1; presses++) {
+      await userEvent.keyboard("{ArrowDown}");
+    }
+    await expect(left()).toBeLessThanOrEqual(1);
+    await expect(card).toBeVisible();
+    await expect(clear()).toBe(true);
+  },
+};
+
+/** A slow model’s card says that words take longer to appear. */
+export const DictationModelFactsSlow: Story = {
+  args: {
+    dictation: {
+      ...dictationIn({}),
+      models: {
+        installed: [
+          menuModel({
+            id: "turbo",
+            shortName: "Whisper turbo",
+            wordErrorRate: 7.83,
+            speed: { kind: "slow", sentenceMs: 9_000 },
+          }),
+        ],
+        inUse: "turbo",
+        onUse: fn(),
+        onSettings: fn(),
+        error: null,
+      },
+    },
+  },
+  play: async ({ canvasElement }) => {
+    const menu = within(document.body);
+    fireEvent.contextMenu(within(canvasElement).getByRole("button", { name: "Dictate" }));
+    await userEvent.hover(await menu.findByRole("menuitemradio", { name: "Whisper turbo" }));
+    await expect(await menu.findByRole("tooltip")).toHaveTextContent(
+      "SpeedSlowDisplays words at each pause, but takes longerAccuracy",
+    );
+  },
+};
+
+/** With a large browser font, the wider card opens above the menu when it no longer fits beside it. */
+export const DictationModelFactsLargeFont: Story = {
+  globals: { viewport: { value: "tablet" } },
+  args: { dictation: twoModels() },
+  beforeEach: () => {
+    // The card then fits beside the menu in the corner but not in its final place, by at least 60px each.
+    document.documentElement.style.fontSize = "22px";
+    return () => document.documentElement.style.removeProperty("font-size");
+  },
+  play: async ({ canvasElement }) => {
+    const menu = within(document.body);
+    // The menu starts in the window’s corner, where the card would fit beside it.
+    // Focus opens the card there, before the menu moves into place.
+    const appears = new MutationObserver(() => {
+      const row = menu.queryByRole("menuitemradio", { name: "Parakeet", hidden: true });
+      if (!row) return;
+      appears.disconnect();
+      row.focus();
+    });
+    appears.observe(document.body, { childList: true, subtree: true });
+    // A card of the usual width would fit to the left of the menu here.
+    fireEvent.contextMenu(within(canvasElement).getByRole("button", { name: "Dictate" }), {
+      clientX: 450,
+      clientY: 700,
+    });
+    const card = await menu.findByRole("tooltip");
+    // The card can pass through the right place on its way. Measure once both have stopped moving.
+    const list = menu.getByRole("menu");
+    await waitFor(() => {
+      expect(list.getBoundingClientRect().left).toBeGreaterThan(400);
+      for (const box of [list, card]) {
+        expect(box.getBoundingClientRect().width).toBeCloseTo(box.offsetWidth, 0);
+      }
+    });
+    await waitFor(() => {
+      const { left, right, bottom } = card.getBoundingClientRect();
+      expect(left).toBeGreaterThanOrEqual(0);
+      expect(right).toBeLessThanOrEqual(window.innerWidth);
+      expect(bottom).toBeLessThanOrEqual(list.getBoundingClientRect().top);
+    });
+  },
+};
+
+/** After keyboard navigation, the mouse can expand the list without closing the card. */
+export const DictationModelFactsKeyboardThenMouse: Story = {
+  args: { dictation: twoModels() },
+  play: async ({ canvasElement }) => {
+    const menu = within(document.body);
+    fireEvent.contextMenu(within(canvasElement).getByRole("button", { name: "Dictate" }));
+    const parakeet = await menu.findByRole("menuitemradio", { name: "Parakeet" });
+    menu.getByRole("menuitemradio", { name: "Whisper small" }).focus();
+    await userEvent.keyboard("{ArrowUp}");
+    await waitFor(() => expect(menu.getByRole("tooltip")).toHaveTextContent("Parakeet"));
+
+    await userEvent.hover(parakeet);
+    await userEvent.hover(menu.getByRole("tooltip"));
+    await userEvent.click(within(menu.getByRole("tooltip")).getByRole("button"));
+    // Wait past the close delay to catch a late dismissal from the row.
+    await new Promise((resolve) => setTimeout(resolve, 600));
+    await expect(menu.getByRole("tooltip")).toHaveTextContent("Language 9");
+
+    await userEvent.unhover(menu.getByRole("tooltip"));
+    await waitFor(() => expect(menu.queryByRole("tooltip")).toBeNull());
+  },
+};
 
 /** Tap Dictate to see what dictation does and how much you’ll need to download. */
 export const DictationNotInstalled: Story = {
@@ -820,6 +1092,7 @@ function BoxWithDictation({
         finish: () => dictation.stop(),
         discard: () => dictation.cancel(),
         install: null,
+        models: null,
       }}
     />
   );
