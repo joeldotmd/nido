@@ -632,6 +632,8 @@ test("lists a move as running until the API saves the kept paths", async () => {
   app = createBareRoutesApp();
   let release = () => {};
   const released = new Promise<void>((resolve) => (release = resolve));
+  let markRecovered = () => {};
+  const recovered = new Promise<void>((resolve) => (markRecovered = resolve));
   /** Pauses after recovery removes the record so the test can request the list. */
   class SlowQueue extends NestQueue {
     override async run<T>(
@@ -640,6 +642,7 @@ test("lists a move as running until the API saves the kept paths", async () => {
       paths?: Parameters<NestQueue["run"]>[2],
     ): Promise<T> {
       const value = await super.run(nestId, task, paths);
+      markRecovered();
       await released;
       return value;
     }
@@ -652,9 +655,8 @@ test("lists a move as running until the API saves the kept paths", async () => {
   });
   try {
     expect((await recover(id)).statusCode).toBe(202);
-    while ((await core.listUnfinishedTransfers(nest.path)).transfers.length > 0) {
-      await Bun.sleep(10);
-    }
+    await recovered;
+    expect((await core.listUnfinishedTransfers(nest.path)).transfers).toEqual([]);
     expect((await listTransfers()).json<UnfinishedTransfers>()).toEqual({
       transfers: [expect.objectContaining({ id, running: true, progress: null })],
       unreadable: [],
