@@ -1,5 +1,14 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
-import { mkdir, mkdtemp, readFile, realpath, rm, utimes, writeFile } from "node:fs/promises";
+import {
+  mkdir,
+  mkdtemp,
+  readFile,
+  realpath,
+  rm,
+  symlink,
+  utimes,
+  writeFile,
+} from "node:fs/promises";
 import { hostname, tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { createId, type DaemonHealth } from "@nido/core";
@@ -460,6 +469,23 @@ describe("nido versions status", () => {
     deps.monitor = async () => ({ state: "running", health: health(process.pid + 1) });
     deps.accountOf = async (pid) => ({ id: pid, name: pid === process.pid ? "alice" : "bob" });
     expect((await status())[1]).toStartWith("  sudo chown -R alice ");
+  });
+
+  test("a folder for the versions that was replaced is named", async () => {
+    await useStatus({ state: "paused", pause: { code: "folder-invalid" } });
+    // Someone may have fixed it since.
+    expect(await status()).toEqual(["Unable to save the latest changes. Trying again soon."]);
+    const nests = join(home, ".nido", "versioning", "nests");
+    await writeFile(nests, "");
+    expect(await status()).toEqual([
+      `Version history paused: \`${nests}\` has to be a regular folder, but it's a file. Replace the file with the real folder to continue.`,
+    ]);
+    await rm(nests);
+    await mkdir(join(root, "bigger"));
+    await symlink(join(root, "bigger"), nests, "junction");
+    expect(await status()).toEqual([
+      `Version history paused: \`${nests}\` has to be a regular folder, but it's a link. Replace the link with the real folder to continue.`,
+    ]);
   });
 
   test("`--excluded` lists each page under the file that excludes it", async () => {
