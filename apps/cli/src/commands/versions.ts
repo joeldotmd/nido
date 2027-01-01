@@ -15,6 +15,7 @@ import {
   firstVersionProgressText,
   firstVersionQuestion,
   firstVersionRoom,
+  findReplacedFolder,
   firstVersionText,
   forgottenWriterText,
   freeBytesAt,
@@ -25,6 +26,7 @@ import {
   nestFileDeniedText,
   nestUnreadableText,
   noAccessToFolderText,
+  notAFolderText,
   ownerName,
   unknownWriterText,
   unregisteredNestText,
@@ -64,7 +66,7 @@ import {
 } from "@nido/core/versioning";
 import { getDaemonStatus } from "@nido/daemon";
 import { existsSync } from "node:fs";
-import { stat } from "node:fs/promises";
+import { access, constants, stat } from "node:fs/promises";
 import { userInfo } from "node:os";
 import { join } from "node:path";
 import { danger, secondary, warning } from "../ui/style.js";
@@ -273,7 +275,11 @@ async function showStatus(
 /** Why no monitor saves this Nest at all, or null when one does or is about to. */
 async function saverProblem(
   homePath: string,
-  { writer, settingsChangedAt }: Pick<NestHistoryFacts, "writer" | "settingsChangedAt">,
+  {
+    nestId,
+    writer,
+    settingsChangedAt,
+  }: Pick<NestHistoryFacts, "nestId" | "writer" | "settingsChangedAt">,
   monitor: Monitor,
   deps: VersionsCommandDeps,
 ): Promise<readonly string[] | null> {
@@ -292,7 +298,26 @@ async function saverProblem(
   // It has no lock, and so no status to say why in.
   const since = Math.max(settingsChangedAt, Date.parse(health?.startedAt ?? "") || 0);
   if (deps.now().getTime() - since <= MONITOR_START_MS) return null;
-  return (await noAccess(homePath, monitor, deps)) ?? [SAVE_FAILED_TEXT];
+  return (
+    (await replacedFolder(homePath, nestId)) ??
+    (await readOnlyDisk(homePath)) ??
+    (await noAccess(homePath, monitor, deps)) ?? [SAVE_FAILED_TEXT]
+  );
+}
+
+async function replacedFolder(homePath: string, nestId: string): Promise<string[] | null> {
+  const replaced = await findReplacedFolder(homePath, nestId);
+  return replaced && [notAFolderText(replaced.path, replaced.found)];
+}
+
+async function readOnlyDisk(homePath: string): Promise<string[] | null> {
+  const error = await access(homePath, constants.W_OK).then(
+    () => null,
+    (reason: unknown) => reason,
+  );
+  const isReadOnly = error instanceof Error && "code" in error && error.code === "EROFS";
+  const text = isReadOnly ? historyPauseText("read-only") : null;
+  return text === null ? null : [text];
 }
 
 /** Null when the monitor's account owns the folder, unless a save was denied. */
@@ -332,7 +357,10 @@ async function statusLines(
   const deniedPid = isDenied && writer.status === "this-computer" ? writer.pid : null;
   const problem =
     (await saverProblem(homePath, facts, monitor, deps)) ??
-    (deniedPid === null ? null : await noAccess(homePath, monitor, deps, deniedPid));
+    (deniedPid === null ? null : await noAccess(homePath, monitor, deps, deniedPid)) ??
+    (status?.pause?.code === "folder-invalid" && writer.status === "this-computer"
+      ? await replacedFolder(homePath, facts.nestId)
+      : null);
   if (problem) return problem.map(warning);
   // Until the monitor has the lock and has seen the settings, the status is an old one.
   const isOutdated =

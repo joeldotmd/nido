@@ -18,6 +18,9 @@ export function historyPauseText(code: string): string | null {
   if (code === "git-too-old") {
     return `Version history paused: the Git version installed needs to be updated. Update Git to version ${MINIMUM_GIT} or newer to continue.`;
   }
+  if (code === "read-only") {
+    return "Version history paused: the disk with your Home is read-only. Make it writable to continue.";
+  }
   return code === "settings-mistake" ? savePauseText({ code }) : null;
 }
 
@@ -30,6 +33,11 @@ const saver = (account: string | null) =>
 /** `account` is the monitor's, or null when the system can't tell. */
 export function nestUnreadableText(nestName: string, account: string | null): string {
   return `Version history paused: ${saver(account)} can't open every folder in \`${nestName}\`. Check the permissions of your Nest's folder.`;
+}
+
+/** A link or file is where Nido needs a folder of its own. */
+export function notAFolderText(path: string, found: "link" | "file"): string {
+  return `Version history paused: \`${path}\` has to be a regular folder, but it's a ${found}. Replace the ${found} with the real folder to continue.`;
 }
 
 /** For a system that can't tell which account to give the folder to. */
