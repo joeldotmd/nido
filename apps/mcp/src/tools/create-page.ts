@@ -7,7 +7,7 @@ import {
   runAction,
 } from "@nido/core";
 import { z } from "zod";
-import { changeError } from "./change-error.js";
+import { changeError, invalidTitle } from "./change-error.js";
 import {
   afterChange,
   changeContext,
@@ -44,7 +44,11 @@ export const createPageTool = defineTool({
   input: InputSchema,
   output: OutputSchema,
   // This action needs every right the tool can use: a single-file page moves into a new folder.
-  changes: { action: pageFromFileAction.facts, operation: ({ title }) => `create \`${title}\`` },
+  changes: {
+    action: pageFromFileAction.facts,
+    operation: "create",
+    itemName: ({ title }) => title,
+  },
   run: async ({ folder: path, title, text, kind = "page" }, context) => {
     try {
       if (kind === "project" && text !== undefined)
@@ -83,8 +87,10 @@ export const createPageTool = defineTool({
           );
         if (kind === "project")
           throw new PlaceError(
-            "projects can't be created in a page without a folder. Give a folder instead",
+            "`folder` points to a page that is a single file, so it can't contain a project. Give a folder instead",
           );
+        // Core refuses slashes in this title, but its error has no code.
+        if (/[/\\]/u.test(title)) throw new PlaceError(invalidTitle);
         return runAction(pageFromFileAction, { path: parent.file, title, text }, actionContext);
       }
     } catch (error) {

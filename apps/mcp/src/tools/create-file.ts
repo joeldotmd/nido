@@ -11,7 +11,7 @@ export const createFileTool = defineTool({
     "Create a text file at `path` in a Nest or repository, with optional `text`. It never replaces an existing file. To create a page in a Nest, use `create_page`.",
   input: z.strictObject({ path: z.string(), text: createFileAction.input.shape.text }),
   output: z.object({ path: z.string() }),
-  changes: { action: createFileAction.facts, operation: ({ path }) => `create \`${path}\`` },
+  changes: { action: createFileAction.facts, operation: "create", itemName: ({ path }) => path },
   run: async ({ path, text }, context) => {
     try {
       const { place, folder, name } = await placeOfNewItem(path, context);

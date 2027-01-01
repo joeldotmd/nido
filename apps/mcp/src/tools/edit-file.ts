@@ -29,30 +29,49 @@ async function fileAt(path: string, context: ToolContext) {
 
 function linesOf(lines: readonly number[]): string {
   const shown = lines.slice(0, MAX_LINES).map(String);
-  const [only = ""] = shown;
-  if (shown.length === 1) return `more than once on line ${only}`;
+  if (shown.length === 1) return `on line ${shown[0]}`;
   if (shown.length === 2) return `at lines ${shown.join(" and ")}`;
   return `at lines ${shown.slice(0, -1).join(", ")}, and ${shown.at(-1)}`;
 }
 
+/** Gives the count if there are more matches than lines to show. */
+function matchesOf({ count, lines }: { count: number; lines: readonly number[] }): string {
+  const places = linesOf(lines);
+  if (count > MAX_LINES) return `matches ${count} times. The first matches are ${places}`;
+  return `matches ${lines.length === 1 ? "more than once " : ""}${places}`;
+}
+
+const pageIdReasons = {
+  added:
+    "the edit would add an ID to a page that has none. Nothing was changed. Leave out the part that adds the ID, then try again",
+  changed:
+    "the edit would change the page's ID. Nothing was changed. Leave out the part that changes the ID, then try again",
+  removed:
+    "the edit would remove the page's ID. Nothing was changed. Leave out the part that removes the ID, then try again",
+  unreadable:
+    "the edit would leave the page with frontmatter that can't be read. Nothing was changed. Fix the frontmatter in the edit, then try again",
+} satisfies Record<Extract<Problem, { status: "page-id" }>["problem"], string>;
+
 function problemReason(problem: Problem, edits: number): string {
   switch (problem.status) {
-    case "no-match":
-      return "`oldText` wasn't found. Nothing was changed. Read the file and try again";
+    case "no-match": {
+      const text = edits === 1 ? "`oldText`" : `the \`oldText\` in edit ${problem.edit + 1}`;
+      return `${text} wasn't found. Nothing was changed. Read the file and try again`;
+    }
     case "several-matches":
-      return `the \`oldText\` in edit ${problem.edit + 1} matches ${linesOf(problem.lines)}. Nothing was changed. Add more surrounding text to match only one, or set \`all\` to true to change them all`;
+      return `the \`oldText\` in edit ${problem.edit + 1} ${matchesOf(problem)}. Nothing was changed. Add more surrounding text to match only one, or set \`all\` to true to change them all`;
     case "too-large": {
       const edit = edits === 1 ? "this edit" : `edit ${problem.edit + 1}`;
       return `this file would be larger than ${problem.maxBytes / 1024 ** 2} MB after ${edit}. Nothing was changed. Tell the user what to change so they can do it themselves`;
     }
     case "page-id":
-      return "the edit would change the page's ID. Nothing was changed. Leave out the part that changes the ID, then try again";
+      return pageIdReasons[problem.problem];
     case "changed-again":
       return "another program kept changing the file, so your edit wasn't saved. Read it and try again";
     case "read-only":
       return "this file is read-only. Nothing was changed. Ask the user to make it writable. When they tell you to continue, try again";
     case "not-permitted":
-      return "permission denied. Nothing was changed. Tell the user which path couldn't be changed";
+      return "permission denied. Nothing was changed. Tell the user which path you couldn't change";
   }
 }
 
@@ -64,7 +83,8 @@ export const editFileTool = defineTool({
   output: z.object({ path: z.string(), replaced: z.number() }),
   changes: {
     action: textReplaceAction.facts,
-    operation: ({ path }) => `edit \`${path}\``,
+    operation: "edit",
+    itemName: ({ path }) => path,
     destructive: true,
   },
   run: async ({ path, edits }, context) => {

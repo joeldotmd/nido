@@ -57,12 +57,13 @@ function register<Input extends z.ZodObject, Output extends z.ZodObject>(
       const access = await saveAppUse(server, call, context);
       const input = tool.input.parse(sent);
       if (tool.changes) {
-        const { action, operation } = tool.changes;
+        const { action, operation, itemName } = tool.changes;
         const question = await askForChanges(server, call, {
           access,
           trustedHosts,
           action,
-          operation: operation(input),
+          operation,
+          itemName: itemName(input),
         });
         if (question) return question;
       }

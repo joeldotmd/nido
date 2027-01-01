@@ -31,6 +31,7 @@ type Answer = { action: "accept" | "decline" | "cancel" } | "error";
 
 let dir = "";
 let path = "";
+let newFolder = "";
 let env: Record<string, string | undefined> = {};
 let children: ChildProcess[] = [];
 let folder = "";
@@ -39,6 +40,7 @@ beforeAll(async () => {
   dir = await realpath(await mkdtemp(join(tmpdir(), "nido-mcp-ask-")));
   const home = await buildSampleHome(dir, { variant: "demo" });
   path = join(home.nests[0]!.path, "list.txt");
+  newFolder = join(home.nests[0]!.path, "seeds");
   const testEnv = await useTemporaryHome(temporaryLocatorEnv(dir), home.homePath);
   env = { ...process.env, ...testEnv };
   folder = accessStateFolder(home.homePath, { env: testEnv })!;
@@ -108,11 +110,7 @@ async function connect(
   }
 
   /** Returns the error, or null if the tool made the change. */
-  async function edit(newText: string): Promise<string | null> {
-    const params = {
-      name: "edit_file",
-      arguments: { path, edits: [{ oldText: "beans", newText }] },
-    };
+  async function change(params: { name: string; arguments: object }): Promise<string | null> {
     let result = await request("tools/call", params);
     const [asked] = Object.entries(result?.inputRequests ?? {});
     if (asked) {
@@ -126,7 +124,10 @@ async function connect(
     }
     return result?.isError ? (result.content?.[0]?.text ?? "") : null;
   }
-  return { edit, questions };
+  const edit = (newText: string) =>
+    change({ name: "edit_file", arguments: { path, edits: [{ oldText: "beans", newText }] } });
+  const create = () => change({ name: "create_folder", arguments: { path: newFolder } });
+  return { edit, create, questions };
 }
 
 const text = () => readFile(path, "utf8");
@@ -154,7 +155,7 @@ describe.each([
   const noLink = () =>
     `Unable to edit \`${path}\`: the user hasn't allowed garden-app to make changes yet. Ask them whether garden-app may create and edit files in their Nests and repositories. If they say yes, run \`nido mcp set garden-app write --yes\`, then try again.`;
   const declined = () =>
-    `Unable to edit \`${path}\`: the user decided not to allow garden-app to make changes. Tell them what to change so they can do it themselves. Don't ask again unless they bring it up.`;
+    `Unable to edit \`${path}\`: the request to allow garden-app to make changes was declined. Tell the user what to change so they can do it themselves. Don't ask again unless they bring it up.`;
 
   test("after a yes, the same call goes on and later calls don't ask", async () => {
     const app = await connect(newest, () => ({ action: "accept" }));
@@ -170,6 +171,9 @@ describe.each([
     const app = await connect(newest, () => ({ action: "decline" }));
     expect(await app.edit("peas")).toBe(declined());
     expect(await app.edit("peas")).toBe(declined());
+    expect(await app.create()).toBe(
+      `Unable to create \`${newFolder}\`: the request to allow garden-app to make changes was declined. Tell the user what to create so they can do it themselves. Don't ask again unless they bring it up.`,
+    );
     expect(app.questions).toHaveLength(1);
     expect(await text()).toBe("beans\n");
   });
@@ -220,7 +224,7 @@ describe.each([
     const refusal = await app.edit("peas");
     const code = (await openConnectedApps(folder).list())[0]?.request?.code;
     expect(refusal).toBe(
-      `Unable to edit \`${path}\`: the user hasn't allowed garden-app to make changes yet. Ask them to open http://127.0.0.1:6436/allow/${code} and choose Allow. When they tell you to continue, try again.`,
+      `Unable to edit \`${path}\`: the user hasn't allowed garden-app to make changes yet. Ask them to open \`http://127.0.0.1:6436/allow/${code}\` and choose Allow. When they tell you to continue, try again.`,
     );
     expect(await app.edit("peas")).toBe(refusal);
     await setChanges(true, "link");
@@ -260,7 +264,10 @@ test("refuses changes if the list of apps can't be saved", async () => {
   await writeFile(folder, "");
   const app = await connect(false, () => ({ action: "accept" }));
   expect(await app.edit("peas")).toBe(
-    `Unable to edit \`${path}\`: Nido couldn't check whether this app can make changes. Nothing was changed. Tell the user what to change so they can do it themselves.`,
+    `Unable to edit \`${path}\`: this app's access couldn't be checked or saved. Nothing was changed. Try again.\nIf it fails again, tell the user what to change so they can do it themselves.`,
+  );
+  expect(await app.create()).toBe(
+    `Unable to create \`${newFolder}\`: this app's access couldn't be checked or saved. Try again.\nIf it fails again, tell the user what to create so they can do it themselves.`,
   );
   expect(app.questions).toEqual([]);
   expect(await text()).toBe("beans\n");

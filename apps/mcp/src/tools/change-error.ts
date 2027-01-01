@@ -1,9 +1,11 @@
 import {
   ContentReadError,
   CreateItemError,
+  fileErrorCode,
   GitIgnoredError,
   isPermissionError,
   NewTextError,
+  PageNameError,
   ProtectedContentPathError,
 } from "@nido/core";
 import { NestBusyError } from "../nest-turn.js";
@@ -18,7 +20,14 @@ type Change = {
   name: string;
 };
 
+export const invalidTitle =
+  "this title can't be used as a folder name. Give a `title` with letters or numbers, without `/` or `\\`, and no longer than 255 bytes";
+
 const sentences = (...parts: string[]) => parts.filter((part) => part !== "").join(". ");
+
+/** The file system's own error, if Core kept it. */
+const originalError = (error: unknown): unknown =>
+  error instanceof CreateItemError && error.cause ? error.cause : error;
 
 /** Returns null when the reading tools' words fit, such as for a file that doesn't exist. */
 function changeReason({ operation, item }: Change, error: unknown): string | null {
@@ -26,7 +35,6 @@ function changeReason({ operation, item }: Change, error: unknown): string | nul
   // "Unable to create" already says that nothing was created.
   const unchanged = editing ? "Nothing was changed" : "";
   const tellUser = `Tell the user what to ${editing ? "change" : "create"} so they can do it themselves`;
-  const made = editing ? "changed" : "created";
 
   if (error instanceof OutsideRootsError) {
     if (item === "page")
@@ -37,7 +45,11 @@ function changeReason({ operation, item }: Change, error: unknown): string | nul
   }
   if (error instanceof NestBusyError) {
     const running = error.running === "upload" ? "an upload" : "another change";
-    return `${running} is still running in this Nest. Nothing was changed. Try again in a moment`;
+    return sentences(
+      `${running} is still running in this Nest`,
+      unchanged,
+      "Try again in a moment",
+    );
   }
   if (error instanceof GitIgnoredError) {
     const ignores = editing ? "ignores" : "would ignore";
@@ -52,11 +64,10 @@ function changeReason({ operation, item }: Change, error: unknown): string | nul
     return sentences(`Git couldn't check whether it ${ignores} this ${item}`, unchanged, tryAgain);
   }
   if (error instanceof ProtectedContentPathError) {
-    if (error.folder === ".nido")
-      return `this tool can't ${editing ? "change" : "create"} ${item}s in \`.nido\`. Choose a path outside \`.nido\``;
-    return editing
-      ? `files in \`.git\` can't be changed with this tool. ${tellUser}`
-      : `${item}s can't be created in \`.git\` with this tool. ${tellUser}`;
+    const { folder } = error;
+    if (editing) return `files in \`${folder}\` can't be changed with this tool. ${tellUser}`;
+    const nextStep = folder === ".nido" ? "Choose a path outside `.nido`" : tellUser;
+    return `${item}s can't be created in \`${folder}\` with this tool. ${nextStep}`;
   }
   if (error instanceof NoFolderError)
     return `the folder \`${error.folder}\` doesn't exist. Create it with \`create_folder\` first`;
@@ -68,12 +79,15 @@ function changeReason({ operation, item }: Change, error: unknown): string | nul
       : "`text` contains a page ID. Use `create_page` to create the page, which automatically adds its ID";
   if (error instanceof ContentReadError && error.reason === "it isn't valid UTF-8 text")
     return unreadableText;
+  if (!editing && fileErrorCode(originalError(error)) === "EBUSY")
+    return "another app is using this location. Try again in a moment";
   if (error instanceof CreateItemError) return createReason(item, error);
+  if (error instanceof PageNameError && error.code === "no-name") return invalidTitle;
   if (isPermissionError(error))
     return sentences(
       "permission denied",
       unchanged,
-      `Tell the user which path couldn't be ${made}`,
+      `Tell the user which path you couldn't ${editing ? "change" : "create"}`,
     );
   return null;
 }
@@ -89,10 +103,10 @@ function createReason(item: Change["item"], { code, existing }: CreateItemError)
       return `a ${item === "file" ? "folder" : "file"} with this name already exists in that location. Give a different \`path\``;
     case "invalid-name":
       return item === "page"
-        ? "this title can't be used as a folder name. Give a different `title`"
-        : "this name isn't valid. Give a different name";
+        ? invalidTitle
+        : "a name can't be blank, contain `\\`, or be longer than 255 bytes. Give a different `path`";
     case "not-permitted":
-      return "permission denied. Tell the user which path couldn't be created";
+      return "permission denied. Tell the user which path you couldn't create";
     default:
       return null;
   }
@@ -100,9 +114,8 @@ function createReason(item: Change["item"], { code, existing }: CreateItemError)
 
 export function changeError(change: Change, error: unknown): Error {
   const reason = changeReason(change, error);
-  const cause = error instanceof CreateItemError && error.cause ? error.cause : error;
   return toolError(
     `${change.operation} \`${change.name}\``,
-    reason === null ? cause : new PlaceError(reason),
+    reason === null ? originalError(error) : new PlaceError(reason),
   );
 }

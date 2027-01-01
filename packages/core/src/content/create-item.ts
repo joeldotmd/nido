@@ -40,7 +40,7 @@ export class CreateItemError extends Error {
     message: string,
     /** For `name-taken`: what has the name, when it could be told. */
     readonly existing?: CreateItemExisting,
-    /** The original file system error when the code is `failed`. */
+    /** The original file system error when the code is `failed` or `not-permitted`. */
     cause?: unknown,
   ) {
     super(message, { cause });
@@ -100,21 +100,16 @@ function systemCode(error: unknown): string | undefined {
 function fileFailure(what: string, error: unknown): unknown {
   const code = systemCode(error);
   if (code === undefined) return error;
-  const cannot = (reason: string) => `Unable to create ${what}: ${reason}`;
+  const refused = (errorCode: CreateItemErrorCode, reason: string) =>
+    new CreateItemError(errorCode, `Unable to create ${what}: ${reason}`, undefined, error);
   // Something holds the folder open, such as another app on Windows: not a permission the user lacks.
-  if (code === "EBUSY")
-    return new CreateItemError("not-permitted", cannot("it is being used by another app"));
-  if (code === "EACCES" || code === "EPERM") {
-    return new CreateItemError("not-permitted", cannot("you don't have the necessary permissions"));
-  }
+  if (code === "EBUSY") return refused("not-permitted", "it is being used by another app");
+  if (code === "EACCES" || code === "EPERM")
+    return refused("not-permitted", "you don't have the necessary permissions");
   const reason = plainFileErrorReason(error);
-  return new CreateItemError(
+  return refused(
     "failed",
-    cannot(
-      reason.startsWith("an unexpected error") ? `the file system returned \`${code}\`` : reason,
-    ),
-    undefined,
-    error,
+    reason.startsWith("an unexpected error") ? `the file system returned \`${code}\`` : reason,
   );
 }
 

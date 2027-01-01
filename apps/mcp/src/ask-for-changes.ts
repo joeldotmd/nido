@@ -89,19 +89,23 @@ export async function askForChanges(
     trustedHosts,
     action,
     operation,
+    itemName,
   }: {
     access: AppAccess | null;
     trustedHosts: () => Promise<string[]>;
     action: ActionFacts;
-    operation: string;
+    operation: "create" | "edit";
+    itemName: string;
   },
 ): Promise<InputRequiredResult | null> {
   const { signal } = call.mcpReq;
   const sent = sentApp(server, call);
-  const refuse = (reason: string) => new Error(`Unable to ${operation}: ${reason}`);
+  const refuse = (reason: string) => new Error(`Unable to ${operation} \`${itemName}\`: ${reason}`);
+  const editing = operation === "edit";
+  const tellUser = `the user what to ${editing ? "change" : "create"} so they can do it themselves.`;
   const notChecked = () =>
     refuse(
-      "Nido couldn't check whether this app can make changes. Nothing was changed. Tell the user what to change so they can do it themselves.",
+      `this app's access couldn't be checked or saved. ${editing ? "Nothing was changed. " : ""}Try again.\nIf it fails again, tell ${tellUser}`,
     );
   if (!access) throw notChecked();
   const { app, apps } = access;
@@ -121,12 +125,12 @@ export async function askForChanges(
     const asked = await checked(apps.askForChanges(id, hosts));
     if (asked.status === "declined")
       throw refuse(
-        `the user decided not to allow ${name} to make changes. Tell them what to change so they can do it themselves. Don't ask again unless they bring it up.`,
+        `the request to allow ${name} to make changes was declined. Tell ${tellUser} Don't ask again unless they bring it up.`,
       );
     const notYet = `the user hasn't allowed ${name} to make changes yet.`;
     return refuse(
       asked.status === "asked"
-        ? `${notYet} Ask them to open ${asked.link} and choose Allow. When they tell you to continue, try again.`
+        ? `${notYet} Ask them to open \`${asked.link}\` and choose Allow. When they tell you to continue, try again.`
         : `${notYet} Ask them whether ${name} may create and edit files in their Nests and repositories. If they say yes, run \`nido mcp set ${word} write --yes\`, then try again.`,
     );
   }

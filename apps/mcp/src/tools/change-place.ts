@@ -1,6 +1,7 @@
 import { realpath, stat } from "node:fs/promises";
 import { basename, dirname, isAbsolute, join, resolve } from "node:path";
 import {
+  CreateItemError,
   findRegisteredNestAt,
   isMissingPathError,
   pageNamingFromSettings,
@@ -86,6 +87,8 @@ export async function placeOfNewItem(
     if (real === null) existing = dirname(existing);
   }
   const found = await placeInFolder(real, name, context);
+  if (found.place.path === ".")
+    throw new CreateItemError("name-taken", `\`${wanted}\` already exists`, "folder");
   if (!(await stat(real)).isDirectory()) throw new NotAFolderError(existing);
   if (existing !== parent) throw new NoFolderError(parent);
   return { ...found, name };

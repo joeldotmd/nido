@@ -156,11 +156,15 @@ function pageIdProblem(before: string, after: string): ReplaceProblem | null {
   if (head !== null && head === frontmatterOf(after)) return null;
   const had = pageIdInText(before);
   const has = pageIdInText(after);
+  if (has.kind === "unreadable") {
+    // An invalid ID also makes the block unreadable, but replacing the ID is the actual problem.
+    const replaced = had.kind === "id" && !(frontmatterOf(after) ?? after).includes(had.id);
+    return { status: "page-id", problem: replaced ? "changed" : "unreadable" };
+  }
   if (had.kind === "none") {
     return has.kind === "none" ? null : { status: "page-id", problem: "added" };
   }
   if (has.kind === "none") return { status: "page-id", problem: "removed" };
-  if (has.kind === "unreadable") return { status: "page-id", problem: "unreadable" };
   // Repairing a block Nido couldn't read is fine if the ID was already in it.
   const same = had.kind === "id" ? had.id === has.id : (head ?? before).includes(has.id);
   return same ? null : { status: "page-id", problem: "changed" };

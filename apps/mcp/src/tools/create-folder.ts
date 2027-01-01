@@ -10,7 +10,7 @@ export const createFolderTool = defineTool({
   description: "Create a folder at `path` in a Nest or repository.",
   input: z.strictObject({ path: z.string() }),
   output: z.object({ path: z.string() }),
-  changes: { action: createFolderAction.facts, operation: ({ path }) => `create \`${path}\`` },
+  changes: { action: createFolderAction.facts, operation: "create", itemName: ({ path }) => path },
   run: async ({ path }, context) => {
     try {
       const { place, folder, name } = await placeOfNewItem(path, context);
