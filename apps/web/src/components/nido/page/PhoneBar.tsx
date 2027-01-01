@@ -320,7 +320,7 @@ export function PhoneBar({
           disabled={panel.phase !== "open" && !bar.add}
           className={cn(
             "ms-2 me-1 shrink-0 disabled:bg-transparent",
-            panel.phase === "open" && "bg-accent rounded-full",
+            panel.phase === "open" && "bg-accent",
           )}
           onClick={pressPlus}
         >
