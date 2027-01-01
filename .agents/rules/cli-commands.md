@@ -9,9 +9,10 @@ Ask what the command works on.
 - **An area of Nido** (the Home, a Nest, settings, the catalog, the trash): a group, the
   area and then an action. `nido settings set`, `nido catalog refresh`. Typed alone, it prints
   its help and exits 0.
-- **A service Nido runs** (the Web app, the background monitor): its name alone starts it
-  here, until Ctrl+C. `nido web`, `nido daemon`. Its actions manage the one that runs in the
-  background: `nido daemon status`. It has no `run` or `start` action.
+- **A service Nido runs** starts with its name alone. `nido web` and `nido daemon` run here
+  until Ctrl+C. Their actions manage the background service, as in `nido daemon status`.
+  An app on the same computer starts `nido mcp`, which runs until the app closes the connection.
+  `mcp` has no actions. No service has a `run` or `start` action.
 
 When an area has a group, every command about it goes there, also the one that takes an
 item: `nido home use <path>`.
@@ -41,8 +42,9 @@ table against them.
 
 ## Wrong actions
 
-A wrong action of an area or a service is refused in one line that lists its actions:
+If an area or service gets an unknown action, print one line.
 "Unable to run `nido <name typed> <action typed>`: this action does not exist. Use <action list>."
+Omit the "Use …" sentence if the service has no actions.
 
 ## Renaming a command
 
@@ -52,5 +54,5 @@ command, with the new name as the suggestion. Old names are `OLD_NAMES` in
 
 ## MCP tools
 
-Target Direction: an MCP tool is named with its CLI command's words joined by underscores:
-`read`, `settings_set`, `catalog_refresh`.
+Use tool names coding agents already know, such as `read_file` and `list_directory`.
+Choose the name independently of the CLI command.

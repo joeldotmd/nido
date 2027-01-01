@@ -263,6 +263,7 @@ export type CliDeps = {
   web(options: WebCliOptions): void | Promise<void>;
   webService(action: WebServiceAction): void | Promise<void>;
   webPair(options: WebPairOptions): void | Promise<void>;
+  mcp(): void | Promise<void>;
   settings(action: SettingsAction, args: string[]): void | Promise<void>;
   finishHumanOutput(): void;
   printError(message: string): void;
@@ -626,6 +627,15 @@ export function createCli(deps: CliDeps) {
         return;
       }
       return deps.webService(service);
+    });
+
+  cli
+    .command("mcp [action]", "Allow connected apps to use your files")
+    .example("claude mcp add --scope user nido -- nido mcp")
+    .example("codex mcp add nido -- nido mcp")
+    .action((action: string | undefined) => {
+      if (action === undefined) return deps.mcp();
+      actionFor("mcp", [], action);
     });
 
   cli

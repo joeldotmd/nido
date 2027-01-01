@@ -22,6 +22,7 @@ import {
   type RegisteredNest,
   unfinishedChangesPath,
 } from "@nido/core";
+import type { saveNestHistory } from "@nido/core/versioning-write";
 import {
   superviseChatsService,
   type ChatsServiceLaunch,
@@ -38,6 +39,7 @@ import {
   writeDaemonHealth,
   writeUnfinishedChanges,
 } from "./health.js";
+import { createHistorySaver } from "./history-saver.js";
 import { FINISH_CHANGES_MS } from "./stop.js";
 import { keepWordIndexes, REPOSITORIES, type WordIndexLaunch } from "./word-index.js";
 
@@ -57,6 +59,8 @@ export type DaemonRuntimeOptions = {
   onReady?: () => void;
   /** Sets up a Nest's watcher: Core's `watchDirectoryTree`. Tests wrap it. */
   watchDirectoryTree?: typeof watchDirectoryTree;
+  /** Saves a Nest's version: Core's `saveNestHistory`. Tests wrap it. */
+  saveNestHistory?: typeof saveNestHistory;
   /** Starts the Chats service while it monitors (`chatsServiceLaunch`). None by default. */
   chatsService?: ChatsServiceLaunch | null;
   /** Omit to disable word index updates. */
@@ -116,7 +120,8 @@ export async function runDaemon(options: DaemonRuntimeOptions): Promise<void> {
  * Once shutdown starts, the monitor opens no new watchers and stops writing "running". While Chats
  * stops, the monitor tries to record pending changes across all Nests within one deadline
  * (`finishChangesMs`, 10s by default). If changes remain at exit, the next monitor keeps
- * `unfinished-changes.json` until no Nest is pending.
+ * `unfinished-changes.json` until no Nest is pending. Versions of the last changes are saved within
+ * the same deadline.
  *
  * A handover to a dev build skips this work and writes no marker. The next monitor refreshes
  * every Nest on startup. The monitor clears its status and releases the lock before returning.
@@ -200,6 +205,7 @@ export async function monitorHome(options: MonitorOptions): Promise<MonitorEnd> 
     const result = await refreshNestCatalog(nest.rootPath, { source, now });
     // Unregistered while this refresh ran: its status and watcher are already gone.
     if (!registered.has(nest.id)) return;
+    history.noteRefresh(nest.id, result);
     const written = now();
     const previous = nestHealth.get(nest.id);
     const entry: DaemonHealth["nests"][number] = {
@@ -247,6 +253,22 @@ export async function monitorHome(options: MonitorOptions): Promise<MonitorEnd> 
 
   const queueRefresh = (nest: RegisteredNest, source: "startup" | "daemon" | "periodic") =>
     enqueue(nest, () => refreshOne(nest, source));
+
+  /** Saves each Nest's versions. It never runs on a Nest's queue, so refreshes don't wait for it. */
+  const history = createHistorySaver({
+    homePath: options.homePath,
+    stateFolder,
+    now,
+    save: options.saveNestHistory,
+    catchUp: async (nest) => {
+      if (stopping || !isPending(nest.id)) return;
+      clearTimeout(timers.get(nest.id));
+      timers.delete(nest.id);
+      await queueRefresh(nest, "daemon");
+    },
+  });
+  /** False until the first refresh of every Nest, which goes before any save. */
+  let savesHistory = false;
 
   /**
    * Asks Core to delete expired entries in each registered Nest's trash. The monitor reads
@@ -333,6 +355,7 @@ export async function monitorHome(options: MonitorOptions): Promise<MonitorEnd> 
   const schedule = (nest: RegisteredNest) => {
     const signalled = now();
     lastSignal.set(nest.id, signalled.getTime());
+    history.noteChange(nest.id);
     // The first signal marks the Nest pending; a burst keeps the first time.
     const entry = nestHealth.get(nest.id);
     if (entry && entry.pendingSince === undefined) entry.pendingSince = signalled.toISOString();
@@ -419,6 +442,7 @@ export async function monitorHome(options: MonitorOptions): Promise<MonitorEnd> 
     // A newer read started while this one loaded: its list is the newer one, and it does the work.
     if (read !== registryReads) return;
     registered = new Set(nests.map((nest) => nest.id));
+    history.setNests(nests);
     // A Nest it hasn't cataloged yet is pending until its first refresh is written: since the
     // monitor started, or since it showed up in `home.json`.
     const seen = source === "startup" ? startedAt : now().toISOString();
@@ -520,6 +544,15 @@ export async function monitorHome(options: MonitorOptions): Promise<MonitorEnd> 
     clearTimeout(timer);
   };
 
+  /** The last save comes after the last refresh, and both share one deadline. */
+  const finishInTime = async () => {
+    history.beginStop();
+    const deadline = AbortSignal.timeout(options.finishChangesMs ?? FINISH_CHANGES_MS);
+    await finishChangesInTime();
+    // The dev build waits only 5s for the lock, and saves the changes itself.
+    await history.stop(end === "paused" || end === "taken-over" ? null : deadline);
+  };
+
   const stopChats = async () => {
     if (!chats) return;
     const handOver =
@@ -553,7 +586,7 @@ export async function monitorHome(options: MonitorOptions): Promise<MonitorEnd> 
     // Keep watchers open during the write to catch changes made just before shutdown.
     for (const watcher of watchSets.values()) watcher.close();
     watchSets.clear();
-    await Promise.all([finishChangesInTime(), stopChats(), wordIndexes?.stop()]);
+    await Promise.all([finishInTime(), stopChats(), wordIndexes?.stop()]);
     await letGo();
   };
 
@@ -576,7 +609,10 @@ export async function monitorHome(options: MonitorOptions): Promise<MonitorEnd> 
     // Written before the first refresh, which can take many seconds on a big Nest, so `install`
     // sees it running. Then the heartbeat keeps it fresh, also while a refresh runs.
     await writeHealth();
-    heartbeat = setInterval(() => void writeHealth().catch(() => undefined), heartbeatMs);
+    heartbeat = setInterval(() => {
+      void writeHealth().catch(() => undefined);
+      if (savesHistory) void history.check();
+    }, heartbeatMs);
     // Started with the monitor, not after the first refresh, which can take long on a big Nest.
     if (options.chatsService && !stopping)
       chats = superviseChatsService(options.chatsService, stateFolder);
@@ -622,6 +658,8 @@ export async function monitorHome(options: MonitorOptions): Promise<MonitorEnd> 
     await refreshRegistry("startup");
     if (!stopping) {
       purge();
+      savesHistory = true;
+      void history.check();
       options.onReady?.();
       // The monitor watches only Nests. Search reads changed repository files directly.
       wordIndexes?.changed(REPOSITORIES);

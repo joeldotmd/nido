@@ -23,9 +23,10 @@ import type { ChatStatus } from "../client/status-words";
 import { replyTexts } from "../client/timeline";
 import { type TodoListLength, type TodoListPlacement, placeTodoLists } from "../client/todo-list";
 import type { TimelineItem, TurnRecord } from "../contract";
-import { type FileActions, MessageFiles, type SquareFile } from "./Attachments";
+import type { FileActions, SquareFile } from "./Attachments";
 import { RecordRow } from "./RecordRow";
 import { ReplyText } from "./ReplyText";
+import { MessageFiles } from "./SentFiles";
 import { type ActivityIndicator, StatusLine } from "./StatusLine";
 import { type LoadStep, StepBlock, type StepLoadError, StepSheet } from "./StepDetail";
 import { StepRow } from "./StepRow";
@@ -445,7 +446,7 @@ export function Timeline({
 /**
  * Your message in a soft gray bubble on the right. Other message rows can reuse
  * this bubble to keep the same appearance. The caller's `className` merges last.
- * File squares appear above the message text. When there are files, the wrapper around both
+ * Files appear above the message text. When there are files, the wrapper around both
  * receives the caller's props.
  */
 export const MessageBubble = memo(function MessageBubble({

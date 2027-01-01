@@ -76,7 +76,7 @@ const conflict = (code: string, path: string = moveNotes.to, reason?: string): S
   toast: "stopped",
   error: conflictError(
     { code, message: "Core's message.", path, ...(reason && { reason }) },
-    { ...moveNotes, to: path, rename: false, nestName: "Personal" },
+    { ...moveNotes, to: path, action: "move", nestName: "Personal" },
   ),
 });
 
@@ -171,7 +171,7 @@ export const NameTakenAfterPreview: Story = {
 };
 
 export const TookTooLong: Story = {
-  args: { shown: { toast: "stopped", error: previewGone(false) } },
+  args: { shown: { toast: "stopped", error: previewGone("move") } },
   play: says("The move took too long to start. Try again."),
 };
 
@@ -187,7 +187,7 @@ export const Protected: Story = {
           path: ".nido/notes.txt",
           protectedName: { name: ".nido", ownName: false },
         },
-        { ...moveNotes, rename: false, nestName: "Personal" },
+        { ...moveNotes, action: "move", nestName: "Personal" },
       ),
     },
   },
@@ -225,7 +225,7 @@ export const AnotherMoveRunning: Story = {
           },
           "Conflict",
         ),
-        false,
+        "move",
       )!,
     },
   },

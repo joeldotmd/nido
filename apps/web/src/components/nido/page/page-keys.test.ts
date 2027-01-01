@@ -6,7 +6,7 @@ import { COMMAND_SHORTCUTS } from "../keyboard-shortcuts";
 import { isShowHiddenShortcut, isTyping } from "../use-show-hidden";
 import { pageDocumentToTiptap, type PageLinks } from "./page-document-to-tiptap";
 import { pageEditsSince } from "./page-edits";
-import { LINK_BOX_EVENT, PageKeys } from "./page-keys";
+import { LINK_BOX_EVENT, MOVE_TO_EVENT, PageKeys } from "./page-keys";
 import { relabel, renameKeys, startOf } from "./page-save";
 import { pageExtensions } from "./page-schema";
 import { PageTyping } from "./page-typing";
@@ -624,6 +624,18 @@ describe("the keys that move and duplicate a block", () => {
     page.select("Words");
     expect(page.press({ code: "ArrowUp", altKey: true, shiftKey: true })).toBe(true);
     expect(page.blocks()).toEqual(["paragraph", "h2", "blockquote", "nidoCode"]);
+  });
+
+  it("Ctrl+Shift+P asks for the Move to window, but not on a read-only page", () => {
+    const page = editing();
+    const asked = vi.fn();
+    page.shown.view.dom.addEventListener(MOVE_TO_EVENT, asked);
+    page.select("Words");
+    expect(page.press({ code: "KeyP", key: "P", ctrlKey: true, shiftKey: true })).toBe(true);
+    expect(asked).toHaveBeenCalledTimes(1);
+    page.shown.setEditable(false);
+    expect(page.press({ code: "KeyP", key: "P", ctrlKey: true, shiftKey: true })).toBe(false);
+    expect(asked).toHaveBeenCalledTimes(1);
   });
 
   it("Ctrl+D duplicates the block, also in code, and leaves the key alone on a read-only page", () => {

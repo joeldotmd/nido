@@ -1,4 +1,4 @@
-import { access, mkdir, readFile, rm, writeFile } from "node:fs/promises";
+import { access, mkdir, readFile, readdir, rm, writeFile } from "node:fs/promises";
 import type { Locator } from "@playwright/test";
 import {
   expandInExplorer,
@@ -451,6 +451,8 @@ test("moves files within Contents and between Contents and Explorer in both dire
     await expandInExplorer(page, folder);
     await item(folder).click();
     await expect(page.getByRole("heading", { name: folder })).toBeVisible();
+    // The heading can appear while the folder still has a temporary address.
+    await expect(page).toHaveURL(new RegExp(`${nido.nestPath}/d/${folder}-`));
     const address = page.url();
 
     // A drop back on its own card neither moves nor opens the item.
@@ -500,6 +502,138 @@ test("moves files within Contents and between Contents and Explorer in both dire
   }
 });
 
+test("copies a page twice in its own folder, then undoes and redoes the second copy", async ({
+  page,
+  nido,
+}) => {
+  const folder = "drag-copy-journey";
+  const id = "01937a4e-5b6c-7d8e-9f01-2345678901b1";
+  const original = `---\ntitle: Trip plan\nnido:\n  schema: nido.page.v1\n  id: ${id}\n---\n\nText.\n`;
+  await mkdir(nido.at(folder, "trip-plan"), { recursive: true });
+  await mkdir(nido.at(folder, "into"), { recursive: true });
+  await writeFile(nido.at(folder, "trip-plan/page.md"), original);
+  const text = (...path: string[]) => readFile(nido.at(folder, ...path, "page.md"), "utf8");
+  const isThere = (name: string) =>
+    access(nido.at(folder, name)).then(
+      () => true,
+      () => false,
+    );
+  const copied = (to: string) =>
+    page.getByRole("dialog", {
+      name: `Copied ${folder}/trip-plan to ${folder}/${to}`,
+      exact: true,
+    });
+  const copyRow = async (onto: string) => {
+    // After `into` expands, the copy appears before the original. Pick the last matching row to
+    // drag the original again.
+    const from = await middleOf(explorerItem(page, "trip-plan").last());
+    const to = await middleOf(explorerItem(page, onto));
+    await page.mouse.move(from.x, from.y);
+    await page.mouse.down();
+    await page.mouse.move(to.x, to.y, { steps: 6 });
+    await page.keyboard.down("Alt");
+    await expect(page.locator("html")).toHaveAttribute("data-item-drag", "copies");
+    await page.mouse.up();
+    await page.keyboard.up("Alt");
+  };
+  try {
+    await page.goto(nido.nestPath);
+    await expandInExplorer(page, folder);
+    // Start the second drag without waiting for the first copy to finish.
+    await copyRow(folder);
+    await copyRow(folder);
+    await expect(copied("trip-plan (3)")).toBeVisible();
+    await expect(copied("trip-plan (2)").getByRole("button", { name: "Undo" })).toBeAttached();
+    await expect(page.locator(".nido-just-uploaded", { hasText: "trip-plan (3)" })).toBeVisible();
+    await expect(explorerItem(page, "trip-plan (2)")).toBeVisible();
+    expect(await text("trip-plan")).toBe(original);
+    expect(await text("trip-plan (2)")).toContain("title: Trip plan (2)");
+    expect(await text("trip-plan (2)")).not.toContain(id);
+
+    await copied("trip-plan (3)").getByRole("button", { name: "Undo" }).click();
+    const trashed = page.getByRole("dialog", { name: `Moved ${folder}/trip-plan (3) to trash` });
+    await expect(trashed).toBeVisible();
+    await expect(explorerItem(page, "trip-plan (3)")).toHaveCount(0);
+    expect(await isThere("trip-plan (3)")).toBe(false);
+    await explorerItem(page, "trip-plan").focus();
+    await page.keyboard.press("ControlOrMeta+Shift+z");
+    await expect(copied("trip-plan (3)")).toBeVisible();
+    expect(await isThere("trip-plan (3)")).toBe(true);
+
+    await copyRow("into");
+    await expect(copied("into/trip-plan")).toBeVisible();
+    // The first copy took the name. Choose Keep both to give the second copy a number.
+    await copyRow("into");
+    await page.getByRole("dialog", { name: "Name already taken" }).getByText("Keep both").click();
+    await expect(copied("into/trip-plan (2)")).toBeVisible();
+    expect(await text("trip-plan")).toBe(original);
+  } finally {
+    await rm(nido.at(folder), { recursive: true, force: true });
+  }
+});
+
+test("copies a file within Contents and a project from Projects into Contents", async ({
+  page,
+  nido,
+}) => {
+  const folder = "drag-copy-lists";
+  await mkdir(nido.at(folder, "garden"), { recursive: true });
+  await writeFile(nido.at(folder, "notes.md"), "# Notes\n");
+  await writeFile(
+    nido.at(folder, "garden/page.md"),
+    "---\ntitle: Copy journey garden\nnido:\n  schema: nido.page.v1\n  id: 01937a4e-5b6c-7d8e-9f01-2345678901b2\n  role: project\n---\nText.\n",
+  );
+  const contents = page.locator("#workspace-tabpanel");
+  const says = (from: string, to: string) =>
+    expect(
+      page.getByRole("dialog", {
+        name: `Copied ${folder}/${from} to ${folder}/${to}`,
+        exact: true,
+      }),
+    ).toBeVisible();
+  try {
+    await page.goto(nido.nestPath);
+    await openInExplorer(page, folder);
+    const card = contents.getByRole("link", { name: "notes.md", exact: true });
+    const from = await middleOf(card);
+    await page.mouse.move(from.x, from.y);
+    await page.mouse.down();
+    await page.keyboard.down("Alt");
+    // Drop the file on its own card to copy it into the current folder without opening the file.
+    await page.mouse.move(from.x + 20, from.y + 10, { steps: 4 });
+    await expect(page.getByText(`Copy to “${folder}”`)).toBeVisible();
+    const address = page.url();
+    await page.mouse.up();
+    await page.keyboard.up("Alt");
+    await says("notes.md", "notes (2).md");
+    await expect(contents.getByRole("link", { name: "notes (2).md", exact: true })).toBeVisible();
+    expect(page.url()).toBe(address);
+
+    await page
+      .getByRole("tablist", { name: "Left panel views" })
+      .getByRole("tab", { name: "Projects" })
+      .click();
+    await page.getByRole("textbox", { name: "Search projects" }).fill("copy journey");
+    const list = page.getByRole("navigation", { name: "Projects" });
+    const project = list.getByRole("button", { name: "Copy journey garden", exact: true });
+    const at = await middleOf(project);
+    const area = await middleOf(contents);
+    await page.mouse.move(at.x, at.y);
+    await page.mouse.down();
+    await page.keyboard.down("Alt");
+    await page.mouse.move(area.x, area.y + 150, { steps: 6 });
+    await expect(page.getByText(`Copy to “${folder}”`)).toBeVisible();
+    await page.mouse.up();
+    await page.keyboard.up("Alt");
+    await says("garden", "garden (2)");
+    await expect(
+      list.getByRole("button", { name: "Copy journey garden (2)", exact: true }),
+    ).toBeVisible();
+  } finally {
+    await rm(nido.at(folder), { recursive: true, force: true });
+  }
+});
+
 test("moves a file into a folder by touch in Contents", layout, async ({ page, nido }) => {
   const folder = "touch-contents-journey";
   await mkdir(nido.at(folder, "into"), { recursive: true });
@@ -529,6 +663,65 @@ test("moves a file into a folder by touch in Contents", layout, async ({ page, n
     ).toBeVisible();
     await expect(item("dropped.md")).toHaveCount(0);
     await access(nido.at(folder, "into/dropped.md"));
+  } finally {
+    await rm(nido.at(folder), { recursive: true, force: true });
+  }
+});
+
+test("undoes a move with Replace, then restores three files from trash with one keyboard shortcut", async ({
+  page,
+  nido,
+}) => {
+  const folder = "several-items";
+  const files = ["budget.txt", "flights.txt", "hotels.txt"];
+  const inFolder = async (name: string) =>
+    (await readdir(nido.at(folder, name))).filter((file) => files.includes(file)).sort();
+  await mkdir(nido.at(folder, "from"), { recursive: true });
+  await mkdir(nido.at(folder, "into"), { recursive: true });
+  for (const file of files) await writeFile(nido.at(folder, "from", file), `${file}\n`);
+  // The name is already taken in the destination folder.
+  await writeFile(nido.at(folder, "into/flights.txt"), "older flights\n");
+  const says = (name: string) => page.getByRole("dialog", { name });
+  try {
+    await page.goto(nido.nestPath);
+    await expandInExplorer(page, folder, "from");
+    const address = page.url();
+    await explorerItem(page, "budget.txt").click({ modifiers: ["ControlOrMeta"] });
+    await explorerItem(page, "hotels.txt").click({ modifiers: ["Shift"] });
+    await expect(page.getByText("3 selected")).toBeVisible();
+    expect(page.url()).toBe(address);
+
+    await explorerItem(page, "flights.txt").click({ button: "right" });
+    await page
+      .getByRole("menu", { name: "3 items" })
+      .getByRole("menuitem", { name: "Move" })
+      .first()
+      .click();
+    const dialog = page.getByRole("dialog", { name: "Move", exact: true });
+    await dialog.getByRole("button", { name: "into", exact: true }).click();
+    await dialog.getByRole("button", { name: "Move", exact: true }).click();
+    // Only one name conflicts, so the dialog omits the checkbox.
+    const question = page.getByRole("dialog", { name: "Name already taken" });
+    await expect(question.getByRole("button", { name: "Replace" })).toBeVisible();
+    await expect(question.getByRole("checkbox")).toHaveCount(0);
+    await question.getByRole("button", { name: "Replace" }).click();
+    const moved = says(`Moved 3 items to ${folder}/into`);
+    await expect(moved).toBeVisible();
+    expect(await inFolder("into")).toEqual(files);
+    expect(await inFolder("from")).toEqual([]);
+    await moved.getByRole("button", { name: "Undo" }).click();
+    await expect(says(`Moved 3 items to ${folder}/from`)).toBeVisible();
+    expect(await inFolder("from")).toEqual(files);
+    expect(await readFile(nido.at(folder, "into/flights.txt"), "utf8")).toBe("older flights\n");
+
+    await explorerItem(page, "budget.txt").click({ modifiers: ["ControlOrMeta"] });
+    await explorerItem(page, "hotels.txt").click({ modifiers: ["Shift"] });
+    await page.keyboard.press("Delete");
+    await expect(says("Moved 3 items to trash")).toBeVisible();
+    expect(await inFolder("from")).toEqual([]);
+    await page.keyboard.press("ControlOrMeta+z");
+    await expect(says("Restored 3 items")).toBeVisible();
+    expect(await inFolder("from")).toEqual(files);
   } finally {
     await rm(nido.at(folder), { recursive: true, force: true });
   }

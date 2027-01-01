@@ -1,7 +1,16 @@
 import type { ItemSummary } from "@nido/core/content-contract";
 import type { MovePreview } from "@nido/core/move-review";
 import { QueryClientProvider } from "@tanstack/react-query";
-import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import {
+  act,
+  cleanup,
+  fireEvent,
+  render,
+  renderHook,
+  screen,
+  waitFor,
+  within,
+} from "@testing-library/react";
 import { http, HttpResponse } from "msw";
 import { StrictMode } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -16,10 +25,12 @@ import {
   followRuns,
   queueRun,
   SLOW_PREVIEW_MS,
+  useTakenNames,
   type Dropped,
   type Run,
 } from "./move-runs";
 import { MoveRuns } from "./MoveRuns";
+import { movedHere } from "./moves-here";
 import { WAITING_TOAST } from "./rename-toasts";
 
 const save = vi.hoisted(() => ({ openPages: vi.fn(async () => false) }));
@@ -39,12 +50,13 @@ let asked: string[] = [];
 function serveMoves(answers: Record<string, Partial<MovePreview>> = {}) {
   const previews = new Map<string, MovePreview>();
   const finished = new Set<string>();
-  server.use(
-    http.post("/v1/nests/:nestId/moves", async ({ request }) => {
+  /** Prefix copy requests in `asked` so tests can tell them apart from move requests. */
+  const routes = (route: "moves" | "copies", mark: string) => [
+    http.post(`/v1/nests/:nestId/${route}`, async ({ request }) => {
       const { from, to } = (await request.json()) as { from: string; to: string };
       const name = from.slice(from.lastIndexOf("/") + 1);
-      asked.push(`check ${name}`);
-      const id = `move-${previews.size}-${name}`;
+      asked.push(`${mark}check ${name}`);
+      const id = `${route}-${previews.size}-${name}`;
       previews.set(id, {
         id,
         from,
@@ -55,15 +67,15 @@ function serveMoves(answers: Record<string, Partial<MovePreview>> = {}) {
       } as MovePreview);
       return HttpResponse.json({ id }, { status: 202 });
     }),
-    http.post("/v1/nests/:nestId/moves/:id/run", ({ params }) => {
+    http.post(`/v1/nests/:nestId/${route}/:id/run`, ({ params }) => {
       const id = String(params.id);
       const name = id.slice(id.lastIndexOf("-") + 1);
-      asked.push(`run ${name}`);
+      asked.push(`${mark}run ${name}`);
       const { from, to } = previews.get(id) ?? { from: `in/${name}`, to: `in/new-${name}` };
       previews.set(id, { id, from, to, state: "running", progress: null });
       return HttpResponse.json({ id }, { status: 202 });
     }),
-    http.get("/v1/nests/:nestId/moves/:id", ({ params }) => {
+    http.get(`/v1/nests/:nestId/${route}/:id`, ({ params }) => {
       const id = String(params.id);
       const shown = previews.get(id)!;
       const done = shown.state === "running" && finished.has(id.slice(id.lastIndexOf("-") + 1));
@@ -72,6 +84,10 @@ function serveMoves(answers: Record<string, Partial<MovePreview>> = {}) {
         done ? { id, from, to, state: "complete", warnings: [], unfixed: [] } : shown,
       );
     }),
+  ];
+  server.use(
+    ...routes("moves", ""),
+    ...routes("copies", "copy: "),
     http.post("/v1/nests/:nestId/undos", async ({ request }) => {
       asked.push("undo");
       return HttpResponse.json({ id: ((await request.json()) as { id: string }).id });
@@ -292,5 +308,78 @@ describe("Moving items by dragging them", () => {
     expect(added.mock.calls.filter(([shown]) => shown.actionProps || shown.title)).toEqual([]);
     added.mockRestore();
     stop();
+  });
+});
+
+describe("Copying items by dragging them", () => {
+  const copyTo = (to: string) => ({ "a.txt": { to } }) as Record<string, Partial<MovePreview>>;
+
+  it("finishes the copy before starting the next move and reports the copy’s path on Undo and Redo", async () => {
+    const { finish } = serveMoves(copyTo("in/a (2).txt"));
+    openApp();
+    await move("a.txt", { copy: true });
+    await move("b.txt");
+    await waitForAsked("copy: check a.txt", "copy: run a.txt");
+    // An open page should keep showing the original after a copy.
+    expect(movedHere(nestId, "in/a.txt", "in/a (2).txt")).toBe(false);
+    finish("a.txt");
+    const message = await says("Copied in/a.txt to in/a (2).txt");
+    await waitForAsked("copy: check a.txt", "copy: run a.txt", "check b.txt", "run b.txt");
+    finish("b.txt");
+    await says("Moved in/b.txt to out/b.txt");
+    fireEvent.click(within(message).getByRole("button", { name: "Undo" }));
+    const undone = await says("Moved in/a (2).txt to trash");
+    fireEvent.click(within(undone).getByRole("button", { name: "Redo" }));
+    await says("Copied in/a.txt to in/a (2).txt");
+  });
+
+  it("keeps Undo for the first copy when you copy the same item again", async () => {
+    const answers = copyTo("in/a (2).txt");
+    const { finish } = serveMoves(answers);
+    openApp();
+    await move("a.txt", { copy: true });
+    await waitForAsked("copy: check a.txt", "copy: run a.txt");
+    answers["a.txt"] = { to: "in/a (3).txt" };
+    await move("a.txt", { copy: true });
+    finish("a.txt");
+    await says("Copied in/a.txt to in/a (3).txt");
+    const first = await says("Copied in/a.txt to in/a (2).txt");
+    fireEvent.click(within(first).getByRole("button", { name: "Undo" }));
+    await says("Moved in/a (2).txt to trash");
+    const second = await says("Copied in/a.txt to in/a (3).txt");
+    expect(within(second).getByRole("button", { name: "Undo" })).toBeDefined();
+  });
+
+  it("keeps Undo for the first copy while asking about the second copy’s name", async () => {
+    const answers = copyTo("out/a.txt");
+    const { finish } = serveMoves(answers);
+    openApp();
+    const { result } = renderHook(() => useTakenNames(nestId));
+    await move("a.txt", { copy: true });
+    finish("a.txt");
+    await says("Copied in/a.txt to out/a.txt");
+    answers["a.txt"] = {
+      state: "blocked",
+      conflicts: [{ code: "target-exists", message: "Taken.", path: "out/a.txt" }],
+    } as Partial<MovePreview>;
+    await move("a.txt", { copy: true });
+    await waitFor(() => expect(result.current).toHaveLength(1), long);
+    const first = await says("Copied in/a.txt to out/a.txt");
+    expect(within(first).getByRole("button", { name: "Undo" })).toBeDefined();
+  });
+
+  it("waits for a name conflict to be resolved before running the copy", async () => {
+    serveMoves({
+      "a.txt": {
+        state: "blocked",
+        conflicts: [{ code: "target-exists", message: "Taken.", path: "out/a.txt" }],
+      } as Partial<MovePreview>,
+    });
+    openApp();
+    const { result } = renderHook(() => useTakenNames(nestId));
+    await move("a.txt", { copy: true });
+    await waitFor(() => expect(result.current).toHaveLength(1), long);
+    expect(result.current[0]!.run.copy).toBe(true);
+    expect(asked).toEqual(["copy: check a.txt"]);
   });
 });

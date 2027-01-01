@@ -149,7 +149,7 @@ export const AnotherMoveRunning: Story = {
           },
           "Conflict",
         ),
-        true,
+        "rename",
       )!,
     },
   },
@@ -161,7 +161,7 @@ export const CantFollow: Story = {
   args: {
     shown: {
       toast: "stopped",
-      error: requestError(new Error("The move's record can't be read."), true)!,
+      error: requestError(new Error("The move's record can't be read."), "rename")!,
     },
   },
 };

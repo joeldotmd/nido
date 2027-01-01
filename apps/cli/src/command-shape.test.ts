@@ -18,6 +18,7 @@ import { testDeps } from "./testing/cli-deps.js";
 const SERVICE_STARTS: Record<keyof typeof SERVICES, keyof CliDeps> = {
   web: "web",
   daemon: "daemon",
+  mcp: "mcp",
 };
 
 const commands = createCli(testDeps()).commands;

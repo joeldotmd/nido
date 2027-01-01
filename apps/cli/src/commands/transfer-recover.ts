@@ -2,12 +2,13 @@ import {
   keptPathText,
   recoverAction,
   recoverListAction,
-  recoverUndo,
   runAction,
+  undoRecoverAction,
   UndoError,
   type listUnfinishedTransfers,
   type listUnfinishedUndos,
   type recoverContentTransfer,
+  type recoverUndo,
   type UnfinishedTransfer,
   type UnfinishedUndo,
   type UnreadableTransfer,
@@ -162,10 +163,18 @@ export async function runRecoverCommand(
  */
 async function finishUndo(id: string, deps: RecoverCommandDeps): Promise<boolean> {
   try {
-    const result = await (deps.recoverUndo ?? recoverUndo)(deps.nestRootPath, id, {
-      authority: "local-cli",
-      homePath: deps.homePath ?? null,
-    });
+    const result = await runAction(
+      undoRecoverAction,
+      { id },
+      {
+        folder: deps.nestRootPath,
+        nestRoot: deps.nestRootPath,
+        homePath: deps.homePath ?? undefined,
+        authority: "local-cli",
+        recoverUndo: deps.recoverUndo,
+        inTurn,
+      },
+    );
     if (!result) return false;
     result.steps.forEach((step) => deps.print(stepLine(step)));
     const unconfirmed = result.steps.some(

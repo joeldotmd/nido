@@ -119,7 +119,7 @@ export const List: Story = {
     await expect(row(canvasElement, "Parakeet").getByText("In use")).toBeVisible();
     await expect(
       row(canvasElement, "Parakeet").getByRole("img", {
-        name: "Speed: shows words while you speak",
+        name: "Speed: Fast",
       }),
     ).toBeVisible();
     // Whisper turbo hasn't run here yet, so it has no speed icon.
@@ -138,6 +138,93 @@ export const List: Story = {
     await waitFor(() =>
       expect(canvas.getByRole("button", { name: "About Whisper small" })).toHaveFocus(),
     );
+  },
+};
+
+const cardShows = (text: string) =>
+  waitFor(() => expect(screen.getByRole("tooltip")).toHaveTextContent(text));
+
+/** Hover over a model or focus its About button to open the same card as in the microphone menu. */
+export const Card: Story = {
+  parameters: { demoHandlers: [speech(two)] },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    const about = await canvas.findByRole("button", { name: "About Parakeet" });
+    await userEvent.tab();
+    await expect(about).toHaveFocus();
+    await cardShows("English, Spanish, French +22 more");
+    await userEvent.keyboard("{ArrowRight}");
+    await cardShows("Swedish, Ukrainian");
+    // Only one card shows, even while focus stays on another model.
+    await userEvent.hover(canvas.getByText("Whisper small"));
+    await cardShows("Whisper smallSpeedMediumDisplays words at each pauseAccuracyNot available");
+    // The card stays off the list, so the mouse can move on to any other model.
+    await waitFor(() => {
+      const card = screen.getByRole("tooltip").getBoundingClientRect();
+      const list = canvas.getByRole("list", { name: "Speech models" }).getBoundingClientRect();
+      expect(card.bottom <= list.top || card.top >= list.bottom).toBe(true);
+    });
+
+    await userEvent.keyboard("{Escape}");
+    await waitFor(() => expect(screen.queryByRole("tooltip")).toBeNull());
+    await userEvent.unhover(canvas.getByText("Whisper small"));
+
+    await userEvent.hover(canvas.getByText("Parakeet"));
+    await cardShows("ParakeetSpeedFastDisplays words as you speakAccuracy93.7%");
+    await userEvent.unhover(canvas.getByText("Parakeet"));
+    await waitFor(() => expect(screen.queryByRole("tooltip")).toBeNull());
+
+    // The details replace the card.
+    await userEvent.hover(canvas.getByText("Whisper small"));
+    await cardShows("Whisper small");
+    await userEvent.click(canvas.getByRole("button", { name: "About Whisper small" }));
+    await screen.findByRole("dialog", { name: "About Whisper small" });
+    await waitFor(() => expect(screen.queryByRole("tooltip")).toBeNull());
+  },
+};
+
+/** On a phone, tap a model to open its card. Tapping or holding a button still presses it. */
+export const CardOnPhone: Story = {
+  globals: { viewport: { value: "phone" } },
+  parameters: {
+    demoHandlers: [
+      speech(two),
+      http.post(`${models}/small/use`, () => HttpResponse.json({ ...two, inUse: small.id })),
+    ],
+  },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    const touch = { pointerType: "touch" };
+    const press = async (target: HTMLElement, ms = 0) => {
+      fireEvent.pointerDown(target, touch);
+      await new Promise((resolve) => setTimeout(resolve, ms));
+      fireEvent.pointerUp(target, touch);
+      // The browser clicks unless touchend was prevented.
+      if (await fireEvent.touchEnd(target)) fireEvent.click(target, { detail: 1 });
+    };
+    const name = await canvas.findByText("Parakeet");
+    await press(name);
+    await cardShows("Displays words as you speak");
+    await press(name);
+    await waitFor(() => expect(screen.queryByRole("tooltip")).toBeNull());
+
+    // After Escape closes the card, one tap opens it again.
+    await press(name);
+    await cardShows("Displays words as you speak");
+    await userEvent.keyboard("{Escape}");
+    await waitFor(() => expect(screen.queryByRole("tooltip")).toBeNull());
+    await press(name);
+    await cardShows("Displays words as you speak");
+    await press(name);
+    await waitFor(() => expect(screen.queryByRole("tooltip")).toBeNull());
+
+    await press(canvas.getByRole("button", { name: "About Parakeet" }), 700);
+    await screen.findByRole("dialog", { name: "About Parakeet" });
+    await expect(screen.queryByRole("tooltip")).toBeNull();
+    await userEvent.keyboard("{Escape}");
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    await press(canvas.getByRole("button", { name: "Use Whisper small" }), 700);
+    await expect(await canvas.findByRole("button", { name: "Use Parakeet" })).toBeVisible();
   },
 };
 
@@ -214,7 +301,7 @@ export const Details: Story = {
     const details = await openDetails(canvasElement, "Parakeet");
     await waitFor(() => expect(details.getByText("Parakeet TDT 0.6B v3")).toBeVisible());
     await expect(
-      details.getByText("0.6s per sentence. Shows words while you speak."),
+      details.getByText("0.6s per sentence. Displays words as you speak."),
     ).toBeVisible();
     const value = (name: string) => details.getByText(name).nextElementSibling;
     await expect(value("Accuracy")).toHaveTextContent("93.7% correct words in English tests");

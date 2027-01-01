@@ -124,7 +124,7 @@ export const SLASH_ROWS: SlashRow[][] = [
 export const slashGroups = (inCallout: boolean): SlashRow[][] =>
   inCallout ? SLASH_ROWS.map((group) => group.filter((row) => row !== CALLOUT_ROW)) : SLASH_ROWS;
 
-/** The block-type list turns every block into a callout but code, whose lines would end up as text. */
+/** Every block can turn into a callout but code, whose lines would end up as text. */
 const STAYS_OUT_OF_CALLOUT = "codeBlock";
 
 /**

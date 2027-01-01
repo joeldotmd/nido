@@ -96,7 +96,14 @@ export function PanelViewsBar({
       controls={controls}
       actions={
         position === "left"
-          ? [{ id: "settings", label: "Settings", icon: "ui.settings", onClick: openSettings }]
+          ? [
+              {
+                id: "settings",
+                label: "Settings",
+                icon: "ui.settings",
+                onClick: () => openSettings(),
+              },
+            ]
           : undefined
       }
       tabs={tabs}

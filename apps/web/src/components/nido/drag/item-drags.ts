@@ -28,9 +28,13 @@ export type ListRows = {
   scrollRef?: RefObject<HTMLElement | null>;
 };
 
-/** Identify the folder or Trash row to highlight and the list element that contains it. */
+/**
+ * Highlight the destination folder in its own list or the Trash row. Only folder targets have a
+ * `copy` flag.
+ */
 export type DropTarget =
-  { folder: ItemSummary; list: DragList; element: HTMLElement } | { trash: TrashShow };
+  | { folder: ItemSummary; list: DragList; element: HTMLElement; copy: boolean }
+  | { trash: TrashShow };
 
 export type ItemDrags = {
   /** The item and its source list when the drag started. */
@@ -56,7 +60,7 @@ export const DraggingContext = createContext(false);
 /**
  * Register this list and return the dragged item’s path and the destination folder. Use them to
  * fade the item and highlight the folder. Both values are `null` when dragging is unavailable,
- * including in the demo.
+ * including in the demo. `copy` is `true` when a drop on the folder would copy the item.
  */
 export function useListDrags(list: DragList, element: HTMLElement | null, rows: ListRows) {
   const drags = useContext(ItemDragsContext);
@@ -68,11 +72,13 @@ export function useListDrags(list: DragList, element: HTMLElement | null, rows: 
   useEffect(() => {
     if (addList && element) return addList(list, element, () => latest.current);
   }, [addList, list, element]);
-  const target = drags?.target;
   const dragged = drags?.dragged;
+  const target = drags?.target && "folder" in drags.target ? drags.target : null;
+  const here = target?.element === element ? target : null;
   return {
     dragged: dragged && dragged.element === element ? dragged.item.path : null,
-    target: target && "folder" in target && target.element === element ? target.folder : null,
+    target: here?.folder ?? null,
+    copy: here?.copy ?? false,
   };
 }
 

@@ -20,7 +20,7 @@ function conflict(code: string, message: string) {
   if (preview.state !== "blocked") throw new Error("Not a blocked preview.");
   const [found] = preview.conflicts;
   if (!found) throw new Error("No conflict.");
-  return conflictError(found, { ...renameNotes, rename: true, nestName: "Personal" }).message;
+  return conflictError(found, { ...renameNotes, action: "rename", nestName: "Personal" }).message;
 }
 
 const meta = {
@@ -162,7 +162,7 @@ export const NamedGit: Story = {
         path: "resources/samples/.git",
         protectedName: { name: ".git", ownName: true },
       },
-      { ...renameNotes, rename: true, nestName: "Personal" },
+      { ...renameNotes, action: "rename", nestName: "Personal" },
     ).message,
   ),
   play: typed(".git"),
@@ -179,7 +179,7 @@ export const OtherConflictDark: Story = { ...OtherConflict, ...dark };
 const linkChanged = (path: string) =>
   conflictError(
     { code: "stale-links", reason: "links-changed", message: "", path },
-    { ...renameNotes, rename: true, nestName: "Personal" },
+    { ...renameNotes, action: "rename", nestName: "Personal" },
   );
 
 /** One line per file that changed. */
@@ -193,13 +193,15 @@ export const ChangedJustNow: Story = {
 export const ChangedJustNowDark: Story = { ...ChangedJustNow, ...dark };
 
 export const TookTooLong: Story = {
-  ...withError(previewGone(true).message),
+  ...withError(previewGone("rename").message),
   play: typed("meeting-notes.txt"),
 };
 export const TookTooLongDark: Story = { ...TookTooLong, ...dark };
 
 export const Failed: Story = {
-  ...withError(failedError({ code: "internal", message: "The disk is read-only." }, true).message),
+  ...withError(
+    failedError({ code: "internal", message: "The disk is read-only." }, "rename").message,
+  ),
   play: typed("meeting-notes.txt"),
 };
 export const FailedDark: Story = { ...Failed, ...dark };

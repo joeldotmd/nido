@@ -85,9 +85,10 @@ describe("Source", () => {
 
     // Another tab, then back: the file is read with force again, without asking.
     const explorer = await screen.findByRole("navigation", { name: "Explorer" });
-    fireEvent.click(await within(explorer).findByRole("button", { name: "resources" }), {
-      ctrlKey: true,
-    });
+    fireEvent(
+      await within(explorer).findByRole("button", { name: "resources" }),
+      new MouseEvent("auxclick", { bubbles: true, cancelable: true, button: 1 }),
+    );
     expect(
       await screen.findByRole("tab", { name: /resources/, selected: true }),
     ).toBeInTheDocument();

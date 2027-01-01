@@ -1,4 +1,3 @@
-import type { MovePreview } from "@nido/core/move-review";
 import { useQueryClient } from "@tanstack/react-query";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { ApiError } from "@/api/api-client";
@@ -6,32 +5,34 @@ import { contentKeys } from "@/api/content-queries";
 import { useMovePreview, useRunMove, useStartMove } from "@/api/move-queries";
 import { seenPath } from "@/api/readings";
 import { toast } from "@nido/ui";
-import { trashedToastId } from "../trash/trash-toasts";
+import { trashedText, trashedToastId } from "../trash/trash-toasts";
 import { followShownNest, isNestShown } from "../undo/shown-nest";
 import { recordChange } from "../undo/undo-list";
 import { showUndoable, type UndoableChange } from "../undo/undo-toast";
-import { askTaken, runEnds, SLOW_PREVIEW_MS, useStartedRuns, type StartedRun } from "./move-runs";
-import { moved, previewError, renamed, requestError, type MoveError } from "./move-sentences";
-import { noteMove } from "./moves-here";
 import {
-  renameToastId,
-  showChecking,
-  showMoved,
-  showProgress,
-  showRenamed,
-  showStopped,
-} from "./rename-toasts";
+  actionOf,
+  askTaken,
+  nameTaken,
+  runEnds,
+  SLOW_PREVIEW_MS,
+  useStartedRuns,
+  type StartedRun,
+} from "./move-runs";
+import {
+  copied,
+  moved,
+  previewError,
+  renamed,
+  requestError,
+  type MoveError,
+} from "./move-sentences";
+import { noteMove } from "./moves-here";
+import { showChecking, showMoved, showProgress, showRenamed, showStopped } from "./rename-toasts";
 
 /** Show progress only if the move or rename is still running after 1s. */
 export const SLOW_RUN_MS = 1000;
 
-/** Ask about a name conflict only if it’s the sole reason Core blocked the move. */
-function nameTaken(answer: Extract<MovePreview, { state: "blocked" }>): boolean {
-  return (
-    answer.conflicts.length > 0 &&
-    answer.conflicts.every((conflict) => conflict.code === "target-exists")
-  );
-}
+const PROGRESS_LABELS = { rename: "Rename", move: "Move", copy: "Copy" } as const;
 
 /**
  * Mount once per window so active and queued changes survive a Nest switch. Show messages and
@@ -42,17 +43,18 @@ export function MoveRuns() {
 }
 
 /**
- * Reuse the open item’s toast for progress and the result so the same change never appears twice.
- * If there’s no preview ID, ask Core to check the change first.
+ * Use one toast for progress and the result so the same change never appears twice. If there’s no
+ * preview ID, ask Core to check the change first.
  */
 function MoveRun({ started }: { started: StartedRun }) {
-  const { nestId, nestName, run } = started;
+  const { nestId, nestName, run, toastId } = started;
   const { item, rename } = run;
+  const action = actionOf(run);
+  const copy = action === "copy";
   const checked = started.id !== null;
-  const toastId = renameToastId(item);
   const queryClient = useQueryClient();
-  const startMove = useStartMove(nestId);
-  const runMove = useRunMove(nestId);
+  const startMove = useStartMove(nestId, copy);
+  const runMove = useRunMove(nestId, copy);
   const [id, setId] = useState(started.id);
   const [sent, setSent] = useState(false);
   // Guard against sending the request twice if the effect runs again before `sent` updates.
@@ -65,7 +67,7 @@ function MoveRun({ started }: { started: StartedRun }) {
   const forget = useRef<(() => void) | null>(null);
   // Poll a new preview immediately. For a preview the rename field already checked, wait until the
   // run request succeeds.
-  const preview = useMovePreview(nestId, ran || !checked ? id : null);
+  const preview = useMovePreview(nestId, ran || !checked ? id : null, copy);
 
   const end = useCallback(
     (to: string | null, error: MoveError | null) => {
@@ -90,10 +92,10 @@ function MoveRun({ started }: { started: StartedRun }) {
       { from: seenPath(item), to, ifTaken },
       {
         onSuccess: ({ id }) => setId(id),
-        onError: (error) => end(null, requestError(error, rename)),
+        onError: (error) => end(null, requestError(error, action)),
       },
     );
-  }, [checked, to, ifTaken, item, rename, startMove, end]);
+  }, [checked, to, ifTaken, item, action, startMove, end]);
 
   // Checking links in large folders can take a while. Let the user know what’s happening if the
   // check takes more than 5s.
@@ -113,14 +115,15 @@ function MoveRun({ started }: { started: StartedRun }) {
     if (ready === null || sending.current || ended.current) return;
     sending.current = true;
     setSent(true);
-    if (!rename) {
+    // Skip move tracking for copies so open tabs stay on the original.
+    if (action === "move") {
       forget.current = noteMove(nestId, { from: item.path, to: answer?.to ?? item.path });
     }
     runMove.mutate(ready, {
       onSuccess: () => setRan(true),
-      onError: (error) => end(null, requestError(error, rename)),
+      onError: (error) => end(null, requestError(error, action)),
     });
-  }, [ready, answer?.to, item.path, rename, nestId, runMove, end]);
+  }, [ready, answer?.to, item.path, action, nestId, runMove, end]);
 
   useEffect(() => {
     if (!sent) return;
@@ -133,7 +136,7 @@ function MoveRun({ started }: { started: StartedRun }) {
   useEffect(() => {
     if (ended.current || id === null) return;
     if (readError && !lost) {
-      end(null, requestError(readError, rename));
+      end(null, requestError(readError, action));
       return;
     }
     // The first poll after submission can still return the preview’s earlier state.
@@ -142,7 +145,7 @@ function MoveRun({ started }: { started: StartedRun }) {
     if (sent && !ran) return;
     if (answer.state === "running") {
       if (slow && isNestShown(nestId))
-        showProgress(toastId, answer.progress, rename ? "Rename" : "Move");
+        showProgress(toastId, answer.progress, PROGRESS_LABELS[action]);
       return;
     }
     // Ask once when a move is blocked only by a name conflict. A rename reports the conflict
@@ -177,9 +180,17 @@ function MoveRun({ started }: { started: StartedRun }) {
             nestId,
             toastId,
             changeId: answer.id,
-            text: sentence(from, to),
-            undoneText: sentence(to, from),
-            original: { kind: rename ? "rename" : "move", from, to, nestName },
+            ...(action === "copy"
+              ? {
+                  text: copied(from, to),
+                  undoneText: trashedText(to),
+                  original: { kind: "copy", path: to, nestName },
+                }
+              : {
+                  text: sentence(from, to),
+                  undoneText: sentence(to, from),
+                  original: { kind: action, from, to, nestName },
+                }),
             replaced: replaced !== undefined,
             replacedToastId: replaced && trashedToastId(replaced),
           };
@@ -194,7 +205,7 @@ function MoveRun({ started }: { started: StartedRun }) {
       end(to, null);
       return;
     }
-    end(null, previewError(answer, rename, nestName));
+    end(null, previewError(answer, action, nestName));
     // Offer Undo for the item left in the trash if the move stopped after Replace.
     if (replaced) runEnds(nestId)?.onReplaced(replaced, true);
   }, [
@@ -207,6 +218,7 @@ function MoveRun({ started }: { started: StartedRun }) {
     lost,
     slow,
     rename,
+    action,
     ifTaken,
     toastId,
     nestId,

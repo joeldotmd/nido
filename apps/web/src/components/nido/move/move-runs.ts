@@ -1,5 +1,5 @@
 import type { ItemSummary } from "@nido/core/content-contract";
-import type { MoveReplaced } from "@nido/core/move-review";
+import type { MovePreview, MoveReplaced } from "@nido/core/move-review";
 import { useSyncExternalStore } from "react";
 import type { MoveIfTaken, MoveTo } from "@/api/move-queries";
 import type { SidebarList } from "../drag/item-drags";
@@ -8,6 +8,7 @@ import { followShownNest, isNestShown } from "../undo/shown-nest";
 import { toast } from "@nido/ui";
 import { forgetLine, inLine, isLineBusy } from "./change-line";
 import type { RenamePlace } from "./move-actions";
+import type { RunAction } from "./move-sentences";
 import { renameToastId, showWaiting } from "./rename-toasts";
 
 /** Show a toast after 5s in the queue or 5s spent checking a move or rename. */
@@ -25,19 +26,25 @@ export type Dropped = {
 
 /**
  * `to` gives the destination folder and name. A rename includes the preview ID from the field. A
- * move gets a new preview when it starts, with `ifTaken` set if the user has already resolved a
- * name conflict.
+ * move or copy gets a new preview when it starts, with `ifTaken` set if the user has already
+ * resolved a name conflict.
  */
 export type Run = { item: ItemSummary; to: MoveTo } & (
   | { rename: true; place: RenamePlace; id: string }
   | {
       rename: false;
+      /** Copy the item and leave the original in place. */
+      copy?: boolean;
       ifTaken?: MoveIfTaken;
       /** Return focus here when the name conflict dialog closes. */
       returnFocus?: HTMLElement | null;
       dropped?: Dropped;
     }
 );
+
+/** Choose the verb for progress and error messages. */
+export const actionOf = (run: Run): RunAction =>
+  run.rename ? "rename" : run.copy ? "copy" : "move";
 
 export type MoveOnlyRun = Extract<Run, { rename: false }>;
 
@@ -48,6 +55,8 @@ export type StartedRun = {
   nestName: string;
   run: Run;
   id: string | null;
+  /** The run’s message, from waiting to its Undo. */
+  toastId: string;
   /** Release the next change in this Nest’s queue. */
   end(): void;
 };
@@ -77,7 +86,7 @@ const subscribe = (listener: () => void) => {
   return () => void listeners.delete(listener);
 };
 
-/** At most one move or rename can run per Nest. */
+/** At most one move, copy, or rename can run per Nest. */
 export const useStartedRuns = () => useSyncExternalStore(subscribe, () => started);
 
 /** Keep unresolved name conflicts so the user can answer them after switching back to this Nest. */
@@ -120,7 +129,9 @@ export function sayIfWaiting(nestId: string, toastId: string): () => void {
  */
 export function queueRun(nestId: string, nestName: string, run: Run): void {
   const waits = isLineBusy(nestId);
-  const turnCame = sayIfWaiting(nestId, renameToastId(run.item));
+  // Each copy is a new item, so a second copy of the same item keeps the first one’s Undo on screen.
+  const toastId = actionOf(run) === "copy" ? `copied-${nextKey++}` : renameToastId(run.item);
+  const turnCame = sayIfWaiting(nestId, toastId);
   void inLine(nestId, async () => {
     const saved = await saveOpenPages();
     turnCame();
@@ -130,6 +141,7 @@ export function queueRun(nestId: string, nestName: string, run: Run): void {
         nestId,
         nestName,
         run,
+        toastId,
         id: run.rename && !waits && !saved ? run.id : null,
         end: () => {
           started = started.filter((one) => one !== start);
@@ -141,6 +153,14 @@ export function queueRun(nestId: string, nestName: string, run: Run): void {
       changed();
     });
   });
+}
+
+/** Ask about a name conflict only if it’s the sole reason Core blocked the move. */
+export function nameTaken(answer: Extract<MovePreview, { state: "blocked" }>): boolean {
+  return (
+    answer.conflicts.length > 0 &&
+    answer.conflicts.every((conflict) => conflict.code === "target-exists")
+  );
 }
 
 /**

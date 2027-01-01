@@ -150,6 +150,108 @@ export const KeyboardOpen: Story = {
   },
 };
 
+/** Blur the page so its text doesn’t compete with the menu labels. */
+export const Glass: Story = {
+  play: async ({ canvasElement }) => {
+    const { menu } = await openMenu(canvasElement);
+    const style = getComputedStyle(menu);
+    await expect(style.backgroundColor).toMatch(/[,/] ?0\.85\)$/);
+    await expect(style.backdropFilter).toBe("blur(12px)");
+  },
+};
+
+/** Solid should hide the page behind the menu. */
+export const Solid: Story = {
+  globals: { surface: "solid" },
+  play: async ({ canvasElement }) => {
+    const { menu } = await openMenu(canvasElement);
+    // An opaque color has no alpha part.
+    await expect(getComputedStyle(menu).backgroundColor).not.toMatch(/rgba|\//);
+  },
+};
+
+/** Dark glass should change the menu’s colors without changing its layout. */
+export const DarkGlass: Story = {
+  globals: { surface: "dark-glass" },
+  play: async ({ canvasElement }) => {
+    const { menu, box } = await openMenu(canvasElement);
+    await waitFor(() => expect(menu).toHaveClass("dark"));
+    const row = getComputedStyle(within(menu).getByRole("menuitem", { name: "Duplicate" }));
+    const dark = { color: row.color, height: row.height, font: row.font, radius: row.borderRadius };
+    await expect(getComputedStyle(menu).colorScheme).toBe("dark");
+    // The focused row needs a translucent white highlight to stand out over a white page.
+    const highlighted = within(menu).getByRole("menuitem", { name: "Duplicate" });
+    highlighted.focus();
+    await waitFor(() => expect(row.backgroundColor).toMatch(/[,/] ?0\.1\)$/));
+    // Switch back while the menu is open so we can compare the same row.
+    document.documentElement.dataset.surface = "glass";
+    await waitFor(() => expect(menu).not.toHaveClass("dark"));
+    await expect(menu.getBoundingClientRect().height).toBe(box.height);
+    await expect(row.height).toBe(dark.height);
+    await expect(row.font).toBe(dark.font);
+    await expect(row.borderRadius).toBe(dark.radius);
+    await expect(row.color).not.toBe(dark.color);
+  },
+};
+
+/** The highlight makes dark glass lighter, so gray text in that row gets brighter to stay readable. */
+export const HighlightedRow: Story = {
+  globals: { theme: "dark" },
+  play: async ({ canvasElement }) => {
+    const { menu } = await openMenu(canvasElement);
+    const row = within(menu).getAllByRole("menuitem")[0]!;
+    const gray = getComputedStyle(within(menu).getByText("⌘O"));
+    row.blur();
+    const plain = gray.color;
+    row.focus();
+    await waitFor(() => expect(gray.color).not.toBe(plain));
+    // Nothing shows through a solid menu, so the theme's gray is enough.
+    const root = document.documentElement;
+    const before = root.dataset.surface;
+    try {
+      root.dataset.surface = "solid";
+      await waitFor(() => expect(gray.color).toBe(plain));
+    } finally {
+      if (before === undefined) delete root.dataset.surface;
+      else root.dataset.surface = before;
+    }
+  },
+};
+
+/** A submenu opens outside its menu, so it needs its own surface. */
+export const SubmenuSurface: Story = {
+  render: () => <MenuAt top="40%" count={3} submenu />,
+  play: async ({ canvasElement }) => {
+    const { menu } = await openMenu(canvasElement);
+    await userEvent.keyboard("{ArrowDown}{ArrowRight}");
+    const item = await within(document.body).findByRole("menuitem", { name: "Item 1" });
+    const submenu = item.closest<HTMLElement>("[role=menu]");
+    if (!submenu || submenu === menu) throw new Error("The submenu didn't open.");
+    const root = document.documentElement;
+    const before = root.dataset.surface;
+    const fill = (element: HTMLElement) => {
+      const { backgroundColor, backdropFilter, color } = getComputedStyle(element);
+      return { backgroundColor, backdropFilter, color };
+    };
+    try {
+      for (const [surface, background, blur] of [
+        ["glass", /[,/] ?0\.85\)$/, "blur(12px)"],
+        ["solid", /^(?!rgba)[^/]+$/, "blur(0px)"],
+        ["dark-glass", /[,/] ?0\.85\)$/, "blur(12px)"],
+      ] as const) {
+        root.dataset.surface = surface;
+        await waitFor(() => expect(fill(menu).backgroundColor).toMatch(background));
+        await waitFor(() => expect(fill(menu).backdropFilter).toBe(blur));
+        // The submenu should look like the menu it opens from.
+        await waitFor(() => expect(fill(submenu)).toEqual(fill(menu)));
+      }
+    } finally {
+      if (before === undefined) delete root.dataset.surface;
+      else root.dataset.surface = before;
+    }
+  },
+};
+
 /** A menu that puts focus in a text box once an action is chosen, as a table's menus do. */
 function MenuThenNotes() {
   const notes = useRef<HTMLTextAreaElement>(null);

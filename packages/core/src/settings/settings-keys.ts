@@ -261,7 +261,7 @@ const settingsShape = {
     .enum(SURFACE_STYLE_VALUES)
     .default("glass")
     .describe(
-      "Glass gives preview controls, their menus, and the message box in chats a translucent, blurred background in the theme's colors. Dark glass (dark-glass) darkens only the preview controls and menus. Solid makes all three opaque. Systems that ask for less transparency or more contrast always get solid.",
+      "Glass gives menus, floating buttons, and the message box in chats a translucent, blurred background in the theme's colors. Dark glass (dark-glass) darkens all of them except the message box and the Latest message button. Solid makes all of them opaque. Systems that ask for less transparency or more contrast always get solid.",
     ),
   "layout.views": PanelLayoutSchema.default(defaultPanelLayout()).describe(
     `The views in the left and right side panels' activity bars, from the top, each listed once: ${PANEL_VIEW_IDS.join(", ")}. A panel can have none. A view left out goes last in the panel it starts in: details in the right one, the others in the left one. Details always shows last in its panel.`,
@@ -319,7 +319,9 @@ const settingsShape = {
   "files.dragAndDrop": z
     .boolean()
     .default(true)
-    .describe("Drag files and folders to move them. Drop a file on a folder to move it there."),
+    .describe(
+      "Drag files and folders to move them. Hold Alt (Option on a Mac) while dragging to copy instead.",
+    ),
   "files.duplicateNames": z
     .enum(DUPLICATE_NAMES_VALUES)
     .default("ask")
@@ -329,6 +331,12 @@ const settingsShape = {
   "trash.retention": TrashRetentionSchema.default("30-days").describe(
     `How long items stay in the trash before Nido deletes them permanently: 7-days, 30-days, 90-days, 1-year, never, or a custom time such as { "amount": 12, "unit": "hours" }, with a whole number from ${TRASH_RETENTION_AMOUNT_LIMITS.min} to ${TRASH_RETENTION_AMOUNT_LIMITS.max} and hours, days, weeks, or months. A week is 7 days and a month is 30 days. Applies to items already in the trash.`,
   ),
+  "versionHistory.readableByOtherAccounts": z
+    .boolean()
+    .default(false)
+    .describe(
+      "Allow other accounts to read versions. Includes versions of files they can't open in the Nest.",
+    ),
   "explorer.sortOrder": SortOrderSchema.default(DEFAULT_SORT_ORDER).describe(
     "How folders list their items: by name, modified, created, kind, or size; ascending or descending; folders first, last, or mixed.",
   ),

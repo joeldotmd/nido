@@ -49,6 +49,7 @@ const pageContent = [
   `${settings}/StyleTemplateSetting.tsx`,
   `${settings}/devices/AddDevice.tsx`,
   `${settings}/devices/DialogError.tsx`,
+  `${chats}/SentFiles.tsx`,
 ];
 
 /** Remove each file when its text follows the selected style. */

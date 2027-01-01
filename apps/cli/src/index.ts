@@ -15,6 +15,7 @@ import {
 } from "./commands/content-filesystem";
 import { contentInspect } from "./commands/content-inspect";
 import { contentList } from "./commands/content-list";
+import { runMcp } from "./commands/mcp";
 import { projects } from "./commands/projects";
 import { pages } from "./commands/pages";
 import { contentFields, contentSet, contentUnset } from "./commands/fields";
@@ -213,6 +214,7 @@ const cli = createCli({
   web: (options) => runWeb(options, pkg.version),
   webService: webServiceControl,
   webPair,
+  mcp: () => runMcp(pkg.version),
   settings: (action, args) =>
     runSettingsCommand(action, args, {
       env: process.env,

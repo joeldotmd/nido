@@ -1,5 +1,6 @@
 import { sameChoice } from "@nido/chats/client";
 import { demoDevicesHandlers } from "./demo-devices";
+import type { CollectionAnswer } from "@nido/core/fields-contract";
 import type { ApiErrorBody, PageSaveAnswer } from "@nido/core/content-contract";
 import {
   ChangeFavoriteBodySchema,
@@ -254,6 +255,24 @@ function demoWaiting(
 /** The demo keeps favorites in memory until the page reloads. */
 let demoFavorites: RecentChoice[] = [];
 
+const TABLE: CollectionAnswer["view"] = {
+  name: "Table",
+  layout: "table",
+  filter: null,
+  sort: [],
+  group: null,
+  hiddenGroups: [],
+  show: [],
+};
+/** The answer for a page that isn't a Collection. */
+const NO_COLLECTION: CollectionAnswer = {
+  collection: null,
+  views: [TABLE],
+  view: TABLE,
+  run: { items: [], group: null, needsGroupField: false, dates: null, needsDateField: false },
+  issues: [],
+};
+
 /**
  * The API's answers for the demo Nest. Nothing is written: identify answers with the recorded ID,
  * and a save answers "saved" but keeps nothing, so the Page reads as recorded again. Settings
@@ -290,22 +309,32 @@ export const demoHandlers = [
         url.searchParams.get("name") ?? ""
       ];
       if (found === undefined) return found;
-      // Match the API. `type=page` restricts results to pages. `canContain` excludes files and
+      // Match the API. `type` restricts results to the types it lists. `canContain` excludes files and
       // single-file pages. `outside` excludes an item and its contents.
-      const pages = url.searchParams.get("type") === "page";
+      const types = url.searchParams.get("type")?.split(",") ?? [];
       const holders = url.searchParams.get("canContain") === "true";
       const outside = url.searchParams.get("outside");
-      if (!pages && !holders && outside === null) return found;
+      if (types.length === 0 && !holders && outside === null) return found;
       return {
         ...found,
         items: found.items.filter(
           (item) =>
-            (!pages || item.kind === "page") &&
+            (types.length === 0 ||
+              types.includes(item.kind === "container" ? "folder" : item.kind)) &&
             (!holders || item.canContain) &&
             (outside === null || !`${item.path}/`.startsWith(`${outside}/`)),
         ),
       };
     }),
+  ),
+  // No page of the demo Nest is a Collection.
+  http.get(
+    "/v1/nests/:nestId/items/collection",
+    nestAnswer((url) =>
+      demoAnswers.byPath[pathOf(url)]?.pageRepresentation === "page-container"
+        ? NO_COLLECTION
+        : undefined,
+    ),
   ),
   // Only the answers without `force` were recorded.
   http.get(
@@ -540,6 +569,8 @@ export const demoHandlers = [
       kind: attachmentKind(bytes),
       size: bytes.length,
     };
+    const picture = await globalThis.createImageBitmap?.(new Blob([bytes])).catch(() => null);
+    if (picture) answer.dimensions = { width: picture.width, height: picture.height };
     addDemoUpload(answer, bytes);
     return HttpResponse.json(answer);
   }),

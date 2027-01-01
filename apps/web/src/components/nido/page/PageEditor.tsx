@@ -10,8 +10,10 @@ import { openButtonHandlers, useOpenInWorkspace } from "../open-item";
 import { QuickSearch } from "../QuickSearch";
 import { tabPart, useTabPart } from "../tab-places";
 import { useWorkspace, type PanelPosition, type TabTarget } from "../workspace-context";
+import { blocksAtCursor, type Blocks } from "./block-actions";
 import { PickedBlocks } from "./block-handle";
 import { BlockHandle } from "./BlockHandle";
+import { canMoveAway } from "./block-menu-rows";
 import { CalloutKindMenu } from "./CalloutKindMenu";
 import { CodeView } from "./code-view";
 import { CursorBlock } from "./cursor-block";
@@ -44,10 +46,12 @@ import { pageExtensions } from "./page-schema";
 import { useKeptPairToasts } from "./kept-pair-toasts";
 import { NotSavedTags } from "./NotSavedTags";
 import { FindMarks } from "./find-marks";
-import { LINK_BOX_EVENT, PageKeys } from "./page-keys";
+import { LINK_BOX_EVENT, MOVE_TO_EVENT, PageKeys } from "./page-keys";
+import type { WrittenAs } from "./page-edits";
 import { PhoneBar } from "./PhoneBar";
 import { SelectionToolbar } from "./SelectionToolbar";
 import { TableMenus } from "./TableMenus";
+import { MoveBlockDialog } from "./MoveBlockDialog";
 import { PageTyping } from "./page-typing";
 import { SlashMenu } from "./slash-menu";
 import { closePageSearch, PageSearchMenu } from "./page-search-menu";
@@ -230,6 +234,8 @@ export function PageEditor({
   const scrolledTo = useRef(keptFragment);
   const [popup, setPopup] = useState<OpenPopup | null>(null);
   const [box, setBox] = useState<OpenBox | null>(null);
+  /** The block whose "Move to…" window is open. */
+  const [moving, setMoving] = useState<Blocks | null>(null);
   // Whether the Link box is open, for the popup's close, which comes right after its Edit opens it.
   const boxOpen = useRef(false);
   const pointerType = useRef("mouse");
@@ -432,6 +438,17 @@ export function PageEditor({
     return () => dom.removeEventListener(LINK_BOX_EVENT, onAsk);
   });
 
+  // Ctrl/⌘+Shift+P (`PageKeys`) opens the Move to window for the current block.
+  useEffect(() => {
+    const { dom } = editor.view;
+    const onAsk = () => {
+      const blocks = blocksAtCursor(editor.state);
+      if (blocks !== null && canMoveAway(editor.state, blocks)) setMoving(blocks);
+    };
+    dom.addEventListener(MOVE_TO_EVENT, onAsk);
+    return () => dom.removeEventListener(MOVE_TO_EVENT, onAsk);
+  }, [editor]);
+
   /** Removes the tinted link, where it lies now: the Page may have changed since the popup opened. */
   function removeTinted() {
     const { view } = editor;
@@ -529,6 +546,8 @@ export function PageEditor({
     }
   }
 
+  const writtenAs: WrittenAs = (node) =>
+    saving ? pageSaveQueues.get(saving.target)?.start.written.get(node) : undefined;
   return (
     // The links inside take the keyboard's Enter as a click, which this routes.
     <div
@@ -596,16 +615,26 @@ export function PageEditor({
         />
       )}
       {saving && <SelectionToolbar editor={editor} hidden={popup !== null || box !== null} />}
-      {saving && (
-        <BlockHandle
-          editor={editor}
-          writtenAs={(node) => pageSaveQueues.get(saving.target)?.start.written.get(node)}
-        />
-      )}
-      {saving && <TableMenus editor={editor} />}
+      {saving && <BlockHandle editor={editor} writtenAs={writtenAs} onMoveTo={setMoving} />}
+      {saving && <TableMenus editor={editor} writtenAs={writtenAs} onMoveTo={setMoving} />}
       <SourcePickerHost editor={editor} />
       <CalloutKindMenu editor={editor} />
-      {saving && <PhoneBar editor={editor} hidden={box !== null} />}
+      {saving && (
+        <PhoneBar
+          editor={editor}
+          hidden={box !== null}
+          writtenAs={writtenAs}
+          onMoveTo={setMoving}
+        />
+      )}
+      {saving && moving && (
+        <MoveBlockDialog
+          editor={editor}
+          saving={saving}
+          blocks={moving}
+          onClosed={() => setMoving(null)}
+        />
+      )}
       {popup ? (
         <LinkPopup
           key={popup.key}

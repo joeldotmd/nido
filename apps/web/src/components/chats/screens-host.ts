@@ -43,7 +43,8 @@ export function useChatsHost(nestId: string): ChatsHost {
           ),
         }),
       fileUrl: (path) => rawUrl(nestId, path),
-      pdfPicture: (path, signal) => pdfFirstPage(rawUrl(nestId, path), signal),
+      pdfPicture: async (path, signal) =>
+        (await pdfFirstPage(rawUrl(nestId, path), signal))?.url ?? null,
       openFile: (path, click) => openFile.current(path, click),
     }),
     [nestId],

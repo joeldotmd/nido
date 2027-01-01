@@ -101,6 +101,7 @@ describe("createSettingsJsonSchema", () => {
       "source.warnAboveMB",
       "source.wrapLongLines",
       "trash.retention",
+      "versionHistory.readableByOtherAccounts",
     ]);
     expect(schema.required).toBeUndefined();
   });
