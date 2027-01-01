@@ -14,7 +14,11 @@ export function filesBlock(files: readonly MessageFile[], folder: string): strin
     const text = oneLine(name).replace(/[\\`*_[\]<>&~]/g, "\\$&");
     return path === null ? `- ${text}` : `- [${text}](${destination(folder, path)})`;
   });
-  const list = files.map(({ kind, size }) => ({ kind, size }));
+  const list = files.map(({ kind, size, dimensions }) => ({
+    kind,
+    size,
+    ...(dimensions && { dimensions }),
+  }));
   return [markerLine("files", { list }), ...lines].join("\n");
 }
 
