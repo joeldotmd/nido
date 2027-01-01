@@ -10,13 +10,12 @@ import { useOnScreenKeyboard, useOnScreenKeyboardTop } from "../on-screen-keyboa
  * shadcn's Toast on Base UI, written by hand from its registry source. Only the parts Nido uses are
  * here.
  *
- * Show a toast with `toast.add({ title })`. Adding again with the same `id` updates that toast in
- * place and starts its time again. Use `actionProps` for a single button. It sits on the right
- * beside the last line of text if there’s room, or below the text otherwise. Set `timeout: 0` to
- * show a close button and keep the toast open until someone acts on it or closes it. Use `type:
- * "error"` for an error icon or `type: "done"` for a checkmark. For `type: "choice"`, pass `data: {
- * choices, onPoint }`. Each button has an outline so no choice looks like the default. `onPoint`
- * runs when the pointer or focus enters or leaves the toast.
+ * Call `toast.add({ title })` to show a toast. Reusing an `id` updates the toast and restarts its
+ * timer. Use `actionProps` for one button or `type: "choice"` with `data: { choices, onPoint }` for
+ * several. All buttons have the same outline so none appears to be the default. `onPoint` runs when
+ * the pointer or keyboard focus enters or leaves the toast. Set `timeout: 0` to keep the toast open
+ * until someone acts or closes it. Use `type: "error"` for an error icon or `type: "done"` for a
+ * checkmark.
  */
 const toast = ToastPrimitive.createToastManager();
 
@@ -143,25 +142,6 @@ function ToastContent({ className, ...props }: ToastPrimitive.Content.Props) {
   );
 }
 
-function ToastText() {
-  return (
-    <div className="flex min-w-0 flex-1 flex-col gap-1">
-      {/* A toast's title is a line of text, not a heading. */}
-      <ToastPrimitive.Title
-        render={<p />}
-        data-slot="toast-title"
-        className="[&:not(:last-child):not(:has(+_*_[role=progressbar]))]:font-semibold"
-      />
-      {/* A div, so it can hold a move's progress bar. */}
-      <ToastPrimitive.Description
-        render={<div />}
-        data-slot="toast-description"
-        className="text-muted-foreground"
-      />
-    </div>
-  );
-}
-
 /** Align the error icon or checkmark with the first line of text. */
 function iconOf(type: string | undefined) {
   if (type === "error") {
@@ -182,20 +162,25 @@ function iconOf(type: string | undefined) {
 }
 
 /**
- * Set `data-one-line` on the box while the button sits beside the only line of text. CSS can’t tell,
- * so this measures where the button lands, on each render and whenever the box changes size. It
- * skips React state so the toast opens at its final height. What depends on it needs
- * `transition-none`, because reduced motion gives everything a 1ms transition.
+ * After each render or resize, try placing the buttons beside the text. Keep `data-one-line` only
+ * if the text and buttons fit on one line. Update the element directly so the toast opens at its
+ * final height. Use `transition-none` because reduced motion still adds a 1ms transition.
  */
 function useOneLine() {
   const boxRef = useRef<HTMLDivElement>(null);
-  const buttonRef = useRef<HTMLDivElement>(null);
+  const buttonsRef = useRef<HTMLDivElement>(null);
   const measure = useCallback(() => {
-    const button = buttonRef.current;
-    if (!button) return;
-    // Beside the first line, the button is at most 7px down. Anywhere else, it’s a full line down.
-    const oneLine = button.offsetTop < button.offsetHeight / 2;
-    boxRef.current?.toggleAttribute("data-one-line", oneLine);
+    const box = boxRef.current;
+    if (!box) return;
+    const buttons = buttonsRef.current;
+    const button = buttons?.querySelector("button");
+    box.toggleAttribute("data-one-line", Boolean(button));
+    if (!buttons || !button) return;
+    // Setting data-one-line lifts the buttons, so their top edge can overlap the first line
+    // even after they wrap. Check whether their center is still above that line's bottom edge.
+    const center = buttons.offsetTop + button.offsetHeight / 2;
+    const lineHeight = parseFloat(getComputedStyle(box).lineHeight);
+    box.toggleAttribute("data-one-line", center < lineHeight);
   }, []);
   useLayoutEffect(measure);
   useLayoutEffect(() => {
@@ -205,77 +190,63 @@ function useOneLine() {
     resize.observe(box);
     return () => resize.disconnect();
   }, [measure]);
-  return { boxRef, buttonRef };
+  return { boxRef, buttonsRef };
 }
 
 /**
- * Keep the last text element inline so the button can float to its right or wrap below it. Center
- * the button vertically beside a single line. For longer messages, start the button 7px below the
- * top of the last line to leave space below the line above.
+ * Center the buttons vertically beside the text when everything fits on one line. Otherwise, place
+ * them on the right below the message.
  */
-function ToastTextWithAction({ icon, closes }: { icon: ReactNode; closes: boolean }) {
-  const { boxRef, buttonRef } = useOneLine();
+function ToastBody({ icon, children }: { icon: ReactNode; children: ReactNode }) {
+  const { boxRef, buttonsRef } = useOneLine();
   return (
     <div
       ref={boxRef}
       className={cn(
         "group/box flex min-w-0 flex-1 gap-(--toast-gap) transition-none",
-        // Lowers one line of text to the center of the button, which moves back up by as much.
+        // Move the text down and the buttons up by the same amount to center them vertically.
         "[--text-down:calc((var(--control-height-sm)_-_1lh)_/_2)] data-one-line:[translate:0_var(--text-down)]",
       )}
     >
       {icon}
       <div className="relative flow-root min-w-0 flex-1 wrap-anywhere">
-        {/* Keeps the first line clear of Close. */}
-        {closes ? (
-          <span className="float-right h-lh w-[calc(var(--toast-gap)+1.125rem)]" aria-hidden />
-        ) : null}
+        {/* Reserve space for Close on the first line. */}
+        <span className="float-right h-lh w-[calc(var(--toast-gap)+1.125rem)]" aria-hidden />
+        {/* Use plain text for the toast title. It has no heading level. */}
         <ToastPrimitive.Title
           render={<p />}
           data-slot="toast-title"
-          className="inline has-[+[data-slot=toast-description]]:mb-1 has-[+[data-slot=toast-description]]:block has-[+[data-slot=toast-description]]:font-semibold"
+          className="inline has-[+[data-slot=toast-description]]:mb-1 has-[+[data-slot=toast-description]]:block [&:has(+[data-slot=toast-description]):not(:has(+_*_[role=progressbar]))]:font-semibold"
         />
+        {/* Use a div so the description can contain a progress bar. */}
         <ToastPrimitive.Description
           render={<div />}
           data-slot="toast-description"
           className="text-muted-foreground inline"
         />
-        {/* This invisible spacer makes the last line 5px taller, so a button that wraps starts 12px
-            below the text. */}
-        <span
-          aria-hidden
-          className="inline-block h-[calc(1lh+5px)] w-0 align-top transition-none group-data-one-line/box:h-lh"
-        />
-        {closes ? (
-          <ToastClose className="absolute top-0 right-0 mt-[calc((1lh-var(--control-height-sm))/2)]" />
+        <ToastClose />
+        {children ? (
+          <div
+            ref={buttonsRef}
+            className="relative mt-3 flex flex-wrap justify-end gap-2 transition-none group-data-one-line/box:top-[calc(-1*var(--text-down))] group-data-one-line/box:float-right group-data-one-line/box:mt-0 group-data-one-line/box:ml-(--toast-gap)"
+          >
+            {children}
+          </div>
         ) : null}
-        <div
-          ref={buttonRef}
-          className="relative float-right mt-[7px] ml-(--toast-gap) flex transition-none group-data-one-line/box:top-[calc(-1*var(--text-down))] group-data-one-line/box:mt-0"
-        >
-          <ToastPrimitive.Action
-            data-slot="toast-action"
-            className={cn(buttonVariants({ variant: "outline", size: "sm" }))}
-          />
-        </div>
       </div>
     </div>
   );
 }
 
 /**
- * Give Close its own space at the top right so text never wraps under it. The margins
- * center the × on the first line (1lh) and align it with the right edge of the content
- * without letting the larger hit area make the toast taller.
+ * Center the × on the first line and align it with the right edge of the text area. The larger tap
+ * target shouldn't increase the toast's height.
  */
-function ToastClose({ className }: { className?: string }) {
+function ToastClose() {
   return (
     <ToastPrimitive.Close
       data-slot="toast-close"
-      className={cn(
-        "nido-motion-fast rounded-icon-button hover:bg-accent focus-visible:ring-ring my-[calc((1lh-var(--control-height-sm))/2)] -mr-[calc((var(--control-height-sm)-1.125rem)/2)] inline-flex size-(--control-height-sm) shrink-0 items-center justify-center self-start outline-none focus-visible:ring-(length:--focus-ring-width)",
-        className,
-      )}
+      className="nido-motion-fast rounded-icon-button hover:bg-accent focus-visible:ring-ring absolute top-0 right-0 mt-[calc((1lh-var(--control-height-sm))/2)] -mr-[calc((var(--control-height-sm)-1.125rem)/2)] inline-flex size-(--control-height-sm) items-center justify-center outline-none focus-visible:ring-(length:--focus-ring-width)"
     >
       <UiIcon icon="ui.action.close" />
       <span className="sr-only">Close</span>
@@ -330,15 +301,10 @@ function ToastList({ edge, side }: { edge: Edge; side: Side }) {
             : undefined
         }
       >
-        {shown.type === "choice" ? (
-          // A choice: its buttons under the text, on the left, each outlined.
-          <ToastContent className="flex-col items-stretch gap-2.5">
-            <div className="flex items-center gap-(--toast-gap)">
-              <ToastText />
-              {shown.timeout === 0 ? <ToastClose /> : null}
-            </div>
-            <div className="flex flex-wrap gap-2">
-              {choices.map((choice) => (
+        <ToastContent>
+          <ToastBody icon={iconOf(shown.type)}>
+            {shown.type === "choice" ? (
+              choices.map((choice) => (
                 <button
                   key={choice.label}
                   type="button"
@@ -348,28 +314,15 @@ function ToastList({ edge, side }: { edge: Edge; side: Side }) {
                 >
                   {choice.label}
                 </button>
-              ))}
-            </div>
-          </ToastContent>
-        ) : shown.type === "error" || shown.actionProps ? (
-          <ToastContent>
-            {shown.actionProps ? (
-              <ToastTextWithAction icon={iconOf(shown.type)} closes={shown.timeout === 0} />
-            ) : (
-              <>
-                {iconOf(shown.type)}
-                <ToastText />
-                {shown.timeout === 0 ? <ToastClose /> : null}
-              </>
-            )}
-          </ToastContent>
-        ) : (
-          <ToastContent>
-            {shown.type === "done" ? <UiIcon icon="ui.status.done" size={16} /> : null}
-            <ToastText />
-            {shown.timeout === 0 ? <ToastClose /> : null}
-          </ToastContent>
-        )}
+              ))
+            ) : shown.actionProps ? (
+              <ToastPrimitive.Action
+                data-slot="toast-action"
+                className={cn(buttonVariants({ variant: "outline", size: "sm" }))}
+              />
+            ) : null}
+          </ToastBody>
+        </ToastContent>
       </Toast>
     );
   });
