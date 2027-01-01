@@ -361,4 +361,28 @@ describe("an app that asks to make changes", () => {
     expect(await open().askForChanges(id, [])).toEqual({ status: "not-connected" });
     expect(await open().requestFor("abcd2345")).toEqual({ status: "expired", app: null });
   });
+
+  it("can't ask again for an hour after a no in the app, without a link too", async () => {
+    const { id } = await open().useLocalApp("claude-code");
+    expect(await open().askForChanges(id, [])).toEqual({ status: "no-address" });
+    await open().setChanges(id, false, "app");
+    time += HOUR_MS - 1;
+    expect(await open().askForChanges(id, [])).toEqual({ status: "declined" });
+    time += 1;
+    expect(await open().askForChanges(id, [])).toEqual({ status: "no-address" });
+    await open().setChanges(id, true, "app");
+    expect(await open().mayChange(id, EDIT)).toBe(true);
+  });
+
+  it("can't answer for the user when it signs in from elsewhere", async () => {
+    const { id } = await open().useLocalApp("claude-code");
+    const { connections } = accessPlaces(folder);
+    const saved = (await readFile(connections, "utf8")).replace('"local"', '"signed-in"');
+    await writeFile(connections, saved);
+    for (const allowed of [true, false]) {
+      await expect(open().setChanges(id, allowed, "app")).rejects.toThrow("can't answer");
+    }
+    expect(await readFile(connections, "utf8")).toBe(saved);
+    expect(await open().setChanges(id, true, "settings")).not.toBeNull();
+  });
 });

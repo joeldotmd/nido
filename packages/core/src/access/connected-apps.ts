@@ -87,7 +87,10 @@ export type ConnectedApps = {
     id: string,
     action: Pick<ActionFacts, "rights" | "asksPerson" | "personOnly">,
   ): Promise<boolean>;
-  /** Granting changes requires a person's approval. Also answers an open request. */
+  /**
+   * Granting changes requires a person's approval. `app` records the user's answer in a local app
+   * and rejects answers from apps that sign in elsewhere. It also answers an open request.
+   */
   setChanges(id: string, allowed: boolean, from: ChangesFrom): Promise<Connection | null>;
   askForChanges(id: string, trustedHosts: readonly string[]): Promise<AskedForChanges>;
   requestFor(code: string): Promise<AppRequest>;
@@ -177,6 +180,8 @@ export function openConnectedApps(
     from: ChangesFrom,
     record: (event: AccessEvent) => void,
   ): void {
+    // An app without a link asks in its own window. A no there blocks new requests for 1h.
+    if (from === "app" && !allowed && !isWaiting(app, now())) app.request = newRequest(now());
     if (isWaiting(app, now()) && app.request) app.request.answer = { allowed, at: now() };
     else if (canMakeChanges(app) === allowed) return;
     app.rights = allowed ? [...RIGHTS] : ["read"];
@@ -268,7 +273,13 @@ export function openConnectedApps(
     async setChanges(id, allowed, from) {
       const listed = listedIn(await current()).find((app) => app.id === id);
       if (!listed) return null;
-      if (canMakeChanges(listed) === allowed && !isWaiting(listed, now())) return listed;
+      if (from === "app" && listed.runsIn !== "local") {
+        throw new Error("An app that signs in can't answer for the user.");
+      }
+      const declined = from === "app" && !allowed;
+      if (canMakeChanges(listed) === allowed && !isWaiting(listed, now()) && !declined) {
+        return listed;
+      }
       return update(({ apps }, record) => {
         const app = apps.find((candidate) => candidate.id === id);
         if (!app) return null;
