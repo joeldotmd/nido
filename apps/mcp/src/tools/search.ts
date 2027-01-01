@@ -110,14 +110,15 @@ async function resultsFor(
     const page = pages.get(item);
     const isOwn = page?.id !== undefined && (await ownId(page.id, join(root.path, item.filePath)));
     const id = isOwn ? page.id : undefined;
-    return {
+    const result: z.output<typeof ResultSchema> = {
       id: id ?? `${root.name}:${item.path}`,
-      ...(page && { kind: page.kind }),
       title: page?.title ?? item.title ?? item.path,
       root: root.name,
       path: join(root.path, item.path),
       snippet: item.snippet,
     };
+    if (page) result.kind = page.kind;
+    return result;
   };
   return { results: await Promise.all(found.map(resultFor)), notLookedUp };
 }

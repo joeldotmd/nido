@@ -134,9 +134,13 @@ export const grepTool = defineTool({
       const answer: z.output<typeof OutputSchema> = {
         pattern,
         files: files.map(({ path, lines }) => {
+          const file: z.output<typeof FileSchema> = {
+            relPath: relPath(path),
+            matches: matchesIn(lines, before, after),
+          };
           const page = pages.get(path);
-          const matches = matchesIn(lines, before, after);
-          return { relPath: relPath(path), ...(page && { page }), matches };
+          if (page) file.page = page;
+          return file;
         }),
         totalMatches: summary.matches,
         truncated: cutBy.size > 0,

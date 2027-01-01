@@ -14,7 +14,7 @@ export async function hiddenRules(
   const settings = homePath && (await readSettings(homePath, { client: "cli" })).values;
   return {
     ...DEFAULT_HIDDEN_RULES,
-    ...(settings && { patterns: settings["files.hide"] }),
+    patterns: settings ? settings["files.hide"] : DEFAULT_HIDDEN_RULES.patterns,
     hideDotfiles: !show.dotfiles,
     hideGitIgnored: !show.gitIgnored,
   };
