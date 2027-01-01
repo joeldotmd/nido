@@ -3,6 +3,7 @@ export * from "./content/index.js";
 export * from "./access/index.js";
 export * from "./action-runs/index.js";
 export type { Root } from "./nests/roots.js";
+export { placeOfPath, type PlaceOfPath } from "./nests/place-of-path.js";
 export {
   listNestSummaries,
   nestDisplayName,

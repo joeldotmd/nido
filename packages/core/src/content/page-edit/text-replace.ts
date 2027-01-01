@@ -175,7 +175,13 @@ export async function replaceTextInFile(
   nestRoot: string,
   path: string,
   edits: readonly TextReplacement[],
-  options: Pick<PageFileSaveOptions, "platform" | "fs"> = {},
+  {
+    keepPageId = true,
+    ...options
+  }: Pick<PageFileSaveOptions, "platform" | "fs"> & {
+    /** When true, reject edits that change a Markdown page's ID. Disable this outside a Nest. */
+    keepPageId?: boolean;
+  } = {},
 ): Promise<TextReplaceOutcome> {
   const result = await rewriteTextFile(
     nestRoot,
@@ -184,7 +190,8 @@ export async function replaceTextInFile(
     ({ text }, filePath): PageRewrite<TextReplaceOutcome, TextReplaceOutcome> => {
       const made = replaceText(text, edits);
       if ("status" in made) return { answer: made };
-      const problem = isMarkdownFile(filePath) ? pageIdProblem(text, made.text) : null;
+      const isPage = keepPageId && isMarkdownFile(filePath);
+      const problem = isPage ? pageIdProblem(text, made.text) : null;
       if (problem) return { answer: problem };
       const outcome = { status: "replaced", replaced: made.replaced } as const;
       // Leave the file and its modified time alone when nothing changes.

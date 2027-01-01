@@ -12,6 +12,7 @@ import type {
 } from "./content-contract.js";
 import { recordCreatedPaths, removeCreatedPaths } from "./created-paths.js";
 import { createContainer, createFile } from "./filesystem-creation.js";
+import { takeOwnerFromFolder } from "./folder-owner.js";
 import { ProtectedContentPathError, resolveSafeContentMutationTarget } from "./mutation-safety.js";
 import { readPageHead } from "./page-head-cache.js";
 import { createTitledPage, PageNameError, type PageCreationResult } from "./page-lifecycle.js";
@@ -181,6 +182,8 @@ export type CreateItemOptions = {
   body?: string;
   /** Allow any file, folder, or project name the file system accepts, such as `a\\b` on Linux. */
   anyName?: boolean;
+  /** Try to give a new file or folder the containing folder's owner and group. */
+  ownerFromFolder?: boolean;
 };
 
 export type NewPageItem = NewItem & { kind: "page" | "collection" | "project" };
@@ -326,5 +329,6 @@ export async function createItem(
     if (fileErrorCode(error) === "EEXIST") throw await taken();
     throw fileFailure(`\`${name}\``, error);
   }
+  if (options.ownerFromFolder) await takeOwnerFromFolder(posix.join(folder.absolutePath, name));
   return { path };
 }

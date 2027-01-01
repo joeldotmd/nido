@@ -1,4 +1,4 @@
-import { posix } from "node:path";
+import { join, posix } from "node:path";
 import { z } from "zod";
 import {
   createItem,
@@ -8,6 +8,7 @@ import {
   type CreatedPageItem,
 } from "../content/create-item.js";
 import { normalizeMarkdownPath } from "../content/filesystem-creation.js";
+import { refuseGitIgnored } from "../content/git-ignored-path.js";
 import { checkNewFileText, checkNewPageText } from "../content/new-text.js";
 import { createChildPage } from "../content/page-lifecycle.js";
 import { currentPath, type WritingContext } from "./context.js";
@@ -37,15 +38,19 @@ const NamedItemSchema = z.strictObject({ folder: z.string(), name: z.string() })
 type CreatedItem = z.output<typeof CreatedItemSchema>;
 type CreatedPage = z.output<typeof CreatedPageSchema>;
 
-function createNamed(
+async function createNamed(
   kind: "folder" | "file",
   { folder, name }: z.output<typeof NamedItemSchema>,
   context: CreateContext<CreatedItem>,
   text?: string,
 ): Promise<CreatedItem> {
-  const { anyName } = context;
+  const { anyName, repositoryRoot } = context;
   const item = { kind, folder: currentPath(context, folder), name };
-  return createItem(context.folder, item, { anyName, body: text });
+  if (repositoryRoot !== undefined) {
+    await refuseGitIgnored(repositoryRoot, join(context.folder, item.folder, name), kind);
+  }
+  const ownerFromFolder = repositoryRoot !== undefined;
+  return createItem(context.folder, item, { anyName, body: text, ownerFromFolder });
 }
 
 export const createFolderAction = defineWritingAction(
@@ -61,7 +66,9 @@ export const createFileAction = defineWritingAction(
     output: CreatedItemSchema,
   },
   async ({ text, ...item }, context: CreateContext<CreatedItem>) => {
-    if (text !== undefined) checkNewFileText(item.name, text);
+    if (text !== undefined && context.repositoryRoot === undefined) {
+      checkNewFileText(item.name, text);
+    }
     return createNamed("file", item, context, text);
   },
 );
