@@ -47,6 +47,7 @@ import { useKeptPairToasts } from "./kept-pair-toasts";
 import { NotSavedTags } from "./NotSavedTags";
 import { FindMarks } from "./find-marks";
 import { LINK_BOX_EVENT, MOVE_TO_EVENT, PageKeys } from "./page-keys";
+import type { WrittenAs } from "./page-edits";
 import { PhoneBar } from "./PhoneBar";
 import { SelectionToolbar } from "./SelectionToolbar";
 import { TableMenus } from "./TableMenus";
@@ -545,6 +546,8 @@ export function PageEditor({
     }
   }
 
+  const writtenAs: WrittenAs = (node) =>
+    saving ? pageSaveQueues.get(saving.target)?.start.written.get(node) : undefined;
   return (
     // The links inside take the keyboard's Enter as a click, which this routes.
     <div
@@ -612,17 +615,18 @@ export function PageEditor({
         />
       )}
       {saving && <SelectionToolbar editor={editor} hidden={popup !== null || box !== null} />}
+      {saving && <BlockHandle editor={editor} writtenAs={writtenAs} onMoveTo={setMoving} />}
+      {saving && <TableMenus editor={editor} writtenAs={writtenAs} onMoveTo={setMoving} />}
+      <SourcePickerHost editor={editor} />
+      <CalloutKindMenu editor={editor} />
       {saving && (
-        <BlockHandle
+        <PhoneBar
           editor={editor}
-          writtenAs={(node) => pageSaveQueues.get(saving.target)?.start.written.get(node)}
+          hidden={box !== null}
+          writtenAs={writtenAs}
           onMoveTo={setMoving}
         />
       )}
-      {saving && <TableMenus editor={editor} />}
-      <SourcePickerHost editor={editor} />
-      <CalloutKindMenu editor={editor} />
-      {saving && <PhoneBar editor={editor} hidden={box !== null} />}
       {saving && moving && (
         <MoveBlockDialog
           editor={editor}

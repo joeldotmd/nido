@@ -19,15 +19,28 @@ import {
   type CSSProperties,
 } from "react";
 import { createPortal } from "react-dom";
+import { useToastClearance } from "../use-toast-clearance";
+import type { Blocks } from "./block-actions";
+import { isTouchScreen } from "./block-handle";
+import type { WrittenAs } from "./page-edits";
 import { runPageKey, type PageKeyCommand } from "./page-keys";
-import { PHONE_BAR_HEIGHT, phoneBarAt, phoneBarLayout, type PhoneBarState } from "./phone-bar";
+import {
+  dividerSelected,
+  PHONE_BAR_HEIGHT,
+  PHONE_BAR_TOAST_GAP,
+  phoneBarAt,
+  phoneBarLayout,
+  type PhoneBarState,
+} from "./phone-bar";
+import { PhoneBlockMenu } from "./PhoneBlockMenu";
 import type { ToolbarMark } from "./selection-toolbar";
-import { blockTypesOpen, closeSlashMenu, openBlockTypes, slashMenuOf } from "./slash-menu";
+import { closeSlashMenu, slashMenuOf } from "./slash-menu";
 import { phoneTableMenuOf, togglePhoneTableMenu } from "./table-phone";
+import { addRoomAtEnd } from "./typed-menu-place";
 
 type StyleButton = { mark: ToolbarMark; command: PageKeyCommand; label: string; icon: IconRoleId };
 
-/** The bar's groups after the block type: the styles, "Link", then Undo and Redo. */
+/** The bar's groups after the menu's button: the styles, "Link", then Undo and Redo. */
 const STYLES: StyleButton[] = [
   { mark: "bold", command: "page.bold", label: "Bold", icon: "nido.style.bold" },
   { mark: "italic", command: "page.italic", label: "Italic", icon: "nido.style.italic" },
@@ -60,7 +73,7 @@ function sameBar(a: PhoneBarState | null, b: PhoneBarState | null): boolean {
   const on = (state: PhoneBarState) =>
     state.on === null ? "none" : Object.values(state.on).join(",");
   return (
-    a.type === b.type &&
+    a.icon === b.icon &&
     on(a) === on(b) &&
     a.link === b.link &&
     a.table === b.table &&
@@ -95,20 +108,29 @@ function subscribeWidth(change: () => void) {
 
 /**
  * The bar above a phone's on-screen keyboard while a Page is typed in. It keeps the cursor above
- * it. In a table's cell, "Table" takes the block type's place and opens the table's actions. A bar
+ * it. Its first button opens the menu of the block with the cursor (`PhoneBlockMenu`), or in a
+ * table's cell the table's. With a divider selected, it's at the bottom of the screen. A bar
  * wider than the screen scrolls sideways, with a button cut at the edge to show there's more
  * (`phoneBarLayout`).
  */
-export function PhoneBar({ editor, hidden }: { editor: Editor; hidden: boolean }) {
+export function PhoneBar({
+  editor,
+  hidden,
+  writtenAs = () => undefined,
+  onMoveTo,
+}: {
+  editor: Editor;
+  hidden: boolean;
+  /** The text of a block that hasn't changed since it was read, for Copy. */
+  writtenAs?: WrittenAs;
+  /** Open the Move to window. Omit this callback to hide Move to… */
+  onMoveTo?: (blocks: Blocks) => void;
+}) {
   const keyboard = useOnScreenKeyboard();
   const keyboardHeight = useOnScreenKeyboardHeight();
   const width = useSyncExternalStore(subscribeWidth, windowWidth, () => 0);
-  const store = slashMenuOf(editor);
-  const listOpen = useSyncExternalStore(
-    store.subscribe,
-    () => blockTypesOpen(editor),
-    () => false,
-  );
+  const [menuOpen, setMenuOpen] = useState(false);
+  const closeMenu = useCallback(() => setMenuOpen(false), []);
   const tables = phoneTableMenuOf(editor);
   const tableOpen = useSyncExternalStore(
     tables.subscribe,
@@ -117,11 +139,17 @@ export function PhoneBar({ editor, hidden }: { editor: Editor; hidden: boolean }
   );
   const container = usePortalContainer() ?? document.body;
   const [bar, setBar] = useState<PhoneBarState | null>(null);
+  const [toolbar, setToolbar] = useState<HTMLDivElement | null>(null);
+  // When the keyboard is closed, keep bottom toasts clear of the toolbar.
+  useToastClearance(toolbar, { top: false, gap: PHONE_BAR_TOAST_GAP });
 
   useEffect(() => {
-    if (!keyboard) return;
+    const touch = isTouchScreen();
+    if (!keyboard && !touch) return;
     const update = () => {
-      const next = editor.isEditable && editor.view.hasFocus() ? phoneBarAt(editor.state) : null;
+      const shows =
+        editor.isEditable && editor.view.hasFocus() && (keyboard || dividerSelected(editor.state));
+      const next = shows ? phoneBarAt(editor.state) : null;
       setBar((now) => (sameBar(now, next) ? now : next));
     };
     update();
@@ -135,18 +163,14 @@ export function PhoneBar({ editor, hidden }: { editor: Editor; hidden: boolean }
     };
   }, [editor, keyboard]);
 
-  const shown = keyboard && !hidden && bar !== null;
+  const shown = !hidden && bar !== null && (keyboard || isTouchScreen());
+  // The menu goes with the bar, and doesn't come back with it.
+  if (!shown && menuOpen) setMenuOpen(false);
 
   // The Page gets room at its end for the bar.
   useLayoutEffect(() => {
     if (!shown) return;
-    const page = editor.view.dom;
-    const padding = page.style.paddingBottom;
-    const now = Number.parseFloat(getComputedStyle(page).paddingBottom) || 0;
-    page.style.paddingBottom = `${now + PHONE_BAR_HEIGHT}px`;
-    return () => {
-      page.style.paddingBottom = padding;
-    };
+    return addRoomAtEnd(editor.view.dom, PHONE_BAR_HEIGHT);
   }, [editor, shown]);
   // The cursor stays above the bar after each change that brings it into view, such as typing,
   // and each tap or click that moves it.
@@ -236,82 +260,92 @@ export function PhoneBar({ editor, hidden }: { editor: Editor; hidden: boolean }
   );
   // Pressing on the bar keeps the focus, the cursor and the keyboard in the Page.
   const keepFocus = (event: { preventDefault(): void }) => event.preventDefault();
-  const type = bar.type;
   return createPortal(
-    <div
-      role="toolbar"
-      aria-label="Page editing"
-      data-slot="phone-bar"
-      data-on-keyboard="chrome"
-      data-scrolls={layout.scrolls || undefined}
-      className={cn(
-        "bg-chrome border-divider fixed inset-x-0 z-50 flex h-11 items-center border-t",
-        layout.scrolls
-          ? "[scrollbar-width:none] justify-start overflow-x-auto overscroll-x-contain px-1"
-          : "justify-between px-2",
-      )}
-      style={{ bottom: keyboardHeight }}
-      onMouseDown={keepFocus}
-      onPointerDown={keepFocus}
-    >
-      {bar.table ? (
-        <Button
-          variant="ghost"
-          aria-label="Table"
-          aria-haspopup="menu"
-          aria-expanded={tableOpen}
-          className={cn("h-8 w-auto shrink-0 gap-0.5 px-1.5", tableOpen && "bg-accent")}
-          style={{ margin: `0 ${layout.scrolls ? 4 : 0}px` }}
-          onClick={() => togglePhoneTableMenu(editor, "table")}
-        >
-          <UiIcon icon="nido.block.table" size={18} />
-          <UiIcon icon="ui.dropdown.indicator" size={14} />
-        </Button>
-      ) : (
-        <Button
-          variant="ghost"
-          aria-label="Block type"
-          aria-haspopup="listbox"
-          aria-expanded={listOpen}
-          disabled={type === null}
-          className={cn(
-            "h-8 w-auto shrink-0 gap-0.5 px-1.5 disabled:bg-transparent",
-            listOpen && "bg-accent",
-          )}
-          style={{ margin: `0 ${layout.scrolls ? 4 : 0}px` }}
-          onClick={() => {
-            if (listOpen) closeSlashMenu(editor);
-            else if (type) openBlockTypes(editor, type);
-          }}
-        >
-          <UiIcon icon={type?.icon ?? "nido.block.text"} size={18} />
-          <UiIcon icon="ui.dropdown.indicator" size={14} />
-        </Button>
-      )}
-      {divider}
-      {STYLES.map(button)}
-      {divider}
-      {button(LINK)}
-      {divider}
-      <BarButton
-        label="Undo"
-        icon="nido.edit.undo"
-        gap={gap}
-        on={false}
-        pressed={false}
-        disabled={!bar.undo}
-        onPress={() => editor.chain().focus().undo().run()}
-      />
-      <BarButton
-        label="Redo"
-        icon="nido.edit.redo"
-        gap={gap}
-        on={false}
-        pressed={false}
-        disabled={!bar.redo}
-        onPress={() => editor.chain().focus().redo().run()}
-      />
-    </div>,
+    <>
+      <div
+        ref={setToolbar}
+        role="toolbar"
+        aria-label="Page editing"
+        data-slot="phone-bar"
+        data-on-keyboard="chrome"
+        data-scrolls={layout.scrolls || undefined}
+        className={cn(
+          "bg-chrome border-divider fixed inset-x-0 z-50 flex h-11 items-center border-t",
+          layout.scrolls
+            ? "[scrollbar-width:none] justify-start overflow-x-auto overscroll-x-contain px-1"
+            : "justify-between px-2",
+        )}
+        style={{ bottom: keyboardHeight }}
+        onMouseDown={keepFocus}
+        onPointerDown={keepFocus}
+      >
+        {bar.table ? (
+          <Button
+            variant="ghost"
+            aria-label="Table"
+            aria-haspopup="menu"
+            aria-expanded={tableOpen}
+            className={cn("h-8 w-auto shrink-0 gap-0.5 px-1.5", tableOpen && "bg-accent")}
+            style={{ margin: `0 ${layout.scrolls ? 4 : 0}px` }}
+            onClick={() => togglePhoneTableMenu(editor, "table")}
+          >
+            <UiIcon icon="nido.block.table" size={18} />
+            <UiIcon icon="ui.dropdown.indicator" size={14} />
+          </Button>
+        ) : (
+          <Button
+            variant="ghost"
+            aria-label="Block actions"
+            aria-haspopup="menu"
+            aria-expanded={menuOpen}
+            disabled={bar.icon === null}
+            className={cn(
+              "h-8 w-auto shrink-0 gap-0.5 px-1.5 disabled:bg-transparent",
+              menuOpen && "bg-accent",
+            )}
+            style={{ margin: `0 ${layout.scrolls ? 4 : 0}px` }}
+            onClick={() => {
+              if (slashMenuOf(editor).state !== null) closeSlashMenu(editor);
+              setMenuOpen(!menuOpen);
+            }}
+          >
+            <UiIcon icon={bar.icon ?? "nido.block.text"} size={18} />
+            <UiIcon icon="ui.dropdown.indicator" size={14} />
+          </Button>
+        )}
+        {divider}
+        {STYLES.map(button)}
+        {divider}
+        {button(LINK)}
+        {divider}
+        <BarButton
+          label="Undo"
+          icon="nido.edit.undo"
+          gap={gap}
+          on={false}
+          pressed={false}
+          disabled={!bar.undo}
+          onPress={() => editor.chain().focus().undo().run()}
+        />
+        <BarButton
+          label="Redo"
+          icon="nido.edit.redo"
+          gap={gap}
+          on={false}
+          pressed={false}
+          disabled={!bar.redo}
+          onPress={() => editor.chain().focus().redo().run()}
+        />
+      </div>
+      {menuOpen && !bar.table ? (
+        <PhoneBlockMenu
+          editor={editor}
+          writtenAs={writtenAs}
+          onMoveTo={onMoveTo}
+          onClose={closeMenu}
+        />
+      ) : null}
+    </>,
     container,
   );
 }

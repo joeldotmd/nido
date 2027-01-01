@@ -98,7 +98,7 @@ function bodyOf(block: ProseMirrorNode): readonly ProseMirrorNode[] {
 }
 
 /**
- * The block with the cursor as a note in its place, from the phone bar's block-type list: a
+ * The block with the cursor as a note in its place, from Turn into: a
  * paragraph's text, a quote's lines or a whole list as the body, under an empty title, or a
  * heading's words as the title. The note takes the block's key and ID, so the save sends it as the
  * same block and its ID line stays; a quote's lines and a list's items keep their keys. The cursor
