@@ -208,6 +208,31 @@ describe("finding items by ID", () => {
     expect(notLookedUp).toBe(0);
   });
 
+  test("counts lookups the time limit cuts off and adds nothing once they finish", async () => {
+    const held = "inbox/quick-note.md";
+    const release = Promise.withResolvers<void>();
+    const started = Promise.withResolvers<void>();
+    const details = async (path: string) => {
+      if (path === join(nest.path, held)) {
+        started.resolve();
+        await release.promise;
+      }
+      return nodeFileSystem.stat(path);
+    };
+    const fs = { ...nodeFileSystem, stat: details, describe: details };
+    const paths = ["areas/notes", held];
+    const lookup = findItemsByPath(nest.path, paths, { maxTimeMs: 1_000, fs });
+    await started.promise;
+    const { items, notLookedUp } = await lookup;
+    const found = [...items.keys()];
+    expect(found).not.toContain(held);
+    expect(found.length + notLookedUp).toBe(paths.length);
+
+    release.resolve();
+    await Bun.sleep(200);
+    expect([...items.keys()]).toEqual(found);
+  });
+
   test("gives no ID to a Page inside .git, as listings don't", async () => {
     const path = "code/app/.git/notes.md";
     await writeFile(join(nest.path, path), createNidoPageDocument(createId(), "Notes\n"));

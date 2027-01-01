@@ -73,16 +73,16 @@ export async function findItemByPath(
 export async function findItemsByPath(
   nestRoot: string,
   paths: readonly string[],
-  { maxTimeMs }: { maxTimeMs?: number } = {},
+  options: { maxTimeMs?: number; fs?: ItemLookupFileSystem } = {},
 ): Promise<{ items: Map<string, ItemSummary>; notLookedUp: number }> {
   // Most paths share parent folders, so reuse their file details.
-  const fs = detailsOnce(nodeFileSystem);
+  const fs = detailsOnce(options.fs ?? nodeFileSystem);
   const root = resolve(nestRoot);
   const isRepositoryRoot = (absolutePath: string) => hasGitMarker(absolutePath, fs);
   const items = new Map<string, ItemSummary>();
   let notLookedUp = paths.length;
   if (paths.length === 0) return { items, notLookedUp };
-  const stop = stopAfter({ maxTimeMs });
+  const stop = stopAfter({ maxTimeMs: options.maxTimeMs });
   const collectionFolders: CollectionFolders = new Map();
   const lookUp = async (ids: RecordIds, path: string) => {
     if (stop.signal.aborted) return;
