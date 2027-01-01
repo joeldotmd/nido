@@ -369,7 +369,7 @@ test(
     await openPage(page, nido, "bar-slow-tap", LONG);
     const touch = await page.evaluate(() => window.matchMedia("(pointer: coarse)").matches);
     test.skip(!touch, "This test needs a touch screen to move the cursor after the tap.");
-    // Keep the browser busy for 80 ms so the cursor moves after the editor stops tracking the tap.
+    // Keep the browser busy for 80ms so the cursor moves after the editor stops tracking the tap.
     await page.evaluate(() =>
       window.addEventListener(
         "mousedown",

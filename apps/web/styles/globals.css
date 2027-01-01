@@ -1135,8 +1135,8 @@
     content-visibility: visible;
   }
 
-  /* On a touch screen, a tap near a divider selects it: its line is too thin for a finger. The
-     area ends at least 4px before the letters or blocks around it. */
+  /* On touch screens, extend the divider's tap area above and below the line.
+     Leave at least 4px between the tap area and nearby text or blocks. */
   @media (pointer: coarse) {
     .nido-page-content > .ProseMirror hr {
       position: relative;

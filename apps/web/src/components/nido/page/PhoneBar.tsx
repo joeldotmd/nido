@@ -67,6 +67,8 @@ const LINK: StyleButton = {
 
 /** How far above the bar the cursor stays. */
 const KEEP_ABOVE = 8;
+/** How long after the finger lifts a selection change still counts as the tap's, in ms. */
+const TAP_LIMIT = 1000;
 
 function sameBar(a: PhoneBarState | null, b: PhoneBarState | null): boolean {
   if (a === null || b === null) return a === b;
@@ -197,12 +199,14 @@ export function PhoneBar({
   useEffect(() => {
     const page = editor.view.dom;
     let frame = 0;
+    let liftedAt = 0;
     const down = () => {
       press.current = "down";
     };
     const up = () => {
       if (press.current !== "down") return;
       press.current = "up";
+      liftedAt = performance.now();
       cancelAnimationFrame(frame);
       frame = requestAnimationFrame(() => {
         if (kept.current.shown && caughtUp()) keepCursorAbove(editor, kept.current.keyboardHeight);
@@ -213,10 +217,10 @@ export function PhoneBar({
       press.current = "none";
     };
     const moved = ({ transaction }: { transaction: Transaction }) => {
-      // The editor marks pointer input for only 50 ms. On a busy phone, the first
+      // The editor marks pointer input for only 50ms. On a busy phone, the first
       // selection change after a tap can arrive after that mark expires.
-      const tapped =
-        transaction.getMeta("pointer") || (press.current === "up" && transaction.selectionSet);
+      const lateTap = press.current === "up" && performance.now() - liftedAt < TAP_LIMIT;
+      const tapped = transaction.getMeta("pointer") || (lateTap && transaction.selectionSet);
       if (!transaction.scrolledIntoView && !tapped) return;
       if (press.current === "up") press.current = "none";
       if (kept.current.shown) keepCursorAbove(editor, kept.current.keyboardHeight);
