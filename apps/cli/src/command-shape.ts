@@ -22,9 +22,10 @@ export const AREAS: Readonly<
 export type WebAction = WebServiceAction | "pair";
 export const WEB_ACTIONS: readonly WebAction[] = [...WEB_SERVICE_ACTIONS, "pair"];
 
-export const SERVICES: Readonly<Record<"web" | "daemon", readonly string[]>> = {
+export const SERVICES: Readonly<Record<"web" | "daemon" | "mcp", readonly string[]>> = {
   web: WEB_ACTIONS,
   daemon: DAEMON_ACTIONS,
+  mcp: [],
 };
 
 /** Every action word in use. A new one is added here, where a reviewer sees it. */
@@ -63,7 +64,8 @@ export function wrongActionMessage(name: AreaOrService, typed: string, action: s
   // This line's wording has no comma before "or".
   const choices =
     quoted.length > 1 ? `${quoted.slice(0, -1).join(", ")} or ${quoted.at(-1)}` : quoted[0];
-  return `Unable to run \`nido ${typed} ${action}\`: this action does not exist. Use ${choices}.`;
+  const refusal = `Unable to run \`nido ${typed} ${action}\`: this action does not exist.`;
+  return choices === undefined ? refusal : `${refusal} Use ${choices}.`;
 }
 
 /**

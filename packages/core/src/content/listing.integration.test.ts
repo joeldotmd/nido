@@ -40,6 +40,33 @@ const item = (listing: ItemListing, name: string) => {
 };
 
 describe("listing items", () => {
+  test("keeps pages in the list on permission errors but fails on I/O errors", async () => {
+    const nestRoot = join(dir, "locked-pages");
+    await mkdir(join(nestRoot, ".nido"), { recursive: true });
+    await mkdir(join(nestRoot, "plans/locked"), { recursive: true });
+    const locked = ["plans/locked.md", "plans/locked/page.md"].map((path) => join(nestRoot, path));
+    for (const path of [...locked, join(nestRoot, "plans/page.md")])
+      await writeFile(path, "---\ntitle: Garden\n---\n");
+    const listing = (code: string) =>
+      listItems(nestRoot, "plans", {
+        fs: {
+          ...nodeFileSystem,
+          readByteChunks: (path) => {
+            if (locked.includes(path)) throw Object.assign(new Error("locked"), { code });
+            return nodeFileSystem.readByteChunks(path);
+          },
+        },
+      });
+    const { parent, items } = await listing("EACCES");
+    expect(parent.title).toBe("Garden");
+    expect(items.map(({ name, kind, title, id }) => ({ name, kind, title, id }))).toEqual([
+      { name: "locked", kind: "page", title: "Locked", id: null },
+      { name: "locked.md", kind: "page", title: null, id: null },
+    ]);
+    const failed = await listing("EIO").catch((error: unknown) => error);
+    expect(failed).toMatchObject({ code: "EIO" });
+  });
+
   test("lists the folder itself and each item with its details", async () => {
     const listing = await listItems(nest.path, "resources/samples");
 

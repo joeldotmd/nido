@@ -43,6 +43,7 @@ export const COMMAND_ACTIONS: Readonly<Record<string, ActionName | readonly Acti
   "daemon stop": "daemon stop",
   "daemon restart": "daemon restart",
   "daemon uninstall": "daemon uninstall",
+  mcp: "mcp",
   web: "web",
   "web install": "web install",
   "web status": "web status",

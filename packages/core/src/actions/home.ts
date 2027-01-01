@@ -36,6 +36,7 @@ export const HOME_ACTIONS = [
   { name: "home", ...SHOWS },
   { name: "nests", ...SHOWS },
   { name: "roots", ...SHOWS },
+  { name: "mcp", ...RUNS_NIDO },
   // Refreshing a whole Nest can update its ID records.
   { name: "catalog refresh", ...SHOWS, reach: "home", changes: true },
   { name: "nest adopt", ...RUNS_NIDO, feature: "nests" },
