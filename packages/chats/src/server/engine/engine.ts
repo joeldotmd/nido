@@ -24,7 +24,7 @@ export type OpenChat = {
 export class ChatsEngine {
   #chats = new Map<string, Promise<Chat>>();
   readonly #processes: AgentProcesses;
-  #stopping = false;
+  readonly #stopping = new AbortController();
 
   constructor(private readonly options: EngineOptions) {
     this.#processes = new AgentProcesses(options);
@@ -59,7 +59,7 @@ export class ChatsEngine {
    * and their replies then ended because of the restart.
    */
   expectStop(): void {
-    this.#stopping = true;
+    this.#stopping.abort();
   }
 
   /** Stops every chat's agent once its queue is empty. */
@@ -91,7 +91,7 @@ export class ChatsEngine {
       events: new ChatEvents(id, places, this.options.log, lastSeq),
       folderItemId,
       processes: this.#processes,
-      stopping: () => this.#stopping,
+      stopping: this.#stopping.signal,
     });
     await opened.recover(saved, savedAt);
     await opened.restoreQueue();

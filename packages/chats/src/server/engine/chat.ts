@@ -62,6 +62,7 @@ import {
   AgentStartError,
   keepWarmMs,
   orphanCheckMs,
+  stopSignalMs,
   stopWaitMs,
   type EngineAgent,
   type EngineOptions,
@@ -82,8 +83,8 @@ export type ChatParts = {
   folderItemId?: string;
   /** The engine's agent processes, which chats may share. */
   processes: AgentProcesses;
-  /** Whether Chats is stopping, which can stop the agents too. */
-  stopping: () => boolean;
+  /** Aborted once Chats is stopping, which can stop the agents too. */
+  stopping: AbortSignal;
 };
 
 /**
@@ -1138,11 +1139,15 @@ export class Chat {
     };
     const rows = timeline.finish();
     await timeline.saved();
-    // When the system stops the agent with Chats, Claude Code's adapter ends the reply as cancelled.
-    if (stopReason === "cancelled" && !running.stopped && this.parts.stopping()) {
-      status = "interrupted";
+    // When the system stops the agent with Chats, the agent quits or, like Claude Code's adapter,
+    // ends the reply as cancelled. That can arrive before Chats' own stop signal, so wait for it.
+    const { stopping } = this.parts;
+    const cancelled = stopReason === "cancelled";
+    if ((cancelled || status === "interrupted") && !running.stopped && !restarted) {
+      await sleep(stopSignalMs, undefined, { signal: stopping }).catch(() => undefined);
+      if (cancelled && !running.stopped && stopping.aborted) status = "interrupted";
     }
-    const interruption = restarted || this.parts.stopping() ? "server-restarted" : "agent-stopped";
+    const interruption = restarted || stopping.aborted ? "server-restarted" : "agent-stopped";
     return this.#end(
       record,
       status,

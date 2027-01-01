@@ -535,6 +535,26 @@ test.each(versions)(
   },
 );
 
+test.each([
+  ["cancels the reply", "cancelled"],
+  ["quits", "crash"],
+] as const)(
+  "a reply is interrupted by the restart when the agent %s just before Chats is told to stop",
+  async (_, script) => {
+    const { chat } = await openChat(script);
+    const replying = nextEvent(chat, (event) => event.type === "text");
+    const { ended } = await send(chat, "Start");
+    await within(replying);
+    // The agent ends the reply right after its text.
+    await Bun.sleep(100);
+    engine.expectStop();
+    expect(await within(ended)).toMatchObject({
+      status: "interrupted",
+      interruption: "server-restarted",
+    });
+  },
+);
+
 test("a reply that the agent cancels by itself stays stopped while Chats runs", async () => {
   const { chat } = await openChat("cancelled");
   const ended = await within((await send(chat, "Start")).ended);

@@ -1,11 +1,6 @@
 import { describe, expect, test } from "bun:test";
-import type {
-  Interruption,
-  PendingRequest,
-  ThreadHead,
-  TimelineItem,
-  TurnRecord,
-} from "../contract";
+import type { PendingRequest, ThreadHead, TimelineItem, TurnRecord } from "../contract";
+import { isTurnRecord } from "../contract/guards";
 import {
   canRetry,
   chatStatus,
@@ -230,7 +225,8 @@ describe("replyEnd", () => {
     [undefined, "Reply interrupted."],
     ["power-lost", "Reply interrupted."],
   ])("says what cut off a reply, and screen readers hear the same: %p", (cause, words) => {
-    const cut = { ...turn("interrupted"), interruption: cause as Interruption | undefined };
+    const cut = { ...turn("interrupted"), interruption: cause };
+    if (!isTurnRecord(cut)) throw new Error("A page would refuse this turn.");
     expect(replyEnd(cut, "Claude Agent")?.words).toBe(words);
     expect(repliedWords(cut, () => "Claude Agent")).toBe(words);
   });
