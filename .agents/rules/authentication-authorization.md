@@ -55,7 +55,7 @@ The list helps prevent an app from changing things through Nido by mistake or wi
 
 `connectedApps.removeAfter` removes unused apps after 30 days by default. Save an app's last use at most once a minute.
 
-Record replacements, sign-outs, changes to Automatic sign-out, pairing, sign-in, and failed attempts in `record.jsonl`. Also record app connections with their rights, changes allowed or turned off (app, new rights, and where the answer came from), app requests to make changes, removals from Settings, the terminal or inactivity, changes to the removal time, and lists discarded because the file was exposed or unreadable. Create it with mode `0600` on Unix so only this account can read or write it. Use the session ID for sign-ins. Never record a link, code (including a request code), token, or key. Each API process logs up to 10 failed attempts per hour and one notice when it skips more. Once the file exceeds 1 MiB, the next append rotates it to `record.1.jsonl`.
+Record replacements, sign-outs, changes to Automatic sign-out, pairing, sign-in, and failed attempts in `record.jsonl`. Also record app connections with their rights, changes allowed or turned off (app, new rights, and where the answer came from), app requests to make changes, removals from Settings, the terminal, or inactivity, changes to the removal time, and lists discarded because the file was exposed or unreadable. Create it with mode `0600` on Unix so only this account can read or write it. Use the session ID for sign-ins. Never record a link, code (including a request code), token, or key. Each API process logs up to 10 failed attempts per hour and one notice when it skips more. Once the file exceeds 1 MiB, the next append rotates it to `record.1.jsonl`.
 
 ### Protected changes
 

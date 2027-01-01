@@ -105,8 +105,12 @@ export const Expired: Story = {
 export const UnknownCode: Story = {
   parameters: showing({ status: "expired", app: null }),
   play: async ({ canvasElement }) => {
-    await within(canvasElement).findByRole("heading", { name: "Request expired" });
-    await expect(within(canvasElement).queryByText(/To get a new link/)).toBeNull();
+    const page = within(canvasElement);
+    await page.findByRole("heading", { name: "Request not found" });
+    await expect(
+      page.getByText("To get a new link, ask the app to make the change again."),
+    ).toBeVisible();
+    await expect(page.queryByRole("button")).toBeNull();
   },
 };
 

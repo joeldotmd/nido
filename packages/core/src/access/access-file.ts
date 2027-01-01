@@ -35,8 +35,12 @@ export async function readAccessFile<T>(
   }
 }
 
-/** A file or folder that other accounts can change. Mode is null if `chmod` can't fix it. */
-export type ExposedPlace = { path: string; mode: "700" | "600" | null };
+/** An exposed file or folder. Mode is null if it belongs to another account or is a symbolic link. */
+export type ExposedPlace = {
+  path: string;
+  kind: "file" | "folder";
+  mode: "700" | "600" | null;
+};
 
 export async function findExposedPlace(folder: string, path: string): Promise<ExposedPlace | null> {
   for (const place of [
@@ -46,7 +50,7 @@ export async function findExposedPlace(folder: string, path: string): Promise<Ex
     if ((await placeTrust(place.path, place.kind, WRITABLE_BY_OTHERS)) !== "loosened") continue;
     // Restrictive mode alone cannot make a symlink or another account's file trustworthy.
     const chmodHelps = (await placeTrust(place.path, place.kind, 0)) === "trusted";
-    return { path: place.path, mode: chmodHelps ? place.mode : null };
+    return { path: place.path, kind: place.kind, mode: chmodHelps ? place.mode : null };
   }
   return null;
 }

@@ -19,7 +19,7 @@ const meta = {
     docs: {
       description: {
         component:
-          "Settings › Connected apps lists pending requests first, then recently used apps. Allow changes lets an app create and edit files. Remove asks for confirmation. Local apps return when used again with changes off; other apps must reconnect.",
+          "Settings › Connected apps lists pending requests first, then the most recently used apps. When Allow changes is on for an app, it can create and edit files. Remove asks for confirmation. An app on this computer returns to the list the next time you use it, with a read-only connection. Any other app must be connected again.",
       },
       story: { inline: false, height: "22rem" },
     },

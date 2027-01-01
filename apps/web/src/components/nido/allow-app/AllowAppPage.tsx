@@ -9,7 +9,7 @@ import { NidoLogo } from "../NidoLogo";
 import { BoxSkeleton, TextSkeleton } from "../TextSkeleton";
 import { usePlaceholderTiming } from "../use-placeholder-timing";
 
-function requestText(request: AppRequest): { title: string; text: string | null } {
+function requestText(request: AppRequest): { title: string; text: string } {
   const { app } = request;
   switch (request.status) {
     case "waiting":
@@ -28,9 +28,10 @@ function requestText(request: AppRequest): { title: string; text: string | null 
         text: "You can allow changes later in Settings › Connected apps.",
       };
     case "expired":
+      // A null app means the link is unknown: it was mistyped or the app was removed.
       return {
-        title: "Request expired",
-        text: app && `To get a new link, ask ${app} to make the change again.`,
+        title: app ? "Request expired" : "Request not found",
+        text: `To get a new link, ask ${app ?? "the app"} to make the change again.`,
       };
   }
 }
@@ -106,9 +107,7 @@ export function AllowAppPage({ code }: { code: string }) {
       >
         {title}
       </h1>
-      {text && (
-        <p className="text-ui-base text-muted-foreground mt-3 text-center wrap-anywhere">{text}</p>
-      )}
+      <p className="text-ui-base text-muted-foreground mt-3 text-center wrap-anywhere">{text}</p>
       {waiting && (
         <div className="mt-7 flex w-full flex-col gap-2">
           <Button aria-disabled={answer.isPending} onClick={() => send(true)}>
