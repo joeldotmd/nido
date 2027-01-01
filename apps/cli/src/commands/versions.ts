@@ -287,8 +287,13 @@ async function saverProblem(
 ): Promise<readonly string[] | null> {
   const { state, health } = monitor;
   if (writer.status === "this-computer") {
-    // In both cases, the monitor can't write a status that says so.
-    return (await readOnlyDisk(homePath)) ?? replacedText(await findReplacedStatusFolder(homePath));
+    // In each case, the monitor can't write a status that says so.
+    return (
+      (await readOnlyDisk(homePath)) ??
+      (await fullDisk(homePath, deps)) ??
+      replacedText(await findReplacedStatusFolder(homePath)) ??
+      (await otherOwner(homePath, writer.pid, monitor, deps))
+    );
   }
   if (writer.status === "unknown") {
     return [unknownWriterText(join(homePath, ".nido", "versioning", "writer.lock"))];
@@ -312,6 +317,27 @@ async function saverProblem(
 
 const replacedText = (replaced: Awaited<ReturnType<typeof findReplacedFolder>>) =>
   replaced && [notAFolderText(replaced.path, replaced.found)];
+
+async function fullDisk(
+  homePath: string,
+  { freeBytes }: VersionsCommandDeps,
+): Promise<string[] | null> {
+  const text = (await freeBytes(homePath)) === 0 ? historyPauseText("storage-full") : null;
+  return text === null ? null : [text];
+}
+
+/** The folder went to another account while the monitor ran. */
+async function otherOwner(
+  homePath: string,
+  pid: number,
+  monitor: Monitor,
+  deps: VersionsCommandDeps,
+): Promise<readonly string[] | null> {
+  const found = await stat(join(homePath, ".nido", "versioning", "status")).catch(() => null);
+  const account = found && (await deps.accountOf(pid));
+  if (!account || account.id === found.uid) return null;
+  return noAccess(homePath, monitor, deps, pid);
+}
 
 async function readOnlyDisk(homePath: string): Promise<string[] | null> {
   const error = await access(homePath, constants.W_OK).then(
