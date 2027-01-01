@@ -74,6 +74,11 @@ function readTrustedHosts(copy: NidoCopy, env: NodeJS.ProcessEnv): string[] {
   return parseTrustedHosts(read.status === 0 ? read.stdout : "");
 }
 
+/** The hostnames that the owner trusts for this copy of Nido. */
+export async function trustedHostsHere(env: NodeJS.ProcessEnv): Promise<string[]> {
+  return readTrustedHosts(await nidoCopyAt(COPY_FOLDER), env);
+}
+
 export function webPair(options: WebPairOptions): Promise<void> {
   return runWebPair(options, {
     env: process.env,

@@ -1,15 +1,15 @@
 import {
   CLIENT_CAPABILITIES_META_KEY,
-  CLIENT_INFO_META_KEY,
   inputRequired,
   inputResponse,
   type InputRequiredResult,
   type McpServer,
   type ServerContext,
 } from "@modelcontextprotocol/server";
+import type { Connection } from "@nido/core";
 import type { ActionFacts } from "@nido/core/actions";
 import { z } from "zod";
-import { changesAllowed, connectedApp, type ConnectedApp } from "./changes-allowed.js";
+import type { AppAccess } from "./connected-app.js";
 
 const QUESTION = "allow-changes";
 const QUESTION_LIMIT_MS = 5 * 60_000;
@@ -18,9 +18,8 @@ const OTHER_CALL_LIMIT_MS = 60_000;
 
 const ElicitationSchema = z.object({ form: z.unknown(), url: z.unknown() }).partial();
 const CapabilitiesSchema = z.object({ elicitation: ElicitationSchema.optional() });
-/** Newer MCP versions send the app's name and abilities with each call. */
+/** Newer MCP versions send the app's abilities with each call. */
 const SentAppSchema = z.object({
-  [CLIENT_INFO_META_KEY]: z.object({ name: z.string() }),
   [CLIENT_CAPABILITIES_META_KEY]: CapabilitiesSchema,
 });
 
@@ -31,9 +30,6 @@ function sentApp(server: McpServer, call: ServerContext) {
     : CapabilitiesSchema.safeParse(server.server.getClientCapabilities()).data;
   const elicitation = capabilities?.elicitation;
   return {
-    name: sent.success
-      ? sent.data[CLIENT_INFO_META_KEY].name
-      : (server.server.getClientVersion()?.name ?? ""),
     newer: sent.success,
     // An app that names no kind of question can show a form.
     canAsk: elicitation !== undefined && ("form" in elicitation || !("url" in elicitation)),
@@ -75,7 +71,7 @@ async function waitForAnswer(
   if (isStillOpen && question.mayStayOpen) closeQuestion(id);
 }
 
-const questionFor = ({ name, word }: ConnectedApp) => ({
+const questionFor = ({ name, word }: Connection) => ({
   message: `Allow ${name} to make changes? It will be able to create and edit files in your Nests and repositories. To turn this off later, run \`nido mcp set ${word} read\` in a terminal.`,
   // This confirmation has no form fields; the app can return Accept, Decline, or Cancel.
   requestedSchema: { type: "object" as const, properties: {} },
@@ -88,22 +84,41 @@ const questionFor = ({ name, word }: ConnectedApp) => ({
 export async function askForChanges(
   server: McpServer,
   call: ServerContext,
-  { action, operation }: { action: ActionFacts; operation: string },
+  {
+    access,
+    trustedHosts,
+    action,
+    operation,
+  }: {
+    access: AppAccess | null;
+    trustedHosts: () => Promise<string[]>;
+    action: ActionFacts;
+    operation: string;
+  },
 ): Promise<InputRequiredResult | null> {
   const { signal } = call.mcpReq;
   const sent = sentApp(server, call);
   const refuse = (reason: string) => new Error(`Unable to ${operation}: ${reason}`);
-  const app = await connectedApp(sent.name);
-  if (!app)
-    throw refuse(
+  const notChecked = () =>
+    refuse(
       "Nido couldn't check whether this app can make changes. Nothing was changed. Tell the user what to change so they can do it themselves.",
     );
+  if (!access) throw notChecked();
+  const { app, apps } = access;
   const { id, name, word } = app;
+
+  const checked = <T>(answer: Promise<T>): Promise<T> =>
+    answer.catch((error: unknown) => {
+      console.error(error instanceof Error ? error.message : String(error));
+      throw notChecked();
+    });
+  let hosts: string[] | undefined;
 
   /** Returns null when the app may go on. */
   async function otherWay() {
-    if (await changesAllowed.mayChange(id, action)) return null;
-    const asked = await changesAllowed.askForChanges(id);
+    if (await apps.mayChange(id, action)) return null;
+    hosts ??= await checked(trustedHosts());
+    const asked = await checked(apps.askForChanges(id, hosts));
     if (asked.status === "declined")
       throw refuse(
         `the user decided not to allow ${name} to make changes. Tell them what to change so they can do it themselves. Don't ask again unless they bring it up.`,
@@ -121,7 +136,7 @@ export async function askForChanges(
     try {
       const before = await otherWay();
       if (before === null) return null;
-      if (answer !== "cancel") await changesAllowed.setChanges(id, answer === "accept");
+      if (answer !== "cancel") await checked(apps.setChanges(id, answer === "accept", "app"));
       const after = await otherWay();
       if (after) throw after;
       return null;

@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createInterface } from "node:readline";
 import { spawn, type ChildProcess } from "node:child_process";
+import { accessStateFolder, createPairing, openAccess, openConnectedApps } from "@nido/core";
 import { buildSampleHome, temporaryLocatorEnv, useTemporaryHome } from "@nido/core/testing";
 import { z } from "zod";
 
@@ -32,17 +33,21 @@ let dir = "";
 let path = "";
 let env: Record<string, string | undefined> = {};
 let children: ChildProcess[] = [];
+let folder = "";
 
 beforeAll(async () => {
   dir = await realpath(await mkdtemp(join(tmpdir(), "nido-mcp-ask-")));
   const home = await buildSampleHome(dir, { variant: "demo" });
   path = join(home.nests[0]!.path, "list.txt");
-  env = { ...process.env, ...(await useTemporaryHome(temporaryLocatorEnv(dir), home.homePath)) };
+  const testEnv = await useTemporaryHome(temporaryLocatorEnv(dir), home.homePath);
+  env = { ...process.env, ...testEnv };
+  folder = accessStateFolder(home.homePath, { env: testEnv })!;
 });
 
-afterEach(() => {
+afterEach(async () => {
   for (const child of children) child.kill("SIGKILL");
   children = [];
+  await rm(folder, { recursive: true, force: true });
 });
 
 afterAll(() => rm(dir, { recursive: true, force: true }));
@@ -126,6 +131,22 @@ async function connect(
 
 const text = () => readFile(path, "utf8");
 
+/** Answers in Settings or on the link's page. */
+async function setChanges(allowed: boolean, from: "settings" | "link"): Promise<void> {
+  const apps = openConnectedApps(folder);
+  const app = (await apps.list())[0]!;
+  if (from === "link") await apps.answerRequest(app.request!.code, allowed);
+  else await apps.setChanges(app.id, allowed, from);
+}
+
+async function signInBrowser(): Promise<void> {
+  const access = await openAccess(folder);
+  const { link } = await createPairing(folder);
+  const host = "127.0.0.1:6436";
+  const browser = { visitor: "local", browser: "Chrome on Mac", origin: `http://${host}`, host };
+  await access.signIn({ proof: { link }, ...browser });
+}
+
 describe.each([
   ["older", false],
   ["newest", true],
@@ -192,4 +213,55 @@ describe.each([
     expect(await app.edit("peas")).toContain("`oldText` wasn't found");
     expect(await text()).toBe("leeks\n");
   });
+
+  test("gives a link if a browser is signed in, and its answer counts", async () => {
+    await signInBrowser();
+    const app = await connect(newest, null);
+    const refusal = await app.edit("peas");
+    const code = (await openConnectedApps(folder).list())[0]?.request?.code;
+    expect(refusal).toBe(
+      `Unable to edit \`${path}\`: the user hasn't allowed garden-app to make changes yet. Ask them to open http://127.0.0.1:6436/allow/${code} and choose Allow. When they tell you to continue, try again.`,
+    );
+    expect(await app.edit("peas")).toBe(refusal);
+    await setChanges(true, "link");
+    expect(await app.edit("peas")).toBeNull();
+  });
+
+  test("an answer from Nido counts while the app's question is open", async () => {
+    await signInBrowser();
+    const declinedFirst = await connect(newest, async () => {
+      await setChanges(false, "link");
+      return { action: "accept" };
+    });
+    expect(await declinedFirst.edit("peas")).toBe(declined());
+    expect(await text()).toBe("beans\n");
+    const allowedFirst = await connect(newest, async () => {
+      await setChanges(true, "settings");
+      return { action: "cancel" };
+    });
+    await openConnectedApps(folder).remove(
+      (await openConnectedApps(folder).list())[0]!.id,
+      "settings",
+    );
+    expect(await allowedFirst.edit("peas")).toBeNull();
+  }, 20_000);
+
+  test("asks again after the user turns changes off", async () => {
+    const app = await connect(newest, () => ({ action: "accept" }));
+    expect(await app.edit("beans, peas")).toBeNull();
+    expect((await openConnectedApps(folder).list())[0]?.changesAllowed?.from).toBe("app");
+    await setChanges(false, "settings");
+    expect(await app.edit("beans, leeks")).toBeNull();
+    expect(app.questions).toHaveLength(2);
+  });
+});
+
+test("refuses changes if the list of apps can't be saved", async () => {
+  await writeFile(folder, "");
+  const app = await connect(false, () => ({ action: "accept" }));
+  expect(await app.edit("peas")).toBe(
+    `Unable to edit \`${path}\`: Nido couldn't check whether this app can make changes. Nothing was changed. Tell the user what to change so they can do it themselves.`,
+  );
+  expect(app.questions).toEqual([]);
+  expect(await text()).toBe("beans\n");
 });

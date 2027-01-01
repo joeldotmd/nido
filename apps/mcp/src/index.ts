@@ -28,10 +28,15 @@ import type { Tool, ToolContext } from "./tools/tool.js";
 
 const SKILLS_FOLDER = join(import.meta.dir, "..", "skills");
 
+type ServerSetup = ToolContext & {
+  /** Reads the hostnames trusted for this copy's permission links. */
+  trustedHosts: () => Promise<string[]>;
+};
+
 function register<Input extends z.ZodObject, Output extends z.ZodObject>(
   server: McpServer,
   tool: Tool<Input, Output>,
-  context: ToolContext,
+  { trustedHosts, ...context }: ServerSetup,
 ): void {
   // The package can't type a callback for schemas that are still generic.
   const inputSchema: z.ZodObject = tool.input;
@@ -49,11 +54,13 @@ function register<Input extends z.ZodObject, Output extends z.ZodObject>(
       },
     },
     async (sent, call): Promise<CallToolResult | InputRequiredResult> => {
-      await saveAppUse(server, call, context);
+      const access = await saveAppUse(server, call, context);
       const input = tool.input.parse(sent);
       if (tool.changes) {
         const { action, operation } = tool.changes;
         const question = await askForChanges(server, call, {
+          access,
+          trustedHosts,
           action,
           operation: operation(input),
         });
@@ -80,8 +87,8 @@ function register<Input extends z.ZodObject, Output extends z.ZodObject>(
 export async function serveMcp({
   version,
   ...started
-}: Pick<ToolContext, "folder" | "findHome"> & { version: string }): Promise<void> {
-  const context: ToolContext = { ...started, idMaps: new Map(), foundPages: new Map() };
+}: Pick<ServerSetup, "folder" | "findHome" | "trustedHosts"> & { version: string }): Promise<void> {
+  const context: ServerSetup = { ...started, idMaps: new Map(), foundPages: new Map() };
   // Any other text on stdout breaks the connection.
   console.log = console.info = console.debug = console.error;
   const skills = await loadSkills(SKILLS_FOLDER);
