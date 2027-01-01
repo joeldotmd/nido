@@ -1,6 +1,6 @@
 import { timelineFromWindow } from "@nido/chats/client";
 import { isTimelineWindow } from "@nido/chats/contract/guards";
-import { ChatView, JumpToLatest, StatusLine, SummaryRow } from "@nido/chats/screens";
+import { ChatView, JumpToLatest, MessageBox, StatusLine, SummaryRow } from "@nido/chats/screens";
 import { Slider } from "@nido/ui";
 import { styleTemplates } from "@nido/ui/style-templates";
 import { composeStories, type Meta, type StoryObj } from "@storybook/react-vite";
@@ -9,6 +9,7 @@ import answers from "@/demo/chats-answers.json";
 import { demoItem } from "../../../.storybook/demo-items";
 import { drawnInStyle } from "../../../.storybook/drawn-in-style";
 import { withWorkspace } from "../../../.storybook/story-router";
+import * as installs from "../chats/AgentInstall.stories";
 import * as modes from "../chats/ModeMenu.stories";
 import * as permissions from "../chats/PermissionCard.stories";
 import * as steps from "../chats/StepDetail.stories";
@@ -120,6 +121,9 @@ export const MarksOnAPage: Story = {
       <p>
         <a className="nido-link-current">The flat</a>{" "}
         <span className="nido-slash-typed">/code</span>
+      </p>
+      <p>
+        <mark className="nido-find-mark">Porto</mark>
       </p>
       <div className="relative h-6">
         <button className="nido-not-saved-tag">Conflict</button>
@@ -309,6 +313,84 @@ export const ModeSheet: Story = {
     await expect(roundCorners(button)).toEqual([]);
     await userEvent.click(button);
     await expect(roundCorners(await screen.findByRole("dialog", { name: "Mode" }))).toEqual([]);
+  },
+};
+
+const { AboveMessageBox, FindingVersion, NotInstalled } = composeStories(installs);
+
+/** Return the width in pixels of the widest ring around `element`, or 0 if there’s no ring. */
+const ringWidth = (element: Element) =>
+  Math.max(
+    0,
+    ...[...getComputedStyle(element).boxShadow.matchAll(/ 0px 0px 0px ([\d.]+)px/g)].map(
+      ([, width]) => Number(width),
+    ),
+  );
+
+export const AgentInstalls: Story = {
+  name: "Agent installation",
+  render: () => (
+    <>
+      <NotInstalled />
+      <FindingVersion />
+      <AboveMessageBox />
+    </>
+  ),
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await expect(canvas.getByRole("button", { name: "Cancel" })).toBeVisible();
+    const round = roundCorners(canvasElement).filter((line) => !line.includes("animate-spin"));
+    await expect(round).toEqual([]);
+    const tile = canvasElement.querySelector("[aria-pressed=true] [data-slot=agent-tile]");
+    if (!tile) throw new Error("The selected agent’s tile wasn’t found.");
+    const drawn = () => [tile.getBoundingClientRect().height, ringWidth(tile)];
+    await expect(drawnInStyle("luma", drawn)).toEqual([56, 3]);
+    await expect(drawnInStyle("lyra", drawn)).toEqual([52, 1]);
+    await expect(drawnInStyle("mira", drawn)).toEqual([48, 2]);
+  },
+};
+
+export const AgentsOnAPhone: Story = {
+  name: "Agent tiles on a phone",
+  globals: { viewport: { value: "phone" } },
+  render: () => <NotInstalled />,
+  play: async ({ canvasElement }) => {
+    const agent = within(canvasElement).getByRole("button", { name: "Claude Agent" });
+    const root = document.documentElement;
+    const before = root.getAttribute("data-size");
+    try {
+      root.setAttribute("data-size", "small");
+      for (const style of styleTemplates) {
+        const height = drawnInStyle(style, () => agent.getBoundingClientRect().height);
+        await expect(height, style).toBeGreaterThanOrEqual(44);
+      }
+    } finally {
+      if (before === null) root.removeAttribute("data-size");
+      else root.setAttribute("data-size", before);
+    }
+  },
+};
+
+export const MessageBoxDuringDrag: Story = {
+  name: "Dragging files over the message box",
+  render: () => (
+    <div className="p-8">
+      <MessageBox
+        text="Compare these"
+        onTextChange={fn()}
+        placeholder="Message Fake agent"
+        working
+        dropTarget
+        onSend={async () => {}}
+        onStop={fn()}
+      />
+    </div>
+  ),
+  play: async ({ canvasElement }) => {
+    await expect(roundCorners(canvasElement)).toEqual([]);
+    const box = canvasElement.querySelector("[data-message-box]")!;
+    await expect(drawnInStyle("luma", () => ringWidth(box))).toBe(3);
+    await expect(drawnInStyle("lyra", () => ringWidth(box))).toBe(1);
   },
 };
 

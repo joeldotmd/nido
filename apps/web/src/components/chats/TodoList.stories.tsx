@@ -192,7 +192,7 @@ export const OneLine: Story = {
   },
 };
 
-/** On a phone, the line is at least 44 px tall in every style and size. */
+/** On phones, the button that expands the to-do list is at least 44 px tall in every style and size. */
 export const OneLineOnPhone: Story = {
   args: { items: reply(long), todoListLength: "one-line", phone: true },
   globals: { viewport: { value: "phone" } },

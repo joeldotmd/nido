@@ -330,7 +330,7 @@ export function MessageBox({
           failure === null
             ? "has-[textarea:focus-visible]:border-(--field-edge-active)"
             : "border-destructive",
-          dropTarget && "border-ring ring-ring/40 ring-4",
+          dropTarget && "border-ring ring-ring/40 ring-(length:--focus-ring-width)",
         )}
       >
         {above ? <div className="w-full">{above}</div> : null}
@@ -466,23 +466,23 @@ export function MessageBox({
         </p>
       ) : null}
       {failure !== null ? (
-        <p id={failureId} role="alert" className="text-ui-sm text-destructive-text px-3">
+        <p id={failureId} role="alert" className="text-notice text-destructive-text px-3">
           {failure}
         </p>
       ) : dictationLines !== null ? (
-        <div role="alert" className="text-ui-sm px-3">
+        <div role="alert" className="text-notice px-3">
           <p className="text-destructive-text">{dictationLines.reason}</p>
           {dictationLines.help !== null ? (
             <p className="text-muted-foreground">{dictationLines.help}</p>
           ) : null}
         </div>
       ) : problem !== null ? (
-        <p role="alert" className="text-ui-sm text-destructive-text px-3">
+        <p role="alert" className="text-notice text-destructive-text px-3">
           {reasonOf(problem)}
         </p>
       ) : null}
       {notice !== null ? (
-        <p id={noticeId} className="text-ui-sm text-muted-foreground px-3">
+        <p id={noticeId} className="text-notice text-muted-foreground px-3">
           {notice}
         </p>
       ) : null}
