@@ -409,6 +409,24 @@ export const AddBlockInACallout: Story = {
   },
 };
 
+/** Arrow keys leave the panel open, so its rows change as the cursor enters or leaves a callout. */
+export const AddBlockAfterMovingTheCursor: Story = {
+  name: "Update the block menu when the cursor moves",
+  args: { page: { ...inCallout, content: [paragraph("Order"), ...(inCallout.content ?? [])] } },
+  play: async ({ canvasElement }) => {
+    const panel = await openPanel();
+    const callout = () => within(panel).queryByRole("option", { name: "Callout" });
+    await expect(callout()).toBeNull();
+    const moveTo = (words: string) =>
+      getSelection()?.collapse(within(canvasElement).getByText(words).firstChild, 1);
+    moveTo("Order");
+    await waitFor(() => expect(callout()).toBeVisible());
+    moveTo("Pack the books in small boxes.");
+    await waitFor(() => expect(callout()).toBeNull());
+    await expect(panel).toBeVisible();
+  },
+};
+
 /** Opening either menu closes the other. */
 export const AddBlockOrBlockMenu: Story = {
   name: "Switch between adding a block and editing the current block",

@@ -1,6 +1,6 @@
 import { cn, UiIcon } from "@nido/ui";
 import type { Editor } from "@tiptap/react";
-import { useId, useState, type ReactNode } from "react";
+import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { keepFocus, PHONE_PATCH, PHONE_ROW, PhoneLine } from "./PhoneMenu";
 import { blocksToAddBelow, inCallout } from "./slash-menu";
 import { HEADING_ROWS, slashGroups, type SlashBlockRow, type SlashRow } from "./slash-menu-items";
@@ -56,6 +56,12 @@ function Group({ name, children }: { name: string; children: ReactNode }) {
   );
 }
 
+/** Whether + would add the block inside a callout. From the title, it goes below the callout. */
+function addsInCallout({ state }: Editor): boolean {
+  const blocks = blocksToAddBelow(state);
+  return blocks !== null && inCallout(state, blocks.from);
+}
+
 /**
  * Show the block menu in place of the keyboard. Group the rows under Basic and More, expand
  * Headings in place and scroll when the rows don't fit.
@@ -63,27 +69,47 @@ function Group({ name, children }: { name: string; children: ReactNode }) {
 export function PhoneBlockPanel({
   editor,
   height,
+  open,
   onPick,
 }: {
   editor: Editor;
   height: number;
+  /** False while the keyboard returns. The rows then stay as they are, and a tap does nothing. */
+  open: boolean;
   onPick: (row: SlashBlockRow) => void;
 }) {
   const [headings, setHeadings] = useState(false);
-  // From the title, the new block goes below the callout, so another callout is allowed.
-  const [groups] = useState(() => {
-    const blocks = blocksToAddBelow(editor.state);
-    return slashGroups(blocks !== null && inCallout(editor.state, blocks.from));
-  });
+  const [inside, setInside] = useState(() => addsInCallout(editor));
+  const picked = useRef(false);
+  // Arrow keys and Undo can move the cursor while the panel is open. Adding the picked block moves
+  // it too, but the rows don't change then.
+  useEffect(() => {
+    if (!open) return;
+    picked.current = false;
+    const update = () => {
+      if (!picked.current) setInside(addsInCallout(editor));
+    };
+    update();
+    editor.on("transaction", update);
+    return () => {
+      editor.off("transaction", update);
+    };
+  }, [editor, open]);
+  const pick = (row: SlashBlockRow) => {
+    if (!open) return;
+    picked.current = true;
+    onPick(row);
+  };
+  const groups = slashGroups(inside);
   const rows = (group: SlashRow[]) =>
     group.map((row) => {
-      if ("command" in row) return <PanelRow key={row.id} row={row} onPick={() => onPick(row)} />;
+      if ("command" in row) return <PanelRow key={row.id} row={row} onPick={() => pick(row)} />;
       return [
         <PanelRow key={row.id} row={row} open={headings} onPick={() => setHeadings(!headings)} />,
         headings ? (
           <div key="six" role="group" aria-label={row.name} className={PHONE_PATCH}>
             {HEADING_ROWS.map((heading) => (
-              <PanelRow key={heading.id} row={heading} compact onPick={() => onPick(heading)} />
+              <PanelRow key={heading.id} row={heading} compact onPick={() => pick(heading)} />
             ))}
           </div>
         ) : null,

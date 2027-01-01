@@ -407,8 +407,8 @@ export function PhoneBar({
         <PhoneBlockPanel
           editor={editor}
           height={panel.height}
+          open={panel.phase === "open"}
           onPick={(row) => {
-            if (panel.phase !== "open") return;
             addRowBelow(editor, row);
             panel.close();
           }}
