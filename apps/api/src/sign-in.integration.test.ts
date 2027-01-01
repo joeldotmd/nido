@@ -585,6 +585,7 @@ describe("Connected apps", () => {
       runsIn: "local",
       connectedAt: expect.any(Number),
       lastUsedAt: expect.any(Number),
+      changes: "off",
     });
     for (let time = 0; time < 2; time += 1) {
       const removed = await app.inject({
@@ -595,6 +596,63 @@ describe("Connected apps", () => {
       expect(removed.statusCode).toBe(200);
       expect(await apps(own)).toEqual([]);
     }
+  });
+
+  it("lets only a signed-in browser allow changes, from Nido's own page", async () => {
+    const own = { host: LOCAL, origin: LOCAL_ORIGIN, cookie: await cookieAt(LOCAL_ORIGIN) };
+    const program = await programHeaders();
+    const session = openConnectedApps(accessFolder);
+    const { id } = await session.useLocalApp("claude-code");
+    const set = (headers: Record<string, string>, allowed: boolean, appId = id) =>
+      app.inject({
+        method: "PATCH",
+        url: `/v1/apps/${appId}`,
+        headers,
+        payload: { allowed },
+      });
+    const mayEdit = () => session.mayChange(id, { rights: ["edit"] });
+
+    const byProgram = await set(program, true);
+    expect(byProgram.statusCode).toBe(403);
+    expect(byProgram.json().error.code).toBe("other-sender");
+    expect((await set({ ...own, origin: "https://example.com" }, true)).statusCode).toBe(403);
+    expect(await mayEdit()).toBe(false);
+
+    expect((await set(own, true)).json()).toMatchObject({ id, changes: "allowed" });
+    expect(await mayEdit()).toBe(true);
+    expect((await set(program, false)).json()).toMatchObject({ id, changes: "off" });
+    expect(await mayEdit()).toBe(false);
+    expect((await set(own, true, "gone")).statusCode).toBe(404);
+  });
+
+  it("shows an app's request to anyone signed in, and takes a browser's answer", async () => {
+    const own = { host: LOCAL, origin: LOCAL_ORIGIN, cookie: await cookieAt(LOCAL_ORIGIN) };
+    const program = await programHeaders();
+    const session = openConnectedApps(accessFolder);
+    const { id } = await session.useLocalApp("claude-code");
+    const asked = await session.askForChanges(id, []);
+    if (asked.status !== "asked") throw new Error(asked.status);
+    const url = `/v1/apps/requests/${new URL(asked.link).pathname.split("/").at(-1)}`;
+    const answer = (headers: Record<string, string>, allowed: boolean) =>
+      app.inject({ method: "POST", url, headers, payload: { allowed } });
+
+    expect((await app.inject({ url, headers: { host: LOCAL } })).statusCode).toBe(401);
+    expect((await app.inject({ url, headers: program })).json()).toMatchObject({
+      status: "waiting",
+      app: "Claude Code",
+    });
+    expect(await apps(own)).toMatchObject([{ id, changes: "asking" }]);
+    expect((await answer(program, true)).statusCode).toBe(403);
+    expect((await answer(program, false)).statusCode).toBe(403);
+    expect(await apps(own)).toMatchObject([{ changes: "asking" }]);
+
+    expect((await answer(own, true)).json()).toMatchObject({
+      status: "allowed",
+      app: "Claude Code",
+    });
+    expect(await apps(own)).toMatchObject([{ changes: "allowed" }]);
+    expect((await answer(own, false)).json().status).toBe("allowed");
+    await session.remove(id, "settings");
   });
 
   it("applies Automatic removal before the save is answered", async () => {

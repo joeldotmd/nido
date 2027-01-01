@@ -53,6 +53,7 @@ export const Phone: Story = {
       runsIn: "signed-in",
       connectedAt: Date.now(),
       lastUsedAt: Date.now(),
+      changes: "off",
     },
     {
       id: "a2",
@@ -60,6 +61,7 @@ export const Phone: Story = {
       runsIn: "local",
       connectedAt: Date.now(),
       lastUsedAt: Date.now(),
+      changes: "off",
     },
   ]),
   play: async ({ canvasElement }) => {
@@ -84,6 +86,7 @@ export const SameAppTwice: Story = {
       runsIn: "signed-in",
       connectedAt: new Date(2026, 11, 20, 10).getTime(),
       lastUsedAt: Date.now(),
+      changes: "off",
     },
     {
       id: "a2",
@@ -91,6 +94,7 @@ export const SameAppTwice: Story = {
       runsIn: "signed-in",
       connectedAt: new Date(2026, 11, 3, 10).getTime(),
       lastUsedAt: null,
+      changes: "off",
     },
   ]),
   play: async ({ canvasElement }) => {

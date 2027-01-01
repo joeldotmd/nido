@@ -12,7 +12,11 @@ Ask what the command works on.
 - **A service Nido runs** starts with its name alone. `nido web` and `nido daemon` run here
   until Ctrl+C. Their actions manage the service or its connections, as in `nido daemon status`.
   An app on the same computer starts `nido mcp`, which runs until the app closes the connection.
-  `nido mcp list` shows connected apps; `nido mcp remove <app>` takes one off the list.
+  `nido mcp list` shows connected apps; `nido mcp set <app> <read|write>` turns changes
+  off or on; `nido mcp remove <app>` takes one off the list. In a terminal, typing `write`
+  is the person's yes. Without a terminal, turning changes on requires `--yes` after
+  asking the user; without it, nothing changes. `read`, `list`, and `remove` never ask.
+  `read` also declines an open request to make changes.
   No service has a `run` or `start` action.
 
 When an area has a group, every command about it goes there, also the one that takes an

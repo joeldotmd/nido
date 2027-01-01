@@ -42,7 +42,12 @@ export {
   saveHomeLocator,
   type HomeLocator,
 } from "./setup/home-locator.js";
-export { isTrustedHostname, parseTrustedHosts, webEnvPath } from "./setup/web-env.js";
+export {
+  isTrustedHostname,
+  LOOPBACK_HOSTNAMES,
+  parseTrustedHosts,
+  webEnvPath,
+} from "./setup/web-env.js";
 export {
   expandHome,
   normalizeHomeBasePath,

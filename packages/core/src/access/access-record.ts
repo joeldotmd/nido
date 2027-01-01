@@ -13,6 +13,13 @@ export type AccessEvent =
   | { event: "sign-out-time-changed"; days: number | null; ended: number }
   | { event: "tries-not-recorded" }
   | { event: "app-connected"; app: string; rights: readonly FileRight[] }
+  | {
+      event: "app-rights-changed";
+      app: string;
+      rights: readonly FileRight[];
+      from: "settings" | "terminal" | "link" | "app";
+    }
+  | { event: "app-asked-for-changes"; app: string }
   | { event: "app-removed"; app: string; from: "settings" | "terminal" | "unused" }
   | { event: "app-removal-time-changed"; days: number | null }
   | {
