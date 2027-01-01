@@ -612,25 +612,51 @@
 
 :root {
   /*
-   * Floating surfaces (`.nido-floating-surface`): glass that follows the theme. The opacity keeps
-   * text at 4.5:1 and the edge at 3:1 even over pure black or white; surface-contrast.test.ts
-   * checks these values.
+   * Glass, the one see-through surface: Preview controls, the text styles bar, table handles, menus,
+   * popovers, and a chat's message box and Latest message button. It follows Appearance → Surface
+   * style. When it has to be solid, --glass-fill is `initial`, and each surface falls back to its
+   * own solid color.
    */
-  --surface-floating-bg: rgb(255 255 255 / 0.72);
-  --surface-floating-border: rgb(0 0 0 / 0.45);
-  --surface-floating-solid: var(--popover);
-  --surface-floating-blur: 12px;
-  /* In light mode, the translucent gray nearly matches the solid message box.
-     One row gets a light blur. A taller box gets a stronger one.
-     The area around the box has no fill of its own. The page color fades over
+  --glass-opacity: 85%;
+  /* Slightly gray, so a surface still shows on a white page. */
+  --glass-fill: rgb(247 247 247 / var(--glass-opacity));
+  --glass-blur: 12px;
+  --glass-border: rgb(0 0 0 / 0.45);
+  --glass-shadow: var(--menu-drop-shadow);
+  /* Text on glass. The more shows through, the closer gray, red and links get to black, or to white
+     in the dark theme, so they keep 4.5:1 over any page. Each formula starts at the opacity where
+     the theme's own color stops being enough. surface-contrast.test.ts checks 70% to 100%. */
+  --glass-muted-foreground: color-mix(
+    in srgb,
+    oklch(0.50676 0 0),
+    black clamp(0%, (92% - var(--glass-opacity)) * 1.6, 100%)
+  );
+  --glass-destructive-text: color-mix(
+    in srgb,
+    oklch(0.50542 0.19049 27.518),
+    black clamp(0%, (87.5% - var(--glass-opacity)) * 1.7, 100%)
+  );
+  --glass-link: color-mix(
+    in srgb,
+    oklch(0.5209 0.19622 266.75),
+    black clamp(0%, (92.5% - var(--glass-opacity)) * 1.6, 100%)
+  );
+  /* The highlighted row. What's behind the glass can give it the same gray as a fixed highlight.
+     Translucent black, or white in the dark theme, always stands out against the menu. */
+  --glass-accent: rgb(0 0 0 / 0.1);
+  --glass-accent-foreground: var(--foreground);
+  /* The highlight makes the glass darker still, so gray text on it needs more black. */
+  --glass-accent-muted-foreground: color-mix(
+    in srgb,
+    oklch(0.50676 0 0),
+    black clamp(0%, (103% - var(--glass-opacity)) * 1.5, 100%)
+  );
+  /* Mix red with an opaque base. Over glass, translucent red can drop text contrast below 4.5:1. */
+  --destructive-tint: color-mix(in srgb, var(--destructive) 10%, var(--popover));
+  --destructive-tint-hover: color-mix(in srgb, var(--destructive) 20%, var(--popover));
+  /* The area around a chat's message box has no fill of its own. The page color fades over
      the conversation from transparent at the top of the footer to --message-fade-middle
-     halfway down and --message-fade-end at the bottom edge of the box.
-     surface-contrast.test.ts checks text at 4.5:1. */
-  --message-glass: rgb(236 236 236 / 0.8);
-  --message-glass-blur: 6px;
-  --message-glass-tall: rgb(236 236 236 / 0.8);
-  --message-glass-tall-blur: 10px;
-  --message-glass-shadow: var(--elevation-card);
+     halfway down and --message-fade-end at the bottom edge of the box. */
   --message-area: transparent;
   --message-fade-middle: 25%;
   --message-fade-end: 100%;
@@ -844,9 +870,8 @@
   /* The gap in a right-click menu's rows with a check mark or a dot. */
   --context-menu-check-row-gap: calc(var(--size-unit) * 2.5);
   /* Shadows: a floating list's, a dialog's and a sheet's. */
-  --menu-shadow:
-    0 0 0 1px var(--floating-edge), 0 10px 15px -3px rgb(0 0 0 / 0.1),
-    0 4px 6px -4px rgb(0 0 0 / 0.1);
+  --menu-drop-shadow: 0 10px 15px -3px rgb(0 0 0 / 0.1), 0 4px 6px -4px rgb(0 0 0 / 0.1);
+  --menu-shadow: 0 0 0 1px var(--floating-edge), var(--menu-drop-shadow);
   --dialog-shadow:
     0 0 0 1px var(--floating-edge), 0 20px 25px -5px rgb(0 0 0 / 0.1),
     0 8px 10px -6px rgb(0 0 0 / 0.1);
@@ -1054,9 +1079,8 @@
   /* The gap in a right-click menu's rows with a check mark or a dot. */
   --context-menu-check-row-gap: calc(var(--size-unit) * 2);
   /* Shadows: a floating list's, a dialog's and a sheet's. */
-  --menu-shadow:
-    0 0 0 1px var(--floating-edge), 0 10px 15px -3px rgb(0 0 0 / 0.1),
-    0 4px 6px -4px rgb(0 0 0 / 0.1);
+  --menu-drop-shadow: 0 10px 15px -3px rgb(0 0 0 / 0.1), 0 4px 6px -4px rgb(0 0 0 / 0.1);
+  --menu-shadow: 0 0 0 1px var(--floating-edge), var(--menu-drop-shadow);
   --dialog-shadow:
     0 0 0 1px var(--floating-edge), 0 20px 25px -5px rgb(0 0 0 / 0.1),
     0 8px 10px -6px rgb(0 0 0 / 0.1);
@@ -1262,7 +1286,8 @@
   /* The gap in a right-click menu's rows with a check mark or a dot. */
   --context-menu-check-row-gap: calc(var(--size-unit) * 2);
   /* Shadows: a floating list's, a dialog's (its ring only) and a sheet's. */
-  --menu-shadow: 0 0 0 1px var(--floating-edge), 0 25px 50px -12px rgb(0 0 0 / 0.25);
+  --menu-drop-shadow: 0 25px 50px -12px rgb(0 0 0 / 0.25);
+  --menu-shadow: 0 0 0 1px var(--floating-edge), var(--menu-drop-shadow);
   --dialog-shadow: 0 0 0 1px var(--floating-edge);
   --sheet-shadow: 0 10px 15px -3px rgb(0 0 0 / 0.1), 0 4px 6px -4px rgb(0 0 0 / 0.1);
   /* The Close button of a dialog or a sheet: no fill until the pointer is over it. */
@@ -1466,8 +1491,8 @@
   /* The gap in a right-click menu's rows with a check mark or a dot. */
   --context-menu-check-row-gap: calc(var(--size-unit) * 2);
   /* Shadows: a floating list's, a dialog's (its ring only) and a sheet's. */
-  --menu-shadow:
-    0 0 0 1px var(--floating-edge), 0 4px 6px -1px rgb(0 0 0 / 0.1), 0 2px 4px -2px rgb(0 0 0 / 0.1);
+  --menu-drop-shadow: 0 4px 6px -1px rgb(0 0 0 / 0.1), 0 2px 4px -2px rgb(0 0 0 / 0.1);
+  --menu-shadow: 0 0 0 1px var(--floating-edge), var(--menu-drop-shadow);
   --dialog-shadow: 0 0 0 1px var(--floating-edge);
   --sheet-shadow: 0 10px 15px -3px rgb(0 0 0 / 0.1), 0 4px 6px -4px rgb(0 0 0 / 0.1);
   /* The Close button of a dialog or a sheet: no fill until the pointer is over it. */
@@ -1671,8 +1696,8 @@
   /* The gap in a right-click menu's rows with a check mark or a dot. */
   --context-menu-check-row-gap: calc(var(--size-unit) * 1.5);
   /* Shadows: a floating list's, a dialog's (its ring only) and a sheet's. */
-  --menu-shadow:
-    0 0 0 1px var(--floating-edge), 0 4px 6px -1px rgb(0 0 0 / 0.1), 0 2px 4px -2px rgb(0 0 0 / 0.1);
+  --menu-drop-shadow: 0 4px 6px -1px rgb(0 0 0 / 0.1), 0 2px 4px -2px rgb(0 0 0 / 0.1);
+  --menu-shadow: 0 0 0 1px var(--floating-edge), var(--menu-drop-shadow);
   --dialog-shadow: 0 0 0 1px var(--floating-edge);
   --sheet-shadow: 0 10px 15px -3px rgb(0 0 0 / 0.1), 0 4px 6px -4px rgb(0 0 0 / 0.1);
   /* The Close button of a dialog or a sheet: no fill until the pointer is over it. */
@@ -1876,8 +1901,8 @@
   /* The gap in a right-click menu's rows with a check mark or a dot. */
   --context-menu-check-row-gap: calc(var(--size-unit) * 2);
   /* Shadows: a floating list's, a dialog's (its ring only) and a sheet's. */
-  --menu-shadow:
-    0 0 0 1px var(--floating-edge), 0 4px 6px -1px rgb(0 0 0 / 0.1), 0 2px 4px -2px rgb(0 0 0 / 0.1);
+  --menu-drop-shadow: 0 4px 6px -1px rgb(0 0 0 / 0.1), 0 2px 4px -2px rgb(0 0 0 / 0.1);
+  --menu-shadow: 0 0 0 1px var(--floating-edge), var(--menu-drop-shadow);
   --dialog-shadow: 0 0 0 1px var(--floating-edge);
   --sheet-shadow: 0 10px 15px -3px rgb(0 0 0 / 0.1), 0 4px 6px -4px rgb(0 0 0 / 0.1);
   /* The Close button of a dialog or a sheet: no fill until the pointer is over it. */
@@ -2084,8 +2109,8 @@
   /* The gap in a right-click menu's rows with a check mark or a dot. */
   --context-menu-check-row-gap: calc(var(--size-unit) * 2);
   /* Shadows: a floating list's, a dialog's (its ring only) and a sheet's. */
-  --menu-shadow:
-    0 0 0 1px var(--floating-edge), 0 4px 6px -1px rgb(0 0 0 / 0.1), 0 2px 4px -2px rgb(0 0 0 / 0.1);
+  --menu-drop-shadow: 0 4px 6px -1px rgb(0 0 0 / 0.1), 0 2px 4px -2px rgb(0 0 0 / 0.1);
+  --menu-shadow: 0 0 0 1px var(--floating-edge), var(--menu-drop-shadow);
   --dialog-shadow: 0 0 0 1px var(--floating-edge);
   --sheet-shadow: 0 10px 15px -3px rgb(0 0 0 / 0.1), 0 4px 6px -4px rgb(0 0 0 / 0.1);
   /* The Close button of a dialog or a sheet: no fill until the pointer is over it. */
@@ -2220,12 +2245,10 @@
 
 .dark {
   color-scheme: dark;
-  --message-glass: rgb(51 51 51 / 0.55);
-  --message-glass-tall: rgb(51 51 51 / 0.72);
   --elevation-card: 0 3px 10px rgb(0 0 0 / 35%);
   --elevation-floating: 0 12px 30px rgb(0 0 0 / 58%);
-  --surface-floating-bg: rgb(33 33 33 / 0.8);
-  --surface-floating-border: rgb(255 255 255 / 0.35);
+  --destructive-tint: color-mix(in srgb, var(--destructive) 20%, var(--popover));
+  --destructive-tint-hover: color-mix(in srgb, var(--destructive) 30%, var(--popover));
   --background: oklch(0.21779 0 0); /* #1A1A1A */
   --foreground: oklch(0.95514 0 0); /* #F0F0F0 */
   --card: var(--sidebar);
@@ -2378,30 +2401,82 @@
   }
 }
 
+/* Dark glass, in the dark theme and on controls with Surface style set to Dark glass. Menus and
+   popovers get the whole dark theme instead (`useMenuSurface`). */
+.dark,
+html[data-surface="dark-glass"]:not(.dark) .nido-floating-surface {
+  --glass-fill: rgb(33 33 33 / var(--glass-opacity));
+  --glass-border: rgb(255 255 255 / 0.35);
+  --glass-muted-foreground: color-mix(
+    in srgb,
+    oklch(0.79837 0 0),
+    white clamp(0%, (80.5% - var(--glass-opacity)) * 5.1, 100%)
+  );
+  --glass-destructive-text: color-mix(
+    in srgb,
+    oklch(0.722 0.14818 23.89),
+    white clamp(0%, (90% - var(--glass-opacity)) * 3.6, 100%)
+  );
+  --glass-link: color-mix(
+    in srgb,
+    oklch(0.79527 0.10313 272.962),
+    white clamp(0%, (81% - var(--glass-opacity)) * 5.1, 100%)
+  );
+  --glass-accent: rgb(255 255 255 / 0.1);
+  /* The highlight makes the glass lighter still, so its text needs more white. */
+  --glass-accent-foreground: color-mix(
+    in srgb,
+    oklch(0.95514 0 0),
+    white clamp(0%, (73.5% - var(--glass-opacity)) * 20, 100%)
+  );
+  --glass-accent-muted-foreground: color-mix(
+    in srgb,
+    oklch(0.79837 0 0),
+    white clamp(0%, (89.5% - var(--glass-opacity)) * 4.8, 100%)
+  );
+}
+
+.nido-floating-surface,
+.nido-message-glass,
+.nido-button-glass,
+.nido-menu-surface {
+  --muted-foreground: var(--glass-muted-foreground);
+  --destructive-text: var(--glass-destructive-text);
+  --link: var(--glass-link);
+}
+
+.nido-menu-surface {
+  --accent: var(--glass-accent);
+}
+
+.nido-menu-surface
+  :is(
+    [role^="menuitem"]:is(:focus, [data-popup-open]),
+    [role="option"]:is(:focus, :hover, [aria-selected="true"]:not([data-slot])),
+    [data-highlighted],
+    button:is(:hover, :focus-visible)
+  ) {
+  --accent-foreground: var(--glass-accent-foreground);
+  --muted-foreground: var(--glass-accent-muted-foreground);
+}
+
 /* Appearance → Surface style, set on <html> as `data-surface`. Glass needs no attribute. */
 html[data-surface="solid"] {
-  --surface-floating-bg: var(--surface-floating-solid);
-  --message-glass: initial;
-  --message-glass-blur: 0px;
-  --message-glass-tall: initial;
-  --message-glass-tall-blur: 0px;
-  --message-glass-shadow: initial;
+  --glass-opacity: 100%;
+  --glass-fill: initial;
+  /* With Solid, nothing shows through, so we skip the cost of blurring the page. */
+  --glass-blur: 0px;
+  --glass-shadow: initial;
   --message-area: var(--canvas);
   --message-fade-middle: 0%;
   --message-fade-end: 0%;
 }
 
-/* Dark glass in every theme, with the dark theme's text colors on it. */
-html[data-surface="dark-glass"] {
-  --surface-floating-bg: rgb(33 33 33 / 0.8);
-  --surface-floating-border: rgb(255 255 255 / 0.35);
-  --surface-floating-solid: oklch(0.24776 0 0); /* #212121 */
-}
-
+/* Dark glass on a light page: controls take the dark theme's text colors. */
 html[data-surface="dark-glass"]:not(.dark) .nido-floating-surface {
   color-scheme: dark;
+  --popover: oklch(0.24776 0 0); /* #212121 */
   --foreground: oklch(0.95514 0 0); /* #F0F0F0 */
-  --muted-foreground: oklch(0.79837 0 0); /* #BDBDBD */
   --accent: oklch(0.33289 0 0); /* #363636 */
   --accent-foreground: var(--foreground);
   --popover-foreground: var(--foreground);
@@ -2410,41 +2485,22 @@ html[data-surface="dark-glass"]:not(.dark) .nido-floating-surface {
   --soft-border: rgb(255 255 255 / 0.09);
   --soft-border-active: rgb(255 255 255 / 0.17);
   --ring: oklch(0.72887 0.14018 272.617);
-  --destructive-text: oklch(0.722 0.14818 23.89); /* #F47C77 */
 }
 
 /*
- * Floating surfaces turn solid when the system asks for less transparency or more contrast, and
- * where the browser can't blur. Set on the tokens, so surfaces that take them through utilities,
- * such as menus, turn solid too.
+ * Glass turns solid when the system asks for less transparency or more contrast, and where the
+ * browser can't blur. The conversation behind the message box doesn't fade then either. Every
+ * selector that sets --glass-fill is listed, so none keeps its glass.
  */
-@media (prefers-reduced-transparency: reduce), (prefers-contrast: more) {
-  :root,
-  html[data-surface] {
-    --surface-floating-bg: var(--surface-floating-solid);
-    --surface-floating-blur: 0px;
-  }
-}
-
-@supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
-  :root,
-  html[data-surface] {
-    --surface-floating-bg: var(--surface-floating-solid);
-  }
-}
-
-/* With less transparency, more contrast, forced colors, or no blur support,
-   the box uses the normal field fill on a solid area. The conversation doesn't fade.
-   `initial` selects the var() fallbacks in .nido-message-glass. */
 @media (prefers-reduced-transparency: reduce), (prefers-contrast: more), (forced-colors: active) {
   :root,
   .dark,
-  html[data-surface] {
-    --message-glass: initial;
-    --message-glass-blur: 0px;
-    --message-glass-tall: initial;
-    --message-glass-tall-blur: 0px;
-    --message-glass-shadow: initial;
+  html[data-surface],
+  html[data-surface="dark-glass"]:not(.dark) .nido-floating-surface {
+    --glass-opacity: 100%;
+    --glass-fill: initial;
+    --glass-blur: 0px;
+    --glass-shadow: initial;
     --message-area: var(--canvas);
     --message-fade-middle: 0%;
     --message-fade-end: 0%;
@@ -2454,12 +2510,12 @@ html[data-surface="dark-glass"]:not(.dark) .nido-floating-surface {
 @supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
   :root,
   .dark,
-  html[data-surface] {
-    --message-glass: initial;
-    --message-glass-blur: 0px;
-    --message-glass-tall: initial;
-    --message-glass-tall-blur: 0px;
-    --message-glass-shadow: initial;
+  html[data-surface],
+  html[data-surface="dark-glass"]:not(.dark) .nido-floating-surface {
+    --glass-opacity: 100%;
+    --glass-fill: initial;
+    --glass-blur: 0px;
+    --glass-shadow: initial;
     --message-area: var(--canvas);
     --message-fade-middle: 0%;
     --message-fade-end: 0%;

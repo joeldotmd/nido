@@ -670,7 +670,7 @@ function Group({
           <div
             role="group"
             aria-label={label}
-            className="rounded-menu-item my-0.5 bg-[color-mix(in_oklab,var(--foreground)_5%,transparent)]"
+            className="rounded-menu-item my-0.5 bg-[color-mix(in_oklab,var(--foreground)_5%,var(--popover))]"
           >
             {children}
           </div>

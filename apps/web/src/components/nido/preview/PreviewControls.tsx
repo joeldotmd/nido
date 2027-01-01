@@ -104,10 +104,6 @@ export type ControlPart = { id: string; inBar: boolean; bar: ReactNode; menu?: R
 /** The zoom controls, which a viewer can move into More controls. */
 export type ZoomControl = "zoom-out" | "zoom-level" | "zoom-in";
 
-/** The surface menus from the controls open on. */
-export const MENU_SURFACE =
-  "nido-floating-surface border-(--surface-floating-border) bg-(--surface-floating-bg)";
-
 /**
  * The zoom controls, with a viewer's own controls `before` and `after` them, then the file's
  * dimensions and size (`readout`) when `showReadout` and the bar isn't `compact`. A video adds its
@@ -214,7 +210,7 @@ export function PreviewControls({
       menu: (
         <DropdownMenuSub>
           <DropdownMenuSubTrigger>Zoom level</DropdownMenuSubTrigger>
-          <DropdownMenuSubContent className={MENU_SURFACE}>
+          <DropdownMenuSubContent>
             {(presets ?? ZOOM_PRESETS).map((preset) => (
               <DropdownMenuItem
                 key={preset.label}
@@ -385,7 +381,6 @@ export function ControlsBar({
               const focused = document.activeElement;
               if (focused && focused !== document.body) event.preventDefault();
             }}
-            className={MENU_SURFACE}
           >
             {inMenu.map((part) => (
               <Fragment key={part.id}>{part.menu}</Fragment>

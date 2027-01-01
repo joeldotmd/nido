@@ -293,7 +293,6 @@ export function MessageBox({
       <div
         ref={frame}
         data-message-box=""
-        data-tall={tall || dictating || undefined}
         // Let the frame take focus when the browser doesn't focus a clicked button.
         tabIndex={-1}
         onFocus={() => {

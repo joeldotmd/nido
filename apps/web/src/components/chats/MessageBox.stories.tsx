@@ -643,7 +643,6 @@ export const Dictating: Story = {
     await expect(getComputedStyle(tail).color).not.toBe(getComputedStyle(text).color);
     await expect(canvas.queryByRole("textbox")).toBeNull();
     await expect(canvas.queryByRole("button", { name: "Stop" })).toBeNull();
-    await expect(canvasElement.querySelector("[data-message-box]")).toHaveAttribute("data-tall");
     await expect(canvas.getByRole("status")).toHaveTextContent("Dictating");
     await expect(canvas.getByRole("button", { name: "Stop dictating" })).toHaveFocus();
     const hide = canvas.getByRole("button", { name: "Hide dictated text" });

@@ -493,7 +493,8 @@ function OpenMenu({ editor, state }: { editor: Editor; state: SlashMenuState }) 
 }
 
 /** The light gray patch the six headings open on, in place under "Headings". */
-const PATCH = "my-0.5 rounded-menu-item bg-[color-mix(in_oklab,var(--foreground)_5%,transparent)]";
+const PATCH =
+  "my-0.5 rounded-menu-item bg-[color-mix(in_oklab,var(--foreground)_5%,var(--popover))]";
 
 /**
  * The six headings beside the "Headings" row, lined up with its top, on its right. Where they

@@ -574,7 +574,7 @@ export const RowPlusMenu: Story = {
   },
 };
 
-/** All seven icons in the plus menu have the same color and size. */
+/** All seven icons in the plus menu have the same size, and the same color outside the highlighted row. */
 export const RowPlusMenuIcons: Story = {
   decorators: [withNewItems],
   play: async ({ canvasElement }) => {
@@ -582,6 +582,8 @@ export const RowPlusMenuIcons: Story = {
     plus.focus();
     await userEvent.keyboard("{ArrowDown}");
     const menu = await within(document.body).findByRole("menu", { name: "New page in inbox" });
+    const first = within(menu).getAllByRole("menuitem")[0]!;
+    await waitFor(() => expect(first).toHaveFocus());
     const icons = within(menu)
       .getAllByRole("menuitem")
       .map((row) => {
@@ -592,9 +594,12 @@ export const RowPlusMenuIcons: Story = {
         return [row.textContent, style?.color, style?.width, style?.height];
       });
     const [, ...look] = icons.at(-1)!;
-    await expect(icons).toEqual(
+    // Icons in the highlighted row are a little darker, so they stand out on its gray.
+    const [name, color, ...size] = icons[0]!;
+    await expect([name, ...size]).toEqual(["New page", ...look.slice(1)]);
+    await expect(color).toBeTruthy();
+    await expect(icons.slice(1)).toEqual(
       [
-        "New page",
         "New collection",
         "New folder",
         "New file",
