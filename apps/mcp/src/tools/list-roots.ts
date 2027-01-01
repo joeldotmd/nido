@@ -1,18 +1,18 @@
-import { fileErrorCode, HomeLocatorReadError, rootsAction, runAction } from "@nido/core";
+import { fileErrorCode, HomeLocatorReadError, rootsAction } from "@nido/core";
 import { z } from "zod";
 import { toolError } from "./place.js";
+import { loadRoots } from "./roots.js";
 import { defineTool } from "./tool.js";
 
 export const listRootsTool = defineTool({
   name: "list_roots",
   description:
-    "List the user's Nests, code repositories, and worktrees. Use their absolute paths to locate files and folders.",
+    "List the user's Nests, code repositories, and worktrees, with their absolute paths. To search one of them, use its name as `root`. To open a file or folder in it, start with its path.",
   input: z.strictObject({}),
   output: rootsAction.output,
-  run: async (input, { folder, findHome }) => {
+  run: async (_input, context) => {
     try {
-      const homePath = (await findHome()) ?? undefined;
-      return { answer: await runAction(rootsAction, input, { folder, homePath }) };
+      return { answer: { roots: await loadRoots(context) } };
     } catch (error) {
       // Core's errors about the Home already say how to fix it.
       if (fileErrorCode(error) === undefined && !(error instanceof HomeLocatorReadError))

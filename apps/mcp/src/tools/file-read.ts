@@ -4,7 +4,10 @@ import { absolutePath, PlaceError, type Place } from "./place.js";
 import type { ToolImage } from "./tool.js";
 
 export const MAX_FILE_BYTES = 256 * 1024;
-const MAX_IMAGE_BYTES = 4 * 1024 * 1024;
+export const MAX_IMAGE_BYTES = 4 * 1024 * 1024;
+export const imageTooLarge = "the image is larger than 4 MB. Tell the user it's too large to view";
+export const unreadableText =
+  "the file is binary or not valid UTF-8. Tell the user you can't read it as text";
 const MAX_LINE_CHARACTERS = 2_000;
 /** Allow up to four UTF-8 bytes per code point. */
 export const MAX_LINE_BYTES = MAX_LINE_CHARACTERS * 4;
@@ -57,8 +60,7 @@ export async function readFileAt(
       { path: place.path, maxBytes: MAX_IMAGE_BYTES },
       { folder },
     );
-    if (read.kind === "too-large")
-      throw new PlaceError("the image is larger than 4 MB. Tell the user it's too large to view");
+    if (read.kind === "too-large") throw new PlaceError(imageTooLarge);
     if (read.kind === "image") {
       const { path, mediaType, size, data } = read;
       return { kind: "image", path, fields: { mediaType, size }, image: { mediaType, data } };
@@ -70,10 +72,7 @@ export async function readFileAt(
     { path: place.path, startLine, endLine, maxBytes, maxLineBytes: MAX_LINE_BYTES },
     { folder },
   );
-  if (lines.kind !== "text")
-    throw new PlaceError(
-      "the file is binary or not valid UTF-8. Tell the user you can't read it as text",
-    );
+  if (lines.kind !== "text") throw new PlaceError(unreadableText);
   const cutLines = new Set(lines.cutLines);
   const content = lines.text
     .split(/(?<=\n)/)

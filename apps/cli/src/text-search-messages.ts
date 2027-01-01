@@ -1,4 +1,4 @@
-import type { TextQueryProblem } from "@nido/core";
+import { textQueryReason, type TextQueryProblem } from "@nido/core";
 
 export const NAME_OR_TEXT_NEEDED = "Enter a name, or use `--text <text>`.";
 
@@ -31,22 +31,12 @@ export function quotesNeeded(words: readonly string[]): string {
   return `Put the words in quotes: \`nido find --text "${text}"\`.`;
 }
 
-const EXPRESSION_REASONS: Record<TextQueryProblem, string | null> = {
-  empty: null,
-  "line-break": "matches can't include line breaks",
-  "unclosed-parenthesis": 'it has a "(" without its ")"',
-  "unopened-parenthesis": 'it has a ")" without its "("',
-  "unclosed-bracket": 'it has a "[" without its "]"',
-  "trailing-backslash": "the last `\\` needs a character after it",
-  other: null,
-};
-
 export function textProblemMessage(text: string, regex: boolean, problem: TextQueryProblem) {
   if (problem === "empty") return 'Unable to use `--text ""`: enter some text.';
   // A typed line break would also break the message.
   if (!regex || /[\r\n]/.test(text)) {
     return "Unable to use `--text`: matches can't span multiple lines.";
   }
-  const reason = EXPRESSION_REASONS[problem];
+  const reason = textQueryReason(problem);
   return `Unable to use \`${text}\` as a regular expression${reason ? `: ${reason}` : ""}.`;
 }
