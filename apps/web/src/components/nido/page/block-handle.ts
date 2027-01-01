@@ -15,9 +15,11 @@ import { scrollerOf } from "./typed-menu-place";
 /** Hide hover handles when the primary pointer is coarse. */
 const TOUCH_SCREEN = "(pointer: coarse)";
 
+/** Whether the main pointer is a finger. */
+export const isTouchScreen = () => window.matchMedia(TOUCH_SCREEN).matches;
+
 /** Whether handles show beside the blocks and tables of `editor`. */
-export const showsHandles = (editor: Editor) =>
-  editor.isEditable && !window.matchMedia(TOUCH_SCREEN).matches;
+export const showsHandles = (editor: Editor) => editor.isEditable && !isTouchScreen();
 
 /** The handle's size, as drawn. */
 export const HANDLE_WIDTH = 18;

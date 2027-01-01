@@ -107,7 +107,13 @@ describe("the transcript's format", () => {
         path: `${folder}/attachments/${name}`,
       })),
       { name: "[gone](x).txt", kind: "file", size: 4, path: null },
-      { name: "moved.pdf", kind: "pdf", size: 5, path: "projects/moved.pdf" },
+      {
+        name: "moved.pdf",
+        kind: "pdf",
+        size: 5,
+        path: "projects/moved.pdf",
+        dimensions: { width: 595, height: 842 },
+      },
     ]);
     const written = transcriptText(message);
     expect(written).toContain("- [photo (2).png](attachments/photo%20%282%29.png)");

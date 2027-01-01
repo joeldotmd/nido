@@ -2,13 +2,20 @@ import { undo } from "@tiptap/pm/history";
 import { TextSelection } from "@tiptap/pm/state";
 import { Editor, type JSONContent } from "@tiptap/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { blocksAt } from "./block-actions";
+import { blocksAt, blocksAtCursor } from "./block-actions";
 import { keptPairs, markPairs } from "./kept-pairs";
 import { blockCopies } from "./page-copy";
 import { pageExtensions } from "./page-schema";
 import { FROM_CORE, PageTyping } from "./page-typing";
 import { HEADING_ROWS, SLASH_ROWS, type SlashBlockRow } from "./slash-menu-items";
-import { blockTypeOf, canTurnInto, turnInto } from "./turn-into";
+import {
+  blockTypeOf,
+  calloutAround,
+  canTurnInto,
+  selectedType,
+  turnInto,
+  turnSelectionInto,
+} from "./turn-into";
 
 const ID = "01900000-0000-7000-8000-00000000000a";
 const node = (type: string, attrs: JSONContent["attrs"], ...content: JSONContent[]) => ({
@@ -520,5 +527,67 @@ describe("a callout turned into another type", () => {
     const made = turned([callout("", ul0(li("One"), li("Two")))], "", "To-do", "Two", 1);
     expect(made.markdown).toBe("- [ ] One\n- [ ] Two");
     expect(made.cursor).toBe("Two@1");
+  });
+});
+
+describe("several selected blocks", () => {
+  /** A page of `content` with everything from `first` to the end of `last` selected. */
+  function selecting(content: JSONContent[], first: string, last: string) {
+    const { shown } = turned(content, first, "Quote");
+    shown.commands.undo();
+    const at = (words: string) => {
+      let place = -1;
+      shown.state.doc.descendants((each, position) => {
+        if (each.isTextblock && each.textContent === words) place = position + 1;
+      });
+      return place;
+    };
+    shown.commands.setTextSelection({ from: at(first), to: at(last) + last.length });
+    return shown;
+  }
+  const typesOf = (shown: Editor) =>
+    shown.state.doc.children.map((child) => `${child.type.name}:${child.textContent}`);
+
+  it("have the first one's type, and turn into another together", () => {
+    const shown = selecting([p("one"), p("two"), p("three")], "one", "two");
+    const blocks = blocksAtCursor(shown.state)!;
+    expect(blockTypeOf(shown.state, blocks)).toBeNull();
+    expect(selectedType(shown.state, blocks)?.id).toBe("text");
+    turnSelectionInto(shown, row("Heading 2"));
+    expect(typesOf(shown)).toEqual(["heading:one", "heading:two", "paragraph:three"]);
+    turnSelectionInto(shown, row("Heading 2"));
+    expect(typesOf(shown)).toEqual(["heading:one", "heading:two", "paragraph:three"]);
+  });
+
+  it("have no type when the first is a table or a callout, whose text isn't a block", () => {
+    const cell = (words: string) => node("tableCell", {}, p(words));
+    const table = node(
+      "table",
+      { editable: true },
+      node("tableRow", {}, cell("cell"), cell("two")),
+    );
+    const callout = node("callout", { kind: "tip" }, node("calloutTitle", {}, ...text("cell")));
+    for (const first of [table, callout]) {
+      const shown = selecting([p("above"), first, p("below")], "cell", "below");
+      expect(selectedType(shown.state, blocksAtCursor(shown.state)!)).toBeNull();
+      shown.destroy();
+    }
+  });
+
+  it("have no type of their own when there's one block", () => {
+    const shown = selecting([p("one"), p("two")], "one", "one");
+    expect(selectedType(shown.state, blocksAtCursor(shown.state)!)).toBeNull();
+  });
+});
+
+describe("calloutAround", () => {
+  it("finds the callout a block is in, and none for the callout itself", () => {
+    const { shown } = turned([p("one"), p("two")], "two", "Callout");
+    const callout = shown.state.doc.child(0).nodeSize;
+    const inside = blocksAtCursor(shown.state)!;
+    const found = calloutAround(shown.state, inside);
+    expect(found?.from).toBe(callout);
+    expect(shown.state.doc.nodeAt(callout)?.type.name).toBe("callout");
+    expect(calloutAround(shown.state, found!)).toBeNull();
   });
 });

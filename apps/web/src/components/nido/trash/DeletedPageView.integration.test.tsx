@@ -82,11 +82,10 @@ const restored = (at: string, beside = false): PageRestoreAnswer => ({
 
 const bar = () => screen.findByRole("status", { name: "Trash" }, firstPage);
 
-/** The toast's text, once one shows. */
+/** The toast's message, once one shows. */
 const toastText = () =>
   waitFor(() => {
-    const shown = screen
-      .queryAllByRole("dialog")
+    const shown = [...document.querySelectorAll("[data-slot=toast-title]")]
       .map(({ textContent }) => textContent)
       .find((text) => text?.startsWith("Restored") || text?.startsWith("The name "));
     if (!shown) throw new Error("No toast yet.");
@@ -184,7 +183,7 @@ describe("a Page deleted outside Nido while it's open", firstPageTest, () => {
     fireEvent.click(restore);
     // An error's toast stays until closed.
     expect(await toastText()).toBe(
-      `The name ${path.replace(/\.md$/, " (restored).md")} and all its numbered alternatives are taken.Close`,
+      `The name ${path.replace(/\.md$/, " (restored).md")} and all its numbered alternatives are taken.`,
     );
     expect(await bar()).toBeInTheDocument();
     await waitFor(() => expect(restore).toBeEnabled());

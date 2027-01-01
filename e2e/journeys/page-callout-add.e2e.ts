@@ -36,16 +36,16 @@ test('"/callout" adds a Note and saves the typed text, then Undo removes the tex
     .poll(() => body(page, file))
     .toBe("Packing.\n\n> [!NOTE]\n> Bring water.\n\nLeave by eight.\n");
 
-  // The gap under the callout, before the paragraph after it, is the one above it.
+  // The visible gap is 20 px on both sides. The text above the callout already
+  // contributes 8 px below the letters, and the text below contributes 6 px above them.
   const box = await callout(page).boundingBox();
   const above = await page.locator(".nido-page-content p", { hasText: "Packing." }).boundingBox();
   const below = await page
     .locator(".nido-page-content p", { hasText: "Leave by eight." })
     .boundingBox();
   if (!box || !above || !below) throw new Error("A block isn't on screen");
-  const gapAbove = box.y - (above.y + above.height);
-  expect(gapAbove).toBeGreaterThan(4);
-  expect(Math.round(below.y - (box.y + box.height))).toBe(Math.round(gapAbove));
+  expect(Math.round(box.y - (above.y + above.height))).toBe(12);
+  expect(Math.round(below.y - (box.y + box.height))).toBe(14);
 
   // Undo takes back the words, then the callout, leaving the empty line it was added on.
   await page.keyboard.press(`${mod}+z`);

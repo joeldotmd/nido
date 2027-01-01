@@ -14,6 +14,24 @@ export function scrollerOf(element: Element): Element | null {
   return document.scrollingElement;
 }
 
+/**
+ * Add bottom padding immediately so the page can scroll as soon as the toolbar or a menu opens.
+ * With reduced motion, index.css applies a 1 ms transition that delays the change.
+ * Return a function that restores the original padding and transition.
+ */
+export function addRoomAtEnd(page: HTMLElement, room: number): () => void {
+  const { paddingBottom, transitionProperty } = page.style;
+  const padding = () => Number.parseFloat(getComputedStyle(page).paddingBottom) || 0;
+  page.style.transitionProperty = "none";
+  page.style.paddingBottom = `${padding() + room}px`;
+  return () => {
+    page.style.paddingBottom = paddingBottom;
+    // Read the computed padding so the browser applies it before transitions resume.
+    padding();
+    page.style.transitionProperty = transitionProperty;
+  };
+}
+
 /** Gaps around a menu placed by `mountAt`: from its line, from the window's edge, and to the left. */
 const UNDER = 6;
 const EDGE = 8;
@@ -79,14 +97,8 @@ export function useTypedInSight(
     const gap = scroller.getBoundingClientRect().bottom - page.getBoundingClientRect().bottom;
     const unscrolled = over - (scroller.scrollHeight - scroller.clientHeight - scroller.scrollTop);
     const short = unscrolled > 0 ? unscrolled + Math.max(0, gap) : 0;
-    const padding = page.style.paddingBottom;
-    if (short > 0) {
-      const now = Number.parseFloat(getComputedStyle(page).paddingBottom) || 0;
-      page.style.paddingBottom = `${now + Math.ceil(short)}px`;
-    }
+    const removeRoom = short > 0 ? addRoomAtEnd(page, Math.ceil(short)) : undefined;
     scroller.scrollBy({ top: over });
-    return () => {
-      if (short > 0) page.style.paddingBottom = padding;
-    };
+    return removeRoom;
   }, [editor, phone, panel, typed, changed]);
 }

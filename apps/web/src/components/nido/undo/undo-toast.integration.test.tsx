@@ -14,7 +14,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { Toaster, toast } from "@nido/ui";
 import { compactId } from "@nido/core/addresses";
 import { apiConnection } from "@/api/api-connection";
-import { useUndoMoves } from "@/api/undo-queries";
+import { useMovesFollowed } from "@/api/followed-moves";
 import { demoAnswers } from "@/demo/demo-answers";
 import { stubElementSize } from "@/test/element-size";
 import { server } from "@/test/msw-server";
@@ -29,11 +29,12 @@ import {
   showRenamed,
   showStopped,
 } from "../move/rename-toasts";
+import { joinChanges } from "./join-changes";
 import { useShownNest } from "./shown-nest";
 import { forgetPresses, pressUndoKey } from "./undo-keys";
-import { forgetSteps, newestStep, recordChange, UNDO_STEPS } from "./undo-list";
+import { forgetSteps, newestStep, recordChange, removeStep, UNDO_STEPS } from "./undo-list";
 import { undoingText, type UndoLabel } from "./undo-sentences";
-import { showUndoable, type UndoableChange } from "./undo-toast";
+import { showUndoable, undoChange, type UndoableChange } from "./undo-toast";
 
 const nestId = "nest-1";
 const move = { from: "in/a.txt", to: "out/a.txt" };
@@ -191,7 +192,7 @@ describe("Undo and Redo in a toast", () => {
   it("tracks the move ID only while the undo runs", async () => {
     let end = false;
     serveUndos(...Array<Read>(20).fill(() => (end ? complete : running)("undo-1", "move-2")()));
-    const moves = renderHook(() => useUndoMoves(nestId));
+    const moves = renderHook(() => useMovesFollowed(nestId));
     await pressUndo();
     await waitFor(() => expect(moves.result.current).toBe("move-2"));
     end = true;
@@ -566,6 +567,18 @@ describe("Keyboard Undo and Redo", () => {
     press("Undo");
     await findMessage("because you’re signed out");
     expect(newest("Undo")).toBe("move-1");
+  });
+
+  it("keeps newer changes ahead of the rest of a group when Undo stops partway", async () => {
+    const sent = serveUndos(complete("undo-1"), failed("not-signed-in"));
+    const group = joinChanges([numbered(1), numbered(2)], "Undo");
+    recordChange(group);
+    recordChange(numbered(3));
+    await undoChange(client, group, "Undo");
+    expect(sent.map(({ changeId }) => changeId)).toEqual(["move-1", "move-2"]);
+    expect(newest("Undo")).toBe("move-3");
+    removeStep(numbered(3));
+    expect(newest("Undo")).toBe("move-2");
   });
 
   it("discards a queued keypress when the user leaves the Nest", async () => {

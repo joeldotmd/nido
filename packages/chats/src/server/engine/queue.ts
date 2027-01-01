@@ -18,7 +18,7 @@ export function waitingMessages({
         turnId,
         text: start,
         cut: start.length < text.length,
-        ...(files && { files: files.map(({ name, kind }) => ({ name, kind })) }),
+        ...(files && { files: files.map(({ id: _, size: _size, ...shown }) => shown) }),
       };
     });
 }

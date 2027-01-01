@@ -2409,6 +2409,23 @@ describe("a message with files", () => {
     expect(await waitingUploads()).toEqual([]);
   });
 
+  test("saves page sizes from the browser only for PDFs", async () => {
+    const { chat } = await openChat("reply");
+    const files = [await upload("report.pdf", "%PDF-1.7"), await upload("notes.txt", "Notes")];
+    const { ended } = await chat.send({
+      key: Bun.randomUUIDv7(),
+      text: "",
+      files: files.map(({ id }) => id),
+      pageSizes: files.map(({ id }) => ({ id, width: 842, height: 595 })),
+    });
+    await within(ended);
+    const row = (await readNestTranscript()).turns[0]?.rows[0];
+    expect(row?.kind === "message" && row.files?.map(({ dimensions }) => dimensions)).toEqual([
+      { width: 842, height: 595 },
+      undefined,
+    ]);
+  });
+
   test("excludes attachments from the agent's changes when the chat folder contains the Nest", async () => {
     folder = root;
     const { chat } = await openChat("reply");

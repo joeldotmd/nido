@@ -15,6 +15,7 @@ import { NewItemIcon } from "./new-item/NewItemIcon";
 import { LoadError } from "./LoadError";
 import { NEW_PROJECT_LABEL, useNewProject } from "./new-item/use-new-project";
 import { rowsThatFit } from "./placeholder-shapes";
+import { SelectableItems } from "./several/SelectableItems";
 import { AddButton } from "./upload/UploadMenus";
 import { useShowHidden } from "./use-show-hidden";
 import { viewportClass } from "./viewport";
@@ -72,13 +73,15 @@ export function ProjectsView() {
             {projects.data.items.length === 0 ? (
               <p className="text-ui-base text-muted-foreground py-10">No projects yet</p>
             ) : (
-              <ContentsTable
-                items={projects.data.items}
-                scrollRef={scrollRef}
-                onShowDetails={showDetails}
-                showType={false}
-                titles
-              />
+              <SelectableItems items={projects.data.items}>
+                <ContentsTable
+                  items={projects.data.items}
+                  scrollRef={scrollRef}
+                  onShowDetails={showDetails}
+                  showType={false}
+                  titles
+                />
+              </SelectableItems>
             )}
             {projects.data.hidden.length > 0 ? (
               <HiddenProjects
@@ -129,13 +132,15 @@ function HiddenProjects({
         Hidden projects ({items.length})
       </CollapsibleTrigger>
       <CollapsibleContent data-hidden="">
-        <ContentsTable
-          items={items}
-          scrollRef={scrollRef}
-          onShowDetails={onShowDetails}
-          showType={false}
-          titles
-        />
+        <SelectableItems items={items}>
+          <ContentsTable
+            items={items}
+            scrollRef={scrollRef}
+            onShowDetails={onShowDetails}
+            showType={false}
+            titles
+          />
+        </SelectableItems>
       </CollapsibleContent>
     </Collapsible>
   );

@@ -17,6 +17,8 @@ export const ChatsLimits = {
   fileNameChars: 255,
   /** Only the attachment route accepts files up to 20 MB. JSON limits stay separate. */
   attachmentBytes: 20 * 1_048_576,
+  /** Longest side accepted from file headers and clients, in pixels or points. */
+  dimension: 1_000_000,
   /** Samples per second sent to the speech model. */
   speechSampleRate: 16_000,
   /** Maximum per request, about 32s of mono 16-bit audio. */

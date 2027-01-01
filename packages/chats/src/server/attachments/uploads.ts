@@ -9,6 +9,7 @@ import {
   stat,
   utimes,
   writeFile,
+  type FileHandle,
 } from "node:fs/promises";
 import path from "node:path";
 import { z } from "zod";
@@ -17,8 +18,11 @@ import {
   attachmentKindBytes,
   AttachmentSchema,
   ChatsLimits,
+  DimensionsSchema,
   type Attachment,
+  type Dimensions,
 } from "../../contract";
+import { imageSize } from "../engine/image-size";
 import type { EngineLog } from "../engine/options";
 import { ChatsRequestError } from "../threads/request-error";
 
@@ -28,12 +32,22 @@ export type ByteBody = { bytes: AsyncIterable<Uint8Array>; length: number };
 const keepMs = 24 * 60 * 60 * 1000;
 const cleanEveryMs = 60 * 60 * 1000;
 const unfinished = ".part-";
+/** Photo details and color profiles can come before a JPEG's dimensions. */
+const pictureHeadBytes = 1_048_576;
 
 const SavedUploadSchema = AttachmentSchema.extend({ version: z.literal(1) });
 
 /** Report which uploads are unavailable for this message. */
 export const notFound = (ids: readonly string[]) =>
   new ChatsRequestError("attachment-not-found", "File not found.", ids);
+
+/** Undefined if the file isn't a picture we can read. */
+async function pictureDimensions(file: FileHandle): Promise<Dimensions | undefined> {
+  const head = Buffer.alloc(Math.min((await file.stat()).size, pictureHeadBytes));
+  const { bytesRead } = await file.read(head, 0, head.length, 0);
+  const found = imageSize(head.subarray(0, bytesRead));
+  return DimensionsSchema.safeParse(found && { width: found.width, height: found.height }).data;
+}
 
 /** Keeps unsent files in the private Chats state folder until cleanup. */
 export class Uploads {
@@ -79,7 +93,8 @@ export class Uploads {
       await mkdir(staged, { recursive: true, mode: 0o700 });
       let size = 0;
       let start = new Uint8Array();
-      const file = await open(path.join(staged, "file"), "wx", 0o600);
+      let dimensions: Dimensions | undefined;
+      const file = await open(path.join(staged, "file"), "wx+", 0o600);
       try {
         for await (const chunk of bytes) {
           size += chunk.byteLength;
@@ -87,6 +102,7 @@ export class Uploads {
           if (start.length < attachmentKindBytes) start = Buffer.concat([start, chunk]);
           await file.writeFile(chunk);
         }
+        dimensions = await pictureDimensions(file);
       } finally {
         await file.close();
       }
@@ -94,6 +110,7 @@ export class Uploads {
         throw new ChatsRequestError("invalid-request", "Upload incomplete.");
       }
       const attachment: Attachment = { id, name, kind: attachmentKind(start), size };
+      if (dimensions) attachment.dimensions = dimensions;
       await writeFile(
         path.join(staged, "upload.json"),
         `${JSON.stringify({ version: 1, ...attachment }, null, 2)}\n`,

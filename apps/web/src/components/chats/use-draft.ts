@@ -75,6 +75,7 @@ const uploadedFile = (upload: Attachment, key = upload.id): DraftFile => ({
   name: upload.name,
   kind: upload.kind,
   size: upload.size,
+  dimensions: upload.dimensions,
   picture: pictures.get(upload.id),
   progress: null,
   failure: null,
@@ -238,8 +239,10 @@ async function upload(id: string, key: string, host: ChatsHost, file: File, sign
         ),
     });
     if (signal.aborted) return;
-    const picture = read(id).files.find((each) => each.key === key)?.picture;
-    if (picture !== undefined) pictures.set(uploaded.id, picture);
+    const shown = read(id).files.find((each) => each.key === key);
+    if (shown?.picture !== undefined) pictures.set(uploaded.id, shown.picture);
+    // Keep the page size if the PDF preview was ready before the upload finished.
+    uploaded.dimensions ??= shown?.dimensions;
     write(
       id,
       withFile(read(id), key, ({ drawing: still }) => ({
@@ -263,7 +266,8 @@ async function upload(id: string, key: string, host: ChatsHost, file: File, sign
 async function drawPdf(id: string, key: string, file: File): Promise<void> {
   const stop = new AbortController();
   drawing.set(key, stop);
-  const picture = (await pdfFirstPage(file, stop.signal)) ?? undefined;
+  const page = await pdfFirstPage(file, stop.signal);
+  const picture = page?.url;
   drawing.delete(key);
   const now = read(id).files.find((each) => each.key === key);
   if (stop.signal.aborted || !now) {
@@ -271,9 +275,16 @@ async function drawPdf(id: string, key: string, file: File): Promise<void> {
     return;
   }
   if (now.upload && picture !== undefined) pictures.set(now.upload.id, picture);
-  show(
+  const dimensions = page?.dimensions;
+  write(
     id,
-    withFile(read(id), key, (each) => ({ ...each, picture, drawing: false })),
+    withFile(read(id), key, (each) => ({
+      ...each,
+      picture,
+      drawing: false,
+      dimensions,
+      upload: each.upload && { ...each.upload, dimensions },
+    })),
   );
 }
 
@@ -380,15 +391,20 @@ export function useDraft(id: string) {
       ): Promise<Answer | null> {
         const draft = read(id);
         const { text: sent, tried } = draft;
-        const ids = uploadsOf(draft).map((each) => each.id);
+        const uploads = uploadsOf(draft);
+        const ids = uploads.map((each) => each.id);
+        const pageSizes = uploads.flatMap(({ id: upload, kind, dimensions }) =>
+          kind === "pdf" && dimensions ? [{ id: upload, ...dimensions }] : [],
+        );
         const failed = new Set(
           draft.files.filter(({ failure }) => failure !== null).map(({ key }) => key),
         );
-        const body = {
+        const body: Omit<SendMessageBody, "key"> = {
           // For files without text, the server requires an empty string. Whitespace won't work.
           text: ids.length > 0 && sent.trim() === "" ? "" : sent,
           ...(ids.length > 0 ? { files: ids } : {}),
         };
+        if (pageSizes.length > 0) body.pageSizes = pageSizes;
         const same =
           tried?.text === body.text && tried.to === to && (tried.files ?? []).join() === ids.join();
         const message: SendMessageBody = { key: same ? tried.key : newMessageKey(), ...body };

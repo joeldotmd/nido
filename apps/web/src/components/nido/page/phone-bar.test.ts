@@ -6,7 +6,13 @@ import { LinkTint } from "./link-tint";
 import { pageDocumentToTiptap, type PageLinks } from "./page-document-to-tiptap";
 import { pageExtensions } from "./page-schema";
 import { PageTyping } from "./page-typing";
-import { barCenters, phoneBarAt, phoneBarLayout, PHONE_BAR_BASE_GAP } from "./phone-bar";
+import {
+  barCenters,
+  dividerSelected,
+  phoneBarAt,
+  phoneBarLayout,
+  PHONE_BAR_BASE_GAP,
+} from "./phone-bar";
 
 const links: PageLinks = {
   item: ({ path }) => ({ href: `/at/${path}`, route: `/at/${path}` }),
@@ -166,7 +172,7 @@ describe("phoneBarAt", () => {
     const page = editorWith([text("Saturday is for the old town.")]);
     cursorIn(page, "Saturday is");
     expect(phoneBarAt(page.state)).toEqual({
-      type: expect.objectContaining({ id: "text" }),
+      icon: "nido.block.text",
       on: none,
       link: true,
       table: false,
@@ -175,23 +181,27 @@ describe("phoneBarAt", () => {
     });
   });
 
-  it("shows the type of the block with the cursor", () => {
+  it("shows the icon of the block its menu is for", () => {
     const page = editorWith([text("Saturday is for the old town.")]);
     const cases: [string, string][] = [
-      ["Sunday plans", "heading2"],
-      ["Bulleted item", "bulletedList"],
-      ["Numbered item", "numberedList"],
-      ["To-do item", "toDo"],
-      ["Bullet beside a to-do", "bulletedList"],
-      ["To-do beside a bullet", "toDo"],
+      ["Sunday plans", "heading.two"],
+      ["Bulleted item", "bulleted-list"],
+      ["Numbered item", "numbered-list"],
+      ["To-do item", "to-do"],
+      ["Bullet beside a to-do", "bulleted-list"],
+      ["To-do beside a bullet", "to-do"],
       ["Quoted words", "quote"],
-      ["let a", "codeBlock"],
+      ["let a", "code-block"],
       ["Callout body", "text"],
       ["Named body", "text"],
+      // From its title, the menu is the whole callout's.
+      ["Callout title", "callout"],
+      // A table Core can't save still moves, copies and goes as a whole.
+      ["Locked cell", "table"],
     ];
     for (const [words, id] of cases) {
       cursorIn(page, words);
-      expect(phoneBarAt(page.state).type?.id, words).toBe(id);
+      expect(phoneBarAt(page.state).icon, words).toBe(`nido.block.${id}`);
     }
   });
 
@@ -233,10 +243,10 @@ describe("phoneBarAt", () => {
     }
   });
 
-  it('in a cell of a table Core can save: "Table" in the block type\'s place, with words selected too', () => {
+  it('in a cell of a table Core can save: "Table" in the block menu\'s place, with words selected too', () => {
     const page = editorWith([text("Saturday is for the old town.")]);
     cursorIn(page, "Body cell");
-    expect(phoneBarAt(page.state)).toMatchObject({ type: null, table: true });
+    expect(phoneBarAt(page.state)).toMatchObject({ table: true });
     const at = findAnywhere(page, "Body cell");
     select(page, at, at + 4);
     expect(phoneBarAt(page.state).table).toBe(true);
@@ -246,17 +256,20 @@ describe("phoneBarAt", () => {
     expect(phoneBarAt(page.state).table).toBe(false);
   });
 
-  it("no block type where the block can't be typed in: a table Core can't save", () => {
+  it("shows a selected divider's icon, with no style", () => {
     const page = editorWith([text("Saturday is for the old town.")]);
-    cursorIn(page, "Locked cell");
-    expect(phoneBarAt(page.state).type).toBeNull();
+    page.commands.insertContentAt(0, { type: "horizontalRule" });
+    page.commands.setNodeSelection(0);
+    expect(dividerSelected(page.state)).toBe(true);
+    expect(phoneBarAt(page.state)).toMatchObject({ icon: "nido.block.divider", on: null });
+    cursorIn(page, "Saturday is");
+    expect(dividerSelected(page.state)).toBe(false);
   });
 
-  it("in a callout's title: the styles, and no block type, as a title holds one line", () => {
+  it("in a callout's title: the styles", () => {
     const page = editorWith([text("Saturday is for the old town.")]);
     cursorIn(page, "Callout title");
     const bar = phoneBarAt(page.state);
-    expect(bar.type).toBeNull();
     expect(bar.on).toEqual({
       bold: false,
       italic: false,
@@ -268,11 +281,10 @@ describe("phoneBarAt", () => {
     expect(bar.link).toBe(true);
   });
 
-  it("in a table Core can save: the styles, and no block type, as a cell holds one line", () => {
+  it("in a table Core can save: the styles", () => {
     const page = editorWith([text("Saturday is for the old town.")]);
     cursorIn(page, "Body cell");
     const bar = phoneBarAt(page.state);
-    expect(bar.type).toBeNull();
     expect(bar.on).toEqual({
       bold: false,
       italic: false,
