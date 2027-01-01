@@ -14,14 +14,14 @@ const body = async (page: Page, file: string) =>
 const table =
   "| Item  | Store        | Price |\n| ----- | ------------ | ----: |\n| Tent  | Outdoor shop |   189 |\n| Stove | Online       |    45 |\n| Lamp  | Outdoor shop |    22 |";
 
-test("the right-click menu's Delete table takes the table out of the file; one undo brings it back", async ({
+test("Delete in the right-click menu removes the whole table from the file and one undo restores it", async ({
   page,
   nido,
 }) => {
   const { file } = await openPage(page, nido, "table-delete", `Before.\n\n${table}\n\nAfter.\n`);
   await page.locator(".nido-page-content td", { hasText: "Stove" }).click({ button: "right" });
   const menu = page.getByRole("menu", { name: "Table actions" });
-  await menu.getByRole("menuitem", { name: "Delete table" }).click();
+  await menu.getByRole("menuitem", { name: "Delete", exact: true }).click();
   await expect(menu).toHaveCount(0);
   await expect(page.locator(".nido-page-content table")).toHaveCount(0);
   await expect.poll(() => body(page, file)).toBe("Before.\n\nAfter.\n");

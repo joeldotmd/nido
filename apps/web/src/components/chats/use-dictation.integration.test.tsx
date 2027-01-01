@@ -2,6 +2,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, renderHook, waitFor } from "@testing-library/react";
 import { http, HttpResponse } from "msw";
 import { afterEach, expect, it, vi } from "vitest";
+import { speechKey } from "@/api/chats-queries";
 import { server } from "@/test/msw-server";
 import { resetDrafts, useDraft } from "./use-draft";
 import { useDictation } from "./use-dictation";
@@ -98,4 +99,58 @@ it("restores the saved draft when dictation is discarded", async () => {
   act(() => result.current.dictation?.discard());
   act(resetDrafts);
   expect(result.current.draft.text).toBe("Read my notes");
+});
+
+it("lists installed models, keeps the old one on failure, and switches on retry", async () => {
+  const model = (id: string, state: string) => ({
+    id,
+    name: id,
+    shortName: id,
+    maker: "Sample",
+    license: "MIT",
+    credit: null,
+    downloadBytes: 1,
+    installedBytes: null,
+    memoryBytes: 1,
+    wordErrorRate: null,
+    speed: null,
+    languages: ["English"],
+    state,
+  });
+  const answer = {
+    supported: true,
+    inUse: "one",
+    models: [model("one", "installed"), model("two", "installed"), model("three", "not-installed")],
+  };
+  let refuse = true;
+  server.use(
+    http.get("/v1/chats/speech", () => HttpResponse.json(answer)),
+    http.post("/v1/chats/speech/models/two/use", () =>
+      refuse ? HttpResponse.error() : HttpResponse.json({ ...answer, inUse: "two" }),
+    ),
+  );
+  const client = new QueryClient();
+  const { result } = renderHook(() => useDictation(useDraft("chat")), {
+    wrapper: ({ children }) => (
+      <QueryClientProvider client={client}>{children}</QueryClientProvider>
+    ),
+  });
+  await waitFor(() => expect(result.current?.models?.inUse).toBe("one"));
+  const models = () => result.current!.models!;
+  expect(models().installed.map(({ id }) => id)).toEqual(["one", "two"]);
+  act(() => models().onUse("two"));
+  await waitFor(() => expect(models().error).toBeInstanceOf(Error));
+  expect(models().inUse).toBe("one");
+  refuse = false;
+  act(() => models().onUse("two"));
+  await waitFor(() => expect(models().inUse).toBe("two"));
+  expect(models().error).toBeNull();
+
+  // Settings can switch the model too, which also clears the error.
+  refuse = true;
+  act(() => models().onUse("two"));
+  await waitFor(() => expect(models().error).toBeInstanceOf(Error));
+  act(() => client.setQueryData(speechKey, { ...answer, inUse: "one" }));
+  await waitFor(() => expect(models().inUse).toBe("one"));
+  expect(models().error).toBeNull();
 });

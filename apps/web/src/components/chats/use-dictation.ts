@@ -5,6 +5,7 @@ import { useEffect, useMemo, useState, useSyncExternalStore } from "react";
 import { apiSend, apiSendBytes } from "@/api/api-client";
 import { speechModel, useSpeech } from "@/api/chats-queries";
 import { useSpeechInstallActions, useSpeechInstallProgress } from "@/api/speech-installs";
+import { useOpenSettingsWindow } from "@/components/settings/settings-window-context";
 import type { useDraft } from "./use-draft";
 
 const dictations = "/v1/chats/speech/dictations";
@@ -50,12 +51,17 @@ function createDictation({ appendWords, saveWith }: Draft) {
 /** Keep the controls available until dictation ends even if the model list changes. */
 export function useDictation({ appendWords, saveWith }: Draft): BoxDictation | null {
   const speech = useSpeech().data;
-  const installed = speech?.inUse != null;
+  const inUse = speech?.inUse ?? null;
+  const installed = inUse !== null;
   const model = speech?.supported ? speechModel(speech) : null;
   const progressOf = useSpeechInstallProgress();
   const progress = model ? progressOf(model.id) : null;
   const installs = useSpeechInstallActions();
+  const openSettings = useOpenSettingsWindow();
+  const [failedUse, setFailedUse] = useState<{ error: unknown; inUse: string | null } | null>(null);
   const [installOpen, setInstallOpen] = useState(false);
+  // The error no longer applies once another model is in use, even if Settings switched it.
+  if (failedUse && failedUse.inUse !== inUse) setFailedUse(null);
   // Close the card once dictation works and the ready message has cleared.
   if (installOpen && installed && progress?.kind === "none") setInstallOpen(false);
   const { dictation, subscribe, ...actions } = useMemo(
@@ -72,6 +78,7 @@ export function useDictation({ appendWords, saveWith }: Draft): BoxDictation | n
     state,
     ...actions,
     start: () => {
+      setFailedUse(null);
       // Show any microphone problem the page can detect before offering a large download.
       if (installed || microphoneProblem() !== null) actions.start();
       else setInstallOpen((open) => !open);
@@ -85,5 +92,18 @@ export function useDictation({ appendWords, saveWith }: Draft): BoxDictation | n
             onCancel: () => installs.cancel(model.id),
           }
         : null,
+    models:
+      speech?.inUse == null
+        ? null
+        : {
+            installed: speech.models.filter((each) => each.state === "installed"),
+            inUse: speech.inUse,
+            onUse: (id) => {
+              setFailedUse(null);
+              installs.use(id).catch((error: unknown) => setFailedUse({ error, inUse }));
+            },
+            onSettings: () => openSettings({ category: "chats", section: "chats.dictation" }),
+            error: failedUse?.error ?? null,
+          },
   };
 }

@@ -4,6 +4,7 @@ import {
   ignoreHeldEnter,
   LineCount,
   MenuSheet,
+  SpeechModelCard,
   useDoubleClickGuard,
   useSpeechInstallView,
 } from "@nido/chats/screens";
@@ -19,7 +20,7 @@ import {
   Skeleton,
   UiIcon,
 } from "@nido/ui";
-import { useLayoutEffect, useRef, useState } from "react";
+import { useLayoutEffect, useRef, useState, type RefObject } from "react";
 import { isChatsNotRunning, useSpeech } from "@/api/chats-queries";
 import { refusalText } from "@/api/install-store";
 import { useSpeechInstallActions, useSpeechInstallProgress } from "@/api/speech-installs";
@@ -32,6 +33,7 @@ import { SpeechModelDetails, SpeechModelFacts } from "./SpeechModelFacts";
 export function DictationSettings() {
   const speech = useSpeech();
   const progress = useSpeechInstallProgress();
+  const list = useRef<HTMLUListElement>(null);
   if (speech.isPending) return <Skeleton className="my-4 h-10 w-full" />;
   if (speech.isError) {
     return (
@@ -50,7 +52,7 @@ export function DictationSettings() {
   }
   const installed = models.filter(({ state }) => state === "installed").length;
   return (
-    <ul aria-label="Speech models">
+    <ul ref={list} aria-label="Speech models">
       {models.map((model) => (
         <ModelRow
           key={model.id}
@@ -58,6 +60,7 @@ export function DictationSettings() {
           progress={progress(model.id)}
           inUse={model.id === inUse}
           only={installed === 1}
+          list={list}
         />
       ))}
     </ul>
@@ -69,12 +72,14 @@ function ModelRow({
   progress,
   inUse,
   only,
+  list,
 }: {
   model: SpeechModel;
   progress: SpeechInstallProgress;
   inUse: boolean;
   /** Removing the only installed model also removes dictation. */
   only: boolean;
+  list: RefObject<Element | null>;
 }) {
   const installs = useSpeechInstallActions();
   const view = useSpeechInstallView(model, progress);
@@ -135,41 +140,44 @@ function ModelRow({
   const problem = error ?? (line?.kind === "error" ? line.text : null);
   return (
     <li className="flex items-center gap-3 border-b py-3 last:border-b-0">
-      <div className="min-w-0 flex-1">
-        <div className="flex items-center gap-1">
-          <span className="nido-settings-row-title truncate">{model.shortName}</span>
-          <Button
-            ref={infoRef}
-            variant="ghost"
-            size="icon-sm"
-            className="text-muted-foreground -my-1 -ml-1.5"
-            aria-label={about}
-            aria-haspopup="dialog"
-            aria-expanded={open}
-            onClick={() => setOpen(!open)}
-          >
-            <UiIcon icon="ui.settings.about" />
-          </Button>
-        </div>
-        {running ? (
-          <p className="nido-settings-description">{view.status}</p>
-        ) : (
-          <SpeechModelFacts model={model} />
-        )}
-        <p role="status" className="nido-settings-description empty:hidden">
-          {running && line ? (
-            <>
-              {line.text}
-              <LineCount line={line} />
-            </>
-          ) : null}
-        </p>
-        {problem !== null ? (
-          <p role="alert" className="text-ui-sm text-destructive-text">
-            {problem}
+      {/* Get and Use stay outside the card’s trigger so holding them still presses them. */}
+      <SpeechModelCard model={model} side="top" list={list} tapOpens disabled={open || asking}>
+        <div className="min-w-0 flex-1">
+          <div className="flex items-center gap-1">
+            <span className="nido-settings-row-title truncate">{model.shortName}</span>
+            <Button
+              ref={infoRef}
+              variant="ghost"
+              size="icon-sm"
+              className="text-muted-foreground -my-1 -ml-1.5"
+              aria-label={about}
+              aria-haspopup="dialog"
+              aria-expanded={open}
+              onClick={() => setOpen(!open)}
+            >
+              <UiIcon icon="ui.settings.about" />
+            </Button>
+          </div>
+          {running ? (
+            <p className="nido-settings-description">{view.status}</p>
+          ) : (
+            <SpeechModelFacts model={model} />
+          )}
+          <p role="status" className="nido-settings-description empty:hidden">
+            {running && line ? (
+              <>
+                {line.text}
+                <LineCount line={line} />
+              </>
+            ) : null}
           </p>
-        ) : null}
-      </div>
+          {problem !== null ? (
+            <p role="alert" className="text-ui-sm text-destructive-text">
+              {problem}
+            </p>
+          ) : null}
+        </div>
+      </SpeechModelCard>
       {used ? (
         <span className="text-ui-sm text-muted-foreground flex items-center gap-1 px-2">
           <UiIcon icon="ui.menu.checked" size={16} />

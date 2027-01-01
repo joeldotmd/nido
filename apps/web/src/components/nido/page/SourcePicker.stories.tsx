@@ -83,6 +83,8 @@ export const OnACodeBlock: Story = {
   play: async () => {
     const search = await field();
     await waitFor(() => expect(search).toHaveFocus());
+    // The page must never show through the field.
+    expect(getComputedStyle(search).backgroundColor).not.toMatch(/rgba|\//);
     expect(option("TypeScript")).toHaveAttribute("aria-checked", "true");
     expect(option("Python")).toHaveAttribute("aria-checked", "false");
     // The check is drawn at its size, once the opening animation is over.

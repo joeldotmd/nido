@@ -107,7 +107,10 @@ async function openTwoTabs(root: HTMLElement) {
   await app.findByRole("tab", { name: "Personal" }, loaded);
   const explorer = within(await app.findByRole("navigation", { name: "Explorer" }, loaded));
   for (const name of ["archive", "areas"]) {
-    await fireEvent.click(await explorer.findByRole("button", { name }, loaded), { ctrlKey: true });
+    await fireEvent(
+      await explorer.findByRole("button", { name }, loaded),
+      new MouseEvent("auxclick", { bubbles: true, cancelable: true, button: 1 }),
+    );
     await app.findByRole("tab", { name }, loaded);
   }
 }

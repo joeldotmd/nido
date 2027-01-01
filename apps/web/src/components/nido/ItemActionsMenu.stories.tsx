@@ -235,7 +235,7 @@ export const CopyPathDark: Story = {
 
 const moveToTrash = fn();
 const deleteItem = fn();
-const deletes = { deleteItem, deleteEntry: fn(), emptyTrash: fn() };
+const deletes = { deleteItem, deleteItems: fn(), deleteEntry: fn(), emptyTrash: fn() };
 
 /**
  * Where items can be moved, Move to trash and Delete end the menu in a group of their own, in red:

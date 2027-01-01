@@ -14,7 +14,7 @@ import { DEFAULT_SETTING_SOURCES, DEFAULT_SETTING_VALUES } from "@/test/settings
 
 function OpenSettingsButton() {
   const openSettings = useOpenSettingsWindow();
-  return <Button onClick={openSettings}>Open settings</Button>;
+  return <Button onClick={() => openSettings()}>Open settings</Button>;
 }
 
 const meta = {

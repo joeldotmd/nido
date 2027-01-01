@@ -11,12 +11,21 @@ const FileNameSchema = z
   .max(ChatsLimits.fileNameChars)
   .refine((name) => name !== "." && name !== "..");
 
+/** Width and height after rotation, in pixels for pictures and points for PDF pages. */
+export const DimensionsSchema = z.strictObject({
+  width: z.int().min(1).max(ChatsLimits.dimension),
+  height: z.int().min(1).max(ChatsLimits.dimension),
+});
+export type Dimensions = z.infer<typeof DimensionsSchema>;
+
 /** Metadata for a completed upload. The ID locates the file even if several uploads share a name. */
 export const AttachmentSchema = z.strictObject({
   id: z.uuid(),
   name: FileNameSchema,
   kind: AttachmentKindSchema,
   size: CountSchema.max(ChatsLimits.attachmentBytes),
+  /** The size of a picture or a PDF's first page. Omitted if unknown. */
+  dimensions: DimensionsSchema.optional(),
 });
 export type Attachment = z.infer<typeof AttachmentSchema>;
 
@@ -26,6 +35,12 @@ export const MessageUploadsSchema = z
   .min(1)
   .max(ChatsLimits.messageFiles)
   .refine((ids) => new Set(ids).size === ids.length, "A file appears more than once.");
+
+/** The browser supplies first-page dimensions because the server doesn't parse PDFs. */
+export const PageSizesSchema = z
+  .array(DimensionsSchema.extend({ id: AttachmentSchema.shape.id }))
+  .max(ChatsLimits.messageFiles);
+export type PageSizes = z.infer<typeof PageSizesSchema>;
 
 /** A file in a sent message. */
 export const MessageFileSchema = AttachmentSchema.omit({ id: true }).extend({

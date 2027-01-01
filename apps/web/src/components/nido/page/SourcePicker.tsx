@@ -132,7 +132,7 @@ export function SourcePicker({
           value={query}
           onChange={(event) => search(event.target.value)}
           onKeyDown={onKeyDown}
-          className="h-8 bg-transparent pl-8 dark:bg-transparent"
+          className="bg-popover dark:bg-popover h-8 pl-8"
         />
       </div>
       <div

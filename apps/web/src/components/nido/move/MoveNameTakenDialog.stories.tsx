@@ -46,7 +46,7 @@ export const File: Story = {
     ).toEqual(["Keep both", "Replace", "Cancel"]);
     await expect(within(dialog).getByRole("button", { name: "Cancel" })).toHaveFocus();
     await userEvent.click(within(dialog).getByRole("button", { name: "Keep both" }));
-    await expect(args.onAnswer).toHaveBeenCalledWith("keep-both");
+    await expect(args.onAnswer).toHaveBeenCalledWith("keep-both", false);
   },
 };
 export const FileDark: Story = { ...File, ...dark };
@@ -76,6 +76,6 @@ export const EscapeCancels: Story = {
   play: async ({ args }) => {
     await body().findByRole("dialog");
     await userEvent.keyboard("{Escape}");
-    await expect(args.onAnswer).toHaveBeenCalledWith(null);
+    await expect(args.onAnswer).toHaveBeenCalledWith(null, false);
   },
 };

@@ -369,8 +369,16 @@ export function isAttachment(value: unknown): value is Attachment {
   return isRecord(value) && isString(value.id) && isCount(value.size) && isNamedFile(value);
 }
 
-function isNamedFile(value: unknown): value is Pick<Attachment, "name" | "kind"> {
-  return isRecord(value) && isString(value.name) && isAttachmentKind(value.kind);
+const isDimensions = (value: unknown) =>
+  isRecord(value) && isCount(value.width) && isCount(value.height);
+
+function isNamedFile(value: unknown): value is Pick<Attachment, "name" | "kind" | "dimensions"> {
+  return (
+    isRecord(value) &&
+    isString(value.name) &&
+    isAttachmentKind(value.kind) &&
+    (value.dimensions === undefined || isDimensions(value.dimensions))
+  );
 }
 
 function isMessageFile(value: unknown): value is MessageFile {

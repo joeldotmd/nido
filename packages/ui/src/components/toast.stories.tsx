@@ -32,7 +32,7 @@ const meta = {
     docs: {
       description: {
         component:
-          "A toast that offers a choice: its buttons under the text, on the left, each outlined (the page's background and a thin border), so none looks like the default. It stays until a button is pressed or it's closed.",
+          "The buttons sit on the right, beside a single line of text or on their own row below it. Each has the same thin outline and page background so none looks like the default. The toast stays open until someone chooses an action or closes it.",
       },
     },
   },

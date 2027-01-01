@@ -25,6 +25,7 @@ import { DetailsView, DetailsViewHeader, NoDetails, useTabItem } from "./Details
 import { useCommandShortcuts } from "./keyboard-shortcuts";
 import { MaximizeButton } from "./MaximizeButton";
 import { RenameProvider } from "./move/RenameProvider";
+import { SeveralActionsProvider } from "./several/SeveralActionsProvider";
 import { DeleteProvider } from "./trash/DeleteProvider";
 import { MoveToTrashProvider, useTrashActions } from "./trash/MoveToTrashProvider";
 import { ItemDragProvider } from "./drag/ItemDragProvider";
@@ -1270,7 +1271,9 @@ function MaybeMoves({
             <MoveToTrashProvider>
               <DeleteProvider>
                 <UploadProvider>
-                  <Drags onDropped={onDropped}>{children}</Drags>
+                  <SeveralActionsProvider>
+                    <Drags onDropped={onDropped}>{children}</Drags>
+                  </SeveralActionsProvider>
                 </UploadProvider>
               </DeleteProvider>
             </MoveToTrashProvider>

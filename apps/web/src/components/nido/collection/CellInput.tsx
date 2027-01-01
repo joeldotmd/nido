@@ -153,6 +153,7 @@ function CellProblem({
       onClose={() => undefined}
       sideOffset={4}
       initialFocus={focused}
+      glass={false}
       align={header ? "end" : undefined}
       className={
         header

@@ -9,7 +9,7 @@ import { Extension, type Editor, type Range } from "@tiptap/react";
 import { exitSuggestion, Suggestion, type SuggestionMount } from "@tiptap/suggestion";
 import { closeHistory } from "@tiptap/pm/history";
 import { WHOLE_BLOCKS, type Blocks } from "./block-actions";
-import { addCallout, turnIntoCallout } from "./callout-kinds";
+import { addCallout } from "./callout-kinds";
 import { runPageKey } from "./page-keys";
 import { FROM_CORE, inOneLine } from "./page-typing";
 import type { SlashBlockRow } from "./slash-menu-items";
@@ -31,11 +31,10 @@ export type TypedMenuState = {
 };
 
 /**
- * The open "/" menu. The phone bar's block-type list is the same menu with nothing typed, opened
- * on the block's own type (`current`), which is null for the "/" menu. The "+" beside a block
- * opens it with nothing typed too. Only a `typed` "/" holds the menu open.
+ * The open "/" menu. The "+" beside a block opens it with nothing typed. Only a `typed` "/" holds
+ * the menu open.
  */
-export type SlashMenuState = TypedMenuState & { current: SlashBlockRow | null; typed: boolean };
+export type SlashMenuState = TypedMenuState & { typed: boolean };
 
 /**
  * What the "/" menu shows and how it takes keys, shared between the editor and the menu drawn
@@ -81,9 +80,7 @@ export function slashMenuOf(editor: Editor): SlashMenuStore {
 
 const key = new PluginKey("nidoSlashMenu");
 
-/**
- * Closes the "/" menu, leaving what's typed as plain text, or the block-type list.
- */
+/** Closes the "/" menu, leaving what's typed as plain text. */
 export function closeSlashMenu(editor: Editor) {
   const store = slashMenuOf(editor);
   if (store.state?.typed === false) store.set(null);
@@ -107,31 +104,11 @@ export function closesUntypedMenu(editor: Editor, transaction: Transaction): boo
   return now.pos !== from || now.parent.type !== line.type || !now.parent.content.eq(line.content);
 }
 
-/** Whether the phone bar's block-type list is open. */
-export const blockTypesOpen = (editor: Editor) => slashMenuOf(editor).state?.current != null;
-
 /** Where the cursor at `position` is on screen. */
 const cursorRect = (editor: Editor, position: number) => () => {
   const at = editor.view.coordsAtPos(position);
   return new DOMRect(at.left, at.top, 0, at.bottom - at.top);
 };
-
-/**
- * Opens the phone bar's block-type list for the block with the cursor, whose type is `current`:
- * the "/" menu's rows, with `current` marked. A pick changes the block's type in place.
- */
-export function openBlockTypes(editor: Editor, current: SlashBlockRow) {
-  const { from } = editor.state.selection;
-  slashMenuOf(editor).set({
-    query: "",
-    range: { from, to: from },
-    current,
-    typed: false,
-    rect: cursorRect(editor, from),
-    // It's opened only above a phone's keyboard, where the menu isn't placed by its text.
-    mount: () => () => {},
-  });
-}
 
 /** Where typing goes in `blocks` if it's one empty block, other than code; null for any other. */
 function emptyLineIn({ doc }: EditorState, { from, to }: Blocks): number | null {
@@ -178,7 +155,6 @@ export function addBlockBeside(editor: Editor, blocks: Blocks, above = false) {
   store.set({
     query: "",
     range: { from, to: from },
-    current: null,
     typed: false,
     rect,
     mount: mountAt(rect),
@@ -190,26 +166,16 @@ export function addBlockBeside(editor: Editor, blocks: Blocks, above = false) {
  * so the block keeps its key and ID (`runPageKey`). A list or quote picked where the nearest list
  * or quote around the cursor is one of its kind stays as it is, where its key would take it off. The divider goes in place of
  * the block, with the cursor in the one after it; a new table too, with the cursor in its first cell;
- * and a new callout, of the row's kind or a note, with the cursor in its body. From the phone bar's
- * block-type list, Callout turns a heading into a Note's title or uses a paragraph, the contents
- * of a quote or the whole list as its body (`turnIntoCallout`).
+ * and a new callout, of the row's kind or a note, with the cursor in its body.
  */
 export function pickSlashRow(editor: Editor, range: Range, row: SlashBlockRow): boolean {
-  const fromBlockTypes = blockTypesOpen(editor);
   // "Text" in an empty line changes nothing, so no edit would close the menu.
   if (slashMenuOf(editor).state?.typed === false) closeSlashMenu(editor);
   const cleared = editor.chain().focus().deleteRange(range).run();
   if (!cleared) return false;
   if (row.id === "table") return addTable(editor);
-  if (row.id === "callout" && fromBlockTypes) {
-    editor.view.dispatch(turnIntoCallout(editor.state));
-    editor.view.dispatch(closeHistory(editor.state.tr));
-    return true;
-  }
   if (row.id === "callout") return addCallout(editor, row.kind ?? "note");
-  if (row.command === null) {
-    return editor.chain().focus().setHorizontalRule().run();
-  }
+  if (row.command === null) return editor.chain().focus().setHorizontalRule().run();
   if (rowAround(editor.state.selection.$from) !== row.id) runPageKey(editor, row.command);
   return true;
 }
@@ -245,7 +211,7 @@ export const SlashMenu = Extension.create({
           handleKeyDown: (_view, event) => {
             if (store.state === null) return false;
             // The menu the "+" opened gets no keys from the plugin that follows a typed "/".
-            const added = !store.state.typed && store.state.current === null;
+            const added = !store.state.typed;
             // The Enter that pressed the "+" may still be held, and picks no row.
             if (added && event.key === "Enter" && event.repeat) return true;
             if (event.key !== "Escape") return added && (store.keyDown?.(event) ?? false);
@@ -293,7 +259,6 @@ export const SlashMenu = Extension.create({
             store.set({
               query: props.query,
               range: props.range,
-              current: null,
               typed: true,
               rect: () => props.clientRect?.() ?? null,
               mount: props.mount,
