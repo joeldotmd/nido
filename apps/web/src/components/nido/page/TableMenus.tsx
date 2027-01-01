@@ -21,7 +21,7 @@ import {
   UiIcon,
   usePortalContainer,
 } from "@nido/ui";
-import type { Transaction } from "@tiptap/pm/state";
+import type { EditorState, Transaction } from "@tiptap/pm/state";
 import type { EditorView } from "@tiptap/pm/view";
 import type { Editor } from "@tiptap/react";
 import {
@@ -38,6 +38,7 @@ import { createPortal } from "react-dom";
 import { linkAtCursor, linkPlace } from "./page-link-popup";
 import type { WrittenAs } from "./page-edits";
 import type { Blocks } from "./block-actions";
+import { blockRows, runBlockAction, type BlockRow } from "./block-menu-rows";
 import { PhoneTableMenus } from "./PhoneTableMenus";
 import { deleteTable } from "./table-add-delete";
 import { pickRow } from "./table-cell-view";
@@ -281,7 +282,7 @@ const COLUMN_HANDLE: HandleKind<ColumnPlace> = {
  * while its menu is open. Right-click in a cell, or the Menu key with the cursor in one, opens
  * "Row" and "Column", whose actions open at their side, or in place under them where there's no
  * room there, and "Clear contents", for the cell or, when it's among cells selected as cells, every
- * selected cell. None shows on a touch screen or in a table Core can't save. Above a phone's
+ * selected cell. Below are the block menu's actions for the whole table. None shows on a touch screen or in a table Core can't save. Above a phone's
  * on-screen keyboard, the phone's own handles and menus show instead (`PhoneTableMenus`).
  */
 export function TableMenus({
@@ -297,7 +298,7 @@ export function TableMenus({
     <>
       <Handle editor={editor} kind={ROW_HANDLE} />
       <Handle editor={editor} kind={COLUMN_HANDLE} />
-      <CellMenu editor={editor} />
+      <CellMenu editor={editor} writtenAs={writtenAs} onMoveTo={onMoveTo} />
       <PhoneTableMenus editor={editor} writtenAs={writtenAs} onMoveTo={onMoveTo} />
     </>
   );
@@ -476,8 +477,26 @@ type CellMenuState = {
   open: boolean;
 };
 
-function CellMenu({ editor }: { editor: Editor }) {
+/** The table at `position`, as a block, or null if there's none there. */
+function tableAt({ doc }: EditorState, position: number): Blocks | null {
+  const table = doc.nodeAt(position);
+  if (table?.type.spec.tableRole !== "table") return null;
+  return { from: position, to: position + table.nodeSize };
+}
+
+function CellMenu({
+  editor,
+  writtenAs = () => undefined,
+  onMoveTo,
+}: {
+  editor: Editor;
+  writtenAs?: WrittenAs;
+  onMoveTo?: (blocks: Blocks) => void;
+}) {
+  const canMoveTo = onMoveTo !== undefined;
   const [menu, setMenu] = useState<CellMenuState | null>(null);
+  /** The whole table's actions, kept while the menu closes. */
+  const [rows, setRows] = useState<BlockRow[][]>([]);
   const row = usePlace(editor, menu?.row ?? null);
   const column = usePlace(editor, menu?.column ?? null);
   const cell = useRef<number | null>(null);
@@ -544,6 +563,8 @@ function CellMenu({ editor }: { editor: Editor }) {
       event.preventDefault();
       opened += 1;
       cell.current = inside;
+      const table = tableAt(editor.state, found.table);
+      if (table !== null) setRows(blockRows(editor.state, table, { canMoveTo }));
       setMenu({
         x,
         y,
@@ -561,7 +582,7 @@ function CellMenu({ editor }: { editor: Editor }) {
       listening.removeEventListener("keydown", onKeyDown, true);
       listening.removeEventListener("contextmenu", onContextMenu, true);
     };
-  }, [editor]);
+  }, [editor, canMoveTo]);
 
   // The clicked cell moves with the Page's changes while the menu is open.
   useEffect(() => {
@@ -577,7 +598,27 @@ function CellMenu({ editor }: { editor: Editor }) {
     };
   }, [editor, menu]);
 
+  // The rows follow the page's changes too, and the menu closes once its table is gone.
+  useEffect(() => {
+    if (menu === null || !menu.open) return;
+    const update = () => {
+      const at = row();
+      const table = at && tableAt(editor.state, at.table);
+      if (table) setRows(blockRows(editor.state, table, { canMoveTo }));
+      else setMenu({ ...menu, open: false });
+    };
+    editor.on("transaction", update);
+    return () => {
+      editor.off("transaction", update);
+    };
+  });
+
   if (menu === null) return null;
+  const run = (action: BlockRow["action"]) => {
+    const at = row();
+    const table = at && tableAt(editor.state, at.table);
+    if (table) runBlockAction(editor, action, table, writtenAs, onMoveTo);
+  };
   const anchor = {
     getBoundingClientRect: () => new DOMRect(menu.x, menu.y, 0, 0),
   };
@@ -594,7 +635,9 @@ function CellMenu({ editor }: { editor: Editor }) {
         anchor={anchor}
         onCloseAutoFocus={(event) => {
           event.preventDefault();
-          editor.view.focus();
+          // Unless Move to… has already put focus in its window.
+          const focused = document.activeElement;
+          if (focused === document.body || focused?.closest('[role="menu"]')) editor.view.focus();
         }}
       >
         <Group label="Row" icon="ui.table.row">
@@ -612,6 +655,18 @@ function CellMenu({ editor }: { editor: Editor }) {
           <UiIcon icon="ui.table.cell.clear" />
           Clear contents
         </ContextMenuItem>
+        {/* The last group is Delete, which this menu has below. */}
+        {rows.slice(0, -1).map((group) => (
+          <Fragment key={group[0]!.action.label}>
+            <ContextMenuSeparator />
+            {group.map(({ action, offered }) => (
+              <ContextMenuItem key={action.label} disabled={!offered} onSelect={() => run(action)}>
+                <UiIcon icon={action.icon} />
+                {action.label}
+              </ContextMenuItem>
+            ))}
+          </Fragment>
+        ))}
         <ContextMenuSeparator />
         <ContextMenuItem
           variant="destructive"
@@ -680,7 +735,8 @@ function Group({
   }
   return (
     <ContextMenuSub>
-      <ContextMenuSubTrigger ref={trigger}>
+      {/* The same gap as the rows below, so the labels line up. */}
+      <ContextMenuSubTrigger ref={trigger} className="gap-(--menu-row-gap)">
         <UiIcon icon={icon} />
         {label}
       </ContextMenuSubTrigger>

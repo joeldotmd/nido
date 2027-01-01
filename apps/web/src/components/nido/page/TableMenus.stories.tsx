@@ -61,7 +61,7 @@ function CampingList({ wide = false }: { wide?: boolean }) {
       }
     >
       <EditorContent editor={editor} className="nido-page-content" />
-      {editor && <TableMenus editor={editor} />}
+      {editor && <TableMenus editor={editor} onMoveTo={() => {}} />}
     </div>
   );
 }
@@ -76,7 +76,7 @@ const meta = {
     docs: {
       description: {
         component:
-          "A table's row and column handles and their menus, and the right-click menu on a cell, on desktop. The pointer over a cell shows its row's handle at the table's left and its column's above the table; a click on one opens its actions, and the row's tints the row. The column's menu checks its alignment. Right-click in a cell opens \"Row\" and \"Column\", whose actions open at their side, or in place under them where there's no room, and \"Clear contents\" for the cell or the selected cells.",
+          "A table's row and column handles and their menus, and the right-click menu on a cell, on desktop. The pointer over a cell shows its row's handle at the table's left and its column's above the table; a click on one opens its actions, and the row's tints the row. The column's menu checks its alignment. Right-click in a cell opens \"Row\" and \"Column\", whose actions open at their side, or in place under them where there's no room, and \"Clear contents\" for the cell or the selected cells. Below are Move up, Move down, Move to…, Copy, Duplicate, and Delete for the whole table.",
       },
       story: { inline: false, height: "34rem" },
     },
@@ -184,8 +184,8 @@ const rightClick = async (canvas: HTMLElement, text: string, end = false) => {
 };
 
 /**
- * Right-click the cell containing "Stove" to see Row, Column, Clear contents, and Delete. Delete
- * appears in red.
+ * Right-click the cell containing "Stove" to see Row, Column, and Clear contents, then the actions
+ * for the whole table. Delete appears in red, and all the labels line up.
  */
 export const RightClick: Story = {
   play: async ({ canvasElement }) => {
@@ -194,11 +194,30 @@ export const RightClick: Story = {
       within(menu)
         .getAllByRole("menuitem")
         .map((item) => item.textContent),
-    ).toEqual(["Row", "Column", "Clear contents", "Delete"]);
+    ).toEqual([
+      "Row",
+      "Column",
+      "Clear contents",
+      "Move up",
+      "Move down",
+      "Move to…",
+      "Copy",
+      "Duplicate",
+      "Delete",
+    ]);
     await expect(within(menu).getByRole("menuitem", { name: "Delete" })).toHaveAttribute(
       "data-variant",
       "destructive",
     );
+    const starts = within(menu)
+      .getAllByRole("menuitem")
+      .map((item) => {
+        const label = document.createRange();
+        label.selectNodeContents(item);
+        label.setStartAfter(item.querySelector("svg")!);
+        return Math.round(label.getClientRects()[0]!.left);
+      });
+    await expect(new Set(starts).size).toBe(1);
   },
 };
 export const RightClickDark: Story = { ...RightClick, ...dark };
