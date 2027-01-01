@@ -1,8 +1,13 @@
 import { join } from "node:path";
-import { McpServer, type CallToolResult } from "@modelcontextprotocol/server";
+import {
+  McpServer,
+  type CallToolResult,
+  type InputRequiredResult,
+} from "@modelcontextprotocol/server";
 import { loadSkills } from "@modelcontextprotocol/server/ext/skills/node";
 import { serveStdio } from "@modelcontextprotocol/server/stdio";
 import type { z } from "zod";
+import { askForChanges } from "./ask-for-changes.js";
 import { INSTRUCTIONS } from "./instructions.js";
 import {
   createFileTool,
@@ -42,10 +47,16 @@ function register<Input extends z.ZodObject, Output extends z.ZodObject>(
         openWorldHint: false,
       },
     },
-    async (input, { mcpReq }): Promise<CallToolResult> => {
-      const { answer, images = [] } = await tool.run(tool.input.parse(input), {
+    async (sent, call): Promise<CallToolResult | InputRequiredResult> => {
+      const input = tool.input.parse(sent);
+      if (tool.changes) {
+        const { action, operation } = tool.changes;
+        const question = await askForChanges(server, call, { action, operation: operation(input) });
+        if (question) return question;
+      }
+      const { answer, images = [] } = await tool.run(input, {
         ...context,
-        signal: mcpReq.signal,
+        signal: call.mcpReq.signal,
       });
       const pictures = images.map(({ data, mediaType }) => ({
         type: "image" as const,

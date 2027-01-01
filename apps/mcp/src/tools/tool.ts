@@ -29,6 +29,8 @@ export type Tool<Input extends z.ZodType, Output extends z.ZodType> = {
   changes?: {
     /** The action the tool runs. For several, give the one that needs the most rights. */
     action: ActionFacts;
+    /** Completes "Unable to" when the app can't make changes yet. */
+    operation: (input: z.output<Input>) => string;
     /** The tool can remove or overwrite something the user has. */
     destructive?: boolean;
   };

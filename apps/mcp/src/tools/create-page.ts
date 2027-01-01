@@ -44,7 +44,7 @@ export const createPageTool = defineTool({
   input: InputSchema,
   output: OutputSchema,
   // This action needs every right the tool can use: a single-file page moves into a new folder.
-  changes: { action: pageFromFileAction.facts },
+  changes: { action: pageFromFileAction.facts, operation: ({ title }) => `create \`${title}\`` },
   run: async ({ folder: path, title, text, kind = "page" }, context) => {
     try {
       if (kind === "project" && text !== undefined)

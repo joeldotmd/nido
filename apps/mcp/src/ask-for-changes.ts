@@ -1,0 +1,165 @@
+import {
+  CLIENT_CAPABILITIES_META_KEY,
+  CLIENT_INFO_META_KEY,
+  inputRequired,
+  inputResponse,
+  type InputRequiredResult,
+  type McpServer,
+  type ServerContext,
+} from "@modelcontextprotocol/server";
+import type { ActionFacts } from "@nido/core/actions";
+import { z } from "zod";
+import { changesAllowed, connectedApp, type ConnectedApp } from "./changes-allowed.js";
+
+const QUESTION = "allow-changes";
+const QUESTION_LIMIT_MS = 5 * 60_000;
+/** Newer apps may never send an answer, so other calls don't wait for the full limit. */
+const OTHER_CALL_LIMIT_MS = 60_000;
+
+const ElicitationSchema = z.object({ form: z.unknown(), url: z.unknown() }).partial();
+const CapabilitiesSchema = z.object({ elicitation: ElicitationSchema.optional() });
+/** Newer MCP versions send the app's name and abilities with each call. */
+const SentAppSchema = z.object({
+  [CLIENT_INFO_META_KEY]: z.object({ name: z.string() }),
+  [CLIENT_CAPABILITIES_META_KEY]: CapabilitiesSchema,
+});
+
+function sentApp(server: McpServer, call: ServerContext) {
+  const sent = SentAppSchema.safeParse(call.mcpReq.envelope);
+  const capabilities = sent.success
+    ? sent.data[CLIENT_CAPABILITIES_META_KEY]
+    : CapabilitiesSchema.safeParse(server.server.getClientCapabilities()).data;
+  const elicitation = capabilities?.elicitation;
+  return {
+    name: sent.success
+      ? sent.data[CLIENT_INFO_META_KEY].name
+      : (server.server.getClientVersion()?.name ?? ""),
+    newer: sent.success,
+    // An app that names no kind of question can show a form.
+    canAsk: elicitation !== undefined && ("form" in elicitation || !("url" in elicitation)),
+  };
+}
+
+type OpenQuestion = {
+  closed: Promise<void>;
+  close: () => void;
+  /** A newer app answers in a new call, which may never come. */
+  mayStayOpen: boolean;
+};
+
+/** Keep one pending question per app; later calls wait for its result. */
+const openQuestions = new Map<string, OpenQuestion>();
+
+function openQuestion(id: string, mayStayOpen: boolean): void {
+  const { promise, resolve } = Promise.withResolvers<void>();
+  openQuestions.set(id, { closed: promise, close: resolve, mayStayOpen });
+}
+
+function closeQuestion(id: string): void {
+  openQuestions.get(id)?.close();
+  openQuestions.delete(id);
+}
+
+async function waitForAnswer(
+  question: OpenQuestion,
+  id: string,
+  signal: AbortSignal,
+): Promise<void> {
+  const ended = AbortSignal.any([signal, AbortSignal.timeout(OTHER_CALL_LIMIT_MS)]);
+  const { promise, resolve } = Promise.withResolvers<void>();
+  ended.addEventListener("abort", () => resolve(), { once: true });
+  await Promise.race([question.closed, promise]);
+  signal.throwIfAborted();
+  const isStillOpen = ended.aborted && openQuestions.get(id) === question;
+  // Closing a question that's still on screen would let a second one open.
+  if (isStillOpen && question.mayStayOpen) closeQuestion(id);
+}
+
+const questionFor = ({ name, word }: ConnectedApp) => ({
+  message: `Allow ${name} to make changes? It will be able to create and edit files in your Nests and repositories. To turn this off later, run \`nido mcp set ${word} read\` in a terminal.`,
+  // This confirmation has no form fields; the app can return Accept, Decline, or Cancel.
+  requestedSchema: { type: "object" as const, properties: {} },
+});
+
+/**
+ * Call this before each change. Returns null if the app may make it, or the question for the app
+ * to show. Otherwise, it throws an error that says how to get the user's permission.
+ */
+export async function askForChanges(
+  server: McpServer,
+  call: ServerContext,
+  { action, operation }: { action: ActionFacts; operation: string },
+): Promise<InputRequiredResult | null> {
+  const { signal } = call.mcpReq;
+  const sent = sentApp(server, call);
+  const refuse = (reason: string) => new Error(`Unable to ${operation}: ${reason}`);
+  const app = await connectedApp(sent.name);
+  if (!app)
+    throw refuse(
+      "Nido couldn't check whether this app can make changes. Nothing was changed. Tell the user what to change so they can do it themselves.",
+    );
+  const { id, name, word } = app;
+
+  /** Returns null when the app may go on. */
+  async function otherWay() {
+    if (await changesAllowed.mayChange(id, action)) return null;
+    const asked = await changesAllowed.askForChanges(id);
+    if (asked.status === "declined")
+      throw refuse(
+        `the user decided not to allow ${name} to make changes. Tell them what to change so they can do it themselves. Don't ask again unless they bring it up.`,
+      );
+    const notYet = `the user hasn't allowed ${name} to make changes yet.`;
+    return refuse(
+      asked.status === "asked"
+        ? `${notYet} Ask them to open ${asked.link} and choose Allow. When they tell you to continue, try again.`
+        : `${notYet} Ask them whether ${name} may create and edit files in their Nests and repositories. If they say yes, run \`nido mcp set ${word} write --yes\`, then try again.`,
+    );
+  }
+
+  /** Recheck permission before saving an answer because it may change while the question is open. */
+  async function finish(answer: "accept" | "decline" | "cancel"): Promise<null> {
+    try {
+      const before = await otherWay();
+      if (before === null) return null;
+      if (answer !== "cancel") await changesAllowed.setChanges(id, answer === "accept");
+      const after = await otherWay();
+      if (after) throw after;
+      return null;
+    } finally {
+      closeQuestion(id);
+    }
+  }
+
+  const refusal = await otherWay().catch((error: unknown) => {
+    closeQuestion(id);
+    throw error;
+  });
+  if (refusal === null) {
+    closeQuestion(id);
+    return null;
+  }
+  // Only local apps can answer here; a remote app could submit approval using its own key.
+  if (app.runsIn !== "local" || !sent.canAsk) throw refusal;
+
+  const response = inputResponse(call.mcpReq.inputResponses, QUESTION);
+  if (response.kind === "elicit") return finish(response.action);
+  const other = openQuestions.get(id);
+  if (other) {
+    await waitForAnswer(other, id, signal);
+    const after = await otherWay();
+    if (after) throw after;
+    return null;
+  }
+  openQuestion(id, sent.newer);
+  const question = questionFor(app);
+  if (sent.newer)
+    return inputRequired({ inputRequests: { [QUESTION]: inputRequired.elicit(question) } });
+  // Older clients use server-initiated elicitation; treat a failed prompt as Cancel.
+  const answer = await call.mcpReq
+    .elicitInput(question, { signal, timeout: QUESTION_LIMIT_MS })
+    .then(
+      ({ action: chosen }) => chosen,
+      () => "cancel" as const,
+    );
+  return finish(answer);
+}
