@@ -51,15 +51,17 @@ test("lists each app in columns, the last used one first", async () => {
 test("removes an app by the word in the list, without a question", async () => {
   await openConnectedApps(folder).useLocalApp("claude-code");
   expect(await run((deps) => runRemoveApp("claude-code", deps))).toEqual({
-    lines: ["Removed Claude Code. You can connect it again later."],
+    lines: [
+      "Removed Claude Code. It will be back in the list the next time you use it, with a read-only connection.",
+    ],
     errors: [],
     exitCode: 0,
   });
-  expect((await run(runListApps)).lines).toEqual(["No connected apps yet"]);
+  expect((await run(runListApps)).lines).toEqual(["No connected apps yet."]);
   expect(await run((deps) => runRemoveApp("claude-code", deps))).toEqual({
     lines: [],
     errors: [
-      "Unable to remove `claude-code`: this app isn't connected. Run `nido mcp list` to see connected apps.",
+      "Unable to remove `claude-code`: no connected app has this name. Run `nido mcp list` to see all names.",
     ],
     exitCode: 1,
   });

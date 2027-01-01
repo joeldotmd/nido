@@ -42,7 +42,7 @@ function appCells({ name, word, rights, lastUsedAt }: Connection, now: number): 
 export async function runListApps(deps: ConnectedAppsDeps): Promise<void> {
   try {
     const apps = await (await connectedApps(deps.env)).list();
-    if (apps.length === 0) return deps.print("No connected apps yet");
+    if (apps.length === 0) return deps.print("No connected apps yet.");
     for (const [name = "", word = "", access = "", used = ""] of alignColumns(
       apps.map((app) => appCells(app, deps.now())),
     )) {
@@ -60,9 +60,13 @@ export async function runRemoveApp(word: string, deps: ConnectedAppsDeps): Promi
     const listed = (await apps.list()).find((app) => app.word === word);
     const removed = listed ? await apps.remove(listed.id, "terminal") : null;
     if (!removed) {
-      throw new Error("this app isn't connected. Run `nido mcp list` to see connected apps.");
+      throw new Error("no connected app has this name. Run `nido mcp list` to see all names.");
     }
-    deps.print(`Removed ${removed.name}. You can connect it again later.`);
+    const later =
+      removed.runsIn === "local"
+        ? "It will be back in the list the next time you use it, with a read-only connection."
+        : "You can connect it again later.";
+    deps.print(`Removed ${removed.name}. ${later}`);
   } catch (error) {
     fail(what, error, deps);
   }
