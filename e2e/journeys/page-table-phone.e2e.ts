@@ -487,7 +487,8 @@ test(
       await press(page, barButton(page, "Link"));
       await expect(bar(page)).toHaveCount(0);
       await expect(menu(page, "Table actions")).toHaveCount(0);
-      await expect.poll(padding).toBe(withBar - 44);
+      // The toolbar and this test's keyboard are both gone, and the space for them goes too.
+      await expect.poll(padding).toBe(withBar - 44 - KEYBOARD);
       await page.keyboard.press("Escape");
       await expect(bar(page)).toBeVisible();
       await expect.poll(padding).toBe(withBar);

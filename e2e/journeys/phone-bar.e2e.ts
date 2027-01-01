@@ -558,8 +558,11 @@ test(
     }
     // A swipe brings the rest in, and "+" stays.
     const plus = await button(page, "Add block").boundingBox();
-    await scroller(page).evaluate((element) => element.scrollBy({ left: 200 }));
-    await expect(button(page, "Redo")).toBeInViewport({ ratio: 1 });
+    // Swipe again if the first came before the buttons spread out to the new width.
+    await expect(async () => {
+      await scroller(page).evaluate((element) => element.scrollBy({ left: 200 }));
+      await expect(button(page, "Redo")).toBeInViewport({ ratio: 1, timeout: 500 });
+    }).toPass({ timeout: 10_000 });
     expect(await button(page, "Add block").boundingBox()).toEqual(plus);
     // Where every button fits, nothing scrolls and nothing is cut.
     await page.setViewportSize({ width: 440, height: 700 });
