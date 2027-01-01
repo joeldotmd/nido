@@ -2,7 +2,7 @@ import { readFile, realpath, stat } from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { mediaInfoFor } from "@nido/core";
-import type { Attachment, AttachmentKind, MessageFile } from "../../contract";
+import type { Attachment, AttachmentKind, MessageFile, PageSizes } from "../../contract";
 import type { PromptPart } from "../acp/driver";
 import { isInside } from "../permissions/paths";
 import { imageSize } from "./image-size";
@@ -18,6 +18,13 @@ const mediaTypes: Record<Exclude<AttachmentKind, "file">, string> = {
   webp: "image/webp",
   pdf: "application/pdf",
 };
+
+/** Use the browser's page dimensions only for the matching PDF upload. */
+export function withPageSize(file: Attachment, pageSizes: PageSizes): Attachment {
+  const page = file.kind === "pdf" && pageSizes.find(({ id }) => id === file.id);
+  if (!page) return file;
+  return { ...file, dimensions: { width: page.width, height: page.height } };
+}
 
 /**
  * Save uploads one at a time so Core can number duplicate names in the Nest folder.

@@ -50,6 +50,9 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
+const middleClick = (element: Element) =>
+  fireEvent(element, new MouseEvent("auxclick", { bubbles: true, cancelable: true, button: 1 }));
+
 describe("starting addresses", () => {
   // `/n/` is where the installed app starts, so it opens the same Nest as `/`.
   it.each(["/", "/n/", "/n"])(
@@ -271,9 +274,7 @@ describe("item addresses", () => {
     stubElementSize();
     const router = renderNido(nest);
     const explorer = await screen.findByRole("navigation", { name: "Explorer" });
-    fireEvent.click(await within(explorer).findByRole("button", { name: "resources" }), {
-      ctrlKey: true,
-    });
+    middleClick(await within(explorer).findByRole("button", { name: "resources" }));
     expect(
       await screen.findByRole("tab", { name: /resources/, selected: true }),
     ).toBeInTheDocument();
@@ -298,18 +299,11 @@ describe("opening items in tabs", () => {
     await waitFor(() => expect(tabNames()).toEqual(["resources"]));
   });
 
-  it("opens a new tab on Ctrl+click, ⌘+click and a middle-click", async () => {
+  it("opens a new tab on a middle-click", async () => {
     stubElementSize();
     renderNido(nest);
-    fireEvent.click(await explorerRow("resources"), { ctrlKey: true });
+    middleClick(await explorerRow("resources"));
     await waitFor(() => expect(tabNames()).toEqual(["Personal", "resources"]));
-    fireEvent.click(await explorerRow("areas"), { metaKey: true });
-    await waitFor(() => expect(tabNames()).toEqual(["Personal", "resources", "areas"]));
-    fireEvent(
-      await explorerRow("inbox"),
-      new MouseEvent("auxclick", { bubbles: true, cancelable: true, button: 1 }),
-    );
-    await waitFor(() => expect(tabNames()).toEqual(["Personal", "resources", "areas", "inbox"]));
   });
 
   it("opens a new tab from the right-click menu", async () => {
@@ -342,7 +336,7 @@ describe("opening items in tabs", () => {
   it("goes to an item's own tab when it already has one", async () => {
     stubElementSize();
     renderNido(nest);
-    fireEvent.click(await explorerRow("resources"), { ctrlKey: true });
+    middleClick(await explorerRow("resources"));
     await waitFor(() => expect(tabNames()).toEqual(["Personal", "resources"]));
     fireEvent.click(screen.getByRole("tab", { name: /Personal/ }));
     expect(await screen.findByRole("tab", { name: /Personal/, selected: true })).toBeDefined();

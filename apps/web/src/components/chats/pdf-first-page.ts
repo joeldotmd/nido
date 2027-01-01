@@ -1,35 +1,57 @@
 import type { PDFDocumentLoadingTask, RenderTask } from "pdfjs-dist";
+import { ChatsLimits, type Dimensions } from "@nido/chats/contract";
 import { loadPdf, PDF_ASSET_URLS } from "../nido/preview/pdf-reader";
 
-/** The width and height of an attachment's square in CSS pixels. */
-const SQUARE = 72;
+/** Fit the whole page within the largest preview a sent message can show, in CSS pixels. */
+const WIDEST = 600;
+const TALLEST = 280;
 const GIVE_UP_AFTER_MS = 5000;
 /** Give pdf.js extra time on slow connections. A stalled download would block later PDFs. */
 const GIVE_UP_LOADING_AFTER_MS = 30_000;
 
-/** Cache previews of Nest PDFs by file URL until the page closes. */
-const drawn = new Map<string, string>();
+/**
+ * The preview's URL and the page's size in points, after any rotation. A page over the size limit is
+ * scaled down, since only its shape is used.
+ */
+export type FirstPage = { url: string; dimensions: Dimensions };
+
+/** Keep up to 50 Nest PDF previews in order of use, with the most recent last. */
+const MOST_KEPT = 50;
+const drawn = new Map<string, FirstPage>();
 /** Draw one PDF at a time. */
 let last: Promise<unknown> = Promise.resolve();
 
 /**
- * Returns a preview URL for the top of the PDF's first page, or null on failure or cancellation
+ * Returns a preview of the PDF's whole first page, or null on failure or cancellation
  * through `signal`. The caller must revoke the URL for a `File`. Callers share the URL for each Nest file.
  */
-export function pdfFirstPage(source: File | string, signal: AbortSignal): Promise<string | null> {
+export function pdfFirstPage(
+  source: File | string,
+  signal: AbortSignal,
+): Promise<FirstPage | null> {
   const turn = last.then(async () => {
     if (signal.aborted) return null;
     if (typeof source !== "string") return draw(source, signal);
     const known = drawn.get(source) ?? (await draw(source, signal));
-    if (known !== null) drawn.set(source, known);
+    if (known !== null) keep(source, known);
     return known;
   });
   last = turn;
   return turn;
 }
 
+/** PDF previews already on screen stay visible after we revoke their URLs. */
+function keep(source: string, page: FirstPage) {
+  drawn.delete(source);
+  drawn.set(source, page);
+  const [oldest] = drawn;
+  if (drawn.size <= MOST_KEPT || !oldest) return;
+  drawn.delete(oldest[0]);
+  URL.revokeObjectURL(oldest[1].url);
+}
+
 /** Never rejects. Stops the download on timeout or cancellation. */
-async function draw(source: File | string, signal: AbortSignal): Promise<string | null> {
+async function draw(source: File | string, signal: AbortSignal): Promise<FirstPage | null> {
   let task: PDFDocumentLoadingTask | null = null;
   let render: RenderTask | null = null;
   let stop = () => {};
@@ -40,7 +62,7 @@ async function draw(source: File | string, signal: AbortSignal): Promise<string 
   let timer = setTimeout(stop, GIVE_UP_LOADING_AFTER_MS);
   let over = false;
 
-  const picture = async (): Promise<string | null> => {
+  const picture = async (): Promise<FirstPage | null> => {
     const pdfjs = await loadPdf();
     if (over) return null;
     // Exclude the initial pdf.js download from the 5s limit.
@@ -55,18 +77,22 @@ async function draw(source: File | string, signal: AbortSignal): Promise<string 
     task = pdfjs.getDocument({ ...from, ...PDF_ASSET_URLS });
     const page = await (await task.promise).getPage(1);
     if (over) return null;
-    const side = Math.round(SQUARE * (window.devicePixelRatio || 1));
     const natural = page.getViewport({ scale: 1 });
-    const scale = side / Math.min(natural.width, natural.height);
-    // Center wide pages and crop tall pages at the bottom.
-    const offsetX = (side - natural.width * scale) / 2;
+    const fit = Math.min(WIDEST / natural.width, TALLEST / natural.height);
+    const viewport = page.getViewport({ scale: fit * (window.devicePixelRatio || 1) });
     const canvas = document.createElement("canvas");
-    canvas.width = side;
-    canvas.height = side;
-    render = page.render({ canvas, viewport: page.getViewport({ scale, offsetX }) });
+    canvas.width = Math.max(1, Math.round(viewport.width));
+    canvas.height = Math.max(1, Math.round(viewport.height));
+    render = page.render({ canvas, viewport });
     await render.promise;
     const image = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve));
-    return image === null || over ? null : URL.createObjectURL(image);
+    if (image === null || over) return null;
+    const shrink = Math.min(1, ChatsLimits.dimension / Math.max(natural.width, natural.height));
+    const side = (length: number) => Math.max(1, Math.round(length * shrink));
+    return {
+      url: URL.createObjectURL(image),
+      dimensions: { width: side(natural.width), height: side(natural.height) },
+    };
   };
 
   try {

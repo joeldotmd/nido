@@ -1,6 +1,7 @@
 import type { UnfinishedTransfers } from "@nido/core/move-review";
 import { useQueryClient } from "@tanstack/react-query";
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import { useMovesFollowed } from "@/api/followed-moves";
 import { moveKeys } from "@/api/move-queries";
 import {
   readMoveEnd,
@@ -8,7 +9,6 @@ import {
   useUnfinishedTransfers,
   type ListedTransfer,
 } from "@/api/transfer-queries";
-import { useUndoMoves } from "@/api/undo-queries";
 import { toast } from "@nido/ui";
 import { InlineCodeText } from "../InlineCodeText";
 import { useWorkspace } from "../workspace-context";
@@ -94,8 +94,8 @@ export const unreadableToastOptions = (record: UnfinishedTransfers["unreadable"]
 });
 
 /**
- * The IDs of the moves this page already follows, such as a rename it runs or a move that’s part of
- * an undo.
+ * Skip moves the page already tracks, including renames, moves of several items, and moves started
+ * by Undo or Redo.
  */
 function useFollowedMoves(nestId: string): ReadonlySet<string> {
   const cache = useQueryClient().getQueryCache();
@@ -112,10 +112,10 @@ function useFollowedMoves(nestId: string): ReadonlySet<string> {
         .sort()
         .join("\n"),
   );
-  const undoing = useUndoMoves(nestId);
+  const others = useMovesFollowed(nestId);
   return useMemo(
-    () => new Set(`${followed}\n${undoing}`.split("\n").filter(Boolean)),
-    [followed, undoing],
+    () => new Set(`${followed}\n${others}`.split("\n").filter(Boolean)),
+    [followed, others],
   );
 }
 

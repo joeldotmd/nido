@@ -3,12 +3,18 @@ import { EditorContent, useEditor, type JSONContent } from "@tiptap/react";
 import { useEffect, useLayoutEffect, useState } from "react";
 import { expect, screen, userEvent, waitFor, within } from "storybook/test";
 import { withWorkspace } from "../../../../.storybook/story-router";
+import { PickedBlocks } from "./block-handle";
 import { PageKeys } from "./page-keys";
 import { pageExtensions } from "./page-schema";
 import { PageTyping } from "./page-typing";
 import { PhoneBar } from "./PhoneBar";
 import { SlashMenu } from "./slash-menu";
 import { SlashMenuPopup } from "./SlashMenuPopup";
+
+const paragraph = (text: string): JSONContent => ({
+  type: "paragraph",
+  content: [{ type: "text", text }],
+});
 
 const content: JSONContent = {
   type: "doc",
@@ -23,6 +29,26 @@ const content: JSONContent = {
         },
       ],
     },
+  ],
+};
+
+const inCallout: JSONContent = {
+  type: "doc",
+  content: [
+    {
+      type: "callout",
+      attrs: { kind: "tip" },
+      content: [{ type: "calloutTitle" }, paragraph("Pack the books in small boxes.")],
+    },
+  ],
+};
+
+const withDivider: JSONContent = {
+  type: "doc",
+  content: [
+    paragraph("The deposit comes back within a week."),
+    { type: "horizontalRule" },
+    paragraph("Fill the tank on the way back."),
   ],
 };
 
@@ -59,11 +85,17 @@ function useFakeKeyboard() {
  * A Page typed in on a phone, the cursor at the end of the paragraph, or in the heading with Bold
  * waiting to be typed.
  */
-function TypingOnAPhone({ inHeading = false }: { inHeading?: boolean }) {
+function TypingOnAPhone({
+  inHeading = false,
+  page = content,
+}: {
+  inHeading?: boolean;
+  page?: JSONContent;
+}) {
   const ready = useFakeKeyboard();
   const editor = useEditor({
-    extensions: [...pageExtensions(), PageTyping, PageKeys, SlashMenu],
-    content,
+    extensions: [...pageExtensions(), PageTyping, PageKeys, PickedBlocks, SlashMenu],
+    content: page,
     enableInputRules: false,
   });
   useEffect(() => {
@@ -75,7 +107,7 @@ function TypingOnAPhone({ inHeading = false }: { inHeading?: boolean }) {
     <div className="nido-markdown mx-auto max-w-xl p-6 pb-96">
       <EditorContent editor={editor} className="nido-page-content" />
       {editor && <SlashMenuPopup editor={editor} />}
-      {editor && <PhoneBar editor={editor} hidden={false} />}
+      {editor && <PhoneBar editor={editor} hidden={false} onMoveTo={() => {}} />}
     </div>
   );
 }
@@ -91,7 +123,7 @@ const meta = {
     docs: {
       description: {
         component:
-          "The bar fixed above a phone's on-screen keyboard while a page is typed in: the block type, Bold, Italic, Underline, Strikethrough and Code, \"Link\", then Undo and Redo, in four groups with dividers. The block-type button shows the type's icon and opens the block menu's rows above the bar, with the block's type marked. A style that's on has the gray circle; Undo and Redo are dimmed with nothing to undo or redo. On a phone too narrow for it, the bar scrolls sideways with a button cut at the edge.",
+          "The bar fixed above a phone's on-screen keyboard while a page is typed in: the block's menu, Bold, Italic, Underline, Strikethrough and Code, \"Link\", then Undo and Redo, in four groups with dividers. The first button shows the block's icon and opens the block's menu above the bar. A style that's on has the gray circle; Undo and Redo are dimmed with nothing to undo or redo. On a phone too narrow for it, the bar scrolls sideways with a button cut at the edge.",
       },
       story: { inline: false, height: "52rem" },
     },
@@ -115,7 +147,7 @@ export const InAParagraph: Story = {
           .getAllByRole("button")
           .map((each) => each.getAttribute("aria-label")),
       ).toEqual([
-        "Block type",
+        "Block actions",
         "Bold",
         "Italic",
         "Underline",
@@ -145,44 +177,138 @@ export const InAHeadingBoldOn: Story = {
 };
 export const InAHeadingBoldOnDark: Story = { ...InAHeadingBoldOn, ...dark };
 
+/** Open the block's menu from the bar's first button. */
+async function openMenu() {
+  await waitFor(() => expect(barButton("Block actions")).toBeEnabled());
+  await userEvent.click(barButton("Block actions"));
+  return screen.findByRole("menu", { name: "Block actions" });
+}
+const rowNames = (menu: HTMLElement) =>
+  within(menu)
+    .getAllByRole("menuitem")
+    .map((row) => row.getAttribute("aria-label"));
+const boxOf = (menu: HTMLElement, name: string) =>
+  within(menu).getByRole("menuitem", { name }).getBoundingClientRect();
+
 /**
- * The block-type button tapped in a Heading 2: the list above the bar, "Headings" closed and
- * marked, "Callout" last.
+ * Move up and Move down appear on the left, Copy and Duplicate on the right. Move to… has its own
+ * row above Delete.
  */
-export const BlockTypes: Story = {
-  args: { inHeading: true },
-  play: async () => {
-    await waitFor(() => expect(barButton("Block type")).toBeEnabled());
-    await userEvent.click(barButton("Block type"));
-    const list = await screen.findByRole("listbox", { name: "Block menu" });
-    const headings = within(list).getByRole("option", { name: "Headings" });
-    await waitFor(() => expect(headings).toHaveAttribute("data-active", "true"));
-    await expect(headings).toHaveAttribute("aria-expanded", "false");
-    await expect(within(list).getAllByRole("option").at(-1)).toHaveAccessibleName("Callout");
-    // Table changes no block's type: it's the block menu's only.
-    await expect(within(list).queryByRole("option", { name: "Table" })).toBeNull();
-    await expect(barButton("Block type")).toHaveAttribute("aria-expanded", "true");
+export const BlockMenu: Story = {
+  play: async ({ canvasElement }) => {
+    const menu = await openMenu();
+    await expect(rowNames(menu)).toEqual([
+      "Turn into, Text",
+      "Move up",
+      "Move down",
+      "Copy",
+      "Duplicate",
+      "Move to…",
+      "Delete",
+    ]);
+    const [up, down] = [boxOf(menu, "Move up"), boxOf(menu, "Move down")];
+    const [copy, duplicate] = [boxOf(menu, "Copy"), boxOf(menu, "Duplicate")];
+    await expect(down.left).toBe(up.left);
+    await expect(down.top).toBeGreaterThan(up.top);
+    await expect(copy.top).toBe(up.top);
+    await expect(duplicate.top).toBe(down.top);
+    await expect(copy.left).toBeGreaterThan(up.right);
+    const [moveTo, remove] = [boxOf(menu, "Move to…"), boxOf(menu, "Delete")];
+    await expect(moveTo.left).toBe(up.left);
+    await expect(moveTo.top).toBeGreaterThan(down.bottom);
+    await expect(remove.top).toBeGreaterThan(moveTo.bottom);
+    // The last block can't move down.
+    await expect(within(menu).getByRole("menuitem", { name: "Move down" })).toHaveAttribute(
+      "aria-disabled",
+      "true",
+    );
+    const picked = () => canvasElement.querySelector("p.nido-picked-block");
+    await waitFor(() => expect(picked()).toBeInTheDocument());
+    await expect(barButton("Block actions")).toHaveAttribute("aria-expanded", "true");
     await waitFor(() =>
-      expect(Math.round(list.getBoundingClientRect().bottom)).toBe(
+      expect(Math.round(menu.getBoundingClientRect().bottom)).toBe(
         Math.round(bar().getBoundingClientRect().top),
       ),
     );
   },
 };
-export const BlockTypesDark: Story = { ...BlockTypes, ...dark };
+export const BlockMenuDark: Story = { ...BlockMenu, ...dark };
 
-/** The block-type list in a paragraph: "Callout" last, in a group of its own under a line. */
-export const BlockTypesInAParagraph: Story = {
+/** "Turn into" in a Heading 2, in the menu's place, with "Headings" open. */
+export const TurnInto: Story = {
+  args: { inHeading: true },
   play: async () => {
-    await waitFor(() => expect(barButton("Block type")).toBeEnabled());
-    await userEvent.click(barButton("Block type"));
-    const list = await screen.findByRole("listbox", { name: "Block menu" });
-    const options = within(list).getAllByRole("option");
-    await expect(options.at(-1)).toHaveAccessibleName("Callout");
-    await expect(within(list).queryByRole("option", { name: "Table" })).toBeNull();
-    // The line is right before Callout, as in the block menu.
-    const line = within(list).getByRole("separator");
-    await expect(line.nextElementSibling).toBe(options.at(-1));
+    const menu = await openMenu();
+    await userEvent.click(within(menu).getByRole("menuitem", { name: "Turn into, Heading 2" }));
+    const types = await screen.findByRole("menu", { name: "Turn into" });
+    await expect(within(types).getAllByRole("menuitemradio").at(-1)).toHaveAccessibleName(
+      "Callout",
+    );
+    const headings = within(types).getByRole("menuitem", { name: "Headings" });
+    await expect(headings).toHaveAttribute("aria-expanded", "false");
+    await userEvent.click(headings);
+    await expect(within(types).getByRole("menuitemradio", { name: "Heading 2" })).toBeChecked();
+    await userEvent.click(within(types).getByRole("menuitem", { name: "Back from Turn into" }));
+    await expect(await screen.findByRole("menu", { name: "Block actions" })).toBeVisible();
+    await userEvent.click(screen.getByRole("menuitem", { name: "Turn into, Heading 2" }));
+    await expect(await screen.findByRole("menu", { name: "Turn into" })).toBeVisible();
   },
 };
-export const BlockTypesInAParagraphDark: Story = { ...BlockTypesInAParagraph, ...dark };
+export const TurnIntoDark: Story = { ...TurnInto, ...dark };
+
+/** In a callout's text the menu is that paragraph's, and "Callout" opens the whole callout's. */
+export const InACallout: Story = {
+  args: { page: inCallout },
+  play: async ({ canvasElement }) => {
+    const menu = await openMenu();
+    await expect(rowNames(menu).slice(-2)).toEqual(["Delete", "Callout"]);
+    await userEvent.click(within(menu).getByRole("menuitem", { name: "Callout" }));
+    await waitFor(() =>
+      expect(canvasElement.querySelector(".nido-callout")).toHaveClass("nido-picked-block"),
+    );
+    const whole = screen.getByRole("menu", { name: "Block actions" });
+    await expect(rowNames(whole)).toEqual([
+      "Back from Callout",
+      "Turn into, Callout",
+      "Move up",
+      "Move down",
+      "Copy",
+      "Duplicate",
+      "Move to…",
+      "Delete",
+    ]);
+    // Its types are the callout's too, not those of the paragraph with the cursor.
+    await userEvent.click(within(whole).getByRole("menuitem", { name: "Turn into, Callout" }));
+    const types = await screen.findByRole("menu", { name: "Turn into" });
+    await expect(within(types).getByRole("menuitemradio", { checked: true })).toHaveTextContent(
+      "Callout",
+    );
+    await expect(canvasElement.querySelector(".nido-callout")).toHaveClass("nido-picked-block");
+    await userEvent.click(within(types).getByRole("menuitem", { name: "Back from Turn into" }));
+    await expect(await screen.findByRole("menuitem", { name: "Back from Callout" })).toBeVisible();
+  },
+};
+export const InACalloutDark: Story = { ...InACallout, ...dark };
+
+/** A selected divider: its menu has no "Turn into". */
+export const OnADivider: Story = {
+  args: { page: withDivider },
+  play: async ({ canvasElement }) => {
+    await waitFor(() => expect(barButton("Block actions")).toBeEnabled());
+    // The page can still move while it's drawn, so a click may miss the divider.
+    await waitFor(async () => {
+      await userEvent.click(canvasElement.querySelector("hr")!);
+      await expect(barButton("Bold")).toBeDisabled();
+    });
+    const menu = await openMenu();
+    await expect(rowNames(menu)).toEqual([
+      "Move up",
+      "Move down",
+      "Copy",
+      "Duplicate",
+      "Move to…",
+      "Delete",
+    ]);
+  },
+};
+export const OnADividerDark: Story = { ...OnADivider, ...dark };

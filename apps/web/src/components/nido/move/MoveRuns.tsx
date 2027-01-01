@@ -1,4 +1,3 @@
-import type { MovePreview } from "@nido/core/move-review";
 import { useQueryClient } from "@tanstack/react-query";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { ApiError } from "@/api/api-client";
@@ -13,6 +12,7 @@ import { showUndoable, type UndoableChange } from "../undo/undo-toast";
 import {
   actionOf,
   askTaken,
+  nameTaken,
   runEnds,
   SLOW_PREVIEW_MS,
   useStartedRuns,
@@ -33,14 +33,6 @@ import { showChecking, showMoved, showProgress, showRenamed, showStopped } from 
 export const SLOW_RUN_MS = 1000;
 
 const PROGRESS_LABELS = { rename: "Rename", move: "Move", copy: "Copy" } as const;
-
-/** Ask about a name conflict only if it’s the sole reason Core blocked the move. */
-function nameTaken(answer: Extract<MovePreview, { state: "blocked" }>): boolean {
-  return (
-    answer.conflicts.length > 0 &&
-    answer.conflicts.every((conflict) => conflict.code === "target-exists")
-  );
-}
 
 /**
  * Mount once per window so active and queued changes survive a Nest switch. Show messages and

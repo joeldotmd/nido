@@ -22,7 +22,7 @@ import {
 import { blockTypeOf, canTurnInto } from "./turn-into";
 import { canCopyPages, copyBlocks } from "./use-page-copy";
 
-/** The rows of a block's menu, opened from its handle (`BlockHandle`). */
+/** Block actions shared by the desktop handle menu and the phone toolbar. */
 
 export type BlockAction = {
   label: string;

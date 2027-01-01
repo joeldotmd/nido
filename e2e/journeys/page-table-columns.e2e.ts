@@ -107,7 +107,7 @@ test("right-click in a cell: Column opens the column's actions at its side", asy
     "Row",
     "Column",
     "Clear contents",
-    "Delete table",
+    "Delete",
   ]);
   const trigger = cellMenu(page).getByRole("menuitem", { name: "Column" });
   await trigger.hover();

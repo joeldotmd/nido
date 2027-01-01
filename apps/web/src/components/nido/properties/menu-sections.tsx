@@ -107,8 +107,10 @@ export function PanelSections({
           type="button"
           aria-current={row.current || undefined}
           className={cn(
-            "text-menu rounded-menu-item hover:bg-accent focus-visible:bg-accent flex min-h-11 w-full items-center gap-3 px-3 text-left outline-none",
-            row.destructive ? "text-destructive-text" : "[&>svg]:text-muted-foreground",
+            "text-menu rounded-menu-item flex min-h-11 w-full items-center gap-3 px-3 text-left outline-none",
+            row.destructive
+              ? "text-destructive-text hover:bg-(--destructive-tint) focus-visible:bg-(--destructive-tint)"
+              : "hover:bg-accent focus-visible:bg-accent [&>svg]:text-muted-foreground",
           )}
           onClick={() => ("rows" in row ? onOpen(row) : row.onPick())}
         >

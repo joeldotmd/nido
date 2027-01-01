@@ -14,7 +14,7 @@ type TooltipState = {
   contentId: string;
   open: boolean;
   triggerRef: React.RefObject<HTMLElement | null>;
-  /** Opens the tooltip for a press and hold. It stays open until the next press. */
+  /** A long press opens the tooltip. A press outside it closes it. */
   openByHold(): void;
   /** When the tooltip last closed after a tap or hold, on the same clock as event.timeStamp. */
   heldUntil: React.RefObject<number>;
@@ -72,7 +72,7 @@ function Tooltip({
   const contentId = React.useId();
   const triggerRef = React.useRef<HTMLElement | null>(null);
   const hoverable = React.useContext(HoverableContext);
-  // While the tooltip is open after a hold, this stores the cleanup function for the next-press listener.
+  // After a long press, this removes the listener for presses outside the tooltip.
   const held = React.useRef<(() => void) | null>(null);
   const heldUntil = React.useRef(-Infinity);
   const latestSetOpen = React.useRef(setOpen);
@@ -81,7 +81,9 @@ function Tooltip({
   });
   const openByHold = React.useCallback(() => {
     held.current?.();
-    const close = () => {
+    const close = ({ target }: PointerEvent) => {
+      // A press inside the tooltip keeps it open.
+      if (target instanceof Element && target.closest(`#${CSS.escape(contentId)}`)) return;
       held.current?.();
       latestSetOpen.current(false);
     };
@@ -92,8 +94,12 @@ function Tooltip({
       heldUntil.current = performance.now();
     };
     latestSetOpen.current(true);
-  }, []);
+  }, [contentId]);
   React.useEffect(() => () => held.current?.(), []);
+  // The caller can close the tooltip through `open`. The next press must not count as closing it.
+  React.useEffect(() => {
+    if (!open) held.current?.();
+  }, [open]);
 
   // An open tooltip closes when the page, or anything else around its trigger, scrolls.
   React.useEffect(() => {
@@ -133,8 +139,8 @@ const claimedPresses = new WeakSet<Event>();
 /**
  * Hold a finger or pen still to open the tooltip without clicking the trigger.
  * Moving to scroll cancels the hold. Inside a context menu trigger, the hold opens
- * only the menu. With `tapOpens`, a tap opens the tooltip too, except on a button inside the trigger.
- * Another tap on the trigger closes it.
+ * only the menu. With `tapOpens`, a tap opens the tooltip too, and another tap closes it.
+ * Buttons inside such a trigger keep their own taps and holds.
  */
 function usePressAndHold(
   {
@@ -162,6 +168,8 @@ function usePressAndHold(
       if (event.pointerType === "mouse" || claimedPresses.has(event.nativeEvent)) return;
       claimedPresses.add(event.nativeEvent);
       if (event.currentTarget.closest('[data-slot="context-menu-trigger"]')) return;
+      const button = event.target instanceof Element && event.target.closest("button");
+      if (tapOpens && button && button !== event.currentTarget) return;
       const timer = window.setTimeout(() => {
         press.current = null;
         opened.current = true;
@@ -173,9 +181,8 @@ function usePressAndHold(
       const from = press.current;
       if (from && Math.hypot(event.clientX - from.x, event.clientY - from.y) > SLOP) cancel();
     },
-    onPointerUp(event: React.PointerEvent<HTMLElement>) {
-      const button = event.target instanceof Element && event.target.closest("button");
-      const tapped = press.current && !(button && button !== event.currentTarget);
+    onPointerUp() {
+      const tapped = press.current !== null;
       cancel();
       if (!tapOpens || !tapped) return;
       opened.current = true;
@@ -271,10 +278,22 @@ function TooltipContent({
   sideOffset = 0,
   align,
   alignOffset,
+  anchor,
+  collisionPadding = 0,
+  collisionAvoidance,
   children,
   ...props
 }: TooltipPrimitive.Popup.Props &
-  Pick<TooltipPrimitive.Positioner.Props, "side" | "sideOffset" | "align" | "alignOffset">) {
+  Pick<
+    TooltipPrimitive.Positioner.Props,
+    | "side"
+    | "sideOffset"
+    | "align"
+    | "alignOffset"
+    | "anchor"
+    | "collisionPadding"
+    | "collisionAvoidance"
+  >) {
   const { contentId } = useTooltip();
   // No fade-out: a closing tooltip still takes Escape until it's gone, so a menu opened from its
   // trigger meanwhile wouldn't close on Escape.
@@ -285,7 +304,9 @@ function TooltipContent({
         sideOffset={sideOffset}
         align={align}
         alignOffset={alignOffset}
-        collisionPadding={0}
+        anchor={anchor}
+        collisionPadding={collisionPadding}
+        collisionAvoidance={collisionAvoidance}
         positionMethod="fixed"
         className="z-50 min-w-max"
       >

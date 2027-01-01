@@ -12,13 +12,27 @@ import {
   useCallback,
   useEffect,
   useLayoutEffect,
-  useRef,
   useState,
   useSyncExternalStore,
   type ReactNode,
 } from "react";
 import { createPortal } from "react-dom";
 import { PHONE_BAR_HEIGHT } from "./phone-bar";
+import {
+  keepFocus,
+  ROOM_AROUND,
+  PHONE_PATCH,
+  PHONE_ROW,
+  PhoneGroupItem,
+  PhoneItem,
+  PhoneLine,
+  PhoneMenu,
+} from "./phone-menu";
+import type { WrittenAs } from "./page-edits";
+import { PhoneMoveRows, PhoneMoveTo } from "./PhoneBlockMenu";
+import type { Blocks } from "./block-actions";
+import { pickBlocks } from "./block-handle";
+import { blockRows, runBlockAction, type BlockRow } from "./block-menu-rows";
 import { deleteTable } from "./table-add-delete";
 import { pickRow } from "./table-cell-view";
 import { alignColumn, columnActions, columnAlignment, runColumnAction } from "./table-columns";
@@ -43,7 +57,6 @@ import {
   type PhoneTablePlace,
 } from "./table-phone";
 import { clearCells, rowActions, runRowAction } from "./table-rows";
-import { useTypedInSight } from "./typed-menu-place";
 
 /** The menus' names, as on desktop. */
 const NAMES: Record<PhoneTableMenu["kind"], string> = {
@@ -52,11 +65,14 @@ const NAMES: Record<PhoneTableMenu["kind"], string> = {
   table: "Table actions",
 };
 
-/** The space kept above the menu for the row or handle it's for, and the Page's header. */
-const KEEP_FREE = 120;
-
 const samePlace = (one: PhoneTablePlace | null, other: PhoneTablePlace | null) =>
   JSON.stringify(one) === JSON.stringify(other);
+
+/** The table at `position`, as a block. */
+const tableAt = (editor: Editor, position: number): Blocks => ({
+  from: position,
+  to: position + (editor.state.doc.nodeAt(position)?.nodeSize ?? 0),
+});
 
 /** The box `element` scrolls in: its nearest ancestor that can scroll up and down. */
 function scrollerOf(element: Element): Element | null {
@@ -137,16 +153,23 @@ function useHandles(editor: Editor, place: PhoneTablePlace): HandleBoxes | null 
   return handles;
 }
 
-/** Pressing on a handle or the menu keeps the focus, the cursor and the keyboard in the Page. */
-const keepFocus = (event: { preventDefault(): void }) => event.preventDefault();
-
 /**
  * Handles show for the cursor's row and column in a table Core can save, but not while words or
  * cells are selected. They take taps in the margin and above the table, never on a cell. A menu
  * opens above the bar so the keyboard stays open, and the Page scrolls to keep the row or the
  * column's handle in view.
  */
-export function PhoneTableMenus({ editor }: { editor: Editor }) {
+export function PhoneTableMenus({
+  editor,
+  writtenAs = () => undefined,
+  onMoveTo,
+}: {
+  editor: Editor;
+  /** The text of a block that hasn't changed since it was read, for Copy. */
+  writtenAs?: WrittenAs;
+  /** Open the Move to window for the whole table. Omit this callback to hide Move to… */
+  onMoveTo?: (blocks: Blocks) => void;
+}) {
   const keyboard = useOnScreenKeyboard();
   const store = phoneTableMenuOf(editor);
   const menu = useSyncExternalStore(store.subscribe, store.current, () => null);
@@ -198,11 +221,29 @@ export function PhoneTableMenus({ editor }: { editor: Editor }) {
     };
   }, [editor, picked]);
 
+  // The whole table is outlined while "Table"'s menu is open.
+  const whole = menu?.kind === "table" ? (place?.row.table ?? null) : null;
+  useEffect(() => {
+    if (whole === null) return;
+    editor.view.dispatch(pickBlocks(editor.state, tableAt(editor, whole)));
+    return () => {
+      if (!editor.isDestroyed) editor.view.dispatch(pickBlocks(editor.state, null));
+    };
+  }, [editor, whole]);
+
   if (place === null) return null;
   return createPortal(
     <>
       {place.handles ? <Handles editor={editor} place={place} open={menu?.kind ?? null} /> : null}
-      {menu ? <Panel editor={editor} menu={menu} place={place} /> : null}
+      {menu ? (
+        <Panel
+          editor={editor}
+          menu={menu}
+          place={place}
+          writtenAs={writtenAs}
+          onMoveTo={onMoveTo}
+        />
+      ) : null}
     </>,
     container,
   );
@@ -290,48 +331,6 @@ function Handle({
   );
 }
 
-const ROW =
-  "rounded-menu-item relative flex items-center gap-2 px-3 py-[9px] text-[16px] whitespace-nowrap select-none [--ui-icon-size:18px] [&_svg]:shrink-0";
-
-/** The light gray patch "Row" and "Column" open on in place, as the block-type list's headings. */
-const PATCH =
-  "col-span-2 my-0.5 grid grid-cols-2 gap-x-1 rounded-menu-item bg-[color-mix(in_oklab,var(--foreground)_5%,transparent)]";
-
-const Line = () => <div role="separator" className="bg-border col-span-2 -mx-1 my-1 h-px" />;
-
-/** One action. */
-function Item({
-  label,
-  icon,
-  disabled = false,
-  red = false,
-  onPick,
-}: {
-  label: string;
-  icon: IconRoleId;
-  disabled?: boolean;
-  red?: boolean;
-  onPick: () => void;
-}) {
-  return (
-    <div
-      role="menuitem"
-      aria-label={label}
-      aria-disabled={disabled || undefined}
-      className={cn(
-        ROW,
-        "active:bg-accent active:text-accent-foreground",
-        red && "text-destructive-text",
-        disabled && "pointer-events-none opacity-50",
-      )}
-      onClick={disabled ? undefined : onPick}
-    >
-      <UiIcon icon={icon} size={18} className={red ? undefined : "text-muted-foreground"} />
-      <span className="min-w-0">{label}</span>
-    </div>
-  );
-}
-
 /**
  * The first two groups, the inserts and the moves, each run down their own column. Later groups go
  * two actions to a line, with a line between groups.
@@ -349,7 +348,7 @@ function Groups<Action extends string>({
   between?: ReactNode;
 }) {
   const item = (row: MenuRow<Action>) => (
-    <Item
+    <PhoneItem
       key={row.action}
       label={row.label}
       icon={row.icon}
@@ -366,7 +365,7 @@ function Groups<Action extends string>({
         {moves.map(item)}
       </div>
       {between}
-      {rest.map((group) => [<Line key={`line-${group[0]!.action}`} />, ...group.map(item)])}
+      {rest.map((group) => [<PhoneLine key={`line-${group[0]!.action}`} />, ...group.map(item)])}
     </>
   );
 }
@@ -390,7 +389,7 @@ function ColumnRows({ editor, place, done }: RowsProps) {
   const align = columnAlignment(editor.state, place.column);
   const alignment = (
     <>
-      <Line />
+      <PhoneLine />
       <div role="group" aria-label="Alignment" className="col-span-2">
         <div className="text-muted-foreground px-3 pt-1.5 pb-0.5 text-[13px] font-medium">
           Alignment
@@ -405,7 +404,7 @@ function ColumnRows({ editor, place, done }: RowsProps) {
                 role="menuitemradio"
                 aria-label={name}
                 aria-checked={checked}
-                className={cn(ROW, "active:bg-accent active:text-accent-foreground px-2.5")}
+                className={cn(PHONE_ROW, "active:bg-accent active:text-accent-foreground px-2.5")}
                 onClick={() => {
                   done();
                   alignColumn(editor.state, editor.view.dispatch, place.column, row.action);
@@ -440,63 +439,40 @@ function ColumnRows({ editor, place, done }: RowsProps) {
 
 type RowsProps = { editor: Editor; place: PhoneTablePlace; done: () => void };
 
-/** "Row" or "Column" in "Table"'s menu, with its chevron, opening its actions in place. */
-function GroupItem({
-  label,
-  icon,
-  open,
-  onPick,
-}: {
-  label: string;
-  icon: IconRoleId;
-  open: boolean;
-  onPick: () => void;
-}) {
-  return (
-    <div
-      role="menuitem"
-      aria-label={label}
-      aria-haspopup="menu"
-      aria-expanded={open}
-      className={cn(ROW, open && "bg-accent text-accent-foreground")}
-      onClick={onPick}
-    >
-      <UiIcon icon={icon} size={18} className="text-muted-foreground" />
-      <span className={cn("min-w-0", open && "font-semibold")}>{label}</span>
-      <span className="text-muted-foreground ms-auto inline-flex ps-4">
-        <UiIcon icon={open ? "ui.scroll.up" : "ui.dropdown.indicator"} size={16} />
-      </span>
-    </div>
-  );
-}
-
 /** The open menu, full width above the bar, in two columns. */
 function Panel({
   editor,
   menu,
   place,
+  writtenAs,
+  onMoveTo,
 }: {
   editor: Editor;
   menu: PhoneTableMenu;
   place: PhoneTablePlace;
+  writtenAs: WrittenAs;
+  onMoveTo?: (blocks: Blocks) => void;
 }) {
-  const panel = useRef<HTMLDivElement>(null);
-  const bottom = useOnScreenKeyboardBottom();
-  const done = () => closePhoneTableMenu(editor);
-  // The Page scrolls so the row, or the column's handle, stays in view above the menu.
-  const kept = useCallback(() => {
-    const shown = shownCell(editor, place);
-    if (shown === null) return null;
-    if (menu.kind !== "column") return shown.row.getBoundingClientRect();
-    const handle = phoneColumnHandle(
-      shown.table.getBoundingClientRect(),
-      shown.header.getBoundingClientRect(),
-    );
-    if (handle === null) return null;
-    const { left, top, width, height } = handle.handle;
-    return new DOMRect(left, top, width, height);
-  }, [editor, place, menu.kind]);
-  useTypedInSight(editor, true, panel, kept, menu);
+  const done = useCallback(() => closePhoneTableMenu(editor), [editor]);
+  // The Page scrolls so the row, or the column's handle, stays in view above the menu. For
+  // "Table"'s menu that's the whole table where it fits.
+  const kept = useCallback(
+    (room: number) => {
+      const shown = shownCell(editor, place);
+      if (shown === null) return null;
+      const table = shown.table.getBoundingClientRect();
+      if (menu.kind === "table" && table.height + ROOM_AROUND <= room) return table;
+      if (menu.kind !== "column") return shown.row.getBoundingClientRect();
+      const handle = phoneColumnHandle(
+        shown.table.getBoundingClientRect(),
+        shown.header.getBoundingClientRect(),
+      );
+      if (handle === null) return null;
+      const { left, top, width, height } = handle.handle;
+      return new DOMRect(left, top, width, height);
+    },
+    [editor, place, menu.kind],
+  );
 
   let rows: ReactNode;
   if (menu.kind === "row") rows = <RowRows editor={editor} place={place} done={done} />;
@@ -507,7 +483,7 @@ function Panel({
         key={`${open}-group`}
         role="group"
         aria-label={open === "row" ? "Row" : "Column"}
-        className={PATCH}
+        className={PHONE_PATCH}
       >
         {open === "row" ? (
           <RowRows editor={editor} place={place} done={done} />
@@ -516,23 +492,28 @@ function Panel({
         )}
       </div>
     );
+    const table = tableAt(editor, place.row.table);
+    const blocks = blockRows(editor.state, table, { canMoveTo: onMoveTo !== undefined });
+    const run = ({ action }: BlockRow) => {
+      done();
+      runBlockAction(editor, action, table, writtenAs, onMoveTo);
+    };
     rows = (
       <>
-        <GroupItem
+        <PhoneGroupItem
           label="Row"
           icon="ui.table.row"
           open={menu.group === "row"}
           onPick={() => togglePhoneTableGroup(editor, "row")}
         />
-        <GroupItem
+        <PhoneGroupItem
           label="Column"
           icon="ui.table.column"
           open={menu.group === "column"}
           onPick={() => togglePhoneTableGroup(editor, "column")}
         />
         {menu.group ? group(menu.group) : null}
-        <Line />
-        <Item
+        <PhoneItem
           label="Clear contents"
           icon="ui.table.cell.clear"
           onPick={() => {
@@ -540,8 +521,12 @@ function Panel({
             clearCells(editor.state, editor.view.dispatch, place.cell + 1);
           }}
         />
-        <Item
-          label="Delete table"
+        <PhoneLine />
+        <PhoneMoveRows rows={blocks} onPick={run} />
+        <PhoneLine />
+        <PhoneMoveTo rows={blocks} onPick={run} />
+        <PhoneItem
+          label="Delete"
           icon="ui.table.delete"
           red
           onPick={() => {
@@ -553,21 +538,8 @@ function Panel({
     );
   }
   return (
-    <div
-      ref={panel}
-      role="menu"
-      aria-label={NAMES[menu.kind]}
-      data-slot="phone-table-menu"
-      className="bg-popover text-popover-foreground shadow-nido-floating fixed inset-x-0 z-50 -translate-y-full overflow-y-auto overscroll-contain border-t border-(--floating-edge)"
-      // Above the phone bar, which stays.
-      style={{
-        top: bottom - PHONE_BAR_HEIGHT,
-        maxHeight: Math.max(0, bottom - PHONE_BAR_HEIGHT - KEEP_FREE),
-      }}
-      onMouseDown={keepFocus}
-      onPointerDown={keepFocus}
-    >
-      <div className="grid grid-cols-2 gap-x-1 p-1">{rows}</div>
-    </div>
+    <PhoneMenu editor={editor} label={NAMES[menu.kind]} kept={kept} changed={menu} onClose={done}>
+      {rows}
+    </PhoneMenu>
   );
 }

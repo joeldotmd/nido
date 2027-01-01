@@ -119,7 +119,7 @@ test(
 
     if ((page.viewportSize()?.width ?? 1280) >= 1024) {
       await openSidebar(page);
-      await explorerItem(page, "resources").click({ modifiers: ["ControlOrMeta"] });
+      await explorerItem(page, "resources").click({ button: "middle" });
       await expect(last).toHaveCount(0);
       await forgetPainted(page);
       await page.getByRole("tab", { name: "Message 1", exact: true }).click();
@@ -140,7 +140,7 @@ test(
     const first = bubble(page, "Message 1");
     if ((page.viewportSize()?.width ?? 1280) >= 1024) {
       await openSidebar(page);
-      await explorerItem(page, "resources").click({ modifiers: ["ControlOrMeta"] });
+      await explorerItem(page, "resources").click({ button: "middle" });
       await expect(last).toHaveCount(0);
       await page.getByRole("tab", { name: "Message 1", exact: true }).click();
       await expect

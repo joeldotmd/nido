@@ -182,7 +182,7 @@ function TextPanel({
         error={problem ?? (typed === text ? wrong : null)}
         inputMode={type === null ? undefined : INPUT_MODES[type]}
         inputRef={field}
-        className="rounded-field px-3"
+        className="bg-popover rounded-field px-3"
         onChange={(next) => {
           setTyped(next);
           setProblem(null);

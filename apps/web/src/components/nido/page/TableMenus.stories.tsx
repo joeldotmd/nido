@@ -183,7 +183,10 @@ const rightClick = async (canvas: HTMLElement, text: string, end = false) => {
   return waitFor(() => screen.getByRole("menu", { name: "Table actions" }));
 };
 
-/** Right-click on "Stove": "Row", "Column", "Clear contents", then "Delete table" in red. */
+/**
+ * Right-click the cell containing "Stove" to see Row, Column, Clear contents, and Delete. Delete
+ * appears in red.
+ */
 export const RightClick: Story = {
   play: async ({ canvasElement }) => {
     const menu = await rightClick(canvasElement, "Stove");
@@ -191,8 +194,8 @@ export const RightClick: Story = {
       within(menu)
         .getAllByRole("menuitem")
         .map((item) => item.textContent),
-    ).toEqual(["Row", "Column", "Clear contents", "Delete table"]);
-    await expect(within(menu).getByRole("menuitem", { name: "Delete table" })).toHaveAttribute(
+    ).toEqual(["Row", "Column", "Clear contents", "Delete"]);
+    await expect(within(menu).getByRole("menuitem", { name: "Delete" })).toHaveAttribute(
       "data-variant",
       "destructive",
     );
@@ -200,12 +203,12 @@ export const RightClick: Story = {
 };
 export const RightClickDark: Story = { ...RightClick, ...dark };
 
-/** "Delete table" takes the whole table away. */
+/** Delete removes the entire table. */
 export const RightClickDeleteTable: Story = {
   tags: ["!autodocs"],
   play: async ({ canvasElement }) => {
     const menu = await rightClick(canvasElement, "Stove");
-    await userEvent.click(within(menu).getByRole("menuitem", { name: "Delete table" }));
+    await userEvent.click(within(menu).getByRole("menuitem", { name: "Delete" }));
     await waitFor(() => expect(canvasElement.querySelector("table")).toBeNull());
   },
 };

@@ -308,36 +308,29 @@
    */
   .nido-floating-surface {
     color: var(--foreground);
-    background: var(--surface-floating-bg);
-    border: 1px solid var(--surface-floating-border);
+    background: var(--glass-fill, var(--popover));
+    border: 1px solid var(--glass-border);
     box-shadow: var(--elevation-floating);
-    backdrop-filter: blur(var(--surface-floating-blur));
+    backdrop-filter: blur(var(--glass-blur));
   }
 
-  /* The message box in a chat. When the glass tokens are `initial`, the box
-     falls back to the normal field fill and shadow. */
+  /* The message box in a chat. When glass is solid, the box falls back to the normal field fill and
+     shadow. */
   .nido-message-glass {
-    background: var(--message-glass, var(--field-fill));
-    box-shadow: var(--message-glass-shadow, var(--field-shadow));
-    backdrop-filter: blur(var(--message-glass-blur));
+    background: var(--glass-fill, var(--field-fill));
+    box-shadow: var(--glass-shadow, var(--field-shadow));
+    backdrop-filter: blur(var(--glass-blur));
   }
 
-  .nido-message-glass[data-tall] {
-    background: var(--message-glass-tall, var(--field-fill));
-    backdrop-filter: blur(var(--message-glass-tall-blur));
-  }
-
-  /* A button floating over a chat needs the stronger glass of a tall message box.
-     In the dark theme, the one-row glass leaves too little contrast for the text
-     over a white picture. When the glass tokens are initial, paint the field fill
-     over the page color so nothing shows through. */
+  /* A button floating over a chat. When glass is solid, paint the field fill over the page color so
+     nothing shows through. */
   .nido-button-glass {
     background: var(
-      --message-glass-tall,
+      --glass-fill,
       linear-gradient(var(--field-fill), var(--field-fill)) border-box,
       var(--canvas)
     );
-    backdrop-filter: blur(var(--message-glass-tall-blur));
+    backdrop-filter: blur(var(--glass-blur));
   }
 
   /* Paint the page color over the content to fade it behind the floating footer.
@@ -410,7 +403,7 @@
   }
 
   .nido-markdown :where(:is(p, ul, ol) + :is(p, ul, ol)) {
-    margin-block-start: var(--content-paragraph-gap);
+    margin-block-start: var(--gap-between-text);
   }
   .nido-markdown :where(h1, h2):not(:first-child) {
     margin-block-start: var(--content-heading-large-before);
@@ -482,7 +475,7 @@
   }
   .nido-markdown :where(hr) {
     border-color: var(--color-divider);
-    margin-block: var(--content-block-gap);
+    margin-block: var(--content-block-gap) 0;
   }
   .nido-markdown :where(a) {
     color: var(--color-link);
@@ -632,9 +625,87 @@
     :where(.nido-callout, .nido-opaque, .nido-code-block, [data-nido-code]):not(:first-child) {
     margin-block-start: var(--content-block-gap);
   }
-  /* A paragraph or a list after a callout keeps the same gap under it. */
-  .nido-markdown :where(.nido-callout) + :where(p, ul, ol) {
+  /* Keep the visible gap between blocks at --content-block-gap. Subtract the space already above
+     and below the letters in a line of text. Borders, quote bars and dividers have no extra space.
+     Keep the full margin after headings. */
+  .nido-markdown {
+    --gap-between-text: calc(
+      var(--content-block-gap) - var(--content-line-above) - var(--content-line-below)
+    );
+    --gap-below-text: calc(var(--content-block-gap) - var(--content-line-below));
+    --gap-above-text: calc(var(--content-block-gap) - var(--content-line-above));
+  }
+  .nido-markdown
+    :where(p, ul, ol)
+    + :where(blockquote, pre, table, hr, .nido-callout, .nido-opaque, [data-nido-code]):not(
+      :first-child
+    ) {
+    margin-block-start: var(--gap-below-text);
+  }
+  .nido-markdown
+    :where(blockquote, pre, table, hr, .nido-callout, .nido-opaque, [data-nido-code])
+    + :where(p, ul, ol) {
+    margin-block-start: var(--gap-above-text);
+  }
+  /* An image on its own line fills the paragraph's height. Use the full block gap
+     on the image side and allow for the space around letters on the text side. */
+  .nido-markdown :where(p, ul, ol) + :where(p.nido-image-only) {
+    margin-block-start: var(--gap-below-text);
+  }
+  .nido-markdown :where(p.nido-image-only) + :where(p, ul, ol) {
+    margin-block-start: var(--gap-above-text);
+  }
+  .nido-markdown
+    :where(
+      blockquote,
+      pre,
+      table,
+      hr,
+      .nido-callout,
+      .nido-opaque,
+      [data-nido-code],
+      p.nido-image-only
+    )
+    + :where(p.nido-image-only),
+  .nido-markdown
+    :where(p.nido-image-only)
+    + :where(blockquote, pre, table, hr, .nido-callout, .nido-opaque, [data-nido-code]):not(
+      :first-child
+    ) {
     margin-block-start: var(--content-block-gap);
+  }
+  /* The highlights for "Not saved", "My edit" and "Other edit" extend beyond their blocks. Leave
+     extra room beside text so the highlights don't overlap. */
+  .nido-markdown
+    :where(p, ul, ol)
+    + :where(p, blockquote, pre, hr, .nido-callout, .nido-opaque, [data-nido-code]):where(
+      .nido-not-saved,
+      .nido-kept
+    ):not(:first-child),
+  .nido-markdown
+    :where(blockquote, pre, table, hr, .nido-callout, .nido-opaque, [data-nido-code])
+    + :where(p):where(.nido-not-saved, .nido-kept),
+  .nido-markdown
+    :where(p):where(.nido-not-saved, .nido-kept)
+    + :where(
+      p,
+      ul,
+      ol,
+      blockquote,
+      pre,
+      table,
+      hr,
+      .nido-callout,
+      .nido-opaque,
+      [data-nido-code]
+    ):not(:first-child),
+  .nido-markdown
+    :where(blockquote, pre, hr, .nido-callout, .nido-opaque, [data-nido-code]):where(
+      .nido-not-saved,
+      .nido-kept
+    )
+    + :where(p, ul, ol) {
+    margin-block-start: var(--content-paragraph-gap);
   }
   /* A block selected as a whole, as the first Backspace below it does: a ring and a light tint. */
   .nido-markdown
@@ -1064,6 +1135,22 @@
     content-visibility: visible;
   }
 
+  /* On a touch screen, a tap near a divider selects it: its line is too thin for a finger. The
+     area ends 4px before the blocks around it. */
+  @media (pointer: coarse) {
+    .nido-page-content > .ProseMirror hr {
+      position: relative;
+      overflow: visible;
+      content-visibility: visible;
+    }
+    .nido-page-content > .ProseMirror hr::before {
+      content: "";
+      position: absolute;
+      inset-inline: 0;
+      inset-block: calc(4px - var(--content-block-gap));
+    }
+  }
+
   /* Inline code: commands in messages and `code` in Markdown text. The background tints the
      surrounding text color, so it reads on cards, alerts and pages in both themes. */
   /*
@@ -1195,6 +1282,19 @@
     background-color: color-mix(in oklch, var(--primary) 26%, transparent) !important;
   }
 
+  /* Show the selection over the open item’s background so selected rows and cards stand out. */
+  .nido-selected:not(:has([data-rename-field])) {
+    background-color: color-mix(in oklch, var(--primary) 18%, transparent) !important;
+  }
+
+  .dark .nido-selected:not(:has([data-rename-field])) {
+    background-color: color-mix(in oklch, var(--primary) 34%, transparent) !important;
+  }
+
+  .nido-selected-card {
+    box-shadow: inset 0 0 0 1.5px color-mix(in oklch, var(--primary) 55%, transparent);
+  }
+
   /* Override local cursors during a drag. Show an arrow for a move, a plus for a copy, and the
      blocked cursor for an invalid destination. */
   :root[data-item-drag],
@@ -1224,6 +1324,11 @@
     border-radius: var(--radius-small);
     background-color: color-mix(in oklab, currentColor 12%, transparent);
     padding: 0.1em 0.35em;
+  }
+
+  /* On glass, the patch is solid, so gray code keeps 4.5:1 over any page. */
+  :is(.nido-menu-surface, .nido-floating-surface, .nido-message-glass) .nido-inline-code {
+    background-color: color-mix(in oklab, currentColor 12%, var(--popover));
   }
 
   .nido-ui-navigation {
@@ -1299,6 +1404,12 @@
   font-weight: inherit;
   text-decoration: underline;
   text-underline-offset: 0.2em;
+}
+/* Keep the existing spacing in chat replies. */
+.nido-markdown.nido-reply {
+  --gap-between-text: var(--content-paragraph-gap);
+  --gap-below-text: var(--content-block-gap);
+  --gap-above-text: var(--content-block-gap);
 }
 .nido-reply :where([data-streamdown="code-block"], [data-streamdown="table-wrapper"]) {
   margin-block: 0;

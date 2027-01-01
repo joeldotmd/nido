@@ -107,11 +107,15 @@ Every entry in both sidebars (Projects, Explorer and Pages rows, the workspace s
 
 ## Floating Surfaces
 
-Use `--floating-edge` for the single line around a floating panel, except on Preview controls and their menus (`nido-floating-surface`). Never add a second border or choose a separate border color.
+Use `--floating-edge` for the single line around a floating panel, except on Preview controls (`nido-floating-surface`). Never add a second border or choose a separate border color.
 
-Controls that float over content, such as Preview controls and their menus, use `nido-floating-surface` (`styles/globals.css`), never a background or blur of their own; Appearance → Surface style picks its look. Never lower its tokens' contrast; `surface-contrast.test.ts` checks it. An icon-only button in such a bar is a ghost `Button` with `size="icon-control"`. Check floating controls with each Surface style, which Storybook's toolbar switches.
+Controls that float over content, such as Preview controls, use `nido-floating-surface` (`styles/globals.css`), never a background or blur of their own; Appearance → Surface style picks its look. All glass takes its color, opacity, blur and text colors from the `--glass-*` tokens in `packages/ui/src/tokens.css`. Never lower their contrast; `surface-contrast.test.ts` checks it. An icon-only button in such a bar is a ghost `Button` with `size="icon-control"`. Check floating controls with each Surface style, which Storybook's toolbar switches.
 
-The message box in a chat uses its own thinner glass (`nido-message-glass`). Put a footer that floats over page content in the `footer` prop of `WorkspacePage`.
+Menus, submenus, popovers and selects get their fill and blur from `useMenuSurface` in `packages/ui`. Never set their own fill or blur. This includes menus in Preview controls. Keep `nido-floating-surface` on the bar only. The block menu, the page search and the zoom list still have their own code and will move to the same surface next.
+
+In popovers, use `FIELD_ON_GLASS` for tinted text fields and `bg-popover` for clear ones so the page never shows through. Keep colored fills behind text in menus and popovers opaque so the page underneath can’t reduce contrast. For destructive actions, use `--destructive-tint` and `--destructive-tint-hover`.
+
+The message box in a chat uses the same glass (`nido-message-glass`). Put a footer that floats over page content in the `footer` prop of `WorkspacePage`.
 
 Buttons that float over content follow Appearance → Surface style (glass or solid), except for the "New" pill below. Use `nido-button-glass` in a chat and `nido-floating-surface` elsewhere.
 

@@ -172,7 +172,7 @@ export const PressAndHoldLink: Story = {
   },
 };
 
-/** With `tapOpens`, tapping File opens the tooltip. Tapping Remove still activates the button. */
+/** With `tapOpens`, tapping File opens the tooltip. Tapping or holding Remove still activates it. */
 export const TapOpens: Story = {
   render: () => (
     <Tooltip>
@@ -214,6 +214,15 @@ export const TapOpens: Story = {
     await expect(fireEvent.touchEnd(remove)).toBe(true);
     fireEvent.click(remove, { detail: 1 });
     await expect(pressed).toHaveBeenCalledOnce();
+
+    // Holding Remove also activates it.
+    fireEvent.pointerDown(remove, touch(10, 10));
+    await pastTheHold();
+    fireEvent.pointerUp(remove, touch(10, 10));
+    await expect(fireEvent.touchEnd(remove)).toBe(true);
+    fireEvent.click(remove, { detail: 1 });
+    await expect(pressed).toHaveBeenCalledTimes(2);
+    await expect(body.queryByRole("tooltip")).toBeNull();
 
     // Scrolling isn't a tap.
     fireEvent.pointerDown(file, touch(10, 10));

@@ -93,7 +93,7 @@ describe("Open in…", firstPageTest, () => {
     const router = renderNido(addressOf("resources", "d"));
     await screen.findByRole("tab", { name: "resources" }, firstPage);
     const list = await screen.findByRole("link", { name: "samples" });
-    fireEvent.click(list, { ctrlKey: true });
+    fireEvent(list, new MouseEvent("auxclick", { bubbles: true, cancelable: true, button: 1 }));
     await waitFor(() => expect(router.state.location.pathname).toBe(samples));
     const crumbs = screen.getByRole("navigation", { name: "Breadcrumb" });
     await openIn(await within(crumbs).findByRole("link", { name: "resources" }), "Right panel");
@@ -108,7 +108,10 @@ describe("Open in…", firstPageTest, () => {
   async function reloadWithoutExplorer() {
     const router = renderNido(addressOf("resources", "d"));
     await screen.findByRole("tab", { name: "resources" }, firstPage);
-    fireEvent.click(await screen.findByRole("link", { name: "samples" }), { ctrlKey: true });
+    fireEvent(
+      await screen.findByRole("link", { name: "samples" }),
+      new MouseEvent("auxclick", { bubbles: true, cancelable: true, button: 1 }),
+    );
     await waitFor(() => expect(router.state.location.pathname).toBe(samples));
     await waitFor(() => expect(mainTabs()).toEqual(["resources", "samples"]));
     fireEvent.click(screen.getByRole("button", { name: "Close left panel" }));
