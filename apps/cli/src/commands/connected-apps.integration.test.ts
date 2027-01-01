@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { accessStateFolder, createPairing, openAccess, openConnectedApps } from "@nido/core";
 import { buildSampleHome, temporaryLocatorEnv, useTemporaryHome } from "@nido/core/testing";
+import { formatDisplayPath, formatShellPath } from "../ui/setup-format.js";
 import { configureCliColor } from "../ui/style.js";
 import { runListApps, runRemoveApp, runSetApp, type ConnectedAppsDeps } from "./connected-apps.js";
 
@@ -142,7 +143,7 @@ test("shows an app that asks to make changes, and `read` declines it", async () 
     await chmod(folder, 0o777);
     expect(await set("claude-code", "write", { interactive: true })).toEqual(
       refused(
-        `Unable to change access for \`claude-code\`: other accounts can change \`${folder}\`. Run \`chmod 700 ${folder}\` to limit it to your account, then try again.`,
+        `Unable to change access for \`claude-code\`: other accounts can change \`${formatDisplayPath(folder)}\`. Run \`chmod 700 ${formatShellPath(folder)}\` to limit it to your account, then try again.`,
       ),
     );
     expect((await stat(folder)).mode & 0o777).toBe(0o777);

@@ -3,8 +3,11 @@ import { Button } from "@nido/ui";
 import { useEffect, useRef, type ReactNode } from "react";
 import { changeErrorReason, useAnswerAppRequest, useAppRequest } from "@/api/apps-queries";
 import { accessErrorReason } from "@/api/devices-queries";
+import { cn } from "@/lib/utils";
 import { LoadError } from "../LoadError";
 import { NidoLogo } from "../NidoLogo";
+import { BoxSkeleton, TextSkeleton } from "../TextSkeleton";
+import { usePlaceholderTiming } from "../use-placeholder-timing";
 
 function requestText(request: AppRequest): { title: string; text: string | null } {
   const { app } = request;
@@ -46,6 +49,7 @@ function PageFrame({ children }: { children: ReactNode }) {
 export function AllowAppPage({ code }: { code: string }) {
   const { data: request, error, isPending, refetch } = useAppRequest(code);
   const answer = useAnswerAppRequest(code);
+  const placeholder = usePlaceholderTiming(isPending);
   const heading = useRef<HTMLHeadingElement>(null);
   const waiting = request?.status === "waiting";
   const wasWaiting = useRef(false);
@@ -55,7 +59,27 @@ export function AllowAppPage({ code }: { code: string }) {
     wasWaiting.current = waiting;
   }, [waiting]);
 
-  if (isPending) return null;
+  if (isPending || placeholder.holding) {
+    return (
+      <PageFrame>
+        <p role="status" className="sr-only">
+          {placeholder.shown && "Loading"}
+        </p>
+        <div className={cn("flex w-full flex-col", !placeholder.shown && "invisible")}>
+          <div className="nido-settings-page-title mt-3 text-center">
+            <TextSkeleton length={30} prose />
+          </div>
+          <div className="text-ui-base mt-3 text-center">
+            <TextSkeleton length={140} prose />
+          </div>
+          <div className="mt-7 flex flex-col gap-2">
+            <BoxSkeleton className="rounded-control h-(--control-height)" />
+            <BoxSkeleton className="rounded-control h-(--control-height)" />
+          </div>
+        </div>
+      </PageFrame>
+    );
+  }
   if (!request) {
     return (
       <PageFrame>

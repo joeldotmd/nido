@@ -1,6 +1,6 @@
 import type { AppRequest } from "@nido/core/content-contract";
 import type { Meta, StoryObj } from "@storybook/react-vite";
-import { http, HttpResponse } from "msw";
+import { delay, http, HttpResponse } from "msw";
 import { expect, userEvent, waitFor, within } from "storybook/test";
 import { AllowAppPage } from "./AllowAppPage";
 
@@ -35,6 +35,16 @@ const answering: Pick<Story, "beforeEach" | "parameters"> = {
         return HttpResponse.json(request);
       }),
     ],
+  },
+};
+
+export const Loading: Story = {
+  parameters: { demoHandlers: [http.get(REQUEST_URL, () => delay("infinite"))] },
+  play: async ({ canvasElement }) => {
+    const page = within(canvasElement);
+    await waitFor(() => expect(page.getByRole("status")).toHaveTextContent("Loading"));
+    await expect(page.queryByRole("heading")).toBeNull();
+    await expect(page.queryByRole("button")).toBeNull();
   },
 };
 
