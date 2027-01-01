@@ -43,16 +43,17 @@ export const DatedNames: Story = {
   play: async () => {
     const notice = await screen.findByRole("dialog");
     await expect(notice).toHaveTextContent(PATH);
-    const partOf = (slot: string) => {
+    const close = notice.querySelector("[data-slot=toast-close] svg")?.getBoundingClientRect();
+    if (!close) throw new Error("The notice has no Close.");
+    for (const slot of ["toast-title", "toast-description"]) {
       const part = notice.querySelector(`[data-slot=${slot}]`);
       if (part === null) throw new Error(`The notice has no ${slot}.`);
-      return part;
-    };
-    const close = partOf("toast-close").getBoundingClientRect();
-    for (const slot of ["toast-title", "toast-description"]) {
       const words = document.createRange();
-      words.selectNodeContents(partOf(slot));
-      await expect(words.getBoundingClientRect().right).toBeLessThanOrEqual(close.left);
+      words.selectNodeContents(part);
+      for (const line of words.getClientRects()) {
+        const besideClose = line.top < close.bottom && line.bottom > close.top;
+        await expect(line.right).toBeLessThanOrEqual(besideClose ? close.left : close.right);
+      }
     }
   },
 };
