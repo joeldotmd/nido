@@ -5,6 +5,10 @@ import { serveStdio } from "@modelcontextprotocol/server/stdio";
 import type { z } from "zod";
 import { INSTRUCTIONS } from "./instructions.js";
 import {
+  createFileTool,
+  createFolderTool,
+  createPageTool,
+  editFileTool,
   fetchTool,
   globTool,
   grepTool,
@@ -32,7 +36,11 @@ function register<Input extends z.ZodObject, Output extends z.ZodObject>(
       description: tool.description,
       inputSchema,
       outputSchema,
-      annotations: { readOnlyHint: true, openWorldHint: false },
+      annotations: {
+        readOnlyHint: !tool.changes,
+        destructiveHint: tool.changes?.destructive ?? false,
+        openWorldHint: false,
+      },
     },
     async (input, { mcpReq }): Promise<CallToolResult> => {
       const { answer, images = [] } = await tool.run(tool.input.parse(input), {
@@ -75,6 +83,10 @@ export async function serveMcp({
       register(server, grepTool, context);
       register(server, searchTool, context);
       register(server, fetchTool, context);
+      register(server, createPageTool, context);
+      register(server, createFileTool, context);
+      register(server, createFolderTool, context);
+      register(server, editFileTool, context);
       return server;
     },
     { onerror: (error) => console.error(error.message) },

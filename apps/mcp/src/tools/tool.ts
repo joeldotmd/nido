@@ -1,4 +1,5 @@
 import type { IdMap } from "@nido/core";
+import type { ActionFacts } from "@nido/core/actions";
 import type { z } from "zod";
 
 export type ToolImage = { mediaType: string; data: Uint8Array };
@@ -15,6 +16,8 @@ export type ToolContext = {
   foundPages: Map<string, string>;
   /** Aborts when the app cancels the call. */
   signal?: AbortSignal;
+  /** How long a change waits for others in the Nest. The default is 30s. */
+  maxWaitMs?: number;
 };
 
 export type Tool<Input extends z.ZodType, Output extends z.ZodType> = {
@@ -22,6 +25,13 @@ export type Tool<Input extends z.ZodType, Output extends z.ZodType> = {
   description: string;
   input: Input;
   output: Output;
+  /** Set this on every tool that changes files. Without it, apps treat the tool as read-only. */
+  changes?: {
+    /** The action the tool runs. For several, give the one that needs the most rights. */
+    action: ActionFacts;
+    /** The tool can remove or overwrite something the user has. */
+    destructive?: boolean;
+  };
   run: (
     input: z.output<Input>,
     context: ToolContext,

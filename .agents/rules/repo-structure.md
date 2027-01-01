@@ -103,7 +103,7 @@ Also:
 apps/
 ├── api/                 → Fastify API adapter
 ├── chats/               → Chats service: runs the Chats engine on a local socket
-├── mcp/                 → Read-only MCP server over stdio
+├── mcp/                 → MCP server over stdio for reading, creating, and editing files
 ├── cli/                 → Terminal CLI application
 └── web/                 → React Web frontend
 packages/
@@ -206,7 +206,7 @@ Owns the Chats service, the one process per Home that runs the Chats engine:
 
 ### `apps/mcp`
 
-**Current State:** The CLI loads this server for `nido mcp`. It provides eight read-only tools and one skill over stdio.
+**Current State:** The CLI loads this server for `nido mcp`. It provides eight read-only tools, four tools that create or edit items, and one skill over stdio. Every tool that changes files sets `changes` in its definition and runs a Core action.
 
 **Target Direction:**
 

@@ -64,6 +64,7 @@ export { writeTextFileAtomic } from "./filesystem/atomic-write.js";
 export { isNidoName } from "./filesystem/nest-exclusions.js";
 export {
   fileErrorCode,
+  isMissingPathError,
   isPermissionError,
   plainFileErrorReason,
 } from "./filesystem/file-errors.js";
