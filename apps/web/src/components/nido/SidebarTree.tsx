@@ -24,6 +24,13 @@ import { ItemSidebarEntry } from "./ItemSidebarEntry";
 import { RowButtons, useRowButtonsShown } from "./row-buttons/RowButtons";
 import { SidebarItemLabel } from "./SidebarItemLabel";
 import { SidebarRowsSkeleton, TREE_ROWS } from "./SidebarRowsSkeleton";
+import {
+  ItemSelectionContext,
+  selectedRowClass,
+  stopTextSelection,
+  useItemSelection,
+} from "./several/item-selection";
+import { SelectionLine } from "./several/SelectionLine";
 import { holdsItems } from "./upload/picked-files";
 import { EmptySpaceMenu } from "./upload/UploadMenus";
 import { useUploadDrop } from "./upload/use-upload-drop";
@@ -51,8 +58,9 @@ type TreeRowData = SidebarRow | { type: "new"; path: string; depth: number };
  * moment. Items dragged with a mouse or pen use the same drop targets as files dragged from the
  * computer. The dragged row and its visible descendants fade until the drag ends. On a computer
  * each row has its buttons (`RowButtons`): "+" on a folder or a Nido Page, whose items open the
- * row, and "⋯". With `pagesOnly` it is the Pages sidebar: only the Nido Pages and the folders with
- * one somewhere below, and no right-click menu on its empty space.
+ * row, and "⋯". `useItemSelection` tracks selected items. The count appears above the tree. With
+ * `pagesOnly` it is the Pages sidebar: only the Nido Pages and the folders with one somewhere
+ * below, and no right-click menu on its empty space.
  */
 export function SidebarTree({
   openPaths,
@@ -171,6 +179,11 @@ export function SidebarTree({
         : undefined,
     };
   };
+  const selection = useItemSelection(
+    rows.flatMap((row) => (row.type === "item" ? [row.item] : [])),
+  );
+  const isSelected = (row: TreeRowData | undefined) =>
+    row?.type === "item" && (selection?.has(row.item.path) ?? false);
   const list = pagesOnly ? "pages" : "explorer";
   const drop = useUploadDrop(spotAt, { list: scrollRef, size: rowHeight });
   const drags = useListDrags(list, element, {
@@ -253,6 +266,7 @@ export function SidebarTree({
         dropPath === "." && "nido-drop-target rounded-navigation",
       )}
       aria-label={pagesOnly ? "Pages" : "Explorer"}
+      onMouseDown={stopTextSelection}
       {...drop.handlers}
     >
       <div
@@ -299,7 +313,15 @@ export function SidebarTree({
                 rowButtons={rowButtons}
                 newEntry={newItem?.entry}
                 active={row.type === "item" && row.item.path === activePath}
-                selected={row.type === "item" && selectedPaths.has(row.item.path)}
+                justAdded={row.type === "item" && selectedPaths.has(row.item.path)}
+                selectedClass={
+                  isSelected(row)
+                    ? selectedRowClass(
+                        isSelected(rows[virtualRow.index - 1]),
+                        isSelected(rows[virtualRow.index + 1]),
+                      )
+                    : undefined
+                }
                 tintOpenItem={tintOpenItem}
                 onFolderOpenChange={onFolderOpenChange}
               />
@@ -309,13 +331,19 @@ export function SidebarTree({
       </div>
     </nav>
   );
-  if (pagesOnly) return tree;
   return (
-    // Its empty space has Upload into the Nest's top level, and View hidden files, in its
-    // right-click menu.
-    <EmptySpaceMenu folder={top} label="Explorer">
-      {tree}
-    </EmptySpaceMenu>
+    <ItemSelectionContext value={selection}>
+      <SelectionLine selection={selection} />
+      {pagesOnly ? (
+        tree
+      ) : (
+        // Right-click empty space in Explorer to upload to the top of the Nest or choose View
+        // hidden files.
+        <EmptySpaceMenu folder={top} label="Explorer">
+          {tree}
+        </EmptySpaceMenu>
+      )}
+    </ItemSelectionContext>
   );
 }
 
@@ -383,7 +411,8 @@ function TreeRow({
   rowButtons,
   newEntry,
   active,
-  selected,
+  justAdded,
+  selectedClass,
   tintOpenItem,
   onFolderOpenChange,
 }: {
@@ -395,7 +424,9 @@ function TreeRow({
   newEntry?: (depth: number) => ReactNode;
   active: boolean;
   /** Just uploaded: tinted a moment, as files dropped there would be, and not opened. */
-  selected: boolean;
+  justAdded: boolean;
+  /** The row's classes while it's selected. */
+  selectedClass: string | undefined;
   tintOpenItem: boolean;
   onFolderOpenChange(path: string, open: boolean): void;
 }) {
@@ -427,7 +458,9 @@ function TreeRow({
             />
           }
           active={active}
-          rowClassName={selected ? landedClass(active, tintOpenItem) : undefined}
+          rowClassName={
+            selectedClass ?? (justAdded ? landedClass(active, tintOpenItem) : undefined)
+          }
           aria-current={active ? "page" : undefined}
           action={
             rowButtons ? (

@@ -1195,6 +1195,19 @@
     background-color: color-mix(in oklch, var(--primary) 26%, transparent) !important;
   }
 
+  /* Show the selection over the open item’s background so selected rows and cards stand out. */
+  .nido-selected:not(:has([data-rename-field])) {
+    background-color: color-mix(in oklch, var(--primary) 18%, transparent) !important;
+  }
+
+  .dark .nido-selected:not(:has([data-rename-field])) {
+    background-color: color-mix(in oklch, var(--primary) 34%, transparent) !important;
+  }
+
+  .nido-selected-card {
+    box-shadow: inset 0 0 0 1.5px color-mix(in oklch, var(--primary) 55%, transparent);
+  }
+
   /* Override local cursors during a drag. Show an arrow for a move, a plus for a copy, and the
      blocked cursor for an invalid destination. */
   :root[data-item-drag],

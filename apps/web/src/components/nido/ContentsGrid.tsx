@@ -9,6 +9,7 @@ import { ItemLink } from "./ItemLink";
 import { useItemPublicLink } from "./open-item";
 import { contentKind, formatItemDate, formatItemSize, hiddenReason } from "./item-labels";
 import { TextSkeleton } from "./TextSkeleton";
+import { useSelection } from "./several/item-selection";
 import { useCssPixels } from "./use-css-pixels";
 import { usePageVirtualizer } from "./use-page-virtualizer";
 
@@ -93,6 +94,7 @@ export function ContentsGrid({
   const columns = useGridColumns();
   const rowHeight = useContentsGridRowHeight();
   const publicLink = useItemPublicLink();
+  const selection = useSelection();
   const { listRef, rows, paddingTop, paddingBottom } = usePageVirtualizer<HTMLDivElement>({
     count: Math.ceil((placeholders ?? items).length / columns),
     rowHeight,
@@ -121,7 +123,11 @@ export function ContentsGrid({
                   data-nido-part="contents-card"
                   className={cn(
                     "nido-rename-row rounded-card relative h-(--contents-card-height) p-(--contents-card-padding)",
-                    item.path === dropPath ? "nido-drop-target" : "bg-subtle hover:bg-accent",
+                    item.path === dropPath
+                      ? "nido-drop-target"
+                      : selection?.has(item.path)
+                        ? "nido-selected nido-selected-card"
+                        : "bg-subtle hover:bg-accent",
                     item.path === draggedPath && "opacity-50",
                   )}
                 >

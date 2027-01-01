@@ -17,6 +17,7 @@ import {
   itemTypeLabel,
 } from "./item-labels";
 import { TextSkeleton } from "./TextSkeleton";
+import { useSelection } from "./several/item-selection";
 import { useMediaQuery } from "./use-media-query";
 import { useCssPixels } from "./use-css-pixels";
 import { usePageVirtualizer } from "./use-page-virtualizer";
@@ -169,6 +170,7 @@ export function ContentsTable({
   titles?: boolean;
 }) {
   const publicLink = useItemPublicLink();
+  const selection = useSelection();
   const rowHeight = useContentsTableRowHeight();
   const { listRef, rows, paddingTop, paddingBottom } = usePageVirtualizer<HTMLTableSectionElement>({
     count: (placeholders ?? items).length,
@@ -210,7 +212,9 @@ export function ContentsTable({
               data-drop-path={item.path}
               className={cn(
                 "nido-rename-row relative h-(--contents-row-height)",
-                item.path === dropPath && "nido-drop-target",
+                item.path === dropPath
+                  ? "nido-drop-target"
+                  : selection?.has(item.path) && "nido-selected",
                 item.path === draggedPath && "opacity-50",
               )}
             >

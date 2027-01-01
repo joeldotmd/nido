@@ -605,7 +605,7 @@ test("names an item, and shows it in its mode, from the folder it was opened fro
 });
 
 test(
-  "opens items in the current tab, and in a new tab on Ctrl+click or from the menu",
+  "opens items in the current tab, and in a new tab on a middle-click or from the menu",
   layout,
   async ({ page, nido }) => {
     const tabs = page.getByRole("tablist", { name: "Open tabs" }).getByRole("tab");
@@ -619,7 +619,7 @@ test(
     await expect(tabs).toHaveText(["resources"]);
 
     await openSidebar(page);
-    await explorerItem(page, "areas").click({ modifiers: ["ControlOrMeta"] });
+    await explorerItem(page, "areas").click({ button: "middle" });
     await expect(editorTitle(page)).toHaveText("areas");
     await expect(tabs).toHaveText(["resources", "areas"]);
 
@@ -673,10 +673,10 @@ test("closes a tab and shows the tab used last", layout, async ({ page, nido }) 
   await expect(tabs).toHaveText(["Personal"]);
 
   await openSidebar(page);
-  await explorerItem(page, "resources").click({ modifiers: ["ControlOrMeta"] });
+  await explorerItem(page, "resources").click({ button: "middle" });
   await expect(tabs).toHaveText(["Personal", "resources"]);
   await openSidebar(page);
-  await explorerItem(page, "areas").click({ modifiers: ["ControlOrMeta"] });
+  await explorerItem(page, "areas").click({ button: "middle" });
   await expect(tabs).toHaveText(["Personal", "resources", "areas"]);
   // On a narrow screen, the sidebar opens over the tabs row.
   await closeSidebarOverlay(page);
@@ -700,7 +700,7 @@ test("closes a tab and shows the tab used last", layout, async ({ page, nido }) 
 
   // Delete closes the focused tab.
   await expandInExplorer(page);
-  await explorerItem(page, "inbox").click({ modifiers: ["ControlOrMeta"] });
+  await explorerItem(page, "inbox").click({ button: "middle" });
   await expect(editorTitle(page)).toHaveText("inbox");
   await closeSidebarOverlay(page);
   await tab("inbox").focus();
@@ -724,7 +724,7 @@ test(
     await expect(tabs).toHaveText(["Personal"]);
     for (const name of ["resources", "areas", "inbox"]) {
       await openSidebar(page);
-      await explorerItem(page, name).click({ modifiers: ["ControlOrMeta"] });
+      await explorerItem(page, name).click({ button: "middle" });
       await expect(editorTitle(page)).toHaveText(name);
     }
     await expect(tabs).toHaveText(["Personal", "resources", "areas", "inbox"]);
@@ -806,7 +806,7 @@ test.describe("the phone tip", () => {
       await expect(tabs).toHaveText(["Personal"]);
       await expect(tip).toHaveCount(0);
       await openSidebar(page);
-      await explorerItem(page, "resources").click({ modifiers: ["ControlOrMeta"] });
+      await explorerItem(page, "resources").click({ button: "middle" });
       await closeSidebarOverlay(page);
       await expect(tabs).toHaveText(["Personal", "resources"]);
       if (page.viewportSize()!.width >= 640) {
@@ -851,7 +851,7 @@ test("reopens closed tabs, a group at once, and remembers them across reloads", 
   await expect(tabs).toHaveText(["Personal"]);
   for (const name of ["resources", "areas"]) {
     await openSidebar(page);
-    await explorerItem(page, name).click({ modifiers: ["ControlOrMeta"] });
+    await explorerItem(page, name).click({ button: "middle" });
     await expect(editorTitle(page)).toHaveText(name);
   }
   await expect(tabs).toHaveText(["Personal", "resources", "areas"]);
@@ -900,7 +900,7 @@ test("reopens closed tabs, a group at once, and remembers them across reloads", 
   await mkdir(nido.at("gone"));
   try {
     await expandInExplorer(page);
-    await explorerItem(page, "gone").click({ modifiers: ["ControlOrMeta"] });
+    await explorerItem(page, "gone").click({ button: "middle" });
     await expect(editorTitle(page)).toHaveText("gone");
     await expect(page).toHaveURL(new RegExp(`${nido.nestPath}/d/gone-`));
     const goneAddress = page.url();
@@ -950,7 +950,7 @@ test(
 
       // With tabs open, the panel's address shows the tab used last, not the panel.
       await openSidebar(page);
-      await explorerItem(page, "resources").click({ modifiers: ["ControlOrMeta"] });
+      await explorerItem(page, "resources").click({ button: "middle" });
       await expect(editorTitle(page)).toHaveText("resources");
       // On a narrow screen, the sidebar opens over the tabs row.
       await closeSidebarOverlay(page);
@@ -978,7 +978,7 @@ test("switches tabs from the keyboard, further back through the tabs used last w
   await expect(tabs).toHaveText(["Personal"]);
   for (const name of ["resources", "areas"]) {
     await openSidebar(page);
-    await explorerItem(page, name).click({ modifiers: ["ControlOrMeta"] });
+    await explorerItem(page, name).click({ button: "middle" });
     await expect(editorTitle(page)).toHaveText(name);
   }
   await closeSidebarOverlay(page);
@@ -1022,14 +1022,14 @@ test("keeps each window's tabs its own, and starts a new window from the window 
     window.getByRole("tablist", { name: "Open tabs" }).getByRole("tab", { name, exact: true });
   await page.goto(nido.nestPath);
   await openSidebar(page);
-  await explorerItem(page, "resources").click({ modifiers: ["ControlOrMeta"] });
+  await explorerItem(page, "resources").click({ button: "middle" });
   await expect(tabsOf(page)).toHaveText(["Personal", "resources"]);
 
   const second = await context.newPage();
   await second.goto(nido.nestPath);
   await expect(tabsOf(second)).toHaveText(["Personal", "resources"]);
   await openSidebar(second);
-  await explorerItem(second, "areas").click({ modifiers: ["ControlOrMeta"] });
+  await explorerItem(second, "areas").click({ button: "middle" });
   await expect(tabsOf(second)).toHaveText(["Personal", "areas", "resources"]);
   await tabIn(second, "resources").click({ button: "middle" });
   await expect(tabsOf(second)).toHaveText(["Personal", "areas"]);
@@ -1040,7 +1040,7 @@ test("keeps each window's tabs its own, and starts a new window from the window 
   await second.reload();
   await expect(tabsOf(second)).toHaveText(["Personal", "areas"]);
   await openSidebar(page);
-  await explorerItem(page, "inbox").click({ modifiers: ["ControlOrMeta"] });
+  await explorerItem(page, "inbox").click({ button: "middle" });
   await expect(tabsOf(page)).toHaveText(["Personal", "resources", "inbox"]);
 
   const third = await context.newPage();
@@ -1077,7 +1077,7 @@ test("shows each step of Back and Forward in its own tab, and brings a closed ta
   await page.goto(nido.nestPath);
   await expect(tabs).toHaveText(["Personal"]);
   await openSidebar(page);
-  await explorerItem(page, "resources").click({ modifiers: ["ControlOrMeta"] });
+  await explorerItem(page, "resources").click({ button: "middle" });
   await expect(editorTitle(page)).toHaveText("resources");
   await openSidebar(page);
   await explorerItem(page, "areas").click();
@@ -1144,7 +1144,7 @@ test("shows a tab again at the block it was scrolled to", async ({ page, nido })
 
   // Another tab, then back.
   await openSidebar(page);
-  await explorerItem(page, "resources").click({ modifiers: ["ControlOrMeta"] });
+  await explorerItem(page, "resources").click({ button: "middle" });
   await closeSidebarOverlay(page);
   await expect(editorTitle(page)).toHaveText("resources");
   await tabs.first().click();
@@ -1175,7 +1175,7 @@ test("shows a Page opened at a heading again where it was scrolled, not at the h
 
   // Another tab, then back: the Page doesn't jump to the heading again.
   await openSidebar(page);
-  await explorerItem(page, "resources").click({ modifiers: ["ControlOrMeta"] });
+  await explorerItem(page, "resources").click({ button: "middle" });
   await closeSidebarOverlay(page);
   await expect(editorTitle(page)).toHaveText("resources");
   await tabs.first().click();
@@ -1281,7 +1281,7 @@ test("shows a tab's Source again with the same lines and selection", async ({ pa
 
   // Another tab, then back.
   await openSidebar(page);
-  await explorerItem(page, "resources").click({ modifiers: ["ControlOrMeta"] });
+  await explorerItem(page, "resources").click({ button: "middle" });
   await closeSidebarOverlay(page);
   await expect(editorTitle(page)).toHaveText("resources");
   await tabs.first().click();

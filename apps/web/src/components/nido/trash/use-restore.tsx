@@ -51,6 +51,28 @@ type Restore = (entry: RestoreEntry, label?: UndoLabel) => Promise<Restored | nu
 // it can ask how to resolve a name conflict.
 const restorers = new Map<string, Restore>();
 
+/**
+ * Record a move to trash. If Undo finds a name conflict or can’t find the original change, use the
+ * current Nest’s restore handler.
+ */
+export const trashedChange = (
+  nestId: string,
+  nestName: string,
+  entry: TrashedItem,
+): UndoableChange => ({
+  nestId,
+  changeId: entry.id,
+  toastId: trashedToastId(entry),
+  text: trashedText(entry.path),
+  undoneText: restoredText(entry.path, false),
+  original: { kind: "trash", path: entry.path, nestName },
+  onFailed: ({ code, cause }) => {
+    const restoreNow = restorers.get(nestId);
+    if (!restoreNow || (cause !== "name-taken" && code !== "not-found")) return null;
+    return restoreNow(entry, "Redo").then((restored) => restored !== null);
+  },
+});
+
 /** Register this view’s restore handler for Undo until the view unmounts. */
 export function useRestoreForUndo(nestId: string, restore: Restore): void {
   useEffect(() => {
@@ -234,19 +256,7 @@ export function useRestore(nestId: string): {
 
   const offerUndo = useCallback(
     (entry: TrashedItem, isShown = true) => {
-      const change: UndoableChange = {
-        nestId,
-        changeId: entry.id,
-        toastId: trashedToastId(entry),
-        text: trashedText(entry.path),
-        undoneText: restoredText(entry.path, false),
-        original: { kind: "trash", path: entry.path, nestName },
-        onFailed: ({ code, cause }) => {
-          const restoreNow = restorers.get(nestId);
-          if (!restoreNow || (cause !== "name-taken" && code !== "not-found")) return null;
-          return restoreNow(entry, "Redo").then((restored) => restored !== null);
-        },
-      };
+      const change = trashedChange(nestId, nestName, entry);
       recordChange(change);
       if (isShown) showUndoable(queryClient, change);
     },
