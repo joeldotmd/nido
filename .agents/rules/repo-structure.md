@@ -206,7 +206,7 @@ Owns the Chats service, the one process per Home that runs the Chats engine:
 
 ### `apps/mcp`
 
-**Current State:** The CLI loads this server for `nido mcp`. It provides four read-only tools and one skill over stdio.
+**Current State:** The CLI loads this server for `nido mcp`. It provides eight read-only tools and one skill over stdio.
 
 **Target Direction:**
 

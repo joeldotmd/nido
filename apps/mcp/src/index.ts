@@ -5,7 +5,16 @@ import { serveStdio } from "@modelcontextprotocol/server/stdio";
 import type { z } from "zod";
 import { saveAppUse } from "./connected-app.js";
 import { INSTRUCTIONS } from "./instructions.js";
-import { listDirectoryTool, listRootsTool, readFilesTool, readFileTool } from "./tools/index.js";
+import {
+  fetchTool,
+  globTool,
+  grepTool,
+  listDirectoryTool,
+  listRootsTool,
+  readFilesTool,
+  readFileTool,
+  searchTool,
+} from "./tools/index.js";
 import type { Tool, ToolContext } from "./tools/tool.js";
 
 const SKILLS_FOLDER = join(import.meta.dir, "..", "skills");
@@ -28,7 +37,10 @@ function register<Input extends z.ZodObject, Output extends z.ZodObject>(
     },
     async (input, call): Promise<CallToolResult> => {
       await saveAppUse(server, call, context);
-      const { answer, images = [] } = await tool.run(tool.input.parse(input), context);
+      const { answer, images = [] } = await tool.run(tool.input.parse(input), {
+        ...context,
+        signal: call.mcpReq.signal,
+      });
       const pictures = images.map(({ data, mediaType }) => ({
         type: "image" as const,
         data: Buffer.from(data).toString("base64"),
@@ -45,8 +57,9 @@ function register<Input extends z.ZodObject, Output extends z.ZodObject>(
 /** Answers the app on stdout until it closes stdin. */
 export async function serveMcp({
   version,
-  ...context
-}: ToolContext & { version: string }): Promise<void> {
+  ...started
+}: Pick<ToolContext, "folder" | "findHome"> & { version: string }): Promise<void> {
+  const context: ToolContext = { ...started, idMaps: new Map(), foundPages: new Map() };
   // Any other text on stdout breaks the connection.
   console.log = console.info = console.debug = console.error;
   const skills = await loadSkills(SKILLS_FOLDER);
@@ -60,6 +73,10 @@ export async function serveMcp({
       register(server, listDirectoryTool, context);
       register(server, readFileTool, context);
       register(server, readFilesTool, context);
+      register(server, globTool, context);
+      register(server, grepTool, context);
+      register(server, searchTool, context);
+      register(server, fetchTool, context);
       return server;
     },
     { onerror: (error) => console.error(error.message) },
