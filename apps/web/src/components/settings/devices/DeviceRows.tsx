@@ -10,7 +10,7 @@ import {
   Skeleton,
 } from "@nido/ui";
 import { useState } from "react";
-import { deviceErrorReason, useDevices, useSignOutDevice } from "@/api/devices-queries";
+import { accessErrorReason, useDevices, useSignOutDevice } from "@/api/devices-queries";
 import { LoadError } from "@/components/nido/LoadError";
 import { useMinuteClock } from "@/components/nido/use-minute-clock";
 import { usePlaceholderTiming } from "@/components/nido/use-placeholder-timing";
@@ -68,7 +68,7 @@ function SignOutDialog({
           </Button>
           {signOut.error && (
             <DialogError
-              message={deviceErrorReason(signOut.error)}
+              message={accessErrorReason(signOut.error)}
               className="order-last sm:basis-full sm:text-right"
             />
           )}
@@ -98,7 +98,7 @@ export function DeviceRows({ onSignedOut = openSignInPage }: { onSignedOut?: () 
         className="py-(--settings-row-padding-y)"
         subject="list"
         error={error}
-        message={deviceErrorReason(error)}
+        message={accessErrorReason(error)}
         onRetry={() => void refetch()}
       />
     );

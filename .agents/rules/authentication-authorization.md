@@ -47,7 +47,7 @@ Keep `nido/access/<home key>/` in this computer's default state folder, outside 
 
 Keep each computer account's connected apps in `connections.json` in that folder. It holds each app's ID, claimed name, CLI word, where it runs, folders, rights, and first and last use, but no secrets. Treat the list as empty if the file or folder was writable by others or the file's contents are unreadable. Drop saved apps when repairing an exposed folder. A local MCP app joins with read access on its first call; its name is unverified. Removing it does not block a program running as the owner: its next call adds it again. A failed save must not block an MCP read; report the reason on stderr.
 
-Save an app's last use at most once a minute.
+`connectedApps.removeAfter` removes unused apps after 30 days by default. Save an app's last use at most once a minute.
 
 Record replacements, sign-outs, changes to Automatic sign-out, pairing, sign-in, and failed attempts in `record.jsonl`. Also record app connections with their rights, removals from Settings, the terminal or inactivity, changes to the removal time, and lists discarded because the file was exposed or unreadable. Create it with mode `0600` on Unix so only this account can read or write it. Use the session ID for sign-ins. Never record a link, code, token, or key. Each API process logs up to 10 failed attempts per hour and one notice when it skips more. Once the file exceeds 1 MiB, the next append rotates it to `record.1.jsonl`.
 

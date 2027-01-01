@@ -2,6 +2,7 @@ import { useId, useState } from "react";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger, UiIcon } from "@nido/ui";
 import { cn } from "@/lib/utils";
 import type { SettingsBlock, SettingsSection as Section } from "./settings-categories";
+import { ConnectedAppRows } from "./connected-apps/ConnectedAppRows";
 import { DeviceRows } from "./devices/DeviceRows";
 import { DictationSettings } from "./DictationSettings";
 import { LayoutSetting } from "./LayoutSetting";
@@ -114,6 +115,8 @@ function SettingsBlocks({
         return <StyleTemplateSetting key="style-template" />;
       case "devices":
         return <DeviceRows key="devices" />;
+      case "connected-apps":
+        return <ConnectedAppRows key="connected-apps" />;
       case "dictation":
         return <DictationSettings key="dictation" />;
       case "group":
