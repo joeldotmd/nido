@@ -81,7 +81,7 @@ export {
 export type { SavedFile, SavedVersion } from "./read/saved-version.js";
 export { type NestVersions, readNestVersions } from "./read/version-lookup.js";
 export { missingFolder } from "./save-file-list.js";
-export { findReplacedFolder } from "./replaced-folder.js";
+export { findReplacedFolder, findReplacedStatusFolder } from "./replaced-folder.js";
 export { pauseForSettings, type SavePause, savePauseText } from "./save-pause.js";
 export {
   parseVersionHistorySettings,

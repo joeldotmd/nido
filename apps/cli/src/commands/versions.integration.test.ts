@@ -404,6 +404,9 @@ describe("nido versions status", () => {
       "Some files aren't being saved because the `monitor` account can't read them. Check their permissions:";
     await useUnread("notes");
     expect(await status()).toEqual([saved, some, "  notes"]);
+    await write(nest, "notes/.gitignore", "*.log");
+    await useUnread("notes/.gitignore");
+    expect(await status()).toEqual([saved, some, "  notes/.gitignore"]);
     await useUnread(...Array.from({ length: 300 }, () => "notes/taxes.md"));
     expect((await status())[1]).toBe(some);
     await useStatus({ state: "paused", pause: { code: "read-denied" } });
@@ -485,6 +488,14 @@ describe("nido versions status", () => {
     await symlink(join(root, "bigger"), nests, "junction");
     expect(await status()).toEqual([
       `Version history paused: \`${nests}\` has to be a regular folder, but it's a link. Replace the link with the real folder to continue.`,
+    ]);
+  });
+
+  test("a replaced status folder is named, because the monitor can't tell about it", async () => {
+    const folder = join(home, ".nido", "versioning", "status");
+    await writeFile(folder, "");
+    expect(await status()).toEqual([
+      `Version history paused: \`${folder}\` has to be a regular folder, but it's a file. Replace the file with the real folder to continue.`,
     ]);
   });
 
