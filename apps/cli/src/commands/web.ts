@@ -1,9 +1,10 @@
-import { type ChildProcess, spawn, spawnSync } from "node:child_process";
+import { type ChildProcess, execFile, spawn } from "node:child_process";
 import { once } from "node:events";
 import { createRequire } from "node:module";
 import { createServer } from "node:net";
 import { dirname, join, resolve } from "node:path";
 import { createInterface } from "node:readline";
+import { promisify } from "node:util";
 import {
   daemonStateFolder,
   nidoCopyAt,
@@ -56,22 +57,27 @@ const ENDED_LINES: Record<WebProcessName, string> = {
 };
 
 /** The owner's trusted hostnames for this copy: an installed copy's `web.env`, a checkout's `.env`. */
-function readTrustedHosts(copy: NidoCopy, env: NodeJS.ProcessEnv): string[] {
+async function readTrustedHosts(copy: NidoCopy, env: NodeJS.ProcessEnv): Promise<string[]> {
   const envFile = copy.installed ? webEnvPath(env) : null;
   // Without a `web.env`, Bun would read the version folder's `.env` instead.
   if (copy.installed && !envFile) return [];
   // Bun reads the file as the copy's processes will. One left in this shell never counts.
   const { NIDO_TRUSTED_HOSTS: _left, ...clean } = env;
-  const read = spawnSync(
+  const read = promisify(execFile)(
     process.execPath,
     [
       ...(envFile ? [`--env-file=${envFile}`] : []),
       "-e",
       "process.stdout.write(process.env.NIDO_TRUSTED_HOSTS ?? '')",
     ],
-    { cwd: copy.folder, env: clean, encoding: "utf8" },
+    { cwd: copy.folder, env: clean },
   );
-  return parseTrustedHosts(read.status === 0 ? read.stdout : "");
+  return parseTrustedHosts(
+    await read.then(
+      ({ stdout }) => stdout,
+      () => "",
+    ),
+  );
 }
 
 /** The hostnames that the owner trusts for this copy of Nido. */
@@ -197,7 +203,7 @@ export async function runWeb(options: WebCliOptions, version: string): Promise<v
       freePorts: new Set(choices.ports.filter((_, i) => free[i])),
       apiPort: copy.installed ? 0 : await systemFreePort(),
       viteScript: copy.installed ? "" : viteScriptIn(copy.folder),
-      trustedHosts: readTrustedHosts(copy, process.env),
+      trustedHosts: await readTrustedHosts(copy, process.env),
       pid: process.pid,
     });
     if ("problem" in planned) return fail(planned.problem);
