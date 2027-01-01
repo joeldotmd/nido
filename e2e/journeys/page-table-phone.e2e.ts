@@ -468,3 +468,29 @@ test(
     expect(await saved(page, file)).toContain("After.");
   },
 );
+
+test(
+  "opening Table and then Link leaves no extra space below the table",
+  layout,
+  async ({ page, nido }) => {
+    const text = `${"A line of the packing list.\n\n".repeat(30)}${table}\n`;
+    await inTable(page, nido, "phone-table-room", "22", text);
+    const padding = () =>
+      editor(page).evaluate((element) =>
+        Number.parseFloat(getComputedStyle(element).paddingBottom),
+      );
+    const withBar = await padding();
+    for (let time = 0; time < 2; time++) {
+      await press(page, barButton(page, "Table"));
+      await expect(menu(page, "Table actions")).toBeVisible();
+      expect(await padding()).toBeGreaterThan(withBar);
+      await press(page, barButton(page, "Link"));
+      await expect(bar(page)).toHaveCount(0);
+      await expect(menu(page, "Table actions")).toHaveCount(0);
+      await expect.poll(padding).toBe(withBar - 44);
+      await page.keyboard.press("Escape");
+      await expect(bar(page)).toBeVisible();
+      await expect.poll(padding).toBe(withBar);
+    }
+  },
+);

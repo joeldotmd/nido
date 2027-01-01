@@ -1,4 +1,5 @@
 import type { EditorView } from "@tiptap/pm/view";
+import { addRoomAtEnd } from "./typed-menu-place";
 
 /**
  * Brings a kept pair (`kept-pairs.ts`) into view clear of the toasts and the window's edges. The
@@ -148,6 +149,14 @@ let landing = 0;
 const WATCH = 20;
 const WATCH_MS = 150;
 
+/** Store the callbacks that remove each page's extra padding for pairs of conflicting edits. */
+const pairRooms = new WeakMap<HTMLElement, (() => void)[]>();
+
+/** Reserve space for the pair so resolving it leaves the toolbar's padding intact. */
+function addPairRoom(page: HTMLElement, room: number) {
+  pairRooms.set(page, [...(pairRooms.get(page) ?? []), addRoomAtEnd(page, room)]);
+}
+
 /** What landing a pair reads from the editor's view. */
 export type PairView = Pick<EditorView, "dom" | "isDestroyed" | "nodeDOM">;
 
@@ -194,7 +203,7 @@ export function bringPairIntoView(view: PairView, places: () => number[]) {
     });
     const { style } = view.dom;
     if (roomBefore > 0) style.paddingTop = roomWith(style.paddingTop, roomBefore);
-    if (roomAfter > 0) style.paddingBottom = roomWith(style.paddingBottom, roomAfter);
+    if (roomAfter > 0) addPairRoom(view.dom, roomAfter);
     const move = Math.round(by + roomBefore);
     const from = scroller.scrollTop;
     if (Math.abs(move) >= 1) {
@@ -244,7 +253,8 @@ export function bringPairIntoView(view: PairView, places: () => number[]) {
 }
 
 /** Takes away any room a pair needed, once no pair shows. */
-export function clearRoom(view: EditorView) {
+export function clearRoom(view: Pick<EditorView, "dom">) {
   view.dom.style.paddingTop = "";
-  view.dom.style.paddingBottom = "";
+  for (const removeRoom of pairRooms.get(view.dom) ?? []) removeRoom();
+  pairRooms.delete(view.dom);
 }
