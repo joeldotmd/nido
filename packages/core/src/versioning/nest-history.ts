@@ -1,5 +1,5 @@
 /** What a Nest's version history is doing. Reading it never starts Git. */
-import { join } from "node:path";
+import { join, posix } from "node:path";
 import { nodeFileSystem } from "../filesystem/filesystem.js";
 import { readNestIdAndName, readNestMetadata } from "../nests/nest-details.js";
 import { readHistoryState } from "./history-state.js";
@@ -34,7 +34,7 @@ export type NestHistoryFacts = {
   /** What the monitor can't read. Null when this account can't open the histories. */
   unread: {
     paths: string[];
-    /** False with a folder among them, or when the monitor left some out. */
+    /** False when one stands for a whole folder, or when the monitor left some out. */
     isEveryFile: boolean;
   } | null;
 };
@@ -74,6 +74,8 @@ export async function readNestHistory(
 async function isEveryFile(nestRoot: string, paths: readonly string[]): Promise<boolean> {
   if (paths.length >= LIMITED_SAVE_MAX_PATHS) return false;
   for (const path of paths) {
+    // A folder whose rules can't be read is left out as a whole.
+    if (posix.basename(path) === ".gitignore") return false;
     const found = await nodeFileSystem
       .describe(join(nestRoot, ...path.split("/")))
       .catch(() => null);

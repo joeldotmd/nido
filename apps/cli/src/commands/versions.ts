@@ -16,6 +16,7 @@ import {
   firstVersionQuestion,
   firstVersionRoom,
   findReplacedFolder,
+  findReplacedStatusFolder,
   firstVersionText,
   forgottenWriterText,
   freeBytesAt,
@@ -285,7 +286,10 @@ async function saverProblem(
   deps: VersionsCommandDeps,
 ): Promise<readonly string[] | null> {
   const { state, health } = monitor;
-  if (writer.status === "this-computer") return null;
+  if (writer.status === "this-computer") {
+    // In both cases, the monitor can't write a status that says so.
+    return (await readOnlyDisk(homePath)) ?? replacedText(await findReplacedStatusFolder(homePath));
+  }
   if (writer.status === "unknown") {
     return [unknownWriterText(join(homePath, ".nido", "versioning", "writer.lock"))];
   }
@@ -300,16 +304,14 @@ async function saverProblem(
   const since = Math.max(settingsChangedAt, Date.parse(health?.startedAt ?? "") || 0);
   if (deps.now().getTime() - since <= MONITOR_START_MS) return null;
   return (
-    (await replacedFolder(homePath, nestId)) ??
+    replacedText(await findReplacedFolder(homePath, nestId)) ??
     (await readOnlyDisk(homePath)) ??
     (await noAccess(homePath, monitor, deps)) ?? [SAVE_FAILED_TEXT]
   );
 }
 
-async function replacedFolder(homePath: string, nestId: string): Promise<string[] | null> {
-  const replaced = await findReplacedFolder(homePath, nestId);
-  return replaced && [notAFolderText(replaced.path, replaced.found)];
-}
+const replacedText = (replaced: Awaited<ReturnType<typeof findReplacedFolder>>) =>
+  replaced && [notAFolderText(replaced.path, replaced.found)];
 
 async function readOnlyDisk(homePath: string): Promise<string[] | null> {
   const error = await access(homePath, constants.W_OK).then(
@@ -360,7 +362,7 @@ async function statusLines(
     (await saverProblem(homePath, facts, monitor, deps)) ??
     (deniedPid === null ? null : await noAccess(homePath, monitor, deps, deniedPid)) ??
     (status?.pause?.code === "folder-invalid" && writer.status === "this-computer"
-      ? await replacedFolder(homePath, facts.nestId)
+      ? replacedText(await findReplacedFolder(homePath, facts.nestId))
       : null);
   if (problem) return problem.map(warning);
   // Until the monitor has the lock and has seen the settings, the status is an old one.
