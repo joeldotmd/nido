@@ -1,6 +1,6 @@
 import type { FieldType, FieldValue, PageField } from "@nido/core/fields-contract";
 import type { HTMLAttributes } from "react";
-import { canBeEdited, choicesOf, fieldText } from "../collection/field-text";
+import { canBeEdited, fieldText } from "../collection/field-text";
 import { PROPERTY_KINDS } from "./property-kinds";
 
 // How a property's value is shown and typed below a page's title, whatever its layout.
@@ -8,13 +8,9 @@ import { PROPERTY_KINDS } from "./property-kinds";
 export const isChoice = (type: FieldType | null) =>
   type === "status" || type === "single-choice" || type === "multi-choice";
 
-/** What a value that doesn't fit its property is marked, or null. */
-export function misfit({ definition, value }: PageField): string | null {
-  if (!definition) return null;
-  if (value.kind === "written") return PROPERTY_KINDS[definition.type].misfit;
-  const listed = (name: string) => definition.choices.some((choice) => choice.name === name);
-  return choicesOf(value).every(listed) ? null : "Not in the list of choices";
-}
+/** What's said beside a value that doesn't fit its property, or null. */
+export const misfit = ({ definition, value }: PageField): string | null =>
+  definition && value.kind === "written" ? PROPERTY_KINDS[definition.type].misfit : null;
 
 /** A list or a map that a change here would lose part of. Text can't stand for one with no kind. */
 export const isNested = ({ definition, value }: PageField) =>

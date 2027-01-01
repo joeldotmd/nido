@@ -9,8 +9,9 @@ import {
   type RefObject,
 } from "react";
 import { cn } from "@/lib/utils";
-import { typedText } from "../collection/field-text";
+import { fieldText } from "../collection/field-text";
 import { ignoreHeldEnter } from "../collection/held-enter";
+import { couldnt, saving } from "../collection/field-sentences";
 import { sayNotSaved } from "../collection/say-not-saved";
 import type { SaveResult } from "../collection/use-item-saves";
 import { ValueTip } from "../collection/ValueTip";
@@ -25,11 +26,10 @@ type Read = (typed: string) => { value: FrontmatterValue | null } | { problem: s
 /** Text, a number, a link or another value that's typed, in a menu a click opens. */
 export function TextMenu({
   label,
-  itemTitle,
   type,
   value,
   startOpen,
-  wrong,
+  hint,
   tip,
   className,
   textClassName,
@@ -39,12 +39,11 @@ export function TextMenu({
   onSave,
 }: {
   label: string;
-  itemTitle: string;
   type: FieldType | null;
   value: FieldValue;
   startOpen: boolean;
-  /** What's wrong with the saved value, or null. */
-  wrong: string | null;
+  /** How to correct the saved value, or null. */
+  hint: string | null;
   tip: string;
   className: string;
   textClassName: string;
@@ -55,8 +54,12 @@ export function TextMenu({
   /** Check the save against `shown`, the value displayed when the menu opened. */
   onSave(value: FrontmatterValue | null, shown: FieldValue): Promise<SaveResult>;
 }) {
-  const menu = useValueMenu<string, FieldValue>({ itemTitle, value, startOpen });
-  const saved = typedText(value);
+  const menu = useValueMenu<string, FieldValue>({
+    failed: couldnt(saving(label)),
+    value,
+    startOpen,
+  });
+  const saved = fieldText(value);
   const text = menu.sent ? menu.sent.value : saved;
   const shown = menu.sent ? text : shownText(value);
   const link = !menu.sent && value.kind === "url" ? value.url : null;
@@ -93,10 +96,9 @@ export function TextMenu({
           anchor={menu.button}
           leaving={menu.leaving}
           label={label}
-          itemTitle={itemTitle}
           text={text}
           type={type}
-          wrong={wrong}
+          hint={hint}
           link={link}
           read={read}
           onSave={(typed, next) => menu.send(typed, onSave(next, menu.openedWith.current))}
@@ -116,10 +118,9 @@ function TextPanel({
   anchor,
   leaving,
   label,
-  itemTitle,
   text,
   type,
-  wrong,
+  hint,
   link,
   read,
   onSave,
@@ -128,10 +129,9 @@ function TextPanel({
   anchor: RefObject<HTMLElement | null>;
   leaving: RefObject<((away: boolean) => void) | null>;
   label: string;
-  itemTitle: string;
   text: string;
   type: FieldType | null;
-  wrong: string | null;
+  hint: string | null;
   link: string | null;
   read: Read;
   onSave(typed: string, value: FrontmatterValue | null): void;
@@ -160,7 +160,7 @@ function TextPanel({
       const answer = done.current || typed === text ? null : read(typed);
       if (answer === null || problem !== null) return;
       if ("value" in answer) onSave(typed, answer.value);
-      else sayNotSaved(itemTitle, { saved: false, problem: answer.problem });
+      else sayNotSaved(couldnt(saving(label)), { saved: false, problem: answer.problem });
     };
   });
   useEffect(() => () => latest.current(), []);
@@ -179,7 +179,7 @@ function TextPanel({
       <PropertyInput
         label={label}
         value={typed}
-        error={problem ?? (typed === text ? wrong : null)}
+        error={problem ?? (typed === text ? hint : null)}
         inputMode={type === null ? undefined : INPUT_MODES[type]}
         inputRef={field}
         className="bg-popover rounded-field px-3"

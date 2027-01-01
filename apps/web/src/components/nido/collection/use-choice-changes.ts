@@ -4,7 +4,7 @@ import { collectionViewQuery, localDay } from "@/api/collection-queries";
 import { fetchNow } from "@/api/read-again";
 import { useWorkspace } from "../workspace-context";
 import type { ChoiceChange } from "./ChoiceMenu";
-import { choiceChangeProblem, choiceNotSaved, failedSave } from "./field-sentences";
+import { changingChoice, choiceChangeProblem, failedSave } from "./field-sentences";
 import type { SaveResult } from "./use-item-saves";
 import { usePropertyChanges, type PropertyOwner } from "./use-property-changes";
 
@@ -44,10 +44,10 @@ export function useChoiceChanges(owner: PropertyOwner) {
         );
         return { kind: "choices", name, choices };
       });
-      const problem = choiceChangeProblem(answer?.status ?? null, choice, owner.kind);
+      const problem = choiceChangeProblem(answer?.status ?? null, choice, owner);
       return problem === null ? { saved: true } : { saved: false, problem };
     } catch (error) {
-      return failedSave(error, choice, choiceNotSaved, owner.kind);
+      return failedSave(error, changingChoice(choice, owner), owner);
     }
   };
 }

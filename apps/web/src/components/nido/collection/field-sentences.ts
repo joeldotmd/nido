@@ -1,164 +1,230 @@
 import type {
   CollectionChangeOutcome,
   FieldType,
+  PageFieldChange,
   PageFieldSaveOutcome,
 } from "@nido/core/fields-contract";
 import { ApiError } from "@/api/api-client";
 import { ResultUnknownError } from "@/api/page-field-queries";
+import { hintFor } from "../properties/property-kinds";
 import type { SaveResult } from "./use-item-saves";
 import type { PropertyChangeAnswer } from "./use-property-changes";
 
-// Why a property's value wasn't saved, for the line under its cell or a toast: short sentences
-// with no "Unable to" (`writing-style.md`, "Error Messages").
+// Notices say what failed, then why. Inline hints use one line without a period, except
+// for a refused name.
 
-/** What a value of each type looks like, for one that doesn't fit. Any text fits the others. */
-const EXAMPLES: Partial<Record<FieldType, string>> = {
-  number: "Enter a number, such as 1200.",
-  date: "Enter a date, such as 2027-01-15.",
-  "date-time": "Enter a date and time, such as 2027-01-15T14:30.",
-  "date-range": "Separate the start and end dates with a slash, as in 2027-01-15/2027-01-20.",
-  url: "Enter a full link, such as https://example.com.",
-  email: "Enter an email address, such as name@example.com.",
-  phone: "Enter a phone number, such as +1 555 0100.",
+/** The item and action in a notice, such as “Due” and “saved”. */
+export type Attempt = {
+  what: string;
+  done: string;
+  /** The page's title in a table. Left out when the reason names the page. */
+  page?: string | null;
 };
+export const quoted = (name: string) => `“${name}”`;
+export const saving = (name: string, page: string | null = null): Attempt => ({
+  what: quoted(name),
+  done: "saved",
+  page,
+});
 
-/** Says a change wasn't saved, and to try again unless that can't help. */
-type NotSaved = (name: string, retry?: boolean) => string;
-const orTryAgain = (sentence: string, retry: boolean) =>
-  retry ? `${sentence} Try again.` : sentence;
+const onPage = ({ page }: Attempt) => (page ? ` on ${quoted(page)}` : "");
+export const couldnt = (attempt: Attempt) =>
+  `${attempt.what} couldn't be ${attempt.done}${onPage(attempt)}.`;
 
-export const notSaved: NotSaved = (name, retry = true) =>
-  orTryAgain(`“${name}” wasn't saved.`, retry);
+export const UNCONFIRMED = "The server didn't confirm the save.";
+/** The request was sent, but the result is unknown. */
+export const unanswered = (attempt: Attempt) =>
+  `${attempt.what} may not have been ${attempt.done}${onPage(attempt)}.\n${UNCONFIRMED}`;
 
-/** Why a change to `choice` failed when there's no more to say. */
-export const choiceNotSaved: NotSaved = (choice, retry = true) =>
-  orTryAgain(`Changes to “${choice}” weren't saved.`, retry);
+const because = (attempt: Attempt, reason: string) => `${couldnt(attempt)}\n${reason}`;
+const becauseOfPage = (attempt: Attempt, reason: string) =>
+  because({ ...attempt, page: null }, reason);
 
-/** A refused value, with no more to say. */
-export const VALUE_REFUSED = "This property wasn't saved.";
+/** The page or Collection being edited. A null title means the current page. */
+export type Place = { kind: "page"; title: string | null } | { kind: "collection"; title: string };
+const THIS_PAGE: Place = { kind: "page", title: null };
 
-/** For a change to `name` that was sent without learning its result. */
-export const maybeNotSaved = (name: string) => `The change to “${name}” may not have been saved.`;
+export const readOnlyReason = ({ title }: Place) =>
+  `${title === null ? "This page's file" : `The file for ${quoted(title)}`} is set to read-only.`;
+const notPermitted = ({ title }: Place) =>
+  `You don't have permission to edit ${title === null ? "this page" : quoted(title)}.`;
+const unreadable = ({ title }: Place) =>
+  `Some properties ${title === null ? "on this page" : `in ${quoted(title)}`} couldn't be read.`;
+const PROPERTY_CHANGED = "The property changed elsewhere.";
+const TRY_AGAIN = "Try again.";
 
-/** Why Core didn't save the value of `name` in the page at `path`; null when it did. */
+/**
+ * Return null on success. For a failed save, distinguish the page holding the value from the
+ * Collection defining the property.
+ */
 export function fieldAnswerProblem(
   answer: PageFieldSaveOutcome,
-  name: string,
-  type: FieldType | null,
-  path: string,
+  {
+    name,
+    type,
+    path,
+    page = THIS_PAGE,
+    collection,
+    added,
+    attempt = saving(name, page.title),
+  }: {
+    name: string;
+    type: FieldType | null;
+    path: string;
+    page?: Place;
+    collection: string | null;
+    /** The new choice that also needs to be added to the property. */
+    added?: string;
+    attempt?: Attempt;
+  },
 ): string | null {
   switch (answer.status) {
     case "saved":
       return null;
     case "field-changed":
-      return `“${name}” was changed elsewhere.`;
+      return because(attempt, PROPERTY_CHANGED);
     case "read-only":
-      // Adding a new choice also writes the Collection's page, which may be the only read-only one.
-      return answer.paths.some((each) => each === path || each === `${path}/page.md`)
-        ? "This page is read-only."
-        : "This page's Collection is read-only.";
+      // Adding a choice also updates the Collection file. Only that file may be read-only.
+      if (
+        collection === null ||
+        answer.paths.some((each) => each === path || each === `${path}/page.md`)
+      )
+        return becauseOfPage(attempt, readOnlyReason(page));
+      return because(
+        added === undefined ? attempt : { what: quoted(added), done: "added" },
+        readOnlyReason({ kind: "collection", title: collection }),
+      );
     case "not-permitted":
-      return "You don't have permission to change this page.";
+      return becauseOfPage(attempt, notPermitted(page));
     case "refused":
-      if (answer.reason !== "doesnt-fit") return VALUE_REFUSED;
-      return (type === null ? undefined : EXAMPLES[type]) ?? notSaved(name, false);
+      return (answer.reason === "doesnt-fit" && hintFor(type)) || couldnt(attempt);
     case "send-start-text":
     case "start-text-mismatch":
     case "changed-again":
-      return notSaved(name);
+      return because(attempt, TRY_AGAIN);
   }
 }
 
-/** Why a change to `choice` wasn't saved: `status` null when it's gone. Null when it was. */
+/** A change to a choice's color or group. */
+export const changingChoice = (choice: string, place: Place): Attempt => ({
+  what: quoted(choice),
+  done: "changed",
+  page: place.kind === "page" ? place.title : null,
+});
+
+/** Return null on success. A null status means the choice is gone. */
 export function choiceChangeProblem(
   status: CollectionChangeOutcome["status"] | null,
   choice: string,
-  owner: "collection" | "page",
+  place: Place,
 ): string | null {
-  const place = owner === "collection" ? "Collection" : "page";
+  const attempt = changingChoice(choice, place);
   switch (status) {
     case "saved":
       return null;
     case null:
-      return `“${choice}” changed elsewhere.`;
+      return because(attempt, "The choice changed elsewhere.");
     case "read-only":
-      return `This ${place} is read-only.`;
+      return becauseOfPage(attempt, readOnlyReason(place));
     case "not-permitted":
-      return `You don't have permission to change this ${place}.`;
+      return becauseOfPage(attempt, notPermitted(place));
     case "refused":
-      return `The properties ${owner === "collection" ? "in" : "on"} this ${place} can't be updated safely.`;
+      return becauseOfPage(attempt, unreadable(place));
     default:
-      return choiceNotSaved(choice);
+      return because(attempt, TRY_AGAIN);
   }
 }
 
 /**
- * Why a change to the property `name` wasn't saved, null when it was. `to` is its new name, or its
- * name when it's being added; `collection` the title of the Collection that defines it, null for the
- * page itself.
+ * Describe the attempted change. Adding a type to an existing property changes its type.
+ */
+export function changing(name: string, made: PageFieldChange, isNew: boolean): Attempt {
+  const what = quoted(name);
+  switch (made.kind) {
+    case "rename":
+      return { what, done: "renamed" };
+    case "remove":
+      return { what, done: "deleted" };
+    case "add":
+      if (isNew) return { what, done: "added" };
+      return { what: `The type of ${what}`, done: "changed" };
+    case "type":
+      return { what: `The type of ${what}`, done: "changed" };
+    default:
+      return { what, done: "changed" };
+  }
+}
+
+/**
+ * Return null on success. For additions and renames, `to` is the proposed name. `place` identifies
+ * where the property is defined.
  */
 export function propertyChangeProblem(
   answer: PropertyChangeAnswer,
-  name: string,
+  attempt: Attempt,
   to: string,
-  collection: string | null,
+  place: Place,
 ): string | null {
-  const place = collection === null ? "This page" : `“${collection}”`;
   switch (answer?.status) {
     case "saved":
       return null;
     case undefined:
     case "field-changed":
-      return `“${name}” was changed elsewhere.`;
+      return because(attempt, PROPERTY_CHANGED);
     case "read-only":
-      return `${place} is read-only.`;
+      return because(attempt, readOnlyReason(place));
     case "not-permitted":
-      return `You don't have permission to change ${collection === null ? "this page" : place}.`;
+      return because(attempt, notPermitted(place));
     case "items-read-only": {
       const { length } = answer.paths;
-      return length === 1
-        ? `A page in ${place} is read-only.`
-        : `${length} pages in ${place} are read-only.`;
+      return because(
+        attempt,
+        length === 1
+          ? "The file for one page is set to read-only."
+          : `The files for ${length} pages are set to read-only.`,
+      );
     }
     case "refused":
       switch (answer.reason) {
         case "name-taken":
-          return `${place} already has a property named “${to}”.`;
+          return `A property named ${quoted(to)} already exists ${place.title === null ? "on this page" : `in ${quoted(place.title)}`}.`;
         case "not-a-field":
-          return `“${to}” is a reserved name. Try another name.`;
+          return `${quoted(to)} is a reserved name.`;
         case "no-such-field":
         case "collection-field":
-          return `“${name}” was changed elsewhere.`;
+          return because(attempt, PROPERTY_CHANGED);
         default:
-          return `The properties ${collection === null ? "on this page" : "in this Collection"} can't be updated safely.`;
+          return because(attempt, unreadable(place));
       }
     default:
-      return notSaved(name);
+      return because(attempt, TRY_AGAIN);
   }
 }
 
 /**
- * Null for a lost connection, which `ConnectionNotice` reports. `otherwise` is for an error with no
- * reason of its own, and `place` what the change was sent to. A request the server rejects would be
- * rejected again.
+ * Leave connection errors to `ConnectionNotice`. Omit retry advice for requests the server refused.
  */
 export function fieldRequestProblem(
   error: unknown,
-  name: string,
-  otherwise = notSaved,
-  place: "page" | "collection" = "page",
+  attempt: Attempt,
+  place: Place = THIS_PAGE,
 ): string | null {
   if (error instanceof ApiError) {
     if (error.kind === "unreachable") return null;
-    if (error instanceof ResultUnknownError) return maybeNotSaved(name);
-    if (error.code === "not-found" || error.code === "item-gone")
-      return `This ${place === "collection" ? "Collection" : "page"} was moved or deleted.`;
-    return otherwise(name, error.kind !== "refused" && error.kind !== "not-found");
+    if (error instanceof ResultUnknownError) return unanswered(attempt);
+    if (error.code === "not-found" || error.code === "item-gone") {
+      const page = place.title === null ? "The page" : `The page ${quoted(place.title)}`;
+      return becauseOfPage(
+        attempt,
+        `${place.kind === "collection" ? `The Collection ${quoted(place.title)}` : page} couldn't be found.`,
+      );
+    }
+    if (error.kind === "refused" || error.kind === "not-found") return couldnt(attempt);
   }
-  return otherwise(name);
+  return because(attempt, TRY_AGAIN);
 }
 
-/** The result of a save whose request failed with `error` (`fieldRequestProblem`). */
+/** Turn a request error into a failed save result. */
 export const failedSave = (
   ...failure: Parameters<typeof fieldRequestProblem>
 ): Extract<SaveResult, { saved: false }> => ({

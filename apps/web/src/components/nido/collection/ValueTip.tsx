@@ -1,7 +1,8 @@
 import { Tooltip, TooltipContent, TooltipTrigger } from "@nido/ui";
 import { useState, type ReactElement } from "react";
+import { MessageLines } from "../MessageLines";
 
-/** `tip` in a tooltip on `children`, but not while the menu it opens is `open`. */
+/** `tip`, a line for each `\n`, in a tooltip on `children`, but not while the menu it opens is `open`. */
 export function ValueTip({
   tip,
   open = false,
@@ -17,7 +18,9 @@ export function ValueTip({
     <Tooltip open={shown && !open} onOpenChange={setShown}>
       <TooltipTrigger asChild>{children}</TooltipTrigger>
       <TooltipContent side="bottom" sideOffset={6}>
-        {tip}
+        <div>
+          <MessageLines message={tip} />
+        </div>
       </TooltipContent>
     </Tooltip>
   );
