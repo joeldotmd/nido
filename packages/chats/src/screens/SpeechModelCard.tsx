@@ -161,7 +161,7 @@ export function SpeechModelCard({
     let frame = 0;
     const follow = () => {
       const menu = list.current;
-      const placed = menu?.checkVisibility({ opacityProperty: true }) ?? true;
+      const placed = menu?.checkVisibility?.({ opacityProperty: true }) ?? true;
       if (placed && !fitsBeside(menu)) return setAbove(true);
       if (!placed || menu?.getAnimations().length) frame = requestAnimationFrame(follow);
     };
