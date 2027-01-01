@@ -1,11 +1,11 @@
 import { afterAll, beforeAll, expect, test } from "bun:test";
 import { spawn, type ChildProcess } from "node:child_process";
 import { once } from "node:events";
-import { mkdtemp, realpath, rm } from "node:fs/promises";
+import { mkdir, mkdtemp, realpath, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { createInterface } from "node:readline";
-import { isProcessAlive } from "@nido/core";
+import { accessStateFolder, isProcessAlive, openConnectedApps } from "@nido/core";
 import {
   buildSampleHome,
   temporaryLocatorEnv,
@@ -18,7 +18,7 @@ const CLI = join(import.meta.dir, "..", "..", "cli", "src", "index.ts");
 const NEWEST = {
   _meta: {
     "io.modelcontextprotocol/protocolVersion": "2026-07-28",
-    "io.modelcontextprotocol/clientInfo": { name: "test", version: "1" },
+    "io.modelcontextprotocol/clientInfo": { name: "newest", version: "1" },
     "io.modelcontextprotocol/clientCapabilities": {},
   },
 };
@@ -38,6 +38,7 @@ let dir = "";
 let nest = "";
 let shop = "";
 let env: Record<string, string | undefined> = {};
+let stateFolder = "";
 const started: ChildProcess[] = [];
 
 beforeAll(async () => {
@@ -47,6 +48,7 @@ beforeAll(async () => {
   shop = join(home.homePath, "repos/shop");
   await writeGitRepository(shop);
   env = { ...process.env, ...(await useTemporaryHome(temporaryLocatorEnv(dir), home.homePath)) };
+  stateFolder = accessStateFolder(home.homePath, { env })!;
 });
 
 afterAll(async () => {
@@ -72,7 +74,7 @@ async function ask(newest: boolean, requests: [method: string, params: object][]
         {
           protocolVersion: "2025-06-18",
           capabilities: {},
-          clientInfo: { name: "test", version: "1" },
+          clientInfo: { name: "older", version: "1" },
         },
       ];
   const all = [first, ...requests];
@@ -90,6 +92,17 @@ async function ask(newest: boolean, requests: [method: string, params: object][]
   const [code] = await exited;
   return { code, answers: all.map((_, id) => answers.get(id)) };
 }
+
+test("still reads when the app can't be added to the list", async () => {
+  await mkdir(dirname(stateFolder), { recursive: true });
+  await writeFile(stateFolder, "not a folder");
+  const { code, answers } = await ask(true, [
+    ["tools/call", { name: "list_roots", arguments: {} }],
+  ]);
+  await rm(stateFolder);
+  expect(code).toBe(0);
+  expect(answers[1]?.structuredContent).toMatchObject({ roots: [{ path: nest }, { path: shop }] });
+});
 
 test("returns the same results for two MCP versions and exits when stdin closes", async () => {
   const call = (name: string, args: object): [string, object] => [
@@ -138,6 +151,8 @@ test("returns the same results for two MCP versions and exits when stdin closes"
     expect(invalid?.isError).toBe(true);
     expect(JSON.stringify(invalid?.content)).toContain("endLine");
   }
+  const listed = await openConnectedApps(stateFolder).list();
+  expect(listed.map(({ name }) => name).sort()).toEqual(["newest", "older"]);
   expect(older.answers.slice(1)).toEqual(newest.answers.slice(1));
 });
 

@@ -3,6 +3,7 @@ import { McpServer, type CallToolResult } from "@modelcontextprotocol/server";
 import { loadSkills } from "@modelcontextprotocol/server/ext/skills/node";
 import { serveStdio } from "@modelcontextprotocol/server/stdio";
 import type { z } from "zod";
+import { saveAppUse } from "./connected-app.js";
 import { INSTRUCTIONS } from "./instructions.js";
 import { listDirectoryTool, listRootsTool, readFilesTool, readFileTool } from "./tools/index.js";
 import type { Tool, ToolContext } from "./tools/tool.js";
@@ -25,7 +26,8 @@ function register<Input extends z.ZodObject, Output extends z.ZodObject>(
       outputSchema,
       annotations: { readOnlyHint: true, openWorldHint: false },
     },
-    async (input): Promise<CallToolResult> => {
+    async (input, call): Promise<CallToolResult> => {
+      await saveAppUse(server, call, context);
       const { answer, images = [] } = await tool.run(tool.input.parse(input), context);
       const pictures = images.map(({ data, mediaType }) => ({
         type: "image" as const,
