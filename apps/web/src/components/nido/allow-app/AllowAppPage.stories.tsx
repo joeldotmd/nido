@@ -1,7 +1,7 @@
 import type { AppRequest } from "@nido/core/content-contract";
 import type { Meta, StoryObj } from "@storybook/react-vite";
 import { delay, http, HttpResponse } from "msw";
-import { expect, userEvent, waitFor, within } from "storybook/test";
+import { expect, fn, userEvent, waitFor, within } from "storybook/test";
 import { AllowAppPage } from "./AllowAppPage";
 
 const REQUEST_URL = "/v1/apps/requests/:code";
@@ -72,7 +72,67 @@ export const Allow: Story = {
     await userEvent.click(await page.findByRole("button", { name: "Allow" }));
     const title = await page.findByRole("heading", { name: "ChatGPT can now make changes" });
     await waitFor(() => expect(title).toHaveFocus());
-    await expect(page.queryByRole("button")).toBeNull();
+    await expect(page.queryByRole("button", { name: "Allow" })).toBeNull();
+    await expect(page.queryByRole("button", { name: "Deny" })).toBeNull();
+  },
+};
+
+const MESSAGES = [
+  "Use Nido to create a shopping list with milk and bread.",
+  "Use Nido to save a summary of this chat as a page.",
+  "Use Nido to create a packing list for a weekend trip.",
+];
+
+const writeText = fn((_text: string) => Promise.resolve());
+const withClipboard = () => {
+  writeText.mockReset();
+  Object.defineProperty(navigator, "clipboard", { configurable: true, value: { writeText } });
+  return () => {
+    Reflect.deleteProperty(navigator, "clipboard");
+  };
+};
+
+export const Allowed: Story = {
+  parameters: showing({ status: "allowed", app: "ChatGPT" }),
+  beforeEach: withClipboard,
+  play: async ({ canvasElement }) => {
+    const page = within(canvasElement);
+    await page.findByRole("heading", { name: "ChatGPT can now make changes" });
+    await expect(page.getByText("Go back to ChatGPT and tell it to continue.")).toBeVisible();
+    const list = within(page.getByRole("list", { name: "Messages to try" }));
+    await expect(list.getAllByRole("button")).toHaveLength(MESSAGES.length);
+    for (const message of MESSAGES) {
+      await expect(list.getByText(`“${message}”`)).toBeVisible();
+      const copy = list.getByRole("button", { name: `Copy “${message}”` });
+      await expect(copy).toHaveTextContent("Copy");
+      await userEvent.click(copy);
+      await expect(writeText).toHaveBeenLastCalledWith(message);
+      await waitFor(() => expect(copy).toHaveTextContent("Copied"));
+      await expect(within(copy.closest("li")!).getByRole("status")).toHaveTextContent(
+        "Message copied.",
+      );
+    }
+    // Wait for copy feedback to clear before Storybook captures the story.
+    await waitFor(() => expect(list.queryByText("Copied")).toBeNull(), { timeout: 4000 });
+  },
+};
+
+export const AllowedPhone: Story = { ...Allowed, globals: { viewport: { value: "phone" } } };
+
+export const AllowedDark: Story = { ...Allowed, globals: { theme: "dark" } };
+
+export const CopyFailed: Story = {
+  parameters: showing({ status: "allowed", app: "ChatGPT" }),
+  beforeEach: withClipboard,
+  play: async ({ canvasElement }) => {
+    writeText.mockRejectedValue(new Error("Not allowed"));
+    const page = within(canvasElement);
+    const copy = await page.findByRole("button", { name: `Copy “${MESSAGES[0]}”` });
+    await userEvent.click(copy);
+    await waitFor(() => expect(copy).toHaveTextContent("Copy failed"));
+    await expect(within(copy.closest("li")!).getByRole("status")).toHaveTextContent(
+      "Copy failed. Message.",
+    );
   },
 };
 
