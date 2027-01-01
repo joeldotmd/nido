@@ -1,5 +1,6 @@
 import { rm } from "node:fs/promises";
 import { dirname, join } from "node:path";
+import { isMissingPathError } from "../filesystem/file-errors.js";
 import { nodeFileSystem as fs } from "../filesystem/filesystem.js";
 import { takeProcessLock } from "../filesystem/process-lock.js";
 import { GitCommandError } from "../git/git-errors.js";
@@ -133,7 +134,13 @@ async function createHistory(git: GitRunner, gitDir: string): Promise<void> {
 export async function syncObjectFolders(gitDir: string): Promise<void> {
   const objects = join(gitDir, "objects");
   for (const name of await fs.readdir(objects)) {
-    if (/^[0-9a-f]{2}$|^pack$/.test(name)) await fs.syncFolder(join(objects, name));
+    if (!/^[0-9a-f]{2}$|^pack$/.test(name)) continue;
+    try {
+      await fs.syncFolder(join(objects, name));
+    } catch (error) {
+      // A cleanup that outlived its monitor removes folders that got empty.
+      if (!isMissingPathError(error)) throw error;
+    }
   }
   await fs.syncFolder(objects);
 }

@@ -1169,3 +1169,59 @@ describe("a cancelled save", () => {
     expect(existsSync(join(versioningRoot(home), "nests", nest.id, "history.lock"))).toBe(false);
   });
 });
+
+describe("the free space on the disk", () => {
+  const KEEP = 500 * 1024 ** 2;
+  const useFreeBytes = (free: number | null) => {
+    context = { ...context, freeBytes: async () => free };
+  };
+  const looseObjects = async () =>
+    /^count: \d+/m.exec(
+      (await context.git.run(["count-objects", "-v"], { gitDir: main.gitDir })).stdout.toString(),
+    )?.[0];
+
+  test("needs room for new and changed files plus 500 MB, before it writes anything", async () => {
+    await write("large.txt", "x".repeat(100_000));
+    await write("a.txt", "one");
+    await save();
+    const before = await looseObjects();
+
+    // Files that didn't change don't count, in a whole and in a limited save.
+    useFreeBytes(KEEP + 5000);
+    await write("a.txt", "x".repeat(5000));
+    expect(statuses(await save())).toEqual(["saved", "absent"]);
+    await write("a.txt", "y".repeat(5000));
+    expect(statuses(await save({ paths: ["a.txt", "large.txt"] }))).toEqual(["saved", "absent"]);
+
+    const saved = await looseObjects();
+    expect(saved).not.toBe(before);
+    await write("a.txt", "z".repeat(5001));
+    for (const paths of [undefined, ["a.txt"]]) {
+      expect(await rejection(save({ paths }))).toMatchObject({ code: "storage-full" });
+    }
+    expect(await looseObjects()).toBe(saved);
+    expect(await versionCount(main)).toBe(3);
+
+    useFreeBytes(null);
+    expect(statuses(await save())).toEqual(["saved", "absent"]);
+  });
+
+  test("many files that fit one by one can be too much together", async () => {
+    for (let count = 0; count < 20; count += 1) await write(`${count}.txt`, "x".repeat(1000));
+    useFreeBytes(KEEP + 15_000);
+    expect(await rejection(save())).toMatchObject({ code: "storage-full" });
+    expect(await looseObjects()).toBe("count: 0");
+  });
+
+  test("doesn't count saved files again when the index is lost", async () => {
+    await write("large.txt", "x".repeat(100_000));
+    await save();
+    const folder = join(main.indexBase, "..");
+    for (const name of await readdir(folder)) {
+      if (name.startsWith("main.index.")) await rm(join(folder, name));
+    }
+    await write("a.txt", "one");
+    useFreeBytes(KEEP + 5000);
+    expect(statuses(await save())).toEqual(["saved", "absent"]);
+  });
+});

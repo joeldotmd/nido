@@ -13,6 +13,13 @@ export {
   removeGitLocks,
   withHistoryLock,
 } from "./history-store.js";
+export {
+  type HistorySize,
+  housekeepingDue,
+  type HousekeepingResult,
+  measureHistories,
+  tidyHistories,
+} from "./housekeeping.js";
 export { writeHistoryStatus } from "./history-status.js";
 export {
   type HistoryState,
@@ -33,6 +40,7 @@ export {
   addChange,
   CHANGE_LIMIT_MS,
   isDailySaveDue,
+  isQuiet,
   joinChanges,
   nextSave,
   retryDelayMs,

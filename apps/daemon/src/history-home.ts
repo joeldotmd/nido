@@ -1,5 +1,6 @@
 import { stat } from "node:fs/promises";
 import { fileErrorCode, readSettings, settingsFilePath } from "@nido/core";
+import type { FreeBytes } from "@nido/core/versioning";
 import {
   ensureDeviceIdentity,
   openVersioning,
@@ -48,8 +49,9 @@ export function createHistoryHome(options: {
   stateFolder: string;
   now: () => Date;
   clock: () => number;
+  freeBytes?: FreeBytes | undefined;
 }): HistoryHome {
-  const { homePath, stateFolder, now, clock } = options;
+  const { homePath, stateFolder, now, clock, freeBytes } = options;
   let release: (() => Promise<void>) | null = null;
   let state: HistoryHomeState = { status: "not-ours" };
   let retryAt = -Infinity;
@@ -85,7 +87,12 @@ export function createHistoryHome(options: {
     }
     settingsStamp = await fileStamp(settingsFilePath(homePath));
     readableByOtherAccounts = await readAccess();
-    const context = await openVersioning(homePath, { device, now, readableByOtherAccounts });
+    const context = await openVersioning(homePath, {
+      device,
+      now,
+      readableByOtherAccounts,
+      freeBytes,
+    });
     return { status: "ready", context };
   };
 

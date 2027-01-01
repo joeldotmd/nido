@@ -60,6 +60,8 @@ async function saveWhole(to: VersioningContext) {
     lastWholeSaveAt: "2026-11-10T09:30:00.000Z",
     repositories: result.repositories.map(({ path }) => path),
     unread: [],
+    packedAt: null,
+    cleanedAt: null,
   };
 }
 
