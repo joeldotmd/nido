@@ -92,7 +92,12 @@ export function useChoiceChanges(owner: PropertyOwner) {
         send(() => made),
         to,
       );
-      renamed.current = { from: choice, name: result.then(({ saved }) => (saved ? to : choice)) };
+      const renaming = { from: choice, name: result.then(({ saved }) => (saved ? to : choice)) };
+      renamed.current = renaming;
+      // By then the menu shows the new name, and a new choice may take the old one.
+      void renaming.name.then(() => {
+        if (renamed.current === renaming) renamed.current = null;
+      });
       return result;
     },
 

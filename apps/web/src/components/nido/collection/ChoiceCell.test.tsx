@@ -712,6 +712,28 @@ describe("A choice cell", () => {
     ]);
   });
 
+  it("recolors a new choice that reuses a renamed choice's old name", async () => {
+    const sent = answerChoices();
+    answerValues({ ...SAVED, added: ["Home"] });
+    show(AREA, one("Admin"));
+    const panel = await openPicker("Area: Admin");
+    const name = (await openChoice(panel, "Home")).getByRole("textbox", { name: "Choice name" });
+    await userEvent.clear(name);
+    await userEvent.type(name, "House{Enter}");
+    expect(await within(panel).findByRole("option", { name: "House" })).toBeVisible();
+
+    const home = { name: "Home", group: null, color: null };
+    definition = { ...definition, choices: [...definition.choices, home] };
+    await userEvent.type(within(panel).getByRole("combobox"), "Home{Enter}");
+    const menu = await openChoice(await openPicker("Area: Home"), "Home");
+    await userEvent.click(menu.getByRole("button", { name: "Red" }));
+    await waitFor(() => expect(sent).toHaveLength(2));
+    const choices = definition.choices.map((known) =>
+      known.name === "Home" ? { ...known, color: "red" } : known,
+    );
+    expect(sent[1]).toMatchObject({ change: { change: { kind: "choices", choices } } });
+  });
+
   it("deletes an unused choice without asking", async () => {
     const sent = answerChoices();
     show(AREA, one("Admin"));
