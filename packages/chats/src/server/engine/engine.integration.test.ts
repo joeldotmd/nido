@@ -520,6 +520,40 @@ test("an agent that the system stops with Chats leaves the turn interrupted by t
   expect((await readNestTranscript()).turns[0]?.record.interruption).toBe("server-restarted");
 });
 
+test.each(versions)(
+  "a reply that the agent cancels while Chats stops is interrupted by the restart in %s",
+  async (_, speaks) => {
+    protocol = speaks;
+    const { chat } = await openChat("cancelled");
+    engine.expectStop();
+    const ended = await within((await send(chat, "Start")).ended);
+    expect(ended).toMatchObject({ status: "interrupted", interruption: "server-restarted" });
+    expect((await readNestTranscript()).turns[0]?.record).toMatchObject({
+      status: "interrupted",
+      interruption: "server-restarted",
+    });
+  },
+);
+
+test("a reply that the agent cancels by itself stays stopped while Chats runs", async () => {
+  const { chat } = await openChat("cancelled");
+  const ended = await within((await send(chat, "Start")).ended);
+  expect(ended.status).toBe("stopped");
+  expect(ended.interruption).toBeUndefined();
+});
+
+test("a reply that the user stopped stays stopped while Chats stops", async () => {
+  const { chat } = await openChat("slow");
+  const replying = nextEvent(chat, (event) => event.type === "text");
+  const { ended } = await send(chat, "Start");
+  await within(replying);
+  engine.expectStop();
+  chat.stop();
+  const stopped = await within(ended);
+  expect(stopped).toMatchObject({ status: "stopped", stopReason: "cancelled" });
+  expect(stopped.interruption).toBeUndefined();
+});
+
 test("live chat updates report the same transcript path across turns", async () => {
   const { chat, events } = await openChat("reply");
   await within((await send(chat, "Ping")).ended);
@@ -1145,6 +1179,11 @@ test.each([
     "API Error: Connection lost mid-response. The response above may be incomplete.",
     "failed",
     "Connection lost.",
+  ],
+  [
+    "API Error: Connection lost while your computer was asleep",
+    "failed",
+    "API Error: Connection lost while your computer was asleep",
   ],
   [
     "API Error: Unable to connect to API: SSL certificate has expired",

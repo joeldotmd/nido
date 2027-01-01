@@ -245,6 +245,8 @@ export async function runTurn({
         return new Promise(() => {});
       case "fail":
         return { failed: step.message, code: step.code ?? -32603 };
+      case "cancel":
+        return cancelled;
       case "crash":
         return crash(step.stderr);
     }

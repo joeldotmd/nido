@@ -182,14 +182,12 @@ export function canRetry({
 export type ReplyEnd = { icon: "stopped" | "refused"; words: string };
 
 function interruptedWords(interruption: Interruption | undefined, agentName: string): string {
-  switch (interruption) {
-    case "server-restarted":
-      return "The server restarted.";
-    case "agent-stopped":
-      return `${agentName} stopped unexpectedly.`;
-    case undefined:
-      return "Reply interrupted.";
-  }
+  const words: Record<Interruption, string> = {
+    "server-restarted": "The server restarted.",
+    "agent-stopped": `${agentName} stopped unexpectedly.`,
+  };
+  // A page that is still open after an update can get a cause it doesn't know.
+  return (interruption && words[interruption]) ?? "Reply interrupted.";
 }
 
 /**

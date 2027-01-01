@@ -769,6 +769,11 @@ describe("the browser's guards", () => {
     expect([ThreadHeadSchema.safeParse(value).success, isThreadHead(value)]).toEqual([true, true]);
   });
 
+  test("a page accepts a turn whose cause only a newer server knows", () => {
+    expect(isTurnRecord({ ...turn, interruption: "power-lost" })).toBe(true);
+    expect(isTurnRecord({ ...turn, interruption: 1 })).toBe(false);
+  });
+
   test("both check the messages that wait in a chat's head", () => {
     const waiting = { key: "message-key-1", turnId, text: "Then run the tests", cut: false };
     const check = (value: unknown) => [

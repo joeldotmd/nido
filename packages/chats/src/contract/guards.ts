@@ -48,7 +48,7 @@ import type {
   SpeechModel,
   SpeechSpeed,
 } from "./speech";
-import type { Interruption, TurnRecord, TurnStatus } from "./turn";
+import type { TurnRecord, TurnStatus } from "./turn";
 
 type Guard<T> = (value: unknown) => value is T;
 
@@ -69,11 +69,6 @@ function isArrayOf<T>(value: unknown, guard: Guard<T>): value is T[] {
 function isOneOf<T extends string>(known: Record<T, true>): Guard<T> {
   return (value: unknown): value is T => isString(value) && Object.hasOwn(known, value);
 }
-
-const isInterruption = isOneOf<Interruption>({
-  "server-restarted": true,
-  "agent-stopped": true,
-});
 
 const isTurnStatus = isOneOf<TurnStatus>({
   running: true,
@@ -163,7 +158,8 @@ export function isTurnRecord(value: unknown): value is TurnRecord {
     isString(value.startedAt) &&
     isStringOrNull(value.endedAt) &&
     isStringOrNull(value.stopReason) &&
-    (value.interruption === undefined || isInterruption(value.interruption)) &&
+    // A newer server can name a cause this page doesn't know. The page then shows no cause.
+    (value.interruption === undefined || isString(value.interruption)) &&
     (value.context === null ||
       (isRecord(value.context) && isCount(value.context.used) && isCount(value.context.size))) &&
     (value.cost === null ||

@@ -37,8 +37,8 @@ export type Interruption = z.infer<typeof InterruptionSchema>;
 const CommitIdSchema = z.string().regex(/^(?:[0-9a-f]{40}|[0-9a-f]{64})$/);
 
 /**
- * One message and its reply. The transcript's markers carry it, and the index mirrors it; the
- * checkpoints and `agentFiles` live in thread state only.
+ * One message and its reply. The transcript's markers carry it, and the index mirrors all of
+ * it but `interruption`; the checkpoints and `agentFiles` live in thread state only.
  */
 export const TurnRecordSchema = z.strictObject({
   id: TurnIdSchema,

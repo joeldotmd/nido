@@ -1,5 +1,11 @@
 import { describe, expect, test } from "bun:test";
-import type { PendingRequest, ThreadHead, TimelineItem, TurnRecord } from "../contract";
+import type {
+  Interruption,
+  PendingRequest,
+  ThreadHead,
+  TimelineItem,
+  TurnRecord,
+} from "../contract";
 import {
   canRetry,
   chatStatus,
@@ -222,8 +228,9 @@ describe("replyEnd", () => {
     ["server-restarted", "The server restarted."],
     ["agent-stopped", "Claude Agent stopped unexpectedly."],
     [undefined, "Reply interrupted."],
-  ] as const)("says what cut off a reply, and screen readers hear the same: %p", (cause, words) => {
-    const cut = { ...turn("interrupted"), interruption: cause };
+    ["power-lost", "Reply interrupted."],
+  ])("says what cut off a reply, and screen readers hear the same: %p", (cause, words) => {
+    const cut = { ...turn("interrupted"), interruption: cause as Interruption | undefined };
     expect(replyEnd(cut, "Claude Agent")?.words).toBe(words);
     expect(repliedWords(cut, () => "Claude Agent")).toBe(words);
   });

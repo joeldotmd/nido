@@ -130,10 +130,11 @@ function endStatus(end: AgentTurnEnd): TurnStatus {
 }
 
 /**
- * Claude Code's errors when it loses its connection to the API, such as "API Error: Connection lost
- * mid-response." Errors that say more, such as a refused proxy or certificate, keep their own text.
+ * Claude Code's errors when it loses its connection to the API. Errors that say more, such as
+ * "Connection lost while your computer was asleep" or a refused certificate, keep their own text.
  */
-const connectionLost = /^(?:API Error: )?Connection lost\b/;
+const connectionLost =
+  /^(?:API Error: )?Connection lost (?:mid-response|before a response was produced)\b/;
 
 /**
  * Drop the protocol's "Internal error" prefix when a reason follows it. For sign-in,
@@ -1137,6 +1138,10 @@ export class Chat {
     };
     const rows = timeline.finish();
     await timeline.saved();
+    // When the system stops the agent with Chats, Claude Code's adapter ends the reply as cancelled.
+    if (stopReason === "cancelled" && !running.stopped && this.parts.stopping()) {
+      status = "interrupted";
+    }
     const interruption = restarted || this.parts.stopping() ? "server-restarted" : "agent-stopped";
     return this.#end(
       record,
@@ -1400,7 +1405,7 @@ export class Chat {
       ...record,
       status,
       stopReason: label(stopReason),
-      ...(interruption && { interruption }),
+      interruption,
       endedAt: endedAt ?? now(),
     };
     await this.#written(record.id, this.parts.file.end(record.id, indexedTurn(record), rows));
