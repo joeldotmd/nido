@@ -2551,15 +2551,16 @@ describe("a message with files", () => {
     expect(heads.at(-1)?.waiting).toMatchObject([
       { key, text: "", files: [{ name: "notes.txt", kind: "file" }] },
     ]);
-    const old = new Date(Date.now() - 25 * 60 * 60 * 1000);
+    const old = new Date(Date.now() - (7 * 24 + 1) * 60 * 60 * 1000);
     for (const { id } of [file, unsent]) await utimes(path.join(uploads.folder, id), old, old);
     await uploads.removeOld();
     expect(await waitingUploads()).toEqual([file.id]);
 
     expect(await chat.readWaiting(key)).toEqual({ text: "", files: [file] });
     expect(await chat.takeBack(key)).toEqual({ text: "", files: [file] });
-    // The next send has another day to take them.
+    // The next send has another 7 days to take them. Another window may have the file in its box too.
     await uploads.removeOld();
+    expect(await uploads.discard(file.id)).toBe(false);
     expect(await waitingUploads()).toEqual([file.id]);
     chat.stop();
   });
@@ -2619,10 +2620,13 @@ describe("a message with files", () => {
     await within(started);
     const file = await upload("notes.txt", "kept");
     const { key } = await sendFiles(chat, "First", [file]);
-    await expect(sendFiles(chat, "Second", [file])).rejects.toMatchObject({
+    const other = await upload("other.txt", "unsent");
+    await expect(sendFiles(chat, "Second", [file, other])).rejects.toMatchObject({
       code: "attachment-not-found",
       attachments: [file.id],
     });
+    // The refused message used neither file.
+    expect(await uploads.discard(other.id)).toBe(true);
     // Undo send frees the upload.
     await chat.takeBack(key);
     const again = await sendFiles(chat, "Again", [file]);

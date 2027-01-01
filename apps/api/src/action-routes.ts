@@ -87,6 +87,12 @@ export const ROUTE_ACTIONS: Readonly<Record<string, RouteAction | readonly Route
   "GET /v1/devices/codes/:id": "device add status",
   "DELETE /v1/devices/codes/:id": "device add cancel",
 
+  "GET /v1/apps": "mcp list",
+  "DELETE /v1/apps/:id": "mcp remove",
+  "PATCH /v1/apps/:id": "mcp set",
+  "GET /v1/apps/requests/:code": "mcp request",
+  "POST /v1/apps/requests/:code": "mcp request answer",
+
   "GET /v1/settings": "settings list",
   "PATCH /v1/settings": ["settings set own", "settings set home", "settings set computer"],
   "GET /v1/settings/events": "settings watch",
@@ -95,6 +101,7 @@ export const ROUTE_ACTIONS: Readonly<Record<string, RouteAction | readonly Route
   // Both POST and PATCH can carry `allowRiskyModes: true` for this chat.
   "POST /v1/nests/:nestId/chats/threads": ["chat start", "chat mode approve"],
   "POST /v1/nests/:nestId/chats/attachments": "chat attach",
+  "DELETE /v1/nests/:nestId/chats/attachments/:uploadId": "chat attach",
   "POST /v1/nests/:nestId/chats/folders": "chat folder check",
   "GET /v1/nests/:nestId/chats/events": "chat watch",
   "GET /v1/nests/:nestId/chats/threads/:id": "chat read",

@@ -1,9 +1,12 @@
-import { lstat, readFile, rm } from "node:fs/promises";
+import { rm } from "node:fs/promises";
 import { z } from "zod";
-import { writeTextFileAtomic } from "../filesystem/atomic-write.js";
-import { isMissingPathError } from "../filesystem/file-errors.js";
-import { takeFileLock } from "../filesystem/file-lock.js";
-import { nodeFileSystem } from "../filesystem/filesystem.js";
+import {
+  accessFileStamp,
+  readAccessFile,
+  WRITABLE_BY_OTHERS,
+  withAccessFileLock,
+  type AccessFileProblem,
+} from "./access-file.js";
 import {
   accessPlaces,
   ANY_ACCESS_BY_OTHERS,
@@ -53,7 +56,7 @@ export type AccessState = z.infer<typeof AccessStateSchema>;
 /** A problem means the empty state replaces data we can no longer trust. */
 export type AccessStateRead = {
   state: AccessState;
-  problem: "loosened" | "unreadable" | null;
+  problem: AccessFileProblem | null;
 };
 
 const emptyState = (): AccessState => ({
@@ -63,80 +66,46 @@ const emptyState = (): AccessState => ({
   pairings: [],
 });
 
-const WRITABLE_BY_OTHERS = 0o022;
-
 /** Treats an untrusted file or parent folder as a sign-out, even if the JSON looks valid. */
 export async function readAccessState(folder: string): Promise<AccessStateRead> {
-  const { state: path } = accessPlaces(folder);
-  const file = await placeTrust(path, "file", WRITABLE_BY_OTHERS);
-  if (file === "missing") return { state: emptyState(), problem: null };
-  const parent = await placeTrust(folder, "folder", WRITABLE_BY_OTHERS);
-  if (file === "loosened" || parent === "loosened") {
-    return { state: emptyState(), problem: "loosened" };
-  }
-  try {
-    return {
-      state: AccessStateSchema.parse(JSON.parse(await readFile(path, "utf8"))),
-      problem: null,
-    };
-  } catch (error) {
-    if (isMissingPathError(error)) return { state: emptyState(), problem: null };
-    if (error instanceof SyntaxError || error instanceof z.ZodError) {
-      return { state: emptyState(), problem: "unreadable" };
-    }
-    throw error;
-  }
+  const { saved, problem } = await readAccessFile(
+    folder,
+    accessPlaces(folder).state,
+    AccessStateSchema,
+  );
+  return { state: saved ?? emptyState(), problem };
 }
 
 /** Includes ownership and permissions so a cached session cannot outlive a change in trust. */
-export async function accessStateStamp(folder: string): Promise<string> {
-  const stamp = async (path: string) => {
-    try {
-      const { ino, size, mode, uid, mtimeNs, ctimeNs } = await lstat(path, { bigint: true });
-      return [ino, size, mode, uid, mtimeNs, ctimeNs].join(":");
-    } catch (error) {
-      if (isMissingPathError(error)) return "missing";
-      throw error;
-    }
-  };
-  const parent = await placeTrust(folder, "folder", WRITABLE_BY_OTHERS);
-  return `${parent} ${await stamp(accessPlaces(folder).state)}`;
+export function accessStateStamp(folder: string): Promise<string> {
+  return accessFileStamp(folder, accessPlaces(folder).state);
 }
-
-const wait = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
 
 /** Locks across processes so two browsers cannot use the same pairing at once. */
 export async function updateAccessState<T>(
   folder: string,
   change: (state: AccessState) => T,
 ): Promise<T> {
-  const { state: path, programKey } = accessPlaces(folder);
-  // Tightening permissions first would hide whether others had access to the key or sign-ins.
+  const { state: path, programKey, connections } = accessPlaces(folder);
+  // Tightening permissions first would hide whether others could change sign-ins or
+  // connected apps, or read the program key.
   const { problem } = await readAccessState(folder);
   const keyExposed =
     (await placeTrust(folder, "folder", ANY_ACCESS_BY_OTHERS)) === "loosened" &&
     (await placeTrust(programKey, "file", ANY_ACCESS_BY_OTHERS)) !== "missing";
+  const appsExposed =
+    (await placeTrust(folder, "folder", WRITABLE_BY_OTHERS)) === "loosened" &&
+    (await placeTrust(connections, "file", WRITABLE_BY_OTHERS)) !== "missing";
   if (keyExposed) await rm(programKey, { force: true });
+  if (appsExposed) await rm(connections, { force: true });
   await prepareAccessFolder(folder);
   if (keyExposed) await recordAccess(folder, { event: "key-replaced", reason: "loosened" });
-  const release = await takeFileLock(
-    {
-      ...nodeFileSystem,
-      describe: nodeFileSystem.describe!,
-      writeTextExclusive: nodeFileSystem.writeTextExclusive!,
-    },
-    path,
-    wait,
-  );
-  if (!release)
-    throw new Error("Unable to save sign-ins: another update is in progress. Try again.");
-  try {
+  if (appsExposed) await recordAccess(folder, { event: "apps-removed", reason: "loosened" });
+  return withAccessFileLock(path, "sign-ins", async (save) => {
     const state = problem === null ? (await readAccessState(folder)).state : emptyState();
     const result = change(state);
-    await writeTextFileAtomic(path, `${JSON.stringify(state)}\n`, { tempMode: 0o600 });
+    await save(state);
     if (problem) await recordAccess(folder, { event: "browsers-signed-out", reason: problem });
     return result;
-  } finally {
-    await release();
-  }
+  });
 }

@@ -85,7 +85,7 @@ describe("settingsGroups", () => {
         group.categories.map((category) => category.label),
       ]),
     ).toEqual([
-      ["App", ["General", "Devices"]],
+      ["App", ["General", "Devices", "Connected apps"]],
       ["Workspace", ["Appearance", "Editor"]],
       ["Content", ["Files"]],
       ["Features", ["Explorer", "Pages", "Chats"]],
@@ -101,6 +101,17 @@ describe("the Devices category", () => {
     ).toEqual([
       ["Signed-in devices", [{ kind: "devices" }]],
       ["Automatic sign-out", [{ kind: "setting", setting: "devices.signOutAfter" }]],
+    ]);
+  });
+});
+
+describe("the Connected apps category", () => {
+  it("lists the apps, then Automatic removal in a section of its own", () => {
+    expect(
+      settingsCategory("connected-apps").sections.map((section) => [section.label, section.blocks]),
+    ).toEqual([
+      ["Apps with access", [{ kind: "connected-apps" }]],
+      ["Automatic removal", [{ kind: "setting", setting: "connectedApps.removeAfter" }]],
     ]);
   });
 });

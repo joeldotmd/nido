@@ -1,4 +1,5 @@
 import { rename, stat } from "node:fs/promises";
+import type { FileRight } from "../actions/action.js";
 import { nodeFileSystem } from "../filesystem/filesystem.js";
 import { accessPlaces, prepareAccessFolder } from "./access-places.js";
 
@@ -11,7 +12,20 @@ export type AccessEvent =
   | { event: "signed-out"; session: string; browser: string }
   | { event: "sign-out-time-changed"; days: number | null; ended: number }
   | { event: "tries-not-recorded" }
-  | { event: "key-replaced" | "browsers-signed-out"; reason: "loosened" | "unreadable" };
+  | { event: "app-connected"; app: string; rights: readonly FileRight[] }
+  | {
+      event: "app-rights-changed";
+      app: string;
+      rights: readonly FileRight[];
+      from: "settings" | "terminal" | "link" | "app";
+    }
+  | { event: "app-asked-for-changes"; app: string }
+  | { event: "app-removed"; app: string; from: "settings" | "terminal" | "unused" }
+  | { event: "app-removal-time-changed"; days: number | null }
+  | {
+      event: "key-replaced" | "browsers-signed-out" | "apps-removed";
+      reason: "loosened" | "unreadable";
+    };
 
 const MAX_RECORD_BYTES = 1024 * 1024;
 

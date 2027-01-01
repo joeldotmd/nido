@@ -1167,6 +1167,27 @@ export type Device = {
 };
 export type DeviceList = { devices: Device[] };
 
+/** An app that uses Nido through MCP. */
+export type ConnectedApp = {
+  id: string;
+  /** The name the app sends. Nothing proves that it's true. */
+  name: string;
+  /** A local app starts `nido mcp` on this computer, so it comes back after it's removed. */
+  runsIn: "local" | "signed-in";
+  /** Milliseconds since the Unix epoch. */
+  connectedAt: number;
+  /** Null until the app's first call. */
+  lastUsedAt: number | null;
+  /** An `asking` app can only read until someone allows changes. */
+  changes: "off" | "asking" | "allowed";
+};
+export type ConnectedAppList = { apps: ConnectedApp[] };
+
+/** What the page behind an app's link shows. The app is null if the code finds no request. */
+export type AppRequest =
+  | { status: "waiting" | "allowed" | "denied"; app: string }
+  | { status: "expired"; app: string | null };
+
 /** Using either the code or the link invalidates both. */
 export type NewDeviceCode = {
   id: string;

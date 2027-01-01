@@ -8,6 +8,7 @@ import { loadSkills } from "@modelcontextprotocol/server/ext/skills/node";
 import { serveStdio } from "@modelcontextprotocol/server/stdio";
 import type { z } from "zod";
 import { askForChanges } from "./ask-for-changes.js";
+import { saveAppUse } from "./connected-app.js";
 import { INSTRUCTIONS } from "./instructions.js";
 import {
   createFileTool,
@@ -48,10 +49,14 @@ function register<Input extends z.ZodObject, Output extends z.ZodObject>(
       },
     },
     async (sent, call): Promise<CallToolResult | InputRequiredResult> => {
+      await saveAppUse(server, call, context);
       const input = tool.input.parse(sent);
       if (tool.changes) {
         const { action, operation } = tool.changes;
-        const question = await askForChanges(server, call, { action, operation: operation(input) });
+        const question = await askForChanges(server, call, {
+          action,
+          operation: operation(input),
+        });
         if (question) return question;
       }
       const { answer, images = [] } = await tool.run(input, {

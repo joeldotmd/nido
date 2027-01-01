@@ -297,12 +297,12 @@ export class Chat {
     const { key } = message;
     const answer = { key, turnId: message.turnId, queued: this.#queued > 0 };
     const stored = this.#updateState(async (state) => {
-      const found = uploads && (await this.options.uploads.find(uploads));
-      const files = found?.map((file) => withPageSize(file, pageSizes));
       // The first message removes the upload when it runs, so the next one can't save it.
       const taken = new Set(state.queue.flatMap((each) => (each.files ?? []).map(({ id }) => id)));
       const gone = (uploads ?? []).filter((id) => taken.has(id));
       if (gone.length > 0) throw notFound(gone);
+      const found = uploads && (await this.options.uploads.find(uploads));
+      const files = found?.map((file) => withPageSize(file, pageSizes));
       return {
         ...state,
         sent: [...state.sent, answer].slice(-sentKeys),
@@ -550,10 +550,11 @@ export class Chat {
   async #removeWaiting(message: StoredMessage): Promise<WaitingMessageAnswer> {
     const { key, turnId, files } = message;
     this.#taken.add(turnId);
-    // Once the message leaves the queue, cleanup can delete its uploads. Keep them for another 24h.
-    if (files) {
-      await this.options.uploads.find(files.map(({ id }) => id)).catch(() => undefined);
-    }
+    // Once the message leaves the queue, cleanup can delete its uploads. Keep them for another 7 days.
+    // Look for each on its own, so a missing one doesn't stop the rest.
+    await Promise.all(
+      (files ?? []).map(({ id }) => this.options.uploads.find([id]).catch(() => undefined)),
+    );
     try {
       await this.#updateState((state) => ({
         ...state,

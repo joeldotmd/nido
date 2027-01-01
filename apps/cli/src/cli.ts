@@ -20,6 +20,7 @@ import type { WebServiceAction } from "./commands/web-service.js";
 import { TRASH_ACTIONS } from "./commands/trash.js";
 import type { SetupOutcome } from "./commands/setup.js";
 import type { SetupOptions } from "./prompts/setup-prompts.js";
+import { MCP_ACTIONS } from "./commands/connected-apps.js";
 import { SETTINGS_ACTION_NAMES, type SettingsAction } from "./commands/settings.js";
 import { COMMAND_NAMES, renderHelp } from "./help.js";
 import {
@@ -264,6 +265,9 @@ export type CliDeps = {
   webService(action: WebServiceAction): void | Promise<void>;
   webPair(options: WebPairOptions): void | Promise<void>;
   mcp(): void | Promise<void>;
+  listApps(): void | Promise<void>;
+  removeApp(word: string): void | Promise<void>;
+  setApp(word: string, choice: string, options: { yes: boolean }): void | Promise<void>;
   settings(action: SettingsAction, args: string[]): void | Promise<void>;
   finishHumanOutput(): void;
   printError(message: string): void;
@@ -630,12 +634,28 @@ export function createCli(deps: CliDeps) {
     });
 
   cli
-    .command("mcp [action]", "Allow connected apps to use your files")
+    .command("mcp [action] [app] [choice]", "Allow connected apps to use your files")
+    .option("-y, --yes", "Confirm that a human allowed changes")
+    .example("nido mcp list")
+    .example("nido mcp set chatgpt write")
+    .example("nido mcp set chatgpt read")
+    .example("nido mcp remove chatgpt")
     .example("claude mcp add --scope user nido -- nido mcp")
     .example("codex mcp add nido -- nido mcp")
-    .action((action: string | undefined) => {
+    .action((action: string | undefined, app: unknown, choice: unknown, options) => {
       if (action === undefined) return deps.mcp();
-      actionFor("mcp", [], action);
+      const mcpAction = actionFor("mcp", MCP_ACTIONS, action);
+      if (!mcpAction) return;
+      if (mcpAction === "list") return deps.listApps();
+      const isSet = mcpAction === "set";
+      if (app === undefined || (isSet && choice === undefined)) {
+        const usage = isSet ? "set <app> <read|write> [--yes]" : "remove <app>";
+        deps.printError(danger(`Usage: \`nido mcp ${usage}\``));
+        deps.setExitCode(1);
+        return;
+      }
+      if (!isSet) return deps.removeApp(String(app));
+      return deps.setApp(String(app), String(choice), { yes: Boolean(options.yes) });
     });
 
   cli

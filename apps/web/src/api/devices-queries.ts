@@ -39,7 +39,7 @@ const isDeviceCodeStatus = (value: unknown): value is DeviceCodeStatus =>
 
 const isAnything = (_value: unknown): _value is unknown => true;
 
-export const deviceErrorReason = (error: unknown): string =>
+export const accessErrorReason = (error: unknown): string =>
   error instanceof ApiError && error.kind === "unreachable"
     ? "Unable to connect to the server."
     : "Unknown error.";

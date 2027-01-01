@@ -120,7 +120,7 @@ e2e/                     → Playwright journeys through the Web app, API and Co
 
 Owns Nido business logic and domain behavior:
 
-- browser pairing, sessions, the local program key, and the access record in `src/access/`
+- browser pairing, sessions, connected apps, the local program key, and the access record in `src/access/`
 - domain models and schema validation
 - application services and workflows
 - storage, persistence, and filesystem abstractions

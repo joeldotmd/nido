@@ -54,8 +54,13 @@ const uploadId = (place: number) => `00000000-0000-4000-8000-00000000000${place}
 function routes({ held = false } = {}) {
   const names: string[] = [];
   const messages: unknown[] = [];
+  const discarded: unknown[] = [];
   const waiting: (() => void)[] = [];
   server.use(
+    http.delete("/v1/nests/:nestId/chats/attachments/:uploadId", ({ params }) => {
+      discarded.push(params.uploadId);
+      return HttpResponse.json({ removed: true });
+    }),
     http.post("/v1/nests/:nestId/chats/attachments", async ({ request }) => {
       const name = new URL(request.url).searchParams.get("name") ?? "";
       names.push(name);
@@ -76,7 +81,7 @@ function routes({ held = false } = {}) {
       return HttpResponse.json({ key, turnId: uploadId(9), queued: false });
     }),
   );
-  return { names, messages, release: () => waiting.shift()?.() };
+  return { names, messages, discarded, release: () => waiting.shift()?.() };
 }
 
 async function openChat(timeline: object = recorded.timeline) {
@@ -432,6 +437,83 @@ describe("files in the message box", () => {
     expect(squares()).toEqual(["second.txt"]);
   });
 
+  it("deletes the upload when an uploaded file is removed, and only then", async () => {
+    const { discarded, messages } = routes();
+    await openChat();
+    pick(named("first.txt"), named("second.txt"));
+    await waitFor(() => expect(send()).toBeEnabled());
+    fireEvent.click(screen.getByRole("button", { name: "Remove first.txt" }));
+    await waitFor(() => expect(discarded).toEqual([uploadId(1)]));
+    fireEvent.click(send());
+    await waitFor(() => expect(squares()).toEqual([]));
+    expect(messages).toMatchObject([{ files: [uploadId(2)] }]);
+    expect(discarded).toEqual([uploadId(1)]);
+  });
+
+  it("deletes uploads that leave the draft, but not one in a message being sent", async () => {
+    const deleted: string[] = [];
+    let place = 0;
+    let uploaded = Promise.resolve();
+    const unused = () => Promise.reject(new Error("Not used"));
+    const host: ChatsHost = {
+      get: unused,
+      post: unused,
+      patch: unused,
+      postBytes: async (_path, _bytes, guard) => {
+        const answer = { id: uploadId(++place), name: "a.txt", kind: "file", size: 3 };
+        await uploaded;
+        if (guard(answer)) return answer;
+        throw new Error("Not an upload.");
+      },
+      delete: async (path, guard) => {
+        deleted.push(path);
+        const answer = { removed: true };
+        if (guard(answer)) return answer;
+        throw new Error("Not a removal.");
+      },
+      follow: () => ({ close() {} }),
+      fileUrl: (path) => path,
+      pdfPicture: async () => null,
+      openFile: () => {},
+    };
+    const { result } = renderHook(() => useDraft("cleared"));
+    const attached = async () => {
+      act(() => void result.current.attach(host, [named("a.txt")]));
+      await waitFor(() => expect(result.current.files[0]?.upload).toBeTruthy());
+    };
+    await attached();
+    act(() => result.current.clear(host));
+    expect(deleted).toEqual([`/chats/attachments/${uploadId(1)}`]);
+
+    await attached();
+    const answer = Promise.withResolvers<object>();
+    let sent: Promise<unknown> | undefined;
+    act(() => void (sent = result.current.send(() => answer.promise)));
+    act(() => result.current.removeFile(host, result.current.files[0]!.key));
+    answer.resolve({ queued: true });
+    await act(async () => void (await sent));
+    expect(deleted).toHaveLength(1);
+
+    // If the message fails, nothing needs the removed file.
+    await attached();
+    const refused = Promise.withResolvers<object>();
+    act(() => void (sent = result.current.send(() => refused.promise).catch(() => {})));
+    act(() => result.current.removeFile(host, result.current.files[0]!.key));
+    expect(deleted).toHaveLength(1);
+    refused.reject(new Error("Refused"));
+    await act(async () => void (await sent));
+    expect(deleted.slice(1)).toEqual([`/chats/attachments/${uploadId(3)}`]);
+
+    // The upload finishes just as it's canceled.
+    const finished = Promise.withResolvers<void>();
+    uploaded = finished.promise;
+    act(() => void result.current.attach(host, [named("a.txt")]));
+    await waitFor(() => expect(place).toBe(4));
+    act(() => result.current.removeFile(host, result.current.files[0]!.key));
+    finished.resolve();
+    await waitFor(() => expect(deleted.slice(2)).toEqual([`/chats/attachments/${uploadId(4)}`]));
+  });
+
   it("shows the first page when ready or the file icon if the PDF preview fails", async () => {
     const { messages } = routes();
     const drawn = Promise.withResolvers<FirstPage | null>();
@@ -564,8 +646,8 @@ it("starts an upload even when another chat has a stuck upload", async () => {
   act(() => second.result.current.attach(host, [named("c.txt")]));
   await waitFor(() => expect(started).toEqual(["a.txt", "c.txt"]));
   act(() => {
-    first.result.current.clear();
-    second.result.current.clear();
+    first.result.current.clear(host);
+    second.result.current.clear(host);
   });
 });
 

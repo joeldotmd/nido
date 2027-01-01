@@ -128,6 +128,8 @@ A user workflow isn't done until:
 
 Leave adding a browser to a person. A browser signed in with a leaked API key could stay signed in after the key is replaced. Agents may still use the key to list browsers, sign them out, and cancel codes. See [Checking the sender](authentication-authorization.md#checking-the-sender).
 
+Leave answering a connected app's request to make changes to a signed-in browser. Turning changes on in Settings also needs a signed-in browser. In the CLI, typing `write` in a terminal is the person's yes; without a terminal, an agent must ask the user before running `nido mcp set <app> write --yes`. Turning changes off, listing apps, and removing apps need no such answer. See [Checking the sender](authentication-authorization.md#checking-the-sender).
+
 If an agent is deliberately barred from an action (e.g. destructive credential export):
 
 - Document why.
