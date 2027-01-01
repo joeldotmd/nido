@@ -257,7 +257,7 @@ describe("a table's Add property", () => {
     await userEvent.keyboard("{Escape}");
     letGo();
     expect(await screen.findByText("“Due” couldn't be added.")).toBeVisible();
-    expect(screen.getByText("“Due” already exists.")).toBeVisible();
+    expect(screen.getByText("A property named “Due” already exists in “Tasks”.")).toBeVisible();
   });
 
   it("says a new property may not have been saved when the server fails", async () => {
@@ -365,7 +365,9 @@ describe("a table's Add property", () => {
     show();
     await pick("Number");
     await userEvent.type(await nameField(), "Due{Enter}");
-    expect(await screen.findByRole("alert")).toHaveTextContent("“Due” already exists");
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "A property named “Due” already exists in “Tasks”.",
+    );
     expect(await nameField()).toHaveValue("Due");
     // Leaving the field doesn't ask again.
     await userEvent.click(document.body);

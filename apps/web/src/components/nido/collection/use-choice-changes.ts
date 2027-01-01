@@ -4,7 +4,7 @@ import { collectionViewQuery, localDay } from "@/api/collection-queries";
 import { fetchNow } from "@/api/read-again";
 import { useWorkspace } from "../workspace-context";
 import type { ChoiceChange } from "./ChoiceMenu";
-import { choiceChangeProblem, failedSave, quoted, type Place } from "./field-sentences";
+import { changingChoice, choiceChangeProblem, failedSave } from "./field-sentences";
 import type { SaveResult } from "./use-item-saves";
 import { usePropertyChanges, type PropertyOwner } from "./use-property-changes";
 
@@ -16,10 +16,6 @@ export function useChoiceChanges(owner: PropertyOwner) {
   const { nest } = useWorkspace();
   const client = useQueryClient();
   const change = usePropertyChanges(owner);
-  const place: Place =
-    owner.kind === "page"
-      ? { kind: "page", title: null }
-      : { kind: "collection", title: owner.title };
 
   /** The definitions a Collection's page gives its items. */
   const readCollection = async (path: string) => {
@@ -48,10 +44,10 @@ export function useChoiceChanges(owner: PropertyOwner) {
         );
         return { kind: "choices", name, choices };
       });
-      const problem = choiceChangeProblem(answer?.status ?? null, choice, place);
+      const problem = choiceChangeProblem(answer?.status ?? null, choice, owner);
       return problem === null ? { saved: true } : { saved: false, problem };
     } catch (error) {
-      return failedSave(error, { what: quoted(choice), done: "changed" }, place);
+      return failedSave(error, changingChoice(choice, owner), owner);
     }
   };
 }

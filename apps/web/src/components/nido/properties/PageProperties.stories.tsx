@@ -42,7 +42,7 @@ function TitledProperties({
       </div>
       {data && layout !== "hidden" ? (
         <PageProperties
-          page={{ ...placeOf(page), title }}
+          page={placeOf(page)}
           read={data}
           editable={editable}
           layout={layout}

@@ -5,7 +5,7 @@ import { ChoiceChip } from "./ChoiceChip";
 import { ChoicePicker } from "./ChoicePicker";
 import { choicesOf, fieldText } from "./field-text";
 import { ignoreHeldEnter } from "./held-enter";
-import { couldnt, quoted, saving } from "./field-sentences";
+import { changingChoice, couldnt, saving } from "./field-sentences";
 import { useChoiceChanges } from "./use-choice-changes";
 import { sayNotSaved } from "./say-not-saved";
 import type { SaveResult } from "./use-item-saves";
@@ -113,7 +113,7 @@ export function ChoiceCell({
           onPick={pick}
           onChangeChoice={(choice, change) =>
             void changeChoice(definition, choice, change).then((result) =>
-              sayNotSaved(couldnt({ what: quoted(choice), done: "changed" }), result),
+              sayNotSaved(couldnt(changingChoice(choice, owner)), result),
             )
           }
           onClose={close}

@@ -54,6 +54,8 @@ const TAGS: FieldDefinition = {
 /** The one item's value, which a save changes and the next read gives. */
 let value: FieldValue;
 let definition: FieldDefinition;
+/** Whether the Collection defines the property, or only the item's own page. */
+let shared = true;
 /** The revision the next read of the page's fields gives. */
 let revision = "r1";
 /** The path and reading of each read of a page's fields. */
@@ -79,7 +81,7 @@ function runNow(): CollectionViewRun {
     show: [definition.name],
   };
   return {
-    collection: { fields: [definition], views: [view], issues: [] },
+    collection: { fields: shared ? [definition] : [], views: [view], issues: [] },
     views: [view],
     view,
     run: {
@@ -184,6 +186,7 @@ function show(shown: FieldDefinition, now: FieldValue, id: string | null = null)
 let phone = false;
 beforeEach(() => {
   phone = false;
+  shared = true;
   fieldReads = [];
   revision = "r1";
   stubElementSize();
@@ -415,6 +418,41 @@ describe("A choice cell", () => {
       await screen.findByText("The file for “Renew passport” is set to read-only."),
     ).toBeVisible();
     expect(screen.getByRole("button", { name: "Area: Admin" })).toBeVisible();
+  });
+
+  it.each([
+    [
+      { status: "read-only", paths: ["tasks/renew-passport/page.md"] },
+      409,
+      "“Home” couldn't be changed.",
+      "The file for “Renew passport” is set to read-only.",
+    ],
+    [
+      { status: "changed-again" },
+      409,
+      "“Home” couldn't be changed on “Renew passport”.",
+      "Try again.",
+    ],
+    [
+      { error: { code: "invalid-request", message: "No." } },
+      400,
+      "“Home” couldn't be changed on “Renew passport”.",
+      null,
+    ],
+  ])("names the page whose own choice wasn't changed: %j", async (answer, status, failed, why) => {
+    shared = false;
+    show(AREA, one("Admin"));
+    server.use(
+      http.post("*/v1/nests/:nestId/items/fields/change", () =>
+        HttpResponse.json(answer, { status }),
+      ),
+    );
+    const panel = await openPicker("Area: Admin");
+    await userEvent.click(within(panel).getByRole("button", { name: "Change Home" }));
+    await userEvent.click(await screen.findByRole("button", { name: "Red" }));
+    expect(await screen.findByText(failed)).toBeVisible();
+    if (why !== null) expect(screen.getByText(why)).toBeVisible();
+    expect(screen.getAllByText(/couldn't be changed/u)).toHaveLength(1);
   });
 
   it("changes a choice's color in the Collection, keeping the other choices", async () => {

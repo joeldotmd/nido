@@ -711,7 +711,9 @@ describe("PageProperties", () => {
     const name = await screen.findByRole("textbox", { name: "Property name" });
     await waitFor(() => expect(name).toHaveFocus());
     await userEvent.keyboard("Budget{Enter}");
-    expect(await screen.findByRole("alert")).toHaveTextContent("“Budget” already exists");
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "A property named “Budget” already exists on this page.",
+    );
     await userEvent.clear(name);
     await userEvent.type(name, "Nights{Enter}");
     await waitFor(() => expect(screen.getByRole("textbox", { name: "Nights" })).toHaveFocus());
@@ -960,6 +962,23 @@ describe("PageProperties", () => {
     expect(await screen.findByRole("alert")).toHaveTextContent(
       `“Budget” couldn't be renamed.${why}`,
     );
+  });
+
+  it("doesn't repeat the page's name when a choice of its own property isn't changed", async () => {
+    const choices = [{ name: "Home", group: null, color: null }];
+    await show([
+      property("Area", "single-choice", { kind: "choice", choice: "Home" }, { choices }),
+    ]);
+    server.use(
+      http.post("*/v1/nests/:nestId/items/fields/change", () =>
+        HttpResponse.json({ status: "read-only", paths: [PAGE.path] }, { status: 409 }),
+      ),
+    );
+    await userEvent.click(await value("Area: Home"));
+    await userEvent.click(await screen.findByRole("button", { name: "Change Home" }));
+    await userEvent.click(await screen.findByRole("button", { name: "Red" }));
+    expect(await screen.findByText("“Home” couldn't be changed.")).toBeVisible();
+    expect(screen.getByText("This page's file is set to read-only.")).toBeVisible();
   });
 
   it("says which property a refused deletion was for", async () => {

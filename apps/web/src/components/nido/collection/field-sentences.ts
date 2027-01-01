@@ -10,7 +10,8 @@ import { hintFor } from "../properties/property-kinds";
 import type { SaveResult } from "./use-item-saves";
 import type { PropertyChangeAnswer } from "./use-property-changes";
 
-// Notices say what failed, then why. Inline hints use one line without a period.
+// Notices say what failed, then why. Inline hints use one line without a period, except
+// for a refused name.
 
 /** The item and action in a notice, such as “Due” and “saved”. */
 export type Attempt = {
@@ -104,24 +105,31 @@ export function fieldAnswerProblem(
   }
 }
 
+/** A change to a choice's color or group. */
+export const changingChoice = (choice: string, place: Place): Attempt => ({
+  what: quoted(choice),
+  done: "changed",
+  page: place.kind === "page" ? place.title : null,
+});
+
 /** Return null on success. A null status means the choice is gone. */
 export function choiceChangeProblem(
   status: CollectionChangeOutcome["status"] | null,
   choice: string,
   place: Place,
 ): string | null {
-  const attempt = { what: quoted(choice), done: "changed" };
+  const attempt = changingChoice(choice, place);
   switch (status) {
     case "saved":
       return null;
     case null:
       return because(attempt, "The choice changed elsewhere.");
     case "read-only":
-      return because(attempt, readOnlyReason(place));
+      return becauseOfPage(attempt, readOnlyReason(place));
     case "not-permitted":
-      return because(attempt, notPermitted(place));
+      return becauseOfPage(attempt, notPermitted(place));
     case "refused":
-      return because(attempt, unreadable(place));
+      return becauseOfPage(attempt, unreadable(place));
     default:
       return because(attempt, TRY_AGAIN);
   }
@@ -179,9 +187,9 @@ export function propertyChangeProblem(
     case "refused":
       switch (answer.reason) {
         case "name-taken":
-          return `${quoted(to)} already exists`;
+          return `A property named ${quoted(to)} already exists ${place.title === null ? "on this page" : `in ${quoted(place.title)}`}.`;
         case "not-a-field":
-          return "This name is reserved";
+          return `${quoted(to)} is a reserved name.`;
         case "no-such-field":
         case "collection-field":
           return because(attempt, PROPERTY_CHANGED);

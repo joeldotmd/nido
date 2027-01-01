@@ -172,7 +172,7 @@ export const ColumnNameTaken: Story = {
       "Due{Enter}",
     );
     const problem = await within(document.body).findByRole("alert");
-    await expect(problem).toHaveTextContent("“Due” already exists");
+    await expect(problem).toHaveTextContent("A property named “Due” already exists in “Tasks”.");
     await waitFor(() => expect(problem).toBeVisible());
   },
 };

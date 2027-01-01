@@ -16,13 +16,14 @@ import {
 import { fetchNow, whereNow } from "@/api/read-again";
 import type { SeenPath } from "@/api/readings";
 import { useWorkspace } from "../workspace-context";
+import type { Place } from "./field-sentences";
 import { usePageTurns, type PagePlace } from "./use-page-turns";
 
 /** Where a property is defined: its Collection's page, or the page itself. */
 type OwnerPlace = { kind: "collection" | "page" } & PagePlace;
 
-/** The page whose file defines a property, with its title. */
-export type PropertyOwner = OwnerPlace & { title: string };
+/** The page whose file defines a property. A null title means the current page. */
+export type PropertyOwner = PagePlace & Place;
 
 /** Core's answer to a property's change; null when `make` found nothing to change. */
 export type PropertyChangeAnswer = CollectionChangeOutcome | PageFieldChangeOutcome | null;

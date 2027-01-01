@@ -43,7 +43,7 @@ export function PropertyValue({
   tooLarge,
   startOpen,
 }: {
-  page: PagePlace & { title: string };
+  page: PagePlace;
   field: PageField;
   /** The page whose file defines the property. */
   owner: PropertyOwner;

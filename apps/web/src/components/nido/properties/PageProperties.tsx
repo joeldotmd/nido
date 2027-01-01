@@ -53,7 +53,7 @@ export function PageProperties({
   onLayout,
   onToggle,
 }: {
-  page: PagePlace & { title: string };
+  page: PagePlace;
   read: PageFieldsAnswer;
   editable: boolean;
   layout: Exclude<PropertyLayout, "hidden">;
@@ -66,7 +66,7 @@ export function PageProperties({
   const { fields, collection } = read;
   const pageOwner: PropertyOwner = {
     kind: "page",
-    title: page.title,
+    title: null,
     id: page.id,
     path: page.path,
     seen: page.seen,

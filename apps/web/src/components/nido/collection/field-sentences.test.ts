@@ -87,6 +87,19 @@ describe("choiceChangeProblem", () => {
       expect(choiceChangeProblem(status, "Garden", PAGE)).toBe(`${failed}\n${onPage}`);
     },
   );
+
+  it.each([
+    ["read-only", "“Garden” couldn't be changed.\nThe file for “Trip” is set to read-only."],
+    ["not-permitted", "“Garden” couldn't be changed.\nYou don't have permission to edit “Trip”."],
+    ["refused", "“Garden” couldn't be changed.\nSome properties in “Trip” couldn't be read."],
+    [null, "“Garden” couldn't be changed on “Trip”.\nThe choice changed elsewhere."],
+    ["changed-again", "“Garden” couldn't be changed on “Trip”.\nTry again."],
+  ] satisfies [Parameters<typeof choiceChangeProblem>[0], string][])(
+    "names the page once in a table: %s",
+    (status, problem) => {
+      expect(choiceChangeProblem(status, "Garden", { kind: "page", title: "Trip" })).toBe(problem);
+    },
+  );
 });
 
 describe("changing", () => {
@@ -127,12 +140,21 @@ describe("propertyChangeProblem", () => {
   );
 
   it.each([
-    [{ status: "refused", reason: "name-taken" }, "“Place” already exists"],
-    [{ status: "refused", reason: "not-a-field" }, "This name is reserved"],
-  ] satisfies [Parameters<typeof propertyChangeProblem>[0], string][])(
+    [
+      { status: "refused", reason: "name-taken" },
+      "A property named “Place” already exists on this page.",
+      "A property named “Place” already exists in “Tasks”.",
+    ],
+    [
+      { status: "refused", reason: "not-a-field" },
+      "“Place” is a reserved name.",
+      "“Place” is a reserved name.",
+    ],
+  ] satisfies [Parameters<typeof propertyChangeProblem>[0], string, string][])(
     "says in one line what's wrong with a name: %j",
-    (answer, problem) => {
-      expect(propertyChangeProblem(answer, attempt, "Place", TASKS)).toBe(problem);
+    (answer, onPage, inCollection) => {
+      expect(propertyChangeProblem(answer, attempt, "Place", PAGE)).toBe(onPage);
+      expect(propertyChangeProblem(answer, attempt, "Place", TASKS)).toBe(inCollection);
     },
   );
 });
