@@ -249,7 +249,7 @@ test("a link to a heading in a Page that has a tab opens that tab at the heading
   const dayTwo = (within: Page | Locator) => within.getByRole("heading", { name: "Day two" });
   await expect(page.getByRole("heading", { name: "Packing list" })).toBeVisible();
   await openSidebar(page);
-  await explorerItem(page, "notes.md").click({ modifiers: ["ControlOrMeta"] });
+  await explorerItem(page, "notes.md").click({ button: "middle" });
   await closeSidebarOverlay(page);
   await expect.poll(() => readFile(file, "utf8")).toMatch(/^\s+id: \S+$/m);
   await expect(mainTabs(page).filter({ hasText: "notes.md" })).toHaveAttribute(

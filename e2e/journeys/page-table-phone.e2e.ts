@@ -82,18 +82,18 @@ async function keyboardStays(page: Page) {
 }
 
 test(
-  "in a table, \"Table\" takes the block type's place and the cursor's row and column get handles",
+  "in a table, \"Table\" takes the block menu's place and the cursor's row and column get handles",
   layout,
   async ({ page, nido }) => {
     await inTable(page, nido, "phone-table-show", "After.");
-    await expect(barButton(page, "Block type")).toBeVisible();
+    await expect(barButton(page, "Block actions")).toBeVisible();
     await expect(barButton(page, "Table")).toHaveCount(0);
     await expect(page.locator("[data-nido-table-handle]")).toHaveCount(0);
 
     await endOf(page, "45");
     await expect(barButton(page, "Table")).toBeVisible();
-    await expect(barButton(page, "Block type")).toHaveCount(0);
-    // In the block type's place, the bar's first button.
+    await expect(barButton(page, "Block actions")).toHaveCount(0);
+    // In the block menu's place, the bar's first button.
     const first = bar(page).getByRole("button").first();
     await expect(first).toHaveAttribute("aria-label", "Table");
     await expect(handle(page, "Row actions")).toBeVisible();
@@ -126,7 +126,7 @@ test(
     expect(Math.abs(moved!.y + moved!.height / 2 - tent.y)).toBeLessThan(2);
     await endOf(page, "After.");
     await expect(page.locator("[data-nido-table-handle]")).toHaveCount(0);
-    await expect(barButton(page, "Block type")).toBeVisible();
+    await expect(barButton(page, "Block actions")).toBeVisible();
   },
 );
 
@@ -250,7 +250,7 @@ test(
 );
 
 test(
-  '"Table" opens Row, Column, Clear contents and Delete table; Row and Column open in place',
+  '"Table" opens Row, Column, Clear contents and the whole table\'s actions; Row and Column open in place',
   layout,
   async ({ page, nido }) => {
     const file = await inTable(page, nido, "phone-table-button");
@@ -263,18 +263,34 @@ test(
       await tableMenu
         .getByRole("menuitem")
         .evaluateAll((all) => all.map((each) => each.getAttribute("aria-label"))),
-    ).toEqual(["Row", "Column", "Clear contents", "Delete table"]);
-    // "Clear contents" and "Delete table" side by side, after the line.
-    const clear = (await item(tableMenu, "Clear contents").boundingBox())!;
-    const remove = (await item(tableMenu, "Delete table").boundingBox())!;
-    expect(remove.y).toBe(clear.y);
-    expect(remove.x).toBeGreaterThan(clear.x);
+    ).toEqual([
+      "Row",
+      "Column",
+      "Clear contents",
+      "Move up",
+      "Move down",
+      "Copy",
+      "Duplicate",
+      "Move to…",
+      "Delete",
+    ]);
+    await expect(page.locator(".nido-page-content table")).toHaveClass(/nido-picked-block/);
+    // The table's own three at the top, and "Delete" alone at the bottom left.
+    const at = async (name: string) => (await item(tableMenu, name).boundingBox())!;
+    const [clear, up, remove] = [
+      await at("Clear contents"),
+      await at("Move up"),
+      await at("Delete"),
+    ];
+    expect(clear.y).toBeLessThan(up.y);
+    expect(remove.x).toBe(up.x);
+    expect(remove.y).toBeGreaterThan((await at("Duplicate")).y);
 
     await press(page, item(tableMenu, "Row"));
     await expect(item(tableMenu, "Row")).toHaveAttribute("aria-expanded", "true");
     const rows = tableMenu.getByRole("group", { name: "Row" });
     await expect(item(rows, "Insert row above")).toBeVisible();
-    // Under "Row", before the line and "Clear contents".
+    // Under "Row", before "Clear contents".
     const group = (await rows.boundingBox())!;
     const rowItem = (await item(tableMenu, "Row").boundingBox())!;
     expect(group.y).toBeGreaterThanOrEqual(rowItem.y + rowItem.height);
@@ -300,14 +316,22 @@ test(
     await expect(page.getByRole("menu")).toHaveCount(0);
     await expect(barButton(page, "Table")).toHaveAttribute("aria-expanded", "false");
 
-    // "Delete table" takes the whole table; typing goes on in the block after it.
+    // The whole table moves past the block after it, and back with Undo.
     await press(page, barButton(page, "Table"));
-    await press(page, item(menu(page, "Table actions"), "Delete table"));
+    await press(page, item(menu(page, "Table actions"), "Move down"));
+    await expect.poll(() => saved(page, file)).toMatch(/After\.\n\n\| Item/);
+    await keyboardStays(page);
+    await press(page, barButton(page, "Undo"));
+    await expect.poll(() => saved(page, file)).toMatch(/\|\n\nAfter\.\n$/);
+
+    // "Delete" takes the whole table; typing goes on in the block after it.
+    await press(page, barButton(page, "Table"));
+    await press(page, item(menu(page, "Table actions"), "Delete"));
     await expect.poll(() => saved(page, file)).not.toContain("|");
     await keyboardStays(page);
     await expect(page.getByRole("menu")).toHaveCount(0);
     await expect(page.locator("[data-nido-table-handle]")).toHaveCount(0);
-    await expect(barButton(page, "Block type")).toBeVisible();
+    await expect(barButton(page, "Block actions")).toBeVisible();
     await expect.poll(() => cursorBlock(page)).toBe("After.");
   },
 );
@@ -424,5 +448,23 @@ test(
     await press(page, handle(page, "Row actions"));
     await expect(menu(page, "Row actions")).toBeVisible();
     await keyboardStays(page);
+  },
+);
+
+test(
+  "moves the whole table to a new page from the Table menu on a phone",
+  layout,
+  async ({ page, nido }) => {
+    const file = await inTable(page, nido, "phone-table-move-to");
+    await press(page, barButton(page, "Table"));
+    await press(page, item(menu(page, "Table actions"), "Move to…"));
+    const window = page.getByRole("dialog", { name: "Move to", exact: true });
+    await press(page, window.getByRole("button", { name: "phone-table-move-to", exact: true }));
+    await press(page, window.getByRole("button", { name: "Move", exact: true }));
+    await expect(
+      page.getByRole("dialog", { name: "Moved to “phone-table-move-to”" }),
+    ).toBeVisible();
+    await expect.poll(() => saved(page, file)).not.toContain("| Stove");
+    expect(await saved(page, file)).toContain("After.");
   },
 );

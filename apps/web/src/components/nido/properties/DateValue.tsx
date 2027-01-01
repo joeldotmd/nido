@@ -1,5 +1,5 @@
 import type { FieldValue, FrontmatterValue } from "@nido/core/fields-contract";
-import { Button, Calendar, Input } from "@nido/ui";
+import { Button, Calendar, FIELD_ON_GLASS, Input } from "@nido/ui";
 import { useId, useRef, useState, type ReactNode, type RefObject } from "react";
 import { localDay } from "@/api/collection-queries";
 import { cn } from "@/lib/utils";
@@ -145,6 +145,7 @@ function DatePicker({
       <Input
         ref={field}
         aria-label={label}
+        className={FIELD_ON_GLASS}
         aria-invalid={refused}
         aria-describedby={refused ? errorId : undefined}
         placeholder="Type a date"

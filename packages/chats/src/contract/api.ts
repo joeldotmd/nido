@@ -13,7 +13,7 @@ import {
   TimeSchema,
   TurnIdSchema,
 } from "./basics";
-import { AttachmentSchema, MessageUploadsSchema } from "./attachments";
+import { AttachmentSchema, MessageUploadsSchema, PageSizesSchema } from "./attachments";
 import { ChatsLimits } from "./limits";
 import { ThreadHeadSchema } from "./thread";
 import {
@@ -32,6 +32,7 @@ export const SendMessageBodySchema = z
     /** Can be empty when the message has files. */
     text: z.string().max(ChatsLimits.textChars),
     files: MessageUploadsSchema.optional(),
+    pageSizes: PageSizesSchema.optional(),
   })
   .refine(({ text, files }) => text !== "" || files !== undefined, "A message is empty.");
 export type SendMessageBody = z.infer<typeof SendMessageBodySchema>;

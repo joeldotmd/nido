@@ -138,7 +138,7 @@ test("reads a PDF page by page, zooms it and keeps its place while its tab is op
   await expect(pageNumber).toHaveValue("2");
   const tabList = page.getByRole("tablist", { name: "Open tabs" });
   await expandInExplorer(page, "resources", "samples");
-  await explorerItem(page, "sample.png").click({ modifiers: ["ControlOrMeta"] });
+  await explorerItem(page, "sample.png").click({ button: "middle" });
   // On a narrow screen, the sidebar opens over the tabs row.
   await closeSidebarOverlay(page);
   await tabList.getByRole("tab", { name: "sample.png", exact: true }).click();
@@ -387,7 +387,7 @@ test("opens an image again at its Opening zoom after its tab closes", async ({ p
 
   // Another tab, so the photo's can close; then the photo opens again, in a tab of its own.
   await expandInExplorer(page, "resources", "samples");
-  await explorerItem(page, "sample.png").click({ modifiers: ["ControlOrMeta"] });
+  await explorerItem(page, "sample.png").click({ button: "middle" });
   await expect(tabList.getByRole("tab", { name: "sample.png", exact: true })).toBeVisible();
   // On a narrow screen, the sidebar opens over the tabs row.
   await closeSidebarOverlay(page);
@@ -509,7 +509,7 @@ for (const [name, element] of [
     // Another tab, then back.
     const tabList = page.getByRole("tablist", { name: "Open tabs" });
     await openSidebar(page);
-    await explorerItem(page, "sample.png").click({ modifiers: ["ControlOrMeta"] });
+    await explorerItem(page, "sample.png").click({ button: "middle" });
     await closeSidebarOverlay(page);
     await expect(page.getByRole("region", { name: "sample.png" })).toBeVisible();
     await tabList.getByRole("tab", { name, exact: true }).click();

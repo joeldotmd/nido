@@ -291,7 +291,7 @@ function withWaiting({ queue }: LiveChat, head: ThreadHead): ThreadHead {
       turnId,
       text: text.slice(0, most),
       cut: text.length > most,
-      ...withFiles(files?.map(({ name, kind }) => ({ name, kind }))),
+      ...withFiles(files?.map(({ id: _, size: _size, ...shown }) => shown)),
     })),
   };
 }

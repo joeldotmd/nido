@@ -221,7 +221,7 @@ test("right-click in a cell: Row opens the row's actions at its side; Clear cont
     "Row",
     "Column",
     "Clear contents",
-    "Delete table",
+    "Delete",
   ]);
 
   await cellMenu(page).getByRole("menuitem", { name: "Row" }).hover();

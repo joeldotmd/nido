@@ -3,6 +3,7 @@ import * as React from "react";
 
 import { cn } from "../cn";
 import { UiIcon } from "../icons/UiIcon";
+import { useMenuSurface } from "./menu-surface";
 import { usePortalContainer } from "./portal-container";
 import { asChildRender } from "./slot";
 
@@ -118,7 +119,7 @@ function cancelableAt(target: HTMLElement, name: string, handler?: (event: Event
 
 /** Where a menu is too tall for the window, it stops at the window's edge and scrolls inside. */
 const POPUP_CLASS =
-  "max-h-(--available-height) overflow-x-hidden overflow-y-auto nido-motion-fast bg-popover text-popover-foreground data-[side=bottom]:slide-in-from-top-2 data-[side=left]:slide-in-from-right-2 data-[side=right]:slide-in-from-left-2 data-[side=top]:slide-in-from-bottom-2 data-closed:animate-out data-closed:fade-out-0 data-closed:zoom-out-95 data-open:animate-in data-open:fade-in-0 data-open:zoom-in-95 rounded-menu shadow-(--menu-shadow) z-50 min-w-(--menu-min-width) origin-(--transform-origin) border-(length:--menu-border-width) border-(--menu-edge) p-(--menu-padding) outline-none";
+  "max-h-(--available-height) overflow-x-hidden overflow-y-auto nido-motion-fast data-[side=bottom]:slide-in-from-top-2 data-[side=left]:slide-in-from-right-2 data-[side=right]:slide-in-from-left-2 data-[side=top]:slide-in-from-bottom-2 data-closed:animate-out data-closed:fade-out-0 data-closed:zoom-out-95 data-open:animate-in data-open:fade-in-0 data-open:zoom-in-95 rounded-menu shadow-(--menu-shadow) z-50 min-w-(--menu-min-width) origin-(--transform-origin) border-(length:--menu-border-width) border-(--menu-edge) p-(--menu-padding) outline-none";
 
 type Placement = Pick<
   MenuPrimitive.Positioner.Props,
@@ -171,6 +172,7 @@ function MenuPopup({
   ...props
 }: PopupProps) {
   const { kind, popupRef, closeFocusRef } = useMenu();
+  const surface = useMenuSurface();
   React.useLayoutEffect(() => {
     closeFocusRef.current = onCloseAutoFocus;
   });
@@ -206,7 +208,8 @@ function MenuPopup({
         <MenuPrimitive.Popup
           ref={setPopup}
           finalFocus={false}
-          className={cn(POPUP_CLASS, className)}
+          {...surface}
+          className={cn(POPUP_CLASS, surface.className, className)}
           onKeyDown={keepTab(onKeyDown)}
           {...props}
         />
@@ -255,7 +258,7 @@ function MenuItem({
       closeOnClick={false}
       className={cn(
         ITEM_CLASS,
-        "data-[variant=destructive]:text-destructive-text data-[variant=destructive]:focus:bg-destructive/10 data-[variant=destructive]:focus:text-destructive-text dark:data-[variant=destructive]:focus:bg-destructive/20 [&_svg:not([class*='text-'])]:text-muted-foreground data-[variant=destructive]:*:[svg]:text-destructive-text! px-(--menu-row-padding-x) py-(--menu-row-padding-y) data-[inset]:pl-(--menu-row-inset)",
+        "data-[variant=destructive]:text-destructive-text data-[variant=destructive]:focus:text-destructive-text [&_svg:not([class*='text-'])]:text-muted-foreground data-[variant=destructive]:*:[svg]:text-destructive-text! px-(--menu-row-padding-x) py-(--menu-row-padding-y) data-[inset]:pl-(--menu-row-inset) data-[variant=destructive]:focus:bg-(--destructive-tint)",
         className,
       )}
       onClick={(event) => {
@@ -454,6 +457,7 @@ function MenuSubContent({
   onKeyDown,
   ...props
 }: MenuPrimitive.Popup.Props & { slot: string }) {
+  const surface = useMenuSurface();
   return (
     <MenuPrimitive.Portal container={usePortalContainer()}>
       <MenuPrimitive.Positioner
@@ -467,8 +471,10 @@ function MenuSubContent({
       >
         <MenuPrimitive.Popup
           data-slot={slot}
+          {...surface}
           className={cn(
             POPUP_CLASS,
+            surface.className,
             "min-w-(--submenu-min-width) shadow-(--submenu-shadow)",
             className,
           )}

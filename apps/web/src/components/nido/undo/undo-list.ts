@@ -56,12 +56,17 @@ export function recordUpload(change: UndoableChange, at: number): void {
 /** The number of changes recorded in this Nest so far, not counting uploads, Undo, and Redo. */
 export const changesRecorded = (nestId: string) => recorded.get(nestId) ?? 0;
 
-/** Remove the change by ID from both lists. A toast can undo an older change first. */
-export function removeStep({ nestId, changeId }: UndoableChange): void {
+/**
+ * Remove the change by ID from both lists. A toast can undo an older change first. Return its
+ * original position so any remaining steps stay below newer changes.
+ */
+export function removeStep({ nestId, changeId }: UndoableChange): number | undefined {
   const { Undo, Redo } = stepsOf(nestId);
+  const removed = [...Undo, ...Redo].find((step) => step.change.changeId === changeId);
   const others = (steps: readonly Step[]) =>
     steps.filter((step) => step.change.changeId !== changeId);
   lists.set(nestId, { Undo: others(Undo), Redo: others(Redo) });
+  return removed?.at;
 }
 
 /** Return the newest step at or before `until`, including its position in the history. */

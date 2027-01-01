@@ -271,7 +271,7 @@ function Choices({
   return (
     <>
       <div
-        className="ring-ring rounded-field m-0.5 mb-1.5 flex min-h-9 shrink-0 flex-wrap items-center gap-1 px-2.5 py-1.5 ring-(length:--focus-ring-width) ring-inset max-sm:min-h-11"
+        className="bg-popover ring-ring rounded-field m-0.5 mb-1.5 flex min-h-9 shrink-0 flex-wrap items-center gap-1 px-2.5 py-1.5 ring-(length:--focus-ring-width) ring-inset max-sm:min-h-11"
         onClick={() => field.current?.focus()}
       >
         {picked.map((name) => (

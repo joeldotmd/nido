@@ -1,6 +1,9 @@
 export type ImageSize = { mimeType: string; width: number; height: number };
 
-/** Returns the image type and pixel dimensions from the header, or null if either is unknown. */
+/**
+ * Returns the image type and pixel dimensions from the header, or null if either is unknown.
+ * JPEG dimensions account for the rotation specified in Exif data.
+ */
 export function imageSize(bytes: Buffer): ImageSize | null {
   try {
     return png(bytes) ?? gif(bytes) ?? webp(bytes) ?? jpeg(bytes);
@@ -49,6 +52,7 @@ function webp(bytes: Buffer): ImageSize | null {
 function jpeg(bytes: Buffer): ImageSize | null {
   if (bytes.readUInt16BE(0) !== 0xffd8) return null;
   let at = 2;
+  let sideways = false;
   while (bytes[at] === 0xff) {
     const marker = bytes.readUInt8(at + 1);
     // Extra 0xff bytes may come before a marker.
@@ -58,13 +62,34 @@ function jpeg(bytes: Buffer): ImageSize | null {
     }
     // Frame headers give the dimensions. Skip C4, C8, and CC in this range (tables and extensions).
     if (marker >= 0xc0 && marker <= 0xcf && ![0xc4, 0xc8, 0xcc].includes(marker)) {
+      const [across, down] = [bytes.readUInt16BE(at + 7), bytes.readUInt16BE(at + 5)];
       return {
         mimeType: "image/jpeg",
-        width: bytes.readUInt16BE(at + 7),
-        height: bytes.readUInt16BE(at + 5),
+        width: sideways ? down : across,
+        height: sideways ? across : down,
       };
     }
-    at += 2 + bytes.readUInt16BE(at + 2);
+    const next = at + 2 + bytes.readUInt16BE(at + 2);
+    if (marker === 0xe1) sideways ||= isSideways(bytes.subarray(at + 4, next));
+    at = next;
   }
   return null;
+}
+
+/** Exif orientations 5 through 8 swap width and height. */
+function isSideways(exif: Buffer): boolean {
+  if (exif.toString("latin1", 0, 6) !== "Exif\0\0") return false;
+  const tiff = exif.subarray(6);
+  const little = tiff.toString("latin1", 0, 2) === "II";
+  const short = (at: number) => (little ? tiff.readUInt16LE(at) : tiff.readUInt16BE(at));
+  try {
+    const tags = little ? tiff.readUInt32LE(4) : tiff.readUInt32BE(4);
+    for (let tag = 0; tag < short(tags); tag++) {
+      const at = tags + 2 + tag * 12;
+      if (short(at) === 0x0112) return short(at + 8) >= 5 && short(at + 8) <= 8;
+    }
+  } catch {
+    // Keep the frame dimensions if the Exif data is damaged.
+  }
+  return false;
 }

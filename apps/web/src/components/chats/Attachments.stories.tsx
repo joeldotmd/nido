@@ -226,7 +226,7 @@ const fileActions = {
   openFile,
 };
 
-/** The same squares appear above the text in a sent message. Click a square to open the file. */
+/** Files appear above the text in a sent message. Click one to open it. */
 export const InTheChat: Story = {
   render: () => (
     <ChatView
@@ -256,7 +256,7 @@ export const InTheChat: Story = {
   },
 };
 
-/** Messages without text have no empty bubble below the squares. If a picture can't load, its square shows the file type. */
+/** A message with only files has no text bubble. If a picture fails to load, its icon and file name appear instead. */
 export const InTheChatWithoutText: Story = {
   render: () => (
     <ChatView
@@ -272,7 +272,7 @@ export const InTheChatWithoutText: Story = {
   ),
   play: async ({ canvasElement }) => {
     await expect(canvasElement.querySelector("[data-message-text]")).toBeNull();
-    await expect(await within(canvasElement).findByText("PNG")).toBeVisible();
+    await expect(await within(canvasElement).findByText("gone.png")).toBeVisible();
   },
 };
 
@@ -292,9 +292,12 @@ const sentPdfs = sent({
   })),
 });
 
+const firstPage = async (url: string, signal: AbortSignal) =>
+  (await pdfFirstPage(url, signal))?.url ?? null;
+
 /**
- * The one-page and three-page PDFs show the top of their first page.
- * The password-protected and damaged PDFs show the file icon.
+ * The one-page and three-page PDFs show their first page.
+ * The password-protected and damaged PDFs show the file icon and name.
  */
 export const PdfPages: Story = {
   render: () => (
@@ -303,8 +306,7 @@ export const PdfPages: Story = {
       agentName={() => "Claude Agent"}
       fileActions={{
         ...fileActions,
-        pdfPicture: (path, signal) =>
-          pdfFirstPage(new URL(pdfs[path]!, location.href).href, signal),
+        pdfPicture: (path, signal) => firstPage(new URL(pdfs[path]!, location.href).href, signal),
       }}
     />
   ),
@@ -319,7 +321,12 @@ export const PdfPages: Story = {
       false,
       false,
     ]);
-    await expect(squares.map((square) => square.textContent)).toEqual(["PDF", "PDF", "PDF", "PDF"]);
+    await expect(squares.map((square) => square.textContent)).toEqual([
+      "PDF",
+      "PDF",
+      "locked.pdfPDF",
+      "broken.pdfPDF",
+    ]);
   },
 };
 
@@ -384,4 +391,172 @@ export const PdfNearTheScreen: Story = {
 /** A gray placeholder fills the square until the PDF preview is ready. */
 export const PdfBeingDrawn: Story = {
   args: { files: [sketch, { ...report, drawing: true }] },
+};
+
+/** The border makes it easy to spot a cropped edge. */
+const framed = (width: number, height: number) =>
+  `data:image/svg+xml,${encodeURIComponent(
+    `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}" viewBox="0 0 ${width} ${height}"><path fill="#9ec3e6" d="M0 0h${width}v${height}H0z"/><path fill="none" stroke="#3e6647" stroke-width="${Math.min(width, height) / 12}" d="M0 0h${width}v${height}H0z"/><circle cx="${width / 2}" cy="${height / 2}" r="${Math.min(width, height) / 4}" fill="#f7e08a"/></svg>`,
+  )}`;
+
+type Sent = { name: string; width?: number; height?: number };
+
+/** Omit the dimensions to simulate a message sent before Chats stored picture sizes. */
+function SentPictures({ files }: { files: Sent[] }) {
+  const urls = new Map(
+    files.map(({ name, width = 300, height = 200 }) => [`files/${name}`, framed(width, height)]),
+  );
+  return (
+    <ChatView
+      items={sent({
+        text: "Compare these",
+        files: files.map(({ name, width, height }) => ({
+          name,
+          kind: name.endsWith(".png") ? "png" : name.endsWith(".pdf") ? "pdf" : "file",
+          size: 48_200,
+          path: `files/${name}`,
+          ...(width && height && { dimensions: { width, height } }),
+        })),
+      })}
+      agentName={() => "Claude Agent"}
+      fileActions={{
+        ...fileActions,
+        fileUrl: (path) => urls.get(path)!,
+        pdfPicture: async (path) => urls.get(path)!,
+      }}
+    />
+  );
+}
+
+const tiles = (canvasElement: HTMLElement) =>
+  within(canvasElement)
+    .getAllByRole("button")
+    .map((tile) => tile.getBoundingClientRect());
+/** The number of files in each row. */
+const rows = (boxes: DOMRect[]) => {
+  const tops = boxes.map(({ top }) => Math.round(top));
+  return [...new Set(tops)].map((top) => tops.filter((each) => each === top).length);
+};
+
+const tall = { name: "tall.png", width: 900, height: 1600 };
+const wide = { name: "wide.png", width: 1600, height: 900 };
+
+/** A single tall picture keeps its proportions at the maximum height of 280px. */
+export const OneTallPicture: Story = {
+  render: () => <SentPictures files={[tall]} />,
+  play: async ({ canvasElement }) => {
+    const [box] = tiles(canvasElement);
+    await expect(box!.height).toBeCloseTo(280, 0);
+    await expect(box!.width).toBeCloseTo(157.5, 0);
+  },
+};
+
+/** A wide picture scales down to fit the phone screen without scrolling sideways. */
+export const OneWidePictureOnAPhone: Story = {
+  globals: { viewport: { value: "phone" } },
+  render: () => <SentPictures files={[wide]} />,
+  play: async ({ canvasElement }) => {
+    const [box] = tiles(canvasElement);
+    await expect(box!.height).toBeLessThan(280);
+    await expect(box!.width / box!.height).toBeCloseTo(16 / 9, 1);
+    await expect(canvasElement.scrollWidth).toBe(canvasElement.clientWidth);
+  },
+};
+
+/** Sent alone, this picture keeps its original size of 160×100px. */
+export const OneSmallPicture: Story = {
+  render: () => <SentPictures files={[{ name: "small.png", width: 160, height: 100 }]} />,
+  play: async ({ canvasElement }) => {
+    const [box] = tiles(canvasElement);
+    await expect(box!.width).toBeCloseTo(160, 0);
+    await expect(box!.height).toBeCloseTo(100, 0);
+  },
+};
+
+/** All three documents fit in one row on a phone. Each 72px square shows the file type. */
+export const OnlyDocuments: Story = {
+  globals: { viewport: { value: "phone" } },
+  render: () => (
+    <SentPictures files={[{ name: "sales.csv" }, { name: "budget.xlsx" }, { name: "plan.docx" }]} />
+  ),
+  play: async ({ canvasElement }) => {
+    const boxes = tiles(canvasElement);
+    await expect(rows(boxes)).toEqual([3]);
+    for (const { width, height } of boxes) await expect([width, height]).toEqual([72, 72]);
+    const squares = within(canvasElement).getAllByRole("button");
+    await expect(squares.map((square) => square.textContent)).toEqual(["CSV", "XLSX", "DOCX"]);
+  },
+};
+
+/** The document matches the picture’s height and shows an icon and the filename. */
+export const DocumentNextToAPicture: Story = {
+  render: () => <SentPictures files={[wide, { name: "sales.csv" }]} />,
+  play: async ({ canvasElement }) => {
+    const [picture, document] = tiles(canvasElement);
+    await expect(document!.height).toBeCloseTo(picture!.height, 0);
+    await expect(document!.height).toBeGreaterThan(100);
+    await expect(within(canvasElement).getByText("sales.csv")).toBeVisible();
+  },
+};
+
+const mixed = [
+  tall,
+  wide,
+  { name: "square.png", width: 1000, height: 1000 },
+  { name: "report.pdf", width: 595, height: 842 },
+  { name: "sales.csv" },
+];
+
+/** All five files fit in one row at the same height, in the order they were added. */
+export const SeveralFiles: Story = {
+  render: () => <SentPictures files={mixed} />,
+  play: async ({ canvasElement }) => {
+    const boxes = tiles(canvasElement);
+    await expect(rows(boxes)).toEqual([5]);
+    for (const { height } of boxes) await expect(height).toBeCloseTo(boxes[0]!.height, 0);
+    await expect(boxes[0]!.height).toBeGreaterThanOrEqual(109);
+    await expect(boxes[1]!.width / boxes[1]!.height).toBeCloseTo(16 / 9, 1);
+  },
+};
+
+/** Both rows line up with the right edge of the message. */
+export const SeveralFilesOnAPhone: Story = {
+  globals: { viewport: { value: "phone" } },
+  render: () => <SentPictures files={mixed} />,
+  play: async ({ canvasElement }) => {
+    const boxes = tiles(canvasElement);
+    await expect(rows(boxes)).toEqual([2, 3]);
+    for (const { height } of boxes) {
+      await expect(height).toBeGreaterThanOrEqual(104);
+      await expect(height).toBeLessThanOrEqual(141);
+    }
+    await expect(boxes[1]!.right).toBeCloseTo(boxes[4]!.right, 0);
+  },
+};
+
+/** The whole receipt fits in a 1:3 frame and the whole panorama fits in a 3:1 frame. */
+export const VeryLongPictures: Story = {
+  render: () => (
+    <SentPictures
+      files={[
+        { name: "receipt.png", width: 300, height: 3000 },
+        { name: "panorama.png", width: 4000, height: 500 },
+      ]}
+    />
+  ),
+  play: async ({ canvasElement }) => {
+    const [receipt, panorama] = tiles(canvasElement);
+    await expect(receipt!.height / receipt!.width).toBeCloseTo(3, 1);
+    await expect(panorama!.width / panorama!.height).toBeCloseTo(3, 1);
+  },
+};
+
+/** Pictures without stored dimensions fit inside squares without cropping. */
+export const WithoutStoredSizes: Story = {
+  render: () => <SentPictures files={[{ name: "a.png" }, { name: "b.png" }]} />,
+  play: async ({ canvasElement }) => {
+    for (const { width, height } of tiles(canvasElement)) {
+      await expect(width).toBeCloseTo(height, 0);
+    }
+  },
 };

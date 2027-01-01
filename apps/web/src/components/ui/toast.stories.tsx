@@ -33,7 +33,7 @@ const meta = {
       story: { inline: false, iframeHeight: 240 },
       description: {
         component:
-          "shadcn's Toast on Base UI: a short notice that can also offer a choice. Use `done` for a checkmark, `error` for an error icon, and `choice` for a set of buttons. It shows where the Notification position setting says (`position`, bottom right by default), full width on phones. While an on-screen keyboard is open, toasts show at the top of the screen, on the same side, and go back when it closes. It uses the popover colors, panel corners and floating shadow of the selected theme. Screen readers hear it politely. It goes after about 4s, and stays while the pointer is over it or it has keyboard focus (F6 jumps to it). Its motion stops under reduced motion. Adding a toast with the same `id` updates it in place. `App` renders the one `Toaster`; show a toast with `toast.add({ title })`.",
+          "A toast shows a short message and can offer actions. Text sits on the left, buttons on the right and Close in the top right corner. Buttons sit beside a single line of text if they fit. Otherwise they have their own row below it. Use `done` for a checkmark, `error` for an error icon and `choice` for several buttons.\n\nNotification position defaults to the bottom right. Toasts span the screen on phones. When the keyboard opens, they move to the top on the same side and return when it closes. Toasts use the theme's popover colors, panel corners and floating shadow.\n\nScreen readers announce toasts politely. By default, a toast closes after about four seconds. Hovering or focusing it pauses the timer. Press F6 to focus the toast area. Reduced motion turns off the animation. `App` renders one `Toaster`. Call `toast.add({ title })` to show a toast or reuse an `id` to update one.",
       },
     },
   },
@@ -188,28 +188,22 @@ async function partsOf(action: string) {
 }
 
 /**
- * Check that the button keeps its standard small height and the toast has equal padding above and
- * below its contents. With one line, the button and text should share a vertical center. With
- * multiple lines, the button should start 7px below the top of the last line.
+ * Check that the button sits between a single line of text and Close, keeps its standard small
+ * height and shares the text's vertical center, with equal padding above and below.
  */
-async function expectBeside(count: number, action = "Undo") {
-  const { toast: box, button, small, lineHeight, lines, last, end, close } = await partsOf(action);
-  await expect(lines).toHaveLength(count);
+async function expectBeside(action = "Undo") {
+  const { toast: box, button, small, lines, last, end, close } = await partsOf(action);
+  await expect(lines).toHaveLength(1);
   await expect(button.height).toBeCloseTo(small, 0);
   await expect(button.left - last.right).toBeGreaterThanOrEqual(8);
-  // On a single line, Close takes the rightmost spot if present. Otherwise the action button sits
-  // at the right edge.
-  await expect(count === 1 && close ? close.right : button.right).toBeCloseTo(end, 0);
-  if (count === 1 && close) await expect(button.right).toBeLessThan(close.left);
-  await expectEvenLines(lines);
-  const topOf = (line: DOMRect) => centerOf(line) - lineHeight / 2;
-  if (count === 1) await expect(Math.abs(centerOf(button) - centerOf(last))).toBeLessThan(1.5);
-  else await expect(Math.abs(button.top - topOf(last) - 7)).toBeLessThan(1.5);
-  const above = (count === 1 ? button.top : topOf(lines[0] ?? last)) - box.top;
-  await expect(Math.abs(box.bottom - button.bottom - above)).toBeLessThan(1.5);
+  if (!close) throw new Error("The toast has no Close.");
+  await expect(close.right).toBeCloseTo(end, 0);
+  await expect(button.right).toBeLessThan(close.left);
+  await expect(Math.abs(centerOf(button) - centerOf(last))).toBeLessThan(1.5);
+  await expect(Math.abs(box.bottom - button.bottom - (button.top - box.top))).toBeLessThan(1.5);
 }
 
-/** The button is below the last of `count` lines, at the right edge. */
+/** The button has its own row below the last of `count` lines, at the right edge. */
 async function expectBelow(count: number, action = "Undo") {
   const { toast: box, button, small, lines, last, end } = await partsOf(action);
   await expect(lines).toHaveLength(count);
@@ -222,7 +216,7 @@ async function expectBelow(count: number, action = "Undo") {
   await expectEvenLines(lines);
 }
 
-/** Check that the lines stay evenly spaced when the button shares the last line. */
+/** Check that the lines are evenly spaced. */
 async function expectEvenLines(lines: DOMRect[]) {
   const steps = lines
     .slice(1)
@@ -241,8 +235,8 @@ export const WithAction: Story = {
   name: "Undo on the same line as the message",
   play: async () => {
     showUndo("Moved 3 items to trash");
-    await expectBeside(1);
-    await expect(document.querySelector("[data-slot=toast-close]")).toBeNull();
+    await expectBeside();
+    await expectCloseInCorner(await within(document.body).findByRole("dialog"));
   },
 };
 export const WithActionDark: Story = {
@@ -266,23 +260,28 @@ export const WithActionLarge: Story = {
   globals: { size: "large" },
 };
 
-/** There’s room for Undo at the end of the second line. */
-export const BesideSecondLine: Story = {
-  name: "Undo beside the second line",
+/** Undo stays below the message even when it would fit beside the second line. */
+export const BelowSecondLine: Story = {
+  name: "Undo below a short second line",
   play: async () => {
-    showUndo("Moved boarding-pass-from-lisbon-to-porto.pdf to travel receipts");
-    await expectBeside(2);
+    showUndo("Moved “boarding-pass-from-lisbon-to-porto.pdf” to “travel receipts”");
+    await expectBelow(2);
   },
 };
-export const BesideSecondLinePhone: Story = {
-  ...BesideSecondLine,
-  name: "Undo beside the second line (phone)",
+export const BelowSecondLinePhone: Story = {
+  ...BelowSecondLine,
+  name: "Undo below a short second line (phone)",
   globals: phone,
 };
-export const BesideSecondLineSharp: Story = {
-  ...BesideSecondLine,
-  name: "Undo beside the second line (Sharp)",
+export const BelowSecondLineSharp: Story = {
+  ...BelowSecondLine,
+  name: "Undo below a short second line (Sharp)",
   globals: { styleTemplate: "lyra" },
+};
+export const BelowSecondLineLarge: Story = {
+  ...BelowSecondLine,
+  name: "Undo below a short second line (Large)",
+  globals: { size: "large" },
 };
 
 /** The second line fills the row, so Undo goes below it on the right. */
@@ -310,7 +309,7 @@ export const BelowTwoLinesSharp: Story = {
 export const BelowOneLine: Story = {
   name: "Undo below one full line",
   play: async () => {
-    showUndo("Moved boarding-pass-final.pdf to summer receipts");
+    showUndo("Moved “boarding-pass.pdf” to “receipts”");
     await expectBelow(1);
   },
 };
@@ -326,26 +325,26 @@ export const LongName: Story = {
   },
 };
 
-/** Undo lines up with the description below the title. */
-export const BesideSentence: Story = {
-  name: "Undo beside the description",
+/** Undo sits below both the title and description. */
+export const BelowSentence: Story = {
+  name: "Undo below the description",
   play: async () => {
-    showUndo("Moved to trash", { description: "It stays there for 30 days." });
-    await expectBeside(2);
+    showUndo("Moved to trash", { description: "The file stays in the trash for 30 days." });
+    await expectBelow(2);
   },
 };
-export const BesideSentencePhone: Story = {
-  ...BesideSentence,
-  name: "Undo beside the description (phone)",
+export const BelowSentencePhone: Story = {
+  ...BelowSentence,
+  name: "Undo below the description (phone)",
   globals: phone,
 };
 
-/** Undo sits beside the path after an explicit line break. */
-export const BesideLastMessageLine: Story = {
-  name: "Undo beside a path after a line break",
+/** A line break in the message puts Undo on a separate row. */
+export const BelowLastMessageLine: Story = {
+  name: "Undo below a path on its own line",
   play: async () => {
     showUndo(<MessageLines message={"Moved 2 items to trash from\n`Docs/receipts`"} />);
-    await expectBeside(2);
+    await expectBelow(2);
   },
 };
 
@@ -354,7 +353,7 @@ export const ErrorBesideButton: Story = {
   name: "Retry and Close beside the error message",
   play: async () => {
     showUndo("Upload failed", { type: "error", timeout: 0, actionProps: { children: "Retry" } });
-    await expectBeside(1, "Retry");
+    await expectBeside("Retry");
     await expectCloseInCorner(await within(document.body).findByRole("dialog"));
   },
 };
@@ -362,6 +361,73 @@ export const ErrorBesideButtonSharpPhone: Story = {
   ...ErrorBesideButton,
   name: "Retry and Close beside the error message (Sharp, phone)",
   globals: { styleTemplate: "lyra", ...phone },
+};
+
+/** Align both buttons on the right and keep Close in the top right corner. */
+export const TwoButtons: Story = {
+  name: "Two buttons on the right",
+  play: async () => {
+    toast.add({
+      id: "undo",
+      title: moved("archive"),
+      type: "choice",
+      timeout: 0,
+      data: { choices: ["Open", "Undo"].map((label) => ({ label, onClick: () => {} })) },
+    });
+    const shown = await within(document.body).findByRole("dialog");
+    const { button: undo, end } = await partsOf("Undo");
+    await expect(undo.right).toBeCloseTo(end, 0);
+    // Measure both buttons together while the toast may still be moving.
+    const [open, last] = [...shown.querySelectorAll("[data-slot=toast-choice]")].map((button) =>
+      button.getBoundingClientRect(),
+    );
+    if (!open || !last) throw new Error("Expected two buttons in the toast.");
+    await expect(open.right).toBeLessThan(last.left);
+    await expect(open.top).toBeCloseTo(last.top, 0);
+    await expectCloseInCorner(shown);
+  },
+};
+/** Both buttons fit beside the message on one line. */
+export const TwoButtonsOneLine: Story = {
+  name: "Two buttons beside the message",
+  play: async () => {
+    toast.add({
+      id: "undo",
+      title: "Moved to “Trip plan”",
+      type: "choice",
+      timeout: 0,
+      data: { choices: ["Open", "Undo"].map((label) => ({ label, onClick: () => {} })) },
+    });
+    await expectBeside("Open");
+    await expectBeside("Undo");
+  },
+};
+/** Both buttons stay below the message even when they would fit beside the second line. */
+export const TwoButtonsBelowSecondLine: Story = {
+  name: "Two buttons below a short second line",
+  play: async () => {
+    toast.add({
+      id: "undo",
+      title: "Moved “boarding-pass-from-lisbon-to-porto.pdf” to “receipts”",
+      type: "choice",
+      timeout: 0,
+      data: { choices: ["Open", "Undo"].map((label) => ({ label, onClick: () => {} })) },
+    });
+    await expectBelow(2);
+    const { button: open, last } = await partsOf("Open");
+    await expect(open.top).toBeGreaterThan(last.bottom);
+    await expectCloseInCorner(await within(document.body).findByRole("dialog"));
+  },
+};
+export const TwoButtonsBelowSecondLineLarge: Story = {
+  ...TwoButtonsBelowSecondLine,
+  name: "Two buttons below a short second line (Large)",
+  globals: { size: "large" },
+};
+export const TwoButtonsPhone: Story = {
+  ...TwoButtons,
+  name: "Two buttons on the right (phone)",
+  globals: phone,
 };
 
 /** With `actionProps`, a button; with `timeout: 0`, it stays until it's acted on or closed. */
@@ -569,7 +635,7 @@ export const AboveKeyboardLeft: Story = {
 };
 
 /**
- * The error icon appears beside the title. Save anyway lines up with the reason below the title,
+ * The error icon appears beside the title. Save anyway has its own row below the reason,
  * and Close stays in the top right corner. The toast stays open until dismissed.
  */
 export const ErrorToast: Story = {
@@ -583,7 +649,7 @@ export const ErrorToast: Story = {
       actionProps: { children: "Save anyway" },
     });
     const shown = await within(document.body).findByRole("dialog");
-    await expectBeside(2, "Save anyway");
+    await expectBelow(2, "Save anyway");
     await expectCloseInCorner(shown);
     await expect(shown.querySelector("svg")).not.toBeNull();
     const title = within(shown).getByText("“Trip plan” couldn’t be saved");

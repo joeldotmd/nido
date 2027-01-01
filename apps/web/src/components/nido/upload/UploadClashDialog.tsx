@@ -1,6 +1,6 @@
 import type { UploadClash, UploadItem } from "@nido/core/content-contract";
-import { useId, useState } from "react";
-import { Checkbox, Label } from "@nido/ui";
+import { useState } from "react";
+import { ForOthersBox } from "../ForOthersBox";
 import { InlineCodeText } from "../InlineCodeText";
 import { NameTakenContent, NameTakenDialog, type NameTakenChoice } from "../NameTakenDialog";
 import { clashWords, forOthersLabel } from "./upload-sentences";
@@ -62,7 +62,6 @@ function ClashContent({
   question: ClashQuestion;
   onAnswer(answer: ClashAnswer): void;
 }) {
-  const boxId = useId();
   const [forOthers, setForOthers] = useState(false);
   const words = clashWords(question.clash, question.kind, question.folder);
   // Left to right, or row by row on phones.
@@ -71,16 +70,11 @@ function ClashContent({
     : ["keep-both", "replace", "skip"];
   const box =
     question.others > 0 ? (
-      <div className="flex items-center gap-2">
-        <Checkbox
-          id={boxId}
-          checked={forOthers}
-          onCheckedChange={(state) => setForOthers(state === true)}
-        />
-        <Label htmlFor={boxId} className="font-normal">
-          {forOthersLabel(question.others)}
-        </Label>
-      </div>
+      <ForOthersBox
+        label={forOthersLabel(question.others)}
+        checked={forOthers}
+        onChange={setForOthers}
+      />
     ) : null;
 
   return (

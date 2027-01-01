@@ -3,6 +3,7 @@ import { act, fireEvent, render, screen, within, waitFor } from "@testing-librar
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { SettingsContext } from "@/settings/settings-context";
 import { SettingsWindow } from "./SettingsWindow";
+import type { SettingsPlace } from "./settings-window-context";
 import { DEFAULT_SETTING_SOURCES, DEFAULT_SETTING_VALUES } from "@/test/settings-defaults";
 
 const snapshot: SettingsSnapshot = {
@@ -20,10 +21,10 @@ const snapshot: SettingsSnapshot = {
 
 const saveNote = "Changes are saved automatically and applied instantly.";
 
-function renderWindow() {
+function renderWindow(place?: SettingsPlace) {
   return render(
     <SettingsContext.Provider value={{ connection: "live", snapshot, ready: true }}>
-      <SettingsWindow onClose={() => {}} />
+      <SettingsWindow place={place} onClose={() => {}} />
     </SettingsContext.Provider>,
   );
 }
@@ -50,6 +51,19 @@ describe("SettingsWindow", () => {
     expect(jumpToTheme()).toHaveBeenLastCalledWith({ block: "start" });
     const heading = screen.getByRole("heading", { name: "Theme" });
     expect(heading.closest(".overflow-y-auto")).toHaveClass("scroll-smooth");
+  });
+
+  it.each([false, true])("opens at the given section (phone: %s)", async (phone) => {
+    vi.spyOn(Element.prototype, "scrollIntoView").mockImplementation(() => {});
+    vi.stubGlobal("matchMedia", (media: string) => ({
+      matches: phone,
+      media,
+      addEventListener: () => {},
+      removeEventListener: () => {},
+    }));
+    renderWindow({ category: "appearance", section: "appearance.theme" });
+    const heading = screen.getByRole("heading", { name: "Theme" });
+    await waitFor(() => expect(heading.contains(document.activeElement)).toBe(true));
   });
 
   it("shows the save note once, under a page with settings and not under the sidebar", () => {

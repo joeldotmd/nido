@@ -94,6 +94,9 @@ const field = () => screen.findByRole("combobox");
 export const OneChoice: Story = {
   play: async () => {
     await waitFor(async () => expect(await field()).toHaveFocus());
+    // The page must never show through the field.
+    const frame = (await field()).parentElement!;
+    await expect(getComputedStyle(frame).backgroundColor).not.toMatch(/rgba|\//);
     await expect(screen.getByRole("option", { selected: true })).toHaveTextContent("Admin");
   },
 };
