@@ -204,6 +204,15 @@ describe("Sidebar dragging", () => {
     ]);
     act(() => drops[0]!.land("resources/quick-note.md", "resources/samples"));
     await waitFor(() => expect(row("samples").closest(".nido-just-uploaded")).not.toBeNull());
+
+    // The label counts “inbox” and “archive”. The selected file “quick-note.md” moves with “inbox”,
+    // so it doesn’t count separately.
+    fireEvent.click(row("inbox"), { ctrlKey: true });
+    press(row("quick-note.md"));
+    await moveTo(rowBox("resources"));
+    expect(label()?.textContent).toBe("2 items");
+    expect(rowBox("quick-note.md").classList).toContain("opacity-50");
+    await letGo();
   });
 
   it("moves an item with a pen without scrolling the list", firstPageTest, async () => {

@@ -20,6 +20,7 @@ import {
 import { canDropAllInto, isAtOrInside } from "@/lib/nest-path";
 import { useSettings } from "@/settings/settings-context";
 import { isNestTop } from "../move/move-actions";
+import { outermost } from "../several/outermost";
 import { isMacPlatform } from "../use-show-hidden";
 import { useWorkspace } from "../workspace-context";
 import { DragLabel, placeDragLabel, type DragPoint } from "./DragLabel";
@@ -398,7 +399,7 @@ function Drags({ onDrop, onTrash, children }: DropHandlers & { children: ReactNo
       {dragged ? (
         <DragLabel
           ref={label}
-          items={dragged.items}
+          items={outermost(dragged.items)}
           titled={dragged.list === "pages" || dragged.list === "projects"}
         />
       ) : null}
