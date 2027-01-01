@@ -8,6 +8,13 @@ import { LoadError } from "../LoadError";
 import { NidoLogo } from "../NidoLogo";
 import { BoxSkeleton, TextSkeleton } from "../TextSkeleton";
 import { usePlaceholderTiming } from "../use-placeholder-timing";
+import { MessagesToTry } from "./MessagesToTry";
+
+const CHANGE_MESSAGES = [
+  "Use Nido to create a shopping list with milk and bread.",
+  "Use Nido to save a summary of this chat as a page.",
+  "Use Nido to create a packing list for a weekend trip.",
+];
 
 function requestText(request: AppRequest): { title: string; text: string } {
   const { app } = request;
@@ -108,6 +115,11 @@ export function AllowAppPage({ code }: { code: string }) {
         {title}
       </h1>
       <p className="text-ui-base text-muted-foreground mt-3 text-center wrap-anywhere">{text}</p>
+      {request.status === "allowed" && (
+        <div className="mt-7 w-full">
+          <MessagesToTry messages={CHANGE_MESSAGES} />
+        </div>
+      )}
       {waiting && (
         <div className="mt-7 flex w-full flex-col gap-2">
           <Button aria-disabled={answer.isPending} onClick={() => send(true)}>
