@@ -19,7 +19,7 @@ const PAGE = `${LINE}
 const LONG = `${Array.from({ length: 40 }, (_, index) => `Line ${index + 1} of the walk.`).join("\n\n")}\n`;
 const KEYBOARD = 300;
 const NAMES = [
-  "Block type",
+  "Block actions",
   "Bold",
   "Italic",
   "Underline",
@@ -33,7 +33,12 @@ const NAMES = [
 const bar = (page: Page) => page.getByRole("toolbar", { name: "Page editing" });
 const button = (page: Page, name: string) => bar(page).getByRole("button", { name, exact: true });
 const menu = (page: Page) => page.getByRole("listbox", { name: "Block menu" });
-const option = (page: Page, name: string) => menu(page).getByRole("option", { name, exact: true });
+const blockMenu = (page: Page) => page.getByRole("menu", { name: "Block actions" });
+const types = (page: Page) => page.getByRole("menu", { name: "Turn into" });
+const item = (page: Page, name: string) =>
+  blockMenu(page).getByRole("menuitem", { name, exact: true });
+const option = (page: Page, name: string) =>
+  types(page).getByRole("menuitemradio", { name, exact: true });
 const editor = (page: Page) => page.locator(".nido-page-content [contenteditable=true]");
 
 /**
@@ -138,7 +143,7 @@ test(
       ),
     );
     expect(order).toEqual([
-      "Block type",
+      "Block actions",
       "|",
       "Bold",
       "Italic",
@@ -221,34 +226,179 @@ test('"Link" opens the Link box in the bar\'s place', layout, async ({ page, nid
   await expect(bar(page)).toBeHidden();
 });
 
+/** Opens "Turn into" in the menu of the block with the cursor. */
+async function openTypes(page: Page) {
+  await press(page, button(page, "Block actions"));
+  await press(page, blockMenu(page).getByRole("menuitem", { name: /^Turn into/ }));
+  await expect(types(page)).toBeVisible();
+}
+
 test(
-  "the block-type button shows the type's icon and opens the list above the bar",
+  "the first button opens the block's menu above the bar, whose actions save",
+  layout,
+  async ({ page, nido }) => {
+    const file = await typing(page, nido, "bar-menu");
+    await press(page, button(page, "Block actions"));
+    await expect(blockMenu(page)).toBeVisible();
+    await expect(button(page, "Block actions")).toHaveAttribute("aria-expanded", "true");
+    await expect(page.locator(".nido-page-content .nido-picked-block")).toHaveText(LINE);
+    // Above the bar, and the bar stays.
+    const list = await blockMenu(page).boundingBox();
+    const under = await bar(page).boundingBox();
+    expect(Math.round((list?.y ?? 0) + (list?.height ?? 0))).toBe(Math.round(under?.y ?? -1));
+    // A second tap closes it.
+    await press(page, button(page, "Block actions"));
+    await expect(blockMenu(page)).toBeHidden();
+    await expect(page.locator(".nido-picked-block")).toHaveCount(0);
+
+    await press(page, button(page, "Block actions"));
+    await press(page, item(page, "Move down"));
+    await expect(blockMenu(page)).toBeHidden();
+    await expect(editor(page)).toBeFocused();
+    await expect.poll(() => saved(page, file)).toContain(`## Sunday plans\n\n${LINE}\n`);
+    await press(page, button(page, "Block actions"));
+    await press(page, item(page, "Duplicate"));
+    await expect.poll(() => saved(page, file)).toContain(`${LINE}\n\n${LINE}\n`);
+    await press(page, button(page, "Block actions"));
+    await press(page, item(page, "Delete"));
+    await expect.poll(() => saved(page, file)).not.toContain(`${LINE}\n\n${LINE}\n`);
+    // Typing closes the menu.
+    await press(page, button(page, "Block actions"));
+    await expect(blockMenu(page)).toBeVisible();
+    await page.keyboard.type("x");
+    await expect(blockMenu(page)).toBeHidden();
+  },
+);
+
+test(
+  "a callout turns into another type from its text, by way of Callout",
+  layout,
+  async ({ page, nido }) => {
+    await withKeyboard(page);
+    const { file } = await openPage(page, nido, "bar-callout-types", "> [!TIP] Bags\n> Pack.\n");
+    await press(page, page.locator(".nido-page-content").getByText("Pack."));
+    await press(page, button(page, "Block actions"));
+    await press(page, blockMenu(page).getByRole("menuitem", { name: "Callout", exact: true }));
+    await press(page, blockMenu(page).getByRole("menuitem", { name: "Turn into, Callout" }));
+    await press(page, types(page).getByRole("menuitemradio", { name: "To-do" }));
+    await expect.poll(() => saved(page, file)).toContain("- [ ] Bags\n\n  Pack.\n");
+    await expect(editor(page)).toBeFocused();
+  },
+);
+
+test("a divider selected with a tap has the bar and its menu", layout, async ({ page, nido }) => {
+  await withKeyboard(page);
+  const { file } = await openPage(page, nido, "bar-divider", "Above.\n\n---\n\nBelow.\n");
+  await press(page, page.locator(".nido-page-content hr"));
+  await expect(button(page, "Block actions")).toBeVisible();
+  await expect(button(page, "Bold")).toBeDisabled();
+  await press(page, button(page, "Block actions"));
+  await expect(blockMenu(page).getByRole("menuitem", { name: /^Turn into/ })).toHaveCount(0);
+  await press(page, item(page, "Move up"));
+  await expect.poll(() => saved(page, file)).toContain("---\n\nAbove.\n\nBelow.\n");
+});
+
+test(
+  "toasts stay above the toolbar and menu when a divider is selected",
+  layout,
+  async ({ page, nido }) => {
+    await openPage(page, nido, "bar-divider-toast", "Above.\n\n---\n\nBelow.\n");
+    const touch = await page.evaluate(() => window.matchMedia("(pointer: coarse)").matches);
+    test.skip(!touch, "Only touch screens show the bar without a keyboard.");
+    // Simulate a failed save so the toast stays open while the menu opens.
+    await page.route("**/items/document/edits", (route) => route.fulfill({ status: 500 }));
+    await endOf(page, "Above.");
+    await page.keyboard.type(" More.");
+    const toast = page.locator("[data-slot=toast]", { hasText: "couldn’t be saved" });
+    await expect(toast).toBeVisible({ timeout: 15_000 });
+    await press(page, page.locator(".nido-page-content hr"));
+    await expect(bar(page)).toBeVisible();
+    const above = async (target: Locator) => {
+      const box = await toast.boundingBox();
+      const under = await target.boundingBox();
+      return box !== null && under !== null && box.y + box.height <= under.y;
+    };
+    await expect.poll(() => above(bar(page))).toBe(true);
+    await press(page, button(page, "Block actions"));
+    await expect(blockMenu(page)).toBeVisible();
+    await expect.poll(() => above(blockMenu(page))).toBe(true);
+    await press(page, item(page, "Delete"));
+    await expect(page.locator(".nido-page-content hr")).toHaveCount(0);
+  },
+);
+
+test(
+  "Escape closes the menu and typing resumes at the same spot",
+  layout,
+  async ({ page, nido }) => {
+    const file = await typing(page, nido, "bar-escape");
+    await press(page, button(page, "Block actions"));
+    await expect(blockMenu(page)).toBeVisible();
+    await page.keyboard.press("Escape");
+    await expect(blockMenu(page)).toHaveCount(0);
+    await page.keyboard.type(" Bring water.");
+    await expect.poll(() => saved(page, file)).toContain(`${LINE} Bring water.`);
+  },
+);
+
+test(
+  "the last line stays visible above the menu with reduced motion on",
+  layout,
+  async ({ page, nido }) => {
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    await withKeyboard(page);
+    await openPage(page, nido, "bar-reduced-motion", LONG);
+    await endOf(page, "Line 40 of the walk.");
+    await press(page, button(page, "Block actions"));
+    await expect(blockMenu(page)).toBeVisible();
+    await expect
+      .poll(async () => {
+        const text = (await line(page, 40).boundingBox())!;
+        const list = (await blockMenu(page).boundingBox())!;
+        return text.y + text.height <= list.y;
+      })
+      .toBe(true);
+  },
+);
+
+test("a tap a little above or below a divider selects it", layout, async ({ page, nido }) => {
+  await openPage(page, nido, "bar-divider-near", "Above.\n\n---\n\nBelow.\n");
+  const touch = await page.evaluate(() => window.matchMedia("(pointer: coarse)").matches);
+  test.skip(!touch, "Only touch screens have the taller area.");
+  const divider = page.locator(".nido-page-content hr");
+  const selected = page.locator(".nido-page-content hr.ProseMirror-selectednode");
+  for (const [text, away] of [
+    ["Above.", 12],
+    ["Below.", -12],
+  ] as const) {
+    // A tap on the text itself still puts the cursor there.
+    await endOf(page, text);
+    await expect(selected).toHaveCount(0);
+    const box = (await divider.boundingBox())!;
+    await page.touchscreen.tap(box.x + box.width / 2, box.y + away);
+    await expect(selected).toHaveCount(1);
+  }
+});
+
+test(
+  '"Turn into" marks the block\'s type and changes it in place',
   layout,
   async ({ page, nido }) => {
     const file = await typing(page, nido, "bar-types", "Book the tram tickets");
-    await press(page, button(page, "Block type"));
-    await expect(menu(page)).toBeVisible();
-    await expect(button(page, "Block type")).toHaveAttribute("aria-expanded", "true");
-    // Above the bar, and the bar stays.
-    const list = await menu(page).boundingBox();
-    const under = await bar(page).boundingBox();
-    expect(Math.round((list?.y ?? 0) + (list?.height ?? 0))).toBe(Math.round(under?.y ?? -1));
-    // The block's type is marked, and the button has its icon.
-    await expect(option(page, "Bulleted list")).toHaveAttribute("data-active", "true");
-    expect(await iconOf(button(page, "Block type"))).toBe(
+    await openTypes(page);
+    await expect(option(page, "Bulleted list")).toBeChecked();
+    expect(await iconOf(button(page, "Block actions"))).toBe(
       await iconOf(option(page, "Bulleted list")),
     );
-    await expect(option(page, "To-do")).toBeVisible();
-    // A pick changes the block's type in place.
     await press(page, option(page, "To-do"));
-    await expect(menu(page)).toBeHidden();
+    await expect(types(page)).toBeHidden();
     await expect.poll(() => saved(page, file)).toContain("- [ ] Book the tram tickets");
     await expect(editor(page)).toBeFocused();
   },
 );
 
 test(
-  "Callout, last in the list in a paragraph, makes it a note with its text, saved in the file",
+  "Callout, last in Turn into for a paragraph, makes it a note with its text, saved in the file",
   layout,
   async ({ page, nido }) => {
     const file = await typing(page, nido, "bar-callout");
@@ -265,13 +415,13 @@ test(
   },
 );
 
-/** Picks "Callout", last in the block-type list, and waits for the note. */
+/** Picks "Callout", last in "Turn into", and waits for the note. */
 async function turnIntoCallout(page: Page) {
-  await press(page, button(page, "Block type"));
-  await expect(menu(page).getByRole("option").last()).toHaveAccessibleName("Callout");
+  await openTypes(page);
+  await expect(types(page).getByRole("menuitemradio").last()).toHaveAccessibleName("Callout");
   await option(page, "Callout").scrollIntoViewIfNeeded();
   await press(page, option(page, "Callout"));
-  await expect(menu(page)).toBeHidden();
+  await expect(types(page)).toBeHidden();
   await expect(page.locator(".nido-page-content .nido-callout-kind")).toHaveText("Note");
 }
 
@@ -306,16 +456,18 @@ test(
 );
 
 test(
-  'in a heading the list opens with "Headings" closed and marked',
+  'in a heading, "Turn into" has "Headings" closed until it\'s tapped',
   layout,
   async ({ page, nido }) => {
     const file = await typing(page, nido, "bar-heading", "Sunday plans");
-    await press(page, button(page, "Block type"));
-    await expect(option(page, "Headings")).toHaveAttribute("data-active", "true");
-    await expect(option(page, "Headings")).toHaveAttribute("aria-expanded", "false");
-    await press(page, option(page, "Headings"));
-    await expect(option(page, "Heading 2")).toHaveAttribute("data-active", "true");
-    expect(await iconOf(button(page, "Block type"))).toBe(await iconOf(option(page, "Heading 2")));
+    await openTypes(page);
+    const headings = types(page).getByRole("menuitem", { name: "Headings" });
+    await expect(headings).toHaveAttribute("aria-expanded", "false");
+    await press(page, headings);
+    await expect(option(page, "Heading 2")).toBeChecked();
+    expect(await iconOf(button(page, "Block actions"))).toBe(
+      await iconOf(option(page, "Heading 2")),
+    );
     await press(page, option(page, "Text"));
     await expect.poll(() => saved(page, file)).toMatch(/\nSunday plans\n/);
   },
@@ -461,3 +613,23 @@ test(
     await expect.poll(async () => (await caret(page)).bottom).toBeLessThanOrEqual(top);
   },
 );
+
+test("moves a block to a new page from the phone toolbar", layout, async ({ page, nido }) => {
+  const file = await typing(page, nido, "bar-move-to");
+  await press(page, button(page, "Block actions"));
+  await press(page, item(page, "Move to…"));
+  const window = page.getByRole("dialog", { name: "Move to", exact: true });
+  await expect(window).toBeVisible();
+  await expect(blockMenu(page)).toBeHidden();
+  if ((page.viewportSize()?.width ?? 0) < 640) {
+    await expect
+      .poll(() => window.boundingBox())
+      .toMatchObject({ x: 0, y: 0, width: page.viewportSize()?.width });
+  }
+  await press(page, window.getByRole("button", { name: "bar-move-to", exact: true }));
+  await expect(window.getByText(`titled “${LINE}” in “bar-move-to”.`)).toBeVisible();
+  await press(page, window.getByRole("button", { name: "Move", exact: true }));
+  await expect(page.getByRole("dialog", { name: "Moved to “bar-move-to”" })).toBeVisible();
+  expect(await saved(page, file)).not.toContain(LINE);
+  await expect(editor(page).getByText(LINE)).toHaveCount(0);
+});

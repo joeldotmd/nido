@@ -94,6 +94,27 @@ export const Default: Story = {
   },
 };
 
+/** Tab to the waiting message. The focus ring fits the picture and the text below it. */
+export const WithAFile: Story = {
+  args: {
+    messages: [
+      {
+        ...waiting(1, ""),
+        files: [{ name: "tall.png", kind: "png", dimensions: { width: 900, height: 1600 } }],
+      },
+    ],
+  },
+  play: async ({ canvasElement }) => {
+    const message = within(canvasElement).getByRole("group", { name: /^Waiting message/ });
+    const file = within(message).getByRole("group", { name: /^tall\.png/ });
+    await expect(file.getBoundingClientRect().right).toBeCloseTo(
+      message.getBoundingClientRect().right,
+      0,
+    );
+    await expect(message.getBoundingClientRect().width).toBeLessThan(300);
+  },
+};
+
 /** On phones, a clock, Waiting, Undo, and Send now appear below each bubble. */
 export const OnPhone: Story = {
   globals: { viewport: { value: "phone" } },

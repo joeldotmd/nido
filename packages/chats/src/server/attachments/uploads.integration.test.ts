@@ -59,6 +59,16 @@ describe("uploads", () => {
     }
   });
 
+  test("saves picture dimensions unless the width is zero or exceeds the limit", async () => {
+    const png = (width: string) =>
+      Buffer.from(`89504e470d0a1a0a0000000d49484452${width}000001e0`, "hex");
+    const good = await add("photo.png", png("00000280"));
+    expect(good.dimensions).toEqual({ width: 640, height: 480 });
+    expect(await uploads.find([good.id])).toEqual([good]);
+    expect(await add("empty.png", png("00000000"))).not.toHaveProperty("dimensions");
+    expect(await add("huge.png", png("ffffffff"))).not.toHaveProperty("dimensions");
+  });
+
   test("reads the kind from bytes that arrive one at a time", async () => {
     const png = Buffer.from("\x89PNG\r\n\x1a\nrest", "latin1");
     const bytes = pieces(...Array.from(png, (byte) => Uint8Array.of(byte)));

@@ -1,20 +1,23 @@
+import type { IconRoleId } from "@nido/core/icon-roles";
 import { redoDepth, undoDepth } from "@tiptap/pm/history";
 import { NodeSelection, type EditorState } from "@tiptap/pm/state";
+import { blocksAtCursor } from "./block-actions";
 import { linkBoxAt } from "./link-box-edit";
 import { allowed } from "./page-link-popup";
-import { inOneLine } from "./page-typing";
 import { selectionToolbarAt, type ToolbarMark } from "./selection-toolbar";
-import { HEADING_ROWS, SLASH_ROWS, type SlashBlockRow } from "./slash-menu-items";
 import { phoneTableAt } from "./table-phone";
-import { rowAround } from "./tiptap-to-page-blocks";
+import { blockTypeOf, typeAtCursor } from "./turn-into";
 
 /** The bar's height, from the top of its border to the keyboard. */
 export const PHONE_BAR_HEIGHT = 44;
 
+/** Leave the same gap above the toolbar or menu as above the chat box. */
+export const PHONE_BAR_TOAST_GAP = 8;
+
 /** What the bar above a phone's keyboard shows for the selection. */
 export type PhoneBarState = {
-  /** The type of the block with the cursor, or null where the block can't be changed. */
-  type: SlashBlockRow | null;
+  /** The icon of the block its menu is for, or null where there's none. */
+  icon: IconRoleId | null;
   /** Which styles and the link are on, or null where no style can go. */
   on: Record<ToolbarMark, boolean> | null;
   /** Whether "Link" opens the Link box there, as Ctrl/⌘+K does. */
@@ -25,23 +28,26 @@ export type PhoneBarState = {
   redo: boolean;
 };
 
-const BLOCK_ROWS = new Map(
-  [...SLASH_ROWS.flat(), ...HEADING_ROWS].flatMap((row): [string, SlashBlockRow][] =>
-    "command" in row ? [[row.id, row]] : [],
-  ),
-);
+/** Icons of blocks that have a menu but no type to turn into. */
+const ICONS: Record<string, IconRoleId> = {
+  callout: "nido.block.callout",
+  horizontalRule: "nido.block.divider",
+  table: "nido.block.table",
+};
 
-/** The block type the cursor is in: its own type, or the nearest list or quote around it. */
-function typeAt(state: EditorState): SlashBlockRow | null {
-  const { $from } = state.selection;
-  const block = $from.parent;
-  if (!block.isTextblock) return null;
-  if (block.type.name === "heading") return HEADING_ROWS[Number(block.attrs.level) - 1] ?? null;
-  if (block.type.spec.code === true) return BLOCK_ROWS.get("codeBlock") ?? null;
-  const around = rowAround($from);
-  if (around !== null) return BLOCK_ROWS.get(around) ?? null;
-  return block.type.name === "paragraph" ? (BLOCK_ROWS.get("text") ?? null) : null;
+/** The icon of the block, or the first of several, that the bar's menu is for. */
+function iconAt(state: EditorState): IconRoleId | null {
+  const blocks = blocksAtCursor(state);
+  if (blocks === null) return null;
+  const type = blockTypeOf(state, blocks);
+  if (type !== null) return type.icon;
+  const name = state.doc.nodeAt(blocks.from)?.type.name ?? "";
+  return ICONS[name] ?? typeAtCursor(state)?.icon ?? "nido.block.text";
 }
+
+/** Whether a divider is selected. A tap on one selects it, and no keyboard opens. */
+export const dividerSelected = ({ selection }: EditorState) =>
+  selection instanceof NodeSelection && selection.node.type.name === "horizontalRule";
 
 function markOn(state: EditorState, name: string): boolean {
   const type = state.schema.marks[name];
@@ -52,8 +58,7 @@ function markOn(state: EditorState, name: string): boolean {
 /**
  * With text selected, the styles are the selection toolbar's. At a bare cursor they're those of its
  * text, or the ones waiting to be typed. Where the Page can't be typed, as in a table Core can't
- * save, neither the type nor a style can change. In a table's cell or a callout's title, only the
- * styles can.
+ * save, no style can change.
  */
 export function phoneBarAt(state: EditorState): PhoneBarState {
   const { selection, schema } = state;
@@ -78,8 +83,7 @@ export function phoneBarAt(state: EditorState): PhoneBarState {
     };
   }
   return {
-    // A table's cell and a callout's title hold one line of text, so no other block type fits.
-    type: typeable && !inOneLine(state) ? typeAt(state) : null,
+    icon: iconAt(state),
     on,
     link: on !== null && linkBoxAt(state) !== null,
     table: phoneTableAt(state) !== null,
@@ -92,14 +96,14 @@ export function phoneBarAt(state: EditorState): PhoneBarState {
 export const PHONE_BAR_BASE_GAP = 2.75;
 /** The bar's padding at each end while it scrolls. */
 const PADDING = 4;
-/** The block-type button: its width, and the space at each side of it. */
+/** The first button, which opens the menu: its width, and the space at each side of it. */
 const TYPE_WIDTH = 46;
 const TYPE_GAP = 4;
 const BUTTON = 32;
 /** The space at each side of a divider: while every button fits, and closer while it scrolls. */
 const DIVIDER_GAP = 4;
 const TIGHT_DIVIDER_GAP = 2.5;
-/** The buttons after the block type, by group: the styles, "Link", Undo and Redo. */
+/** The buttons after the first, by group: the styles, "Link", Undo and Redo. */
 const GROUPS = [5, 1, 2];
 
 /** The bar's width with `gap` at each side of a button and `divider` at each side of a divider. */
@@ -138,7 +142,7 @@ export function phoneBarLayout(width: number): { scrolls: false } | { scrolls: t
   if (barWidth(PHONE_BAR_BASE_GAP, DIVIDER_GAP) <= width) return { scrolls: false };
   const centers = barCenters(PHONE_BAR_BASE_GAP);
   let grow = Number.POSITIVE_INFINITY;
-  // The n-th button after the block type moves by 2n - 1 gaps as they grow.
+  // The n-th button after the first moves by 2n - 1 gaps as they grow.
   centers.slice(1).forEach((center, index) => {
     if (center <= width) grow = Math.min(grow, (width - center) / (2 * index + 1));
   });

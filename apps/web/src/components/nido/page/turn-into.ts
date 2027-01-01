@@ -12,9 +12,9 @@ import {
 } from "./callout-kinds";
 import { itemsWithId } from "./list-joins";
 import type { WrittenAs } from "./page-edits";
-import { hasId, keepKeys, setBlocks } from "./page-keys";
+import { hasId, keepKeys, runPageKey, setBlocks } from "./page-keys";
 import { HEADING_ROWS, SLASH_ROWS, type SlashBlockRow } from "./slash-menu-items";
-import { isList, isListItem, itemRowId } from "./tiptap-to-page-blocks";
+import { isList, isListItem, itemRowId, rowAround } from "./tiptap-to-page-blocks";
 
 const ROWS = new Map(
   [...SLASH_ROWS.flat(), ...HEADING_ROWS].flatMap((row): [string, SlashBlockRow][] =>
@@ -41,6 +41,44 @@ export function blockTypeOf({ doc }: EditorState, { from, to }: Blocks): SlashBl
     default:
       return null;
   }
+}
+
+/** The block type the cursor is in: its own type, or the nearest list or quote around it. */
+export function typeAtCursor(state: EditorState): SlashBlockRow | null {
+  const { $from } = state.selection;
+  const block = $from.parent;
+  if (!block.isTextblock) return null;
+  if (block.type.name === "heading") return HEADING_ROWS[Number(block.attrs.level) - 1] ?? null;
+  if (block.type.spec.code === true) return ROWS.get("codeBlock") ?? null;
+  const around = rowAround($from);
+  if (around !== null) return ROWS.get(around) ?? null;
+  return block.type.name === "paragraph" ? (ROWS.get("text") ?? null) : null;
+}
+
+/**
+ * Return the first block's type when several blocks are selected.
+ * Return null for a single block or a selection starting in a table or callout title.
+ * A table cell or callout title can't change type on its own.
+ */
+export function selectedType(state: EditorState, { from, to }: Blocks): SlashBlockRow | null {
+  const { $from } = state.selection;
+  const first = state.doc.nodeAt(from);
+  if (first === null || from + first.nodeSize === to) return null;
+  if ($from.parent.type.name === "calloutTitle") return null;
+  for (let depth = $from.depth; depth > 0; depth--) {
+    if ($from.node(depth).type.name === "table") return null;
+  }
+  return typeAtCursor(state);
+}
+
+/** The callout that `blocks` are in, or null. */
+export function calloutAround({ doc }: EditorState, { from }: Blocks): Blocks | null {
+  const $from = doc.resolve(from);
+  for (let depth = $from.depth; depth > 0; depth--) {
+    if ($from.node(depth).type.name !== "callout") continue;
+    return { from: $from.before(depth), to: $from.after(depth) };
+  }
+  return null;
 }
 
 const isCallout = ({ type }: ProseMirrorNode) => type.name === "callout";
@@ -336,4 +374,16 @@ export function turnInto(
   }
   view.dispatch(closeHistory(view.state.tr));
   return true;
+}
+
+/**
+ * Turn the selected blocks into the type of `row`, as its key does. Only the first block becomes a
+ * callout.
+ */
+export function turnSelectionInto(editor: Editor, row: SlashBlockRow): void {
+  const { state, view } = editor;
+  const { $from } = state.selection;
+  if (row.id === "callout") view.dispatch(turnIntoCallout(state));
+  else if (row.command !== null && rowAround($from) !== row.id) runPageKey(editor, row.command);
+  view.dispatch(closeHistory(view.state.tr));
 }

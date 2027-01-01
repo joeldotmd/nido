@@ -44,7 +44,7 @@ type Story = StoryObj<typeof meta>;
 
 export const Default: Story = {};
 
-/** Right-clicking a card offers "Open in new tab"; Ctrl+click, ⌘+click and a middle-click do the same. */
+/** Right-click a card and choose Open in new tab, or middle-click the card. */
 export const RightClickMenu: Story = {
   play: async ({ canvasElement }) => {
     const [card] = await within(canvasElement).findAllByRole("link");

@@ -520,7 +520,7 @@ test(
   },
 );
 
-for (const lines of [9, 10]) {
+for (const lines of [13, 14]) {
   test(
     `on a Page too short to scroll, ${lines} lines then a pair, the pair moves clear of its toast`,
     layout,
@@ -542,8 +542,8 @@ for (const lines of [9, 10]) {
 }
 
 for (const [name, lines, height] of [
-  ["a Page too short to scroll, nine lines then the pair", 9, null],
-  ["a Page that fills its area to the pixel", 10, 800],
+  ["a Page too short to scroll, thirteen lines then the pair", 13, null],
+  ["a Page that fills its area to the pixel", 14, 755],
 ] as const) {
   test(`with reduced motion, on ${name}, the pair jumps clear of its toast`, async ({
     page,
@@ -564,16 +564,16 @@ for (const [name, lines, height] of [
   });
 }
 
-for (const height of [800, 801]) {
+for (const height of [755, 756]) {
   test(`on a Page that fills its area to the pixel once the pair is in (${height} px), the pair moves clear with just the room it needs`, async ({
     page,
     nido,
   }) => {
-    // Ten lines, the pair and one more line fill the Page's area to within a pixel at these
+    // Fourteen lines, the pair and one more line fill the Page's area to within a pixel at these
     // window heights, with the other version in: the area doesn't scroll yet, and nothing is
     // short of its height.
     await page.setViewportSize({ width: 1280, height });
-    const filler = Array.from({ length: 10 }, (_, line) => `Line ${line + 1} of the trip.`);
+    const filler = Array.from({ length: 14 }, (_, line) => `Line ${line + 1} of the trip.`);
     const text = [...filler, "One is at eight.", "End."].join("\n\n") + "\n";
     const { file, opened } = await openPage(page, nido, `both-exact-${height}`, text);
     await bothChange(page, file, opened, [bothPairs[0]!]);

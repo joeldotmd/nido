@@ -1,5 +1,5 @@
 import type { ItemSummary } from "@nido/core/content-contract";
-import type { MoveReplaced } from "@nido/core/move-review";
+import type { MovePreview, MoveReplaced } from "@nido/core/move-review";
 import { useSyncExternalStore } from "react";
 import type { MoveIfTaken, MoveTo } from "@/api/move-queries";
 import type { SidebarList } from "../drag/item-drags";
@@ -153,6 +153,14 @@ export function queueRun(nestId: string, nestName: string, run: Run): void {
       changed();
     });
   });
+}
+
+/** Ask about a name conflict only if it’s the sole reason Core blocked the move. */
+export function nameTaken(answer: Extract<MovePreview, { state: "blocked" }>): boolean {
+  return (
+    answer.conflicts.length > 0 &&
+    answer.conflicts.every((conflict) => conflict.code === "target-exists")
+  );
 }
 
 /**

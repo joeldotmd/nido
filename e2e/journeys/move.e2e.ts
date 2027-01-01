@@ -1,4 +1,4 @@
-import { access, mkdir, readFile, rm, writeFile } from "node:fs/promises";
+import { access, mkdir, readFile, readdir, rm, writeFile } from "node:fs/promises";
 import type { Locator } from "@playwright/test";
 import {
   expandInExplorer,
@@ -451,6 +451,8 @@ test("moves files within Contents and between Contents and Explorer in both dire
     await expandInExplorer(page, folder);
     await item(folder).click();
     await expect(page.getByRole("heading", { name: folder })).toBeVisible();
+    // The heading can appear while the folder still has a temporary address.
+    await expect(page).toHaveURL(new RegExp(`${nido.nestPath}/d/${folder}-`));
     const address = page.url();
 
     // A drop back on its own card neither moves nor opens the item.
@@ -661,6 +663,65 @@ test("moves a file into a folder by touch in Contents", layout, async ({ page, n
     ).toBeVisible();
     await expect(item("dropped.md")).toHaveCount(0);
     await access(nido.at(folder, "into/dropped.md"));
+  } finally {
+    await rm(nido.at(folder), { recursive: true, force: true });
+  }
+});
+
+test("undoes a move with Replace, then restores three files from trash with one keyboard shortcut", async ({
+  page,
+  nido,
+}) => {
+  const folder = "several-items";
+  const files = ["budget.txt", "flights.txt", "hotels.txt"];
+  const inFolder = async (name: string) =>
+    (await readdir(nido.at(folder, name))).filter((file) => files.includes(file)).sort();
+  await mkdir(nido.at(folder, "from"), { recursive: true });
+  await mkdir(nido.at(folder, "into"), { recursive: true });
+  for (const file of files) await writeFile(nido.at(folder, "from", file), `${file}\n`);
+  // The name is already taken in the destination folder.
+  await writeFile(nido.at(folder, "into/flights.txt"), "older flights\n");
+  const says = (name: string) => page.getByRole("dialog", { name });
+  try {
+    await page.goto(nido.nestPath);
+    await expandInExplorer(page, folder, "from");
+    const address = page.url();
+    await explorerItem(page, "budget.txt").click({ modifiers: ["ControlOrMeta"] });
+    await explorerItem(page, "hotels.txt").click({ modifiers: ["Shift"] });
+    await expect(page.getByText("3 selected")).toBeVisible();
+    expect(page.url()).toBe(address);
+
+    await explorerItem(page, "flights.txt").click({ button: "right" });
+    await page
+      .getByRole("menu", { name: "3 items" })
+      .getByRole("menuitem", { name: "Move" })
+      .first()
+      .click();
+    const dialog = page.getByRole("dialog", { name: "Move", exact: true });
+    await dialog.getByRole("button", { name: "into", exact: true }).click();
+    await dialog.getByRole("button", { name: "Move", exact: true }).click();
+    // Only one name conflicts, so the dialog omits the checkbox.
+    const question = page.getByRole("dialog", { name: "Name already taken" });
+    await expect(question.getByRole("button", { name: "Replace" })).toBeVisible();
+    await expect(question.getByRole("checkbox")).toHaveCount(0);
+    await question.getByRole("button", { name: "Replace" }).click();
+    const moved = says(`Moved 3 items to ${folder}/into`);
+    await expect(moved).toBeVisible();
+    expect(await inFolder("into")).toEqual(files);
+    expect(await inFolder("from")).toEqual([]);
+    await moved.getByRole("button", { name: "Undo" }).click();
+    await expect(says(`Moved 3 items to ${folder}/from`)).toBeVisible();
+    expect(await inFolder("from")).toEqual(files);
+    expect(await readFile(nido.at(folder, "into/flights.txt"), "utf8")).toBe("older flights\n");
+
+    await explorerItem(page, "budget.txt").click({ modifiers: ["ControlOrMeta"] });
+    await explorerItem(page, "hotels.txt").click({ modifiers: ["Shift"] });
+    await page.keyboard.press("Delete");
+    await expect(says("Moved 3 items to trash")).toBeVisible();
+    expect(await inFolder("from")).toEqual([]);
+    await page.keyboard.press("ControlOrMeta+z");
+    await expect(says("Restored 3 items")).toBeVisible();
+    expect(await inFolder("from")).toEqual(files);
   } finally {
     await rm(nido.at(folder), { recursive: true, force: true });
   }

@@ -60,7 +60,7 @@ test("a row's + makes a Page inside it at once, its hover offers the rest, and â
     await name.hover();
     await more.click();
     const actions = page.getByRole("menu", { name: `Actions for ${title}` });
-    await expect(actions.getByRole("menuitem").first()).toHaveText("Open in new tab");
+    await expect(actions.getByRole("menuitem").first()).toHaveText("Select");
   } finally {
     await rm(nido.at(folder), { recursive: true, force: true });
   }

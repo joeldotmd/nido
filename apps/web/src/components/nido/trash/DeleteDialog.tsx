@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
 import {
   Button,
   Dialog,
@@ -12,7 +12,7 @@ import {
 /** A permanent delete's question. Its title is its red button's label too. */
 export type DeleteDialogQuestion = {
   title: string;
-  text: string;
+  text: ReactNode;
   /** An element, or a function that finds it as the question closes. */
   returnFocus?: HTMLElement | null | (() => HTMLElement | null | undefined);
 };

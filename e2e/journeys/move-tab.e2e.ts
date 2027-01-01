@@ -66,7 +66,7 @@ const leftBar = (page: Page) => leftPanel(page).getByRole("tablist", { name: "Le
 /** Opens `name` from the resources folder in a new tab after the one shown. */
 async function openResourceInNewTab(page: Page, name: string) {
   await expandInExplorer(page, "resources");
-  await explorerItem(page, name).click({ modifiers: ["ControlOrMeta"] });
+  await explorerItem(page, name).click({ button: "middle" });
   await closeSidebarOverlay(page);
 }
 
@@ -370,7 +370,7 @@ test("never draws an item in both panels: a link in the right panel to a main ta
   // answering.
   await openInExplorer(page, "one-copy");
   await expandInExplorer(page, "one-copy");
-  await explorerItem(page, "notes.md").click({ modifiers: ["ControlOrMeta"] });
+  await explorerItem(page, "notes.md").click({ button: "middle" });
   await closeSidebarOverlay(page);
   await moveTo(page, mainTabs(page).nth(2), "Right panel", "right");
   await expect(mainTabs(page)).toHaveText(["resources", "one-copy"]);

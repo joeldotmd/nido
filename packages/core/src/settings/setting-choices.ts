@@ -715,7 +715,8 @@ export const SETTING_TEXT = {
   },
   "appearance.surfaceStyle": {
     title: "Surface style",
-    description: "Style of preview controls, their menus, and the message box in chats.",
+    description:
+      "Choose a see-through or solid background for menus, floating buttons, and the message box.",
   },
   "appearance.iconOverrides": {
     title: "Icon overrides",

@@ -5,9 +5,8 @@ import { STATUS_BUTTON_TINT } from "./status-tint";
 import { syntaxColors } from "./syntax/highlighter";
 import { bundledThemes } from "./themes";
 
-// Worst-case contrast of floating surfaces (`.nido-floating-surface`), worked out from tokens.css:
-// glass over pure black and pure white content, so a token change can't make the text or the
-// surface's edge hard to see. Also the title bar colors kept outside the stylesheet, which must
+// Worst-case contrast of glass, worked out from tokens.css: over pure black and pure white content,
+// from 70% to 100% opaque, so a token change can't make the text or the surface's edge hard to see. Also the title bar colors kept outside the stylesheet, which must
 // follow its tokens, and error text and code colors on the surfaces they sit on.
 
 const css = readFileSync(path.join(import.meta.dirname, "tokens.css"), "utf8");
@@ -23,20 +22,38 @@ function declarations(selector: string): Map<string, string> {
     const end = css.indexOf("\n}", start);
     const body = css.slice(start, end);
     for (const [, name, value] of body.matchAll(/^\s*(--[\w-]+):\s*([^;]+);/gm)) {
-      if (name !== undefined && value !== undefined) found.set(name, value.trim());
+      if (name !== undefined && value !== undefined)
+        found.set(name, value.trim().replace(/\s+/g, " "));
     }
     start = css.indexOf(`\n${selector} {\n`, end);
   }
   return found;
 }
 
-/** A token's color, following `var()` through the given rules, most specific first. */
-function token(name: string, rules: Map<string, string>[]): Rgba {
+/**
+ * A token's color, following `var()` through the given rules, most specific first. Glass fills and
+ * the text on them depend on how opaque the glass is, in percent.
+ */
+function token(name: string, rules: Map<string, string>[], opacity = 100): Rgba {
   const value = rules.find((rule) => rule.has(name))?.get(name);
   if (value === undefined) throw new Error(`${name} isn't set`);
   const reference = /^var\((--[\w-]+)\)$/.exec(value);
-  if (reference?.[1] !== undefined) return token(reference[1], rules);
-  return parseColor(value);
+  if (reference?.[1] !== undefined) return token(reference[1], rules, opacity);
+  // Read color-mix from the tokens so the test follows the actual tint.
+  const mix = /^color-mix\(in srgb, var\((--[\w-]+)\) (\d+)%, var\((--[\w-]+)\)\)$/.exec(value);
+  if (mix?.[1] !== undefined && mix[3] !== undefined) {
+    return over({ ...token(mix[1], rules), a: Number(mix[2]) / 100 }, token(mix[3], rules));
+  }
+  const onGlass =
+    /^color-mix\( ?in srgb, (.+), (black|white) clamp\(0%, \(([\d.]+)% - var\(--glass-opacity\)\) \* ([\d.]+), 100%\) ?\)$/.exec(
+      value,
+    );
+  if (onGlass?.[1] !== undefined) {
+    const share = Math.min(100, Math.max(0, (Number(onGlass[3]) - opacity) * Number(onGlass[4])));
+    const end = onGlass[2] === "black" ? 0 : 1;
+    return over({ r: end, g: end, b: end, a: share / 100 }, parseColor(onGlass[1]));
+  }
+  return parseColor(value.replace("var(--glass-opacity)", String(opacity / 100)));
 }
 
 function parseColor(value: string): Rgba {
@@ -103,11 +120,11 @@ function contrast(one: Rgba, other: Rgba) {
 }
 
 const root = declarations(":root");
-const dark = declarations(".dark");
-const darkGlass = declarations('html[data-surface="dark-glass"]');
-const darkGlassText = declarations(
-  'html[data-surface="dark-glass"]:not(.dark) .nido-floating-surface',
-);
+const darkControls = 'html[data-surface="dark-glass"]:not(.dark) .nido-floating-surface';
+/** What the dark theme and dark controls on a light page share. */
+const darkSurface = declarations(`.dark,\n${darkControls}`);
+const dark = new Map([...declarations(".dark"), ...darkSurface]);
+const darkGlass = new Map([...darkSurface, ...declarations(darkControls)]);
 
 const themes = { light: [root], dark: [dark, root] };
 const backdrops = {
@@ -115,50 +132,141 @@ const backdrops = {
   white: parseColor("rgb(255 255 255 / 1)"),
 };
 
-/** Each Surface style in each theme: the token rules that apply, and where the text color comes from. */
-const cases = Object.entries(themes).flatMap(([theme, rules]) => [
-  { style: "glass", theme, rules, fill: "--surface-floating-bg", text: rules },
-  { style: "solid", theme, rules, fill: "--surface-floating-solid", text: rules },
-  {
-    style: "dark glass",
-    theme,
-    rules: [darkGlass, ...rules],
-    fill: "--surface-floating-bg",
-    text: theme === "light" ? [darkGlassText, ...rules] : rules,
-  },
-  {
-    style: "dark glass, solid",
-    theme,
-    rules: [darkGlass, ...rules],
-    fill: "--surface-floating-solid",
-    text: theme === "light" ? [darkGlassText, ...rules] : rules,
-  },
-]);
+/** Each look a glass surface has, and the rules its colors come from. */
+const looks = {
+  "the light theme": [root],
+  "the dark theme": [dark, root],
+  "dark glass on a light page": [darkGlass, root],
+};
 
-describe("floating surfaces over pure black and white", () => {
-  for (const { style, theme, rules, fill, text } of cases) {
+/** How opaque glass may get, in percent. 100 stands for a solid surface. */
+const opacities = [70, 75, 80, 85, 90, 95, 100];
+const standard = Number(/^(\d+)%$/.exec(root.get("--glass-opacity") ?? "")?.[1]);
+
+/** Glass over each backdrop, and a solid surface, which looks the same over both. */
+function* surfaces(rules: Map<string, string>[]) {
+  for (const opacity of opacities) {
     for (const [name, backdrop] of Object.entries(backdrops)) {
-      const surface = over(token(fill, rules), backdrop);
+      const surface = over(token("--glass-fill", rules, opacity), backdrop);
+      yield { on: `${opacity}% glass over ${name}`, opacity, surface, backdrop };
+    }
+  }
+  yield { on: "a solid surface", opacity: 100, surface: token("--popover", rules), backdrop: null };
+}
 
+describe("glass", () => {
+  it("uses an opacity that's checked here", () => {
+    expect(opacities).toContain(standard);
+  });
+
+  for (const [look, rules] of Object.entries(looks)) {
+    for (const { on, opacity, surface, backdrop } of surfaces(rules)) {
       // Icons take the text color, so text at 4.5:1 also gives icons their 3:1.
-      it(`${style} in the ${theme} theme keeps text and icons at 4.5:1 over ${name}`, () => {
-        expect(contrast(token("--foreground", text), surface)).toBeGreaterThanOrEqual(4.5);
-      });
-
-      // A button turns gray when it’s on or under the pointer.
-      // In the dark theme, the gray under the pointer is half transparent.
-      it(`${style} in the ${theme} theme over ${name} keeps icons at 4.5:1 on buttons that are on or hovered`, () => {
-        const accent = token("--accent", text);
-        const hovered = theme === "dark" ? over({ ...accent, a: 0.5 }, surface) : accent;
-        for (const fill of [accent, hovered]) {
-          expect(contrast(token("--foreground", text), fill)).toBeGreaterThanOrEqual(4.5);
+      it(`keeps text at 4.5:1 on ${on} in ${look}`, () => {
+        for (const text of [
+          "--foreground",
+          "--glass-muted-foreground",
+          "--glass-destructive-text",
+          "--glass-link",
+        ]) {
+          expect(contrast(token(text, rules, opacity), surface)).toBeGreaterThanOrEqual(4.5);
         }
       });
 
-      it(`${style} in the ${theme} theme keeps its edge at 3:1 over ${name}`, () => {
-        const edge = over(token("--surface-floating-border", rules), surface);
+      // A control turns gray when it's on or under the pointer.
+      // In the dark theme, the gray under the pointer is half transparent.
+      it(`keeps icons at 4.5:1 on controls that are on or hovered, on ${on} in ${look}`, () => {
+        const accent = token("--accent", rules);
+        const hovered = look === "the light theme" ? accent : over({ ...accent, a: 0.5 }, surface);
+        for (const fill of [accent, hovered]) {
+          expect(contrast(token("--foreground", rules), fill)).toBeGreaterThanOrEqual(4.5);
+        }
+      });
+
+      it(`keeps text at 4.5:1 on a menu's highlighted row on ${on} in ${look}`, () => {
+        const row = over(token("--glass-accent", rules, opacity), surface);
+        for (const text of ["--glass-accent-foreground", "--glass-accent-muted-foreground"]) {
+          expect(contrast(token(text, rules, opacity), row)).toBeGreaterThanOrEqual(4.5);
+        }
+      });
+
+      if (backdrop === null) continue;
+      it(`keeps a control's edge at 3:1 on ${on} in ${look}`, () => {
+        const edge = over(token("--glass-border", rules), surface);
         const seen = Math.max(contrast(surface, backdrop), contrast(edge, backdrop));
         expect(seen).toBeGreaterThanOrEqual(3);
+      });
+    }
+
+    // If the highlight matched the menu, you couldn't tell which row had focus. Black and white
+    // aren't the worst here: a fixed highlight color can match the glass over a gray in between.
+    it(`keeps a menu's highlighted row apart from the menu over any gray in ${look}`, () => {
+      const solid = token("--popover", rules);
+      for (const opacity of opacities) {
+        for (let gray = 0; gray <= 255; gray += 5) {
+          const backdrop = parseColor(`rgb(${gray} ${gray} ${gray} / 1)`);
+          const surface = over(token("--glass-fill", rules, opacity), backdrop);
+          const row = over(token("--glass-accent", rules, opacity), surface);
+          expect(contrast(row, surface)).toBeGreaterThanOrEqual(1.2);
+        }
+      }
+      const row = over(token("--glass-accent", rules), solid);
+      expect(contrast(row, solid)).toBeGreaterThanOrEqual(1.2);
+    });
+
+    // Inline code in a menu: a solid patch, tinted with the text's own color.
+    it(`keeps gray inline code at 4.5:1 in ${look}`, () => {
+      for (const opacity of opacities) {
+        for (const text of ["--glass-muted-foreground", "--glass-accent-muted-foreground"]) {
+          const gray = token(text, rules, opacity);
+          const patch = over({ ...gray, a: 0.12 }, token("--popover", rules));
+          expect(contrast(gray, patch)).toBeGreaterThanOrEqual(4.5);
+        }
+      }
+    });
+
+    // A submenu that opens in place puts its rows on a solid gray patch.
+    it(`keeps text at 4.5:1 on a submenu's patch in ${look}`, () => {
+      const patch = over({ ...token("--foreground", rules), a: 0.05 }, token("--popover", rules));
+      const row = over(token("--glass-accent", rules), patch);
+      for (const opacity of opacities) {
+        for (const text of ["--glass-muted-foreground", "--glass-destructive-text"]) {
+          expect(contrast(token(text, rules, opacity), patch)).toBeGreaterThanOrEqual(4.5);
+        }
+        for (const text of ["--glass-accent-foreground", "--glass-accent-muted-foreground"]) {
+          expect(contrast(token(text, rules, opacity), row)).toBeGreaterThanOrEqual(4.5);
+        }
+      }
+    });
+
+    it(`keeps red text at 4.5:1 on destructive actions in ${look}`, () => {
+      for (const tint of ["--destructive-tint", "--destructive-tint-hover"]) {
+        // Dark controls on a light page have no destructive actions; menus take the dark theme.
+        const fill = token(tint, look === "the light theme" ? themes.light : themes.dark);
+        for (const opacity of opacities) {
+          const red = token("--glass-destructive-text", rules, opacity);
+          expect(contrast(red, fill)).toBeGreaterThanOrEqual(4.5);
+          // In a menu's highlighted row, the shortcut beside the action is gray.
+          if (tint !== "--destructive-tint") continue;
+          const gray = token("--glass-accent-muted-foreground", rules, opacity);
+          expect(contrast(gray, fill)).toBeGreaterThanOrEqual(4.5);
+        }
+      }
+    });
+  }
+
+  // The formulas repeat the theme's colors, since a color can't be mixed from itself.
+  for (const [theme, rules] of Object.entries(themes)) {
+    for (const [onGlass, color] of [
+      ["--glass-muted-foreground", "--muted-foreground"],
+      ["--glass-destructive-text", "--destructive-text"],
+      ["--glass-link", "--link"],
+      ["--glass-accent-foreground", "--accent-foreground"],
+      ["--glass-accent-muted-foreground", "--muted-foreground"],
+    ] as const) {
+      it(`${onGlass} starts from ${color} in the ${theme} theme`, () => {
+        // At an opacity past 100%, no formula mixes anything in.
+        expect(token(onGlass, rules, 200)).toEqual(token(color, rules));
       });
     }
   }
@@ -170,34 +278,6 @@ describe("an open table handle", () => {
       const icon = token("--primary-foreground", rules);
       expect(contrast(icon, token("--primary", rules))).toBeGreaterThanOrEqual(3);
     });
-  }
-});
-
-describe("the glass message box", () => {
-  /**
-   * How dark the blurred reply gets behind the box, measured in Chromium as a fraction
-   * of the text color.
-   */
-  const INK = 0.31;
-
-  for (const [theme, rules] of Object.entries(themes)) {
-    const canvas = token("--canvas", rules);
-    const typed = token("--foreground", rules);
-
-    for (const [name, backdrop] of Object.entries(backdrops)) {
-      it(`keeps draft text, Latest message text and arrow at 4.5:1 or higher over ${name} in ${theme}`, () => {
-        const box = over(token("--message-glass-tall", rules), backdrop);
-        expect(contrast(typed, box)).toBeGreaterThanOrEqual(4.5);
-      });
-    }
-
-    for (const fill of ["--message-glass", "--message-glass-tall"]) {
-      it(`keeps the placeholder at 4.5:1 on ${fill} over a reply in the ${theme} theme`, () => {
-        const reply = over({ ...typed, a: INK }, canvas);
-        const box = over(token(fill, rules), reply);
-        expect(contrast(token("--muted-foreground", rules), box)).toBeGreaterThanOrEqual(4.5);
-      });
-    }
   }
 });
 
@@ -238,37 +318,29 @@ describe("error text", () => {
     });
   }
 
-  // Dark glass in the light theme: a floating surface takes the dark theme's text colors.
-  const glassText = [darkGlassText, darkGlass, root];
-  const glassFills = {
-    "dark glass": token("--surface-floating-solid", glassText),
-    "a row under the pointer on dark glass": token("--accent", glassText),
+  // Dark controls on a light page.
+  const onControls = [darkGlass, root];
+  const controlFills = {
+    "dark glass": token("--popover", onControls),
+    "a row under the pointer on dark glass": token("--accent", onControls),
     "a focused destructive menu item on dark glass": over(
-      { ...token("--destructive", glassText), a: focusTint.light },
-      token("--surface-floating-solid", glassText),
+      { ...token("--destructive", onControls), a: focusTint.light },
+      token("--popover", onControls),
     ),
   };
-  for (const [name, fill] of Object.entries(glassFills)) {
+  for (const [name, fill] of Object.entries(controlFills)) {
     it(`keeps 4.5:1 on ${name} in the light theme`, () => {
-      expect(contrast(token("--destructive-text", glassText), fill)).toBeGreaterThanOrEqual(4.5);
+      const text = token("--glass-destructive-text", onControls);
+      expect(contrast(text, fill)).toBeGreaterThanOrEqual(4.5);
     });
   }
 });
 
 describe("dark glass in the light theme", () => {
   // Its copies of the dark theme's colors, on the glass and on the text over it.
-  const glass = [darkGlass, root];
-  const glassText = [darkGlassText, darkGlass, root];
-
   for (const name of darkGlass.keys()) {
     it(`takes ${name} from the dark theme`, () => {
-      expect(token(name, glass)).toEqual(token(name, themes.dark));
-    });
-  }
-
-  for (const name of darkGlassText.keys()) {
-    it(`draws ${name} as the dark theme does`, () => {
-      expect(token(name, glassText)).toEqual(token(name, themes.dark));
+      expect(token(name, [darkGlass, root])).toEqual(token(name, themes.dark));
     });
   }
 });
@@ -391,14 +463,11 @@ describe("code colors", () => {
 
   // Dark glass in the light theme: code takes the dark theme's colors there. It sits on a solid
   // fill, never on see-through glass.
-  const glass = [darkGlass, root];
-  const glassText = [darkGlassText, darkGlass, root];
-  const glassFills = { "solid dark glass": token("--surface-floating-solid", glass) };
+  const onControls = [darkGlass, root];
   for (const color of syntaxColors) {
-    for (const [name, fill] of Object.entries(glassFills)) {
-      it(`keeps --syntax-${color} at 4.5:1 on ${name} in the light theme`, () => {
-        expect(contrast(token(`--syntax-${color}`, glassText), fill)).toBeGreaterThanOrEqual(4.5);
-      });
-    }
+    it(`keeps --syntax-${color} at 4.5:1 on solid dark glass in the light theme`, () => {
+      const text = token(`--syntax-${color}`, onControls);
+      expect(contrast(text, token("--popover", onControls))).toBeGreaterThanOrEqual(4.5);
+    });
   }
 });
