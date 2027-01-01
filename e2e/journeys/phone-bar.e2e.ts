@@ -606,6 +606,36 @@ test(
 );
 
 test(
+  "adds blocks from a list in a callout or a quote without changing the list",
+  layout,
+  async ({ page, nido }) => {
+    await withKeyboard(page);
+    const inside = (name: string) => `> - ${name} tent\n>   - ${name} pegs\n> - ${name} stove`;
+    const text = `> [!tip] Packing\n${inside("Red")}\n\nBetween.\n\n${inside("Blue")}\n\nAfter.\n`;
+    const { file } = await openPage(page, nido, "bar-plus-list", text);
+    const pick = async (at: string, row: string, typed: string) => {
+      await endOf(page, at);
+      await press(page, button(page, "Add block"));
+      await press(page, menu(page).getByRole("option", { name: row, exact: true }));
+      await expect(menu(page)).toBeHidden();
+      await page.keyboard.type(typed);
+    };
+    await pick("Red pegs", "Code block", "ls");
+    await expect
+      .poll(() => saved(page, file))
+      .toContain(`Packing\n${inside("Red")}\n>\n> \`\`\`\n> ls\n> \`\`\`\n\nBetween.`);
+    await pick("Red pegs", "To-do", "Poles");
+    await expect
+      .poll(() => saved(page, file))
+      .toContain("> - Red tent\n>   - Red pegs\n>   - [ ] Poles\n> - Red stove\n");
+    await pick("Blue pegs", "Numbered list", "First");
+    await expect
+      .poll(() => saved(page, file))
+      .toContain(`Between.\n\n${inside("Blue")}\n>\n> 1. First\n\nAfter.`);
+  },
+);
+
+test(
   "opens the block menu above the toolbar and adds an empty block below the selected divider",
   layout,
   async ({ page, nido }) => {
@@ -617,6 +647,13 @@ test(
     await expect(menu(page)).toBeVisible();
     await press(page, menu(page).getByRole("option", { name: "To-do", exact: true }));
     await expect(menu(page)).toBeHidden();
+    // One Undo removes the block and the empty line added for it.
+    const blocks = editor(page).locator("> *");
+    await expect(blocks).toHaveCount(4);
+    await page.keyboard.press("ControlOrMeta+z");
+    await expect(blocks).toHaveCount(3);
+    await page.keyboard.press("ControlOrMeta+Shift+z");
+    await expect(blocks).toHaveCount(4);
     await page.keyboard.type("Bags");
     await expect.poll(() => saved(page, file)).toContain("---\n\n- [ ] Bags\n\nBelow.\n");
   },

@@ -50,7 +50,11 @@ When the keyboard is open, + replaces it with `PhoneBlockPanel.tsx`. The panel m
 
 `addRowBelow` in `slash-menu.ts` inserts the chosen block below the current block or replaces it if it's empty. Undo reverses the insertion in one step. From a table cell, a code block or a callout title, the new block goes below the entire table, code block or callout. From the body of a callout, it stays inside.
 
-When the keyboard is closed, as it is with a divider selected, + adds an empty block below the selection and opens the block menu above the toolbar. Closing that menu leaves the empty block in place.
+In a list, Bulleted list, Numbered list and To-do add an item below the current one when the list can hold it. Every other type goes below the whole list, inside the same callout or quote. The existing items stay as they are. An empty item is replaced.
+
+While the toolbar shows, `PhoneBar.tsx` adds space at the end of the page for the keyboard or the panel, so the last line can scroll above the toolbar.
+
+When the keyboard is closed, as it is with a divider selected, + adds an empty block below the selection and opens the block menu above the toolbar. Closing that menu leaves the empty block in place. After you choose a type, one undo removes the new block.
 
 In `phone-bar.ts`, `phoneBarAt` chooses the block icon, active styles and available undo and redo actions. Selected text uses the same styles as the selection toolbar. `phoneBarLayout` keeps the usual spacing when all buttons fit. On narrower screens, + stays fixed while the other buttons scroll sideways. The dividers move closer together and half a button shows at the edge to indicate there's more.
 

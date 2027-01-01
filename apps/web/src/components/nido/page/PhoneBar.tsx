@@ -293,7 +293,7 @@ export function PhoneBar({
     if (panel.show()) return;
     // With no keyboard to replace, open the block menu above the toolbar.
     const blocks = blocksAtCursor(editor.state);
-    if (blocks !== null) addBlockBeside(editor, blocks);
+    if (blocks !== null) addBlockBeside(editor, blocks, false, true);
   };
   // Cancel `mousedown` to keep focus in the editor. Canceling `pointerdown` can also suppress the
   // click.
