@@ -69,7 +69,9 @@ export function PropertyValue({
     return (
       <div className={cn(LAYOUT, "text-muted-foreground")}>
         <div>
-          <MessageLines message={"Value unavailable.\nThis value can't be edited here."} />
+          <MessageLines
+            message={"Value unavailable.\nThis value is too large to edit in the app."}
+          />
         </div>
       </div>
     );

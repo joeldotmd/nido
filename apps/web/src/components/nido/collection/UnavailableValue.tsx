@@ -21,7 +21,7 @@ export function UnavailableValue({
   // A touch screen reports that the pointer left right after a tap. Once pressed, it stays open
   // until a press elsewhere, Escape or a scroll.
   const pressed = useRef(false);
-  const detail = "This value can't be edited here.";
+  const detail = "This value is too large to edit in the app.";
   return (
     <Tooltip
       open={open}

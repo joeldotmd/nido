@@ -285,9 +285,9 @@ export const TooLarge: Story = {
     // The whole line fits its cell.
     for (const line of said) await expect(line.scrollWidth).toBeLessThanOrEqual(line.clientWidth);
     // The keyboard reaches the rest of the message.
-    await expect(screen.queryByText("This value can't be edited here.")).toBeNull();
+    await expect(screen.queryByText("This value is too large to edit in the app.")).toBeNull();
     said[0]?.focus();
-    const rest = await screen.findByText("This value can't be edited here.");
+    const rest = await screen.findByText("This value is too large to edit in the app.");
     await waitFor(() => expect(rest).toBeVisible());
   },
 };

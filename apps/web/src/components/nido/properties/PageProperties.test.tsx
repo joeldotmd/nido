@@ -178,13 +178,15 @@ describe("PageProperties", () => {
       layout: "compact",
     });
     const value = screen.getByRole("button", { name: "Rooms: Value unavailable." });
-    expect(screen.queryByText("This value can't be edited here.")).toBeNull();
+    expect(screen.queryByText("This value is too large to edit in the app.")).toBeNull();
     act(() => value.focus());
-    expect(await screen.findByText("This value can't be edited here.")).toBeVisible();
+    expect(await screen.findByText("This value is too large to edit in the app.")).toBeVisible();
     await userEvent.keyboard("{Escape}");
-    await waitFor(() => expect(screen.queryByText("This value can't be edited here.")).toBeNull());
+    await waitFor(() =>
+      expect(screen.queryByText("This value is too large to edit in the app.")).toBeNull(),
+    );
     await userEvent.pointer([{ keys: "[TouchA]", target: value }]);
-    expect(await screen.findByText("This value can't be edited here.")).toBeVisible();
+    expect(await screen.findByText("This value is too large to edit in the app.")).toBeVisible();
   });
 
   it("saves typed text with Enter, and keeps the old value with Escape", async () => {
