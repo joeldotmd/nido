@@ -246,6 +246,49 @@ for (const kind of KINDS) {
   );
 
   test(
+    `the last line stays above the toolbar as the block menu opens and closes when ${where}`,
+    layout,
+    async ({ page, nido }) => {
+      onlyPhones(page);
+      const keyboard = await phoneKeyboard(page, kind);
+      const lines = Array.from({ length: 24 }, (_, at) => `Line ${at + 1}.`).join("\n\n");
+      await openPage(page, nido, `keyboard-last-${kind}`, `${lines}\n`);
+      await endOf(page, "Line 24.");
+      await keyboard.open();
+      const bar = page.getByRole("toolbar", { name: "Page editing" });
+      const panel = page.getByRole("listbox", { name: "Block menu" });
+      const editor = page.locator(".nido-page-content [contenteditable=true]");
+      const last = editor.locator("p").last();
+      /** Once the toolbar sits on the keyboard or the menu, the last line is above it. */
+      const inSight = async () => {
+        await onKeyboard(bar);
+        await settled(page);
+        expect(await bottomOf(last)).toBeLessThanOrEqual(LEFT - 44);
+        expect((await last.boundingBox())?.y).toBeGreaterThan(0);
+      };
+      await inSight();
+      const open = async () => {
+        await bar.getByRole("button", { name: "Add block", exact: true }).tap();
+        await keyboard.close();
+        await expect(panel).toBeVisible();
+        await inSight();
+      };
+      await open();
+      await bar.getByRole("button", { name: "Close block menu", exact: true }).tap();
+      await keyboard.open();
+      await expect(panel).toBeHidden();
+      await inSight();
+
+      await open();
+      await panel.getByRole("option", { name: "Text", exact: true }).tap();
+      await keyboard.open();
+      await expect(panel).toBeHidden();
+      await expect(editor.locator("p")).toHaveCount(25);
+      await inSight();
+    },
+  );
+
+  test(
     `the Move window fits above the keyboard and toasts appear at the top when ${where}`,
     layout,
     async ({ page, nido }) => {

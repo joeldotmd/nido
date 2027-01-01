@@ -136,6 +136,7 @@ export function PhoneBar({
   // While the keyboard returns, keep the toolbar above whichever is taller, the keyboard or the
   // panel.
   const keyboardHeight = Math.max(covered, panel.height);
+  const room = Math.max(covered, panel.room);
   const typing = keyboard || panel.phase !== "closed";
   const width = useSyncExternalStore(subscribeWidth, windowWidth, () => 0);
   const [menuOpen, setMenuOpen] = useState(false);
@@ -182,16 +183,17 @@ export function PhoneBar({
     if (!shown) drop();
   }, [shown, drop]);
 
-  // Reserve space for both the toolbar and the panel so the end of the page stays put as the
-  // keyboard closes.
+  // Reserve space for the toolbar and for whatever covers the page below it, the keyboard or the
+  // panel. The last lines can then scroll above the toolbar and stay there as one replaces the
+  // other.
   useLayoutEffect(() => {
     if (!shown) return;
     return addRoomAtEnd(editor.view.dom, PHONE_BAR_HEIGHT);
   }, [editor, shown]);
   useLayoutEffect(() => {
-    if (!shown || panel.room === 0) return;
-    return addRoomAtEnd(editor.view.dom, panel.room);
-  }, [editor, shown, panel.room]);
+    if (!shown || room === 0) return;
+    return addRoomAtEnd(editor.view.dom, room);
+  }, [editor, shown, room]);
   // The cursor stays above the bar after each change that brings it into view, such as typing,
   // and each tap or click that moves it.
   const press = useRef<"none" | "down" | "up">("none");
