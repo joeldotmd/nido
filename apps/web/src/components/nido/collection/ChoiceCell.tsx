@@ -1,5 +1,5 @@
 import type { FieldDefinition, FieldValue, FrontmatterValue } from "@nido/core/fields-contract";
-import { useRef, useState, type ReactNode } from "react";
+import { useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { cn } from "@/lib/utils";
 import { DeleteDialog } from "../trash/DeleteDialog";
 import { ChoiceChip } from "./ChoiceChip";
@@ -72,6 +72,21 @@ export function ChoiceCell({
     setOpen(false);
     if (!away) button.current?.focus();
   };
+  const save = useRef(onSave);
+  useLayoutEffect(() => {
+    save.current = onSave;
+  });
+  /** A click can finish a rename and pick. The value is saved after it, with the new name. */
+  const saveAfterRenames = async (next: string[], added?: string) => {
+    const valueOf = (names: string[]) =>
+      type === "multi-choice" && names.length > 0 ? names : (names[0] ?? null);
+    const renaming = choices.afterRenames(next);
+    if (!renaming) return onSave(valueOf(next), added);
+    const names = await renaming;
+    // The cell shows what the rename saved a moment after it was read.
+    await new Promise((resolve) => setTimeout(resolve));
+    return save.current(valueOf(names), added);
+  };
   const pick = (next: string[]) => {
     setSent(next);
     const [added, ...others] = next.filter(
@@ -79,10 +94,7 @@ export function ChoiceCell({
         !picked.includes(choice) && definition.choices.every((known) => known.name !== choice),
     );
     const turn = (sends.current += 1);
-    const saved = onSave(
-      type === "multi-choice" && next.length > 0 ? next : (next[0] ?? null),
-      others.length === 0 ? added : undefined,
-    );
+    const saved = saveAfterRenames(next, others.length === 0 ? added : undefined);
     void saved.then((result) => {
       // A later pick has this one's choices too.
       if (turn === sends.current) setSent(null);
@@ -140,7 +152,7 @@ export function ChoiceCell({
             onRename: async (choice, to, left) => {
               const result = await choices.rename(definition, choice, to);
               // Its menu may be gone by now.
-              if (left) sayNotSaved(notDone(choice, "renamed"), result);
+              if (left()) sayNotSaved(notDone(choice, "renamed"), result);
               return result;
             },
             onDelete: (choice) => void remove(choice),

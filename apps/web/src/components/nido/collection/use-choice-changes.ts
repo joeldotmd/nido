@@ -31,9 +31,8 @@ export function useChoiceChanges(owner: PropertyOwner) {
   const send = usePropertyChanges(owner);
   const sendToItems = usePropertyChanges(owner, { removeFromItems: true });
   // A click can finish a rename and pick a color. Apply the color to the new name.
-  const renamed = useRef<{ from: string; name: Promise<string> } | null>(null);
-  const nameNow = async (choice: string) =>
-    renamed.current?.from === choice ? await renamed.current.name : choice;
+  const renames = useRef(new Map<string, Promise<string>>());
+  const nameNow = async (choice: string) => (await renames.current.get(choice)) ?? choice;
 
   /** The definitions a Collection's page gives its items. */
   const readCollection = async (path: string) => {
@@ -65,6 +64,13 @@ export function useChoiceChanges(owner: PropertyOwner) {
   };
 
   return {
+    /** What `names` are called once the running renames are done, or null when none runs. */
+    afterRenames(names: readonly string[]): Promise<string[]> | null {
+      if (renames.current.size === 0) return null;
+      const now = Promise.all(names.map(nameNow));
+      return Promise.all(renames.current.values()).then(() => now);
+    },
+
     /** Changes its color or group. Only that choice changes in what the file holds then. */
     async change(property: Property, was: string, settings: ChoiceChange): Promise<SaveResult> {
       const choice = await nameNow(was);
@@ -92,11 +98,11 @@ export function useChoiceChanges(owner: PropertyOwner) {
         send(() => made),
         to,
       );
-      const renaming = { from: choice, name: result.then(({ saved }) => (saved ? to : choice)) };
-      renamed.current = renaming;
+      const name = result.then(({ saved }) => (saved ? to : choice));
+      renames.current.set(choice, name);
       // By then the menu shows the new name, and a new choice may take the old one.
-      void renaming.name.then(() => {
-        if (renamed.current === renaming) renamed.current = null;
+      void name.then(() => {
+        if (renames.current.get(choice) === name) renames.current.delete(choice);
       });
       return result;
     },

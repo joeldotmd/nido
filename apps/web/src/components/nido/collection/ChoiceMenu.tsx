@@ -1,6 +1,6 @@
 import type { FieldChoice, FieldType, StatusGroup } from "@nido/core/fields-contract";
 import { UiIcon } from "@nido/ui";
-import type { ReactNode } from "react";
+import { useLayoutEffect, useRef, type ReactNode, type RefObject } from "react";
 import { cn } from "@/lib/utils";
 import { PropertyInput } from "../properties/PropertyInput";
 import { useNameEdit } from "../properties/use-name-edit";
@@ -14,8 +14,8 @@ export type ChoiceChange = { color: string | null } | { group: StatusGroup };
 /** What a choice's menu can do to it. */
 export type ChoiceActions = {
   onChange(choice: string, change: ChoiceChange): void;
-  /** `left` is true when the field loses focus and false when Enter is pressed. */
-  onRename(choice: string, to: string, left: boolean): Promise<SaveResult>;
+  /** `left` tells whether the name field was left by now, so it can't show an error. */
+  onRename(choice: string, to: string, left: () => boolean): Promise<SaveResult>;
   onDelete(choice: string): void;
 };
 
@@ -25,6 +25,8 @@ export function ChoiceMenu({
   type,
   focusName = false,
   actions,
+  escaped,
+  onEscape,
   onClose,
 }: {
   choice: FieldChoice;
@@ -32,16 +34,25 @@ export function ChoiceMenu({
   /** Skip autofocus on phones so the keyboard doesn't cover the menu. */
   focusName?: boolean;
   actions: ChoiceActions;
-  /** Return to the choices after Enter, Escape or a successful deletion. */
+  /** Set when Escape closes the menu: the typed name isn't saved. */
+  escaped: RefObject<boolean>;
+  onEscape(): void;
+  /** Return to the choices after Enter or Delete choice. */
   onClose(): void;
 }) {
   const { name } = choice;
   const onChange = (change: ChoiceChange) => actions.onChange(name, change);
+  const sending = useRef(false);
+  const gone = useRef(false);
   const naming = useNameEdit({
     name,
     onSave: async (to, left) => {
-      const result = await actions.onRename(name, to, left);
-      if (result.saved && !left) onClose();
+      sending.current = true;
+      const result = await actions.onRename(name, to, () => left || gone.current);
+      // After Enter the menu closes, so its name isn't sent again.
+      sending.current = result.saved && !left;
+      if (result.saved && left) naming.reopen(to);
+      else if (result.saved && !gone.current) onClose();
       return result;
     },
     onClose: (left) => {
@@ -49,6 +60,21 @@ export function ChoiceMenu({
       else onClose();
     },
   });
+  const send = (left: boolean) => {
+    if (!sending.current && !(left && escaped.current)) naming.send(left);
+  };
+  // A click outside can remove the field before it hears that the focus left.
+  const leave = useRef(send);
+  useLayoutEffect(() => {
+    leave.current = send;
+  });
+  useLayoutEffect(() => {
+    gone.current = false;
+    return () => {
+      gone.current = true;
+      leave.current(true);
+    };
+  }, []);
   return (
     <>
       <div className="p-0.5 pb-1.5">
@@ -60,8 +86,8 @@ export function ChoiceMenu({
           focus={focusName}
           className="rounded-field px-3 max-sm:text-base"
           onChange={naming.change}
-          onSend={naming.send}
-          onCancel={onClose}
+          onSend={send}
+          onCancel={onEscape}
         />
       </div>
       {type === "status" ? (

@@ -734,6 +734,119 @@ describe("A choice cell", () => {
     expect(sent[1]).toMatchObject({ change: { change: { kind: "choices", choices } } });
   });
 
+  /** Types "s" after "Home" in its menu. */
+  async function typeHomes() {
+    show(AREA, one("Home"));
+    const panel = await openPicker("Area: Home");
+    const menu = await openChoice(panel, "Home");
+    await userEvent.type(menu.getByRole("textbox", { name: "Choice name" }), "s");
+    return { panel, menu };
+  }
+  const renamesHome = {
+    change: { change: { kind: "rename-choice", choice: "Home", to: "Homes" } },
+  };
+
+  it("returns to the picker on Escape without renaming the choice", async () => {
+    const sent = answerChoices();
+    const { panel } = await typeHomes();
+    await userEvent.keyboard("{Escape}");
+    await waitFor(() => expect(screen.queryByRole("textbox", { name: "Choice name" })).toBeNull());
+    expect(within(panel).getByRole("combobox")).toHaveFocus();
+    await userEvent.keyboard("{Escape}");
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    expect(sent).toEqual([]);
+  });
+
+  it.each([
+    ["another choice's …", () => screen.getByRole("button", { name: "Change Admin" })],
+    ["the search field", () => screen.getByRole("combobox")],
+    ["the page's text", () => screen.getByRole("textbox", { name: "Page text", hidden: true })],
+    ["the cell", () => screen.getByRole("button", { name: "Area: Home", hidden: true })],
+  ])("saves the typed name once when %s is clicked", async (_, place) => {
+    const sent = answerChoices();
+    await typeHomes();
+    await userEvent.click(place());
+    expect(
+      await screen.findByRole("button", { name: "Area: Homes", hidden: true }),
+    ).toBeInTheDocument();
+    expect(sent).toMatchObject([renamesHome]);
+  });
+
+  it("saves the typed name, then the other choice that was clicked", async () => {
+    const sent = answerChoices();
+    const values = answerValues();
+    const { panel } = await typeHomes();
+    await userEvent.click(within(panel).getByRole("option", { name: "Admin" }));
+    await waitFor(() => expect(values).toMatchObject([{ name: "Area", value: "Admin" }]));
+    expect(sent).toMatchObject([renamesHome]);
+    expect(await screen.findByRole("button", { name: "Area: Admin" })).toBeVisible();
+    expect(screen.queryByText(/couldn't|may not/iu)).toBeNull();
+  });
+
+  it("keeps the new name on the page when another choice is ticked", async () => {
+    answerChoices(() => {
+      value = several("trips");
+      return CHANGED;
+    });
+    const values = answerValues();
+    show(TAGS, several("errands"));
+    const panel = await openPicker("Tags: errands");
+    const name = (await openChoice(panel, "errands")).getByRole("textbox", { name: "Choice name" });
+    await userEvent.clear(name);
+    await userEvent.type(name, "trips");
+    await userEvent.click(within(panel).getByRole("option", { name: "forms" }));
+    await waitFor(() => expect(values).toMatchObject([{ value: ["trips", "forms"] }]));
+    expect(screen.queryByText(/couldn't|may not/iu)).toBeNull();
+  });
+
+  it.each(["Tab", "a color"])(
+    "keeps the menu and the focus after %s saves the name",
+    async (how) => {
+      const sent = answerChoices();
+      const { menu } = await typeHomes();
+      if (how === "Tab") await userEvent.tab();
+      else await userEvent.click(menu.getByRole("button", { name: "Red" }));
+      const open = within(await screen.findByRole("dialog", { name: "Homes" }));
+      await waitFor(() => expect(sent).toHaveLength(how === "Tab" ? 1 : 2));
+      const name = open.getByRole("textbox", { name: "Choice name" });
+      await waitFor(() => expect(name).not.toHaveAttribute("aria-busy"));
+      expect(name).toHaveValue("Homes");
+      expect(open.getByRole("button", { name: how === "Tab" ? "Gray" : "Red" })).toHaveFocus();
+    },
+  );
+
+  it("keeps the menu open when the new name no longer matches the search", async () => {
+    answerChoices();
+    show(AREA, one("Admin"));
+    const panel = await openPicker("Area: Admin");
+    await userEvent.keyboard("ho");
+    const name = (await openChoice(panel, "Home")).getByRole("textbox", { name: "Choice name" });
+    await userEvent.clear(name);
+    await userEvent.type(name, "Garden");
+    const button = within(panel).getByRole("button", { name: "Change Home" });
+    await userEvent.tab();
+    expect(await screen.findByRole("dialog", { name: "Garden" })).toBeVisible();
+    // The menu stays at its button.
+    expect(within(panel).getByRole("button", { name: "Change Garden" })).toBe(button);
+  });
+
+  it("says why a name sent with Enter wasn't saved after its menu closed", async () => {
+    const answered = Promise.withResolvers<void>();
+    server.use(
+      http.post("*/v1/nests/:nestId/items/collection/change", async () => {
+        await answered.promise;
+        return HttpResponse.json({ status: "refused", reason: "name-taken" }, { status: 409 });
+      }),
+    );
+    await typeHomes();
+    const text = screen.getByRole("textbox", { name: "Page text", hidden: true });
+    fireEvent.keyDown(screen.getByRole("textbox", { name: "Choice name" }), { key: "Enter" });
+    await userEvent.click(text);
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    answered.resolve();
+    expect(await screen.findByText("“Home” couldn't be renamed.")).toBeVisible();
+  });
+
   it("deletes an unused choice without asking", async () => {
     const sent = answerChoices();
     show(AREA, one("Admin"));
