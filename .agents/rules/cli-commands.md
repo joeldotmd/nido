@@ -14,7 +14,7 @@ Ask what the command works on.
   An app on the same computer starts `nido mcp`, which runs until the app closes the connection.
   `nido mcp list` shows connected apps; `nido mcp set <app> <read|write>` turns changes
   off or on; `nido mcp remove <app>` takes one off the list. In a terminal, typing `write`
-  is the person's yes. Without a terminal, turning changes on requires `--yes` after
+  counts as a human's yes. Without a terminal, turning changes on requires `--yes` after
   asking the user; without it, nothing changes. `read`, `list`, and `remove` never ask.
   `read` also declines an open request to make changes.
   No service has a `run` or `start` action.
@@ -41,7 +41,7 @@ table against them.
   `nido list --type page`.
 - Use the action word another area or service already uses for the same thing (`list`,
   `get`, `set`, `status`, `install`). Use different words for different actions: `delete`
-  puts content in the trash; `mcp remove` ends an app's access without touching files.
+  puts content in the trash; `mcp remove` takes an app off the list without touching files.
   Every action word in use is in `ACTION_WORDS`.
 - A flag filters or changes how a command runs. It never picks the action (no `--list`).
 - One name per command. A second name is the user's decision (`monitor`, `directory`).

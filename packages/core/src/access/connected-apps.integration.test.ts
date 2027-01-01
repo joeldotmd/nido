@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it } from "bun:test";
-import { chmod, mkdtemp, readFile, rm, stat, writeFile } from "node:fs/promises";
+import { chmod, mkdtemp, readFile, rename, rm, stat, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { openAccess } from "./access.js";
@@ -252,15 +252,26 @@ describe("allowing changes", () => {
     await session.setChanges(id, true, "settings");
     expect(await session.exposedPlace()).toBeNull();
     const { connections } = accessPlaces(folder);
-    for (const [path, loose, mode] of [
-      [folder, 0o777, "700"],
-      [connections, 0o666, "600"],
+    for (const [path, kind, loose, mode] of [
+      [folder, "folder", 0o777, "700"],
+      [connections, "file", 0o666, "600"],
     ] as const) {
       await chmod(path, loose);
-      expect(await session.exposedPlace()).toEqual({ path, mode });
+      expect(await session.exposedPlace()).toEqual({ path, kind, mode });
       expect(await session.mayChange(id, EDIT)).toBe(false);
       expect(await session.setChanges(id, true, "settings")).toBeNull();
       await chmod(path, parseInt(mode, 8));
+    }
+    for (const [path, kind] of [
+      [folder, "folder"],
+      [connections, "file"],
+    ] as const) {
+      await rename(path, `${path}-real`);
+      await symlink(`${path}-real`, path);
+      expect(await session.exposedPlace()).toEqual({ path, kind, mode: null });
+      expect(await session.mayChange(id, EDIT)).toBe(false);
+      await rm(path);
+      await rename(`${path}-real`, path);
     }
     await writeFile(connections, "{");
     expect(await session.mayChange(id, EDIT)).toBe(false);

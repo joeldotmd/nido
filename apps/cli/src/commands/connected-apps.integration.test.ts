@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, expect, test } from "bun:test";
-import { chmod, mkdtemp, rm, stat } from "node:fs/promises";
+import { chmod, mkdtemp, rename, rm, stat, symlink } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { accessStateFolder, createPairing, openAccess, openConnectedApps } from "@nido/core";
@@ -147,5 +147,26 @@ test("shows an app that asks to make changes, and `read` declines it", async () 
       ),
     );
     expect((await stat(folder)).mode & 0o777).toBe(0o777);
+  },
+);
+
+(process.platform === "win32" ? test.skip : test)(
+  "says what to do when `chmod` can't make the folder or file safe",
+  async () => {
+    await openConnectedApps(folder).useLocalApp("claude-code");
+    for (const [path, kind] of [
+      [folder, "folder"],
+      [join(folder, "connections.json"), "file"],
+    ] as const) {
+      await rename(path, `${path}-real`);
+      await symlink(`${path}-real`, path);
+      expect(await set("claude-code", "write", { interactive: true })).toEqual(
+        refused(
+          `Unable to change access for \`claude-code\`: \`${formatDisplayPath(path)}\` belongs to another account or is a symbolic link. Make your account its owner, then try again.\nIf it's a symbolic link, replace it with the ${kind} it points to.`,
+        ),
+      );
+      await rm(path);
+      await rename(`${path}-real`, path);
+    }
   },
 );

@@ -95,8 +95,14 @@ async function requireOwnList(apps: ConnectedApps): Promise<void> {
   const exposed = await apps.exposedPlace();
   if (!exposed) return;
   const path = formatDisplayPath(exposed.path);
-  const fix = `Run \`chmod ${exposed.mode} ${formatShellPath(exposed.path)}\` to limit it to your account, then try again.`;
-  throw new Error(`other accounts can change \`${path}\`.${exposed.mode ? ` ${fix}` : ""}`);
+  if (!exposed.mode) {
+    throw new Error(
+      `\`${path}\` belongs to another account or is a symbolic link. Make your account its owner, then try again.\nIf it's a symbolic link, replace it with the ${exposed.kind} it points to.`,
+    );
+  }
+  throw new Error(
+    `other accounts can change \`${path}\`. Run \`chmod ${exposed.mode} ${formatShellPath(exposed.path)}\` to limit it to your account, then try again.`,
+  );
 }
 
 /** Granting write access in a noninteractive terminal requires `--yes`. */
