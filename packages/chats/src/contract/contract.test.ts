@@ -553,6 +553,7 @@ describe("the Chats contract", () => {
       { ...turn, startedAt: "2026-12-01T14:02:11+01:00" },
     ],
     ["an unknown turn status", TurnRecordSchema, { ...turn, status: "done" }],
+    ["an unknown interruption", TurnRecordSchema, { ...turn, interruption: "power-lost" }],
     [
       "a negative line count",
       TurnRecordSchema,

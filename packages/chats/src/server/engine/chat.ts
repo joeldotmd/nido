@@ -9,6 +9,7 @@ import {
   type PageSizes,
   type AgentChoice,
   type ChatsEvent,
+  type Interruption,
   type MessageFile,
   type RequestAnswer,
   type SendMessageAnswer,
@@ -81,6 +82,8 @@ export type ChatParts = {
   folderItemId?: string;
   /** The engine's agent processes, which chats may share. */
   processes: AgentProcesses;
+  /** Whether Chats is stopping, which can stop the agents too. */
+  stopping: () => boolean;
 };
 
 /**
@@ -127,12 +130,20 @@ function endStatus(end: AgentTurnEnd): TurnStatus {
 }
 
 /**
+ * Claude Code's errors when it loses its connection to the API, such as "API Error: Connection lost
+ * mid-response." Errors that say more, such as a refused proxy or certificate, keep their own text.
+ */
+const connectionLost = /^(?:API Error: )?Connection lost\b/;
+
+/**
  * Drop the protocol's "Internal error" prefix when a reason follows it. For sign-in,
  * use the same message as at startup so the chat never suggests a terminal command.
  */
 function failureReason(agent: EngineAgent, end: { code: number; message: string }): string {
   if (end.code === authRequiredCode) return signInRequired(agent.name);
-  return agentErrorText(end).trim() || end.message;
+  const reason = agentErrorText(end).trim();
+  if (connectionLost.test(reason)) return "Connection lost.";
+  return reason || end.message;
 }
 
 /**
@@ -749,6 +760,7 @@ export class Chat {
       null,
       arrivedRows(turn, saved),
       prompted,
+      "server-restarted",
       endedAt,
     );
   }
@@ -1067,6 +1079,7 @@ export class Chat {
     // A turn stopped before this point ends without its prompt.
     let status: TurnStatus = "stopped";
     let stopReason: string | null = null;
+    let restarted = false;
     let endedAt: string | undefined;
     const prompted = !running.stopped;
     if (prompted) {
@@ -1085,7 +1098,10 @@ export class Chat {
         const end = await connection.driver.prompt(connection.sessionId, prompt, key);
         status = endStatus(end);
         if (end.outcome === "ended") stopReason = end.stopReason;
-        if (end.outcome === "known") endedAt = stoppedAt;
+        if (end.outcome === "known") {
+          restarted = true;
+          endedAt = stoppedAt;
+        }
         if (end.outcome === "failed") {
           const lost = agent.sessionAfterError?.(end.message) ?? null;
           if (lost !== null) await this.#dropConnection(connection);
@@ -1121,7 +1137,17 @@ export class Chat {
     };
     const rows = timeline.finish();
     await timeline.saved();
-    return this.#end(record, status, stopReason, checkpoints, rows, prompted, endedAt);
+    const interruption = restarted || this.parts.stopping() ? "server-restarted" : "agent-stopped";
+    return this.#end(
+      record,
+      status,
+      stopReason,
+      checkpoints,
+      rows,
+      prompted,
+      status === "interrupted" ? interruption : undefined,
+      endedAt,
+    );
   }
 
   /** Let the next turn reconnect without shutting down a process other chats share. */
@@ -1352,6 +1378,7 @@ export class Chat {
     rows: ReturnType<TurnTimeline["finish"]>,
     /** Whether the agent got the prompt, so its session has seen this turn. */
     prompted: boolean,
+    interruption?: Interruption,
     /** Recovery supplies the end time because the chat may reopen much later. */
     endedAt?: string,
   ): Promise<TurnRecord> {
@@ -1369,7 +1396,13 @@ export class Chat {
         // The turn still ends; it has no "after" checkpoint and no counted files.
       }
     }
-    record = { ...record, status, stopReason: label(stopReason), endedAt: endedAt ?? now() };
+    record = {
+      ...record,
+      status,
+      stopReason: label(stopReason),
+      ...(interruption && { interruption }),
+      endedAt: endedAt ?? now(),
+    };
     await this.#written(record.id, this.parts.file.end(record.id, indexedTurn(record), rows));
     this.#index();
     if (prompted) {

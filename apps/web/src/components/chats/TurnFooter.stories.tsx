@@ -170,10 +170,22 @@ export const Stopped: Story = {
   play: showsLine("Stopped"),
 };
 
-/** The connection dropped mid-reply. The footer suggests how to retry. */
+/** The agent’s program crashed or closed mid-reply. */
 export const Interrupted: Story = {
-  args: { text: cut, status: "interrupted", stopReason: null },
-  play: showsLine("Connection interrupted. Check your connection and try again."),
+  args: { text: cut, status: "interrupted", stopReason: null, interruption: "agent-stopped" },
+  play: showsLine("Claude Agent stopped unexpectedly."),
+};
+
+/** Chats or the server restarted mid-reply. */
+export const ServerRestarted: Story = {
+  args: { ...Interrupted.args, interruption: "server-restarted" },
+  play: showsLine("The server restarted."),
+};
+
+/** Replies saved by older versions don’t say what cut them off. */
+export const UnknownInterruption: Story = {
+  args: { ...Interrupted.args, interruption: undefined },
+  play: showsLine("Reply interrupted."),
 };
 
 /** The agent reached its output limit. The footer suggests asking it to continue. */
@@ -273,8 +285,9 @@ export const Refused: Story = {
   },
 };
 
-/** On a phone, the interruption message wraps beside the icon and Copy stays below it. */
+/** On a phone, a long agent name wraps beside the icon and Copy stays below it. */
 export const InterruptedOnPhone: Story = {
-  ...Interrupted,
+  args: { ...Interrupted.args, agentName: "Claude Agent with a long name from its registry" },
+  play: showsLine("Claude Agent with a long name from its registry stopped unexpectedly."),
   globals: { viewport: { value: "phone" } },
 };

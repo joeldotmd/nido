@@ -22,7 +22,7 @@ export type TurnStart = {
 
 export type TurnEnd = Pick<
   IndexedTurn,
-  "status" | "endedAt" | "stopReason" | "context" | "cost" | "files"
+  "status" | "endedAt" | "stopReason" | "interruption" | "context" | "cost" | "files"
 >;
 
 type ReplyRow = Exclude<TranscriptRow, { kind: "message" }>;

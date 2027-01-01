@@ -512,6 +512,14 @@ test("the events arrive numbered from 1, with no gaps, across turns", async () =
   expect(chat.events.since(3)).toEqual([{ thread: head.id, seq: last, type: "resync" }]);
 });
 
+test("an agent that the system stops with Chats leaves the turn interrupted by the restart", async () => {
+  const { chat } = await openChat("crash");
+  engine.expectStop();
+  const ended = await within((await send(chat, "Start")).ended);
+  expect(ended).toMatchObject({ status: "interrupted", interruption: "server-restarted" });
+  expect((await readNestTranscript()).turns[0]?.record.interruption).toBe("server-restarted");
+});
+
 test("live chat updates report the same transcript path across turns", async () => {
   const { chat, events } = await openChat("reply");
   await within((await send(chat, "Ping")).ended);
@@ -526,7 +534,7 @@ test("live chat updates report the same transcript path across turns", async () 
 test("an agent that dies mid-turn leaves the turn interrupted, and the next turn starts it again", async () => {
   const { chat, events } = await openChat("crash", "reply");
   const crashed = await within((await send(chat, "Start")).ended);
-  expect(crashed.status).toBe("interrupted");
+  expect(crashed).toMatchObject({ status: "interrupted", interruption: "agent-stopped" });
   expect(events.filter((event) => event.type === "thread").at(-1)).toMatchObject({
     head: { state: "interrupted" },
   });
@@ -927,7 +935,10 @@ test(
         ],
       ],
     ]);
-    expect(transcript.turns[0]?.record.endedAt).toBe(savedAt.toISOString());
+    expect(transcript.turns[0]?.record).toMatchObject({
+      endedAt: savedAt.toISOString(),
+      interruption: "server-restarted",
+    });
     expect(chatIndex.turns(head.id).map(({ status }) => status)).toEqual([
       "interrupted",
       "finished",
@@ -1128,23 +1139,35 @@ test("a stored message that never started runs when the chat opens again", async
 });
 
 test.each([
-  [null, "interrupted"],
-  ["The agent is busy.", "failed"],
+  [null, "interrupted", null],
+  ["The agent is busy.", "failed", "The agent is busy."],
+  [
+    "API Error: Connection lost mid-response. The response above may be incomplete.",
+    "failed",
+    "Connection lost.",
+  ],
+  [
+    "API Error: Unable to connect to API: SSL certificate has expired",
+    "failed",
+    "API Error: Unable to connect to API: SSL certificate has expired",
+  ],
 ] as const)(
   "losing the session with reason %p marks the reply as %s and restarts the agent on the next message",
-  async (reason, status) => {
+  async (reason, status, text) => {
     await writeNewThreadState();
     const agent: EngineAgent = {
       ...fakeAgent(["error", "reply"]),
       sessionAfterError: () => ({ reason }),
     };
     const { chat } = await startEngine(agent, { head, turns: [] });
-    expect((await within((await send(chat, "Ping")).ended)).status).toBe(status);
+    const ended = await within((await send(chat, "Ping")).ended);
+    expect(ended.status).toBe(status);
+    expect(ended.interruption).toBe(reason === null ? "agent-stopped" : undefined);
     const notices = (await readNestTranscript()).turns[0]?.rows.filter(
       ({ kind }) => kind === "notice",
     );
     expect(notices).toEqual(
-      reason === null ? [] : [expect.objectContaining({ tone: "error", text: reason })],
+      text === null ? [] : [expect.objectContaining({ tone: "error", text })],
     );
     // The fake agent switches from "error" to "reply" only when it starts again.
     expect((await within((await send(chat, "Ping again")).ended)).status).toBe("finished");
@@ -2086,6 +2109,7 @@ test(
         ],
       ],
     ]);
+    expect(transcript.turns[0]?.record.interruption).toBe("server-restarted");
     expect(transcript.turns[0]?.record.endedAt).toBe(stopped);
     const { saved } = await savedSession(sessions);
     // The agent got the first message once, and the history before the key again.

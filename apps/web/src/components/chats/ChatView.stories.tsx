@@ -555,6 +555,7 @@ const firstAttempt: TurnRecord = {
   ...notesTurn,
   status: "interrupted",
   stopReason: null,
+  interruption: "agent-stopped",
 };
 
 /**
@@ -590,6 +591,7 @@ export const RetriedReply: Story = {
         text={text}
         status={turn.status}
         stopReason={turn.stopReason}
+        interruption={turn.interruption}
         agentName="Claude Agent"
       />
     ),
@@ -597,9 +599,7 @@ export const RetriedReply: Story = {
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
     await expect(canvas.getAllByText("Summarize this week's notes")).toHaveLength(1);
-    await expect(
-      canvas.getAllByText("Connection interrupted. Check your connection and try again."),
-    ).toHaveLength(1);
+    await expect(canvas.getAllByText("Claude Agent stopped unexpectedly.")).toHaveLength(1);
     await expect(canvas.getAllByRole("button", { name: "Copy" })).toHaveLength(2);
     await expect(canvas.queryByRole("button", { name: "Retry" })).toBeNull();
   },

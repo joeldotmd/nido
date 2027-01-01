@@ -210,15 +210,22 @@ describe("replyEnd", () => {
 
   test("says why a reply ended early", () => {
     expect(words("stopped", "cancelled")).toBe("Stopped");
-    expect(words("interrupted")).toBe(
-      "Connection interrupted. Check your connection and try again.",
-    );
     expect(words("refused", "refusal")).toBe("Request refused. Try again.");
     for (const reason of ["max_tokens", "max_turn_requests"]) {
       expect(words("finished", reason)).toBe(
         "Output limit reached. Try asking Claude Agent to continue.",
       );
     }
+  });
+
+  test.each([
+    ["server-restarted", "The server restarted."],
+    ["agent-stopped", "Claude Agent stopped unexpectedly."],
+    [undefined, "Reply interrupted."],
+  ] as const)("says what cut off a reply, and screen readers hear the same: %p", (cause, words) => {
+    const cut = { ...turn("interrupted"), interruption: cause };
+    expect(replyEnd(cut, "Claude Agent")?.words).toBe(words);
+    expect(repliedWords(cut, () => "Claude Agent")).toBe(words);
   });
 
   test("says nothing for a whole reply, a running one, or a failed one, whose error row says it", () => {
