@@ -38,7 +38,7 @@ export { readAction, type ReadAnswer } from "./read-action.js";
 export { recoverAction, recoverListAction } from "./recover-actions.js";
 export { renameAction } from "./rename-action.js";
 export { rootsAction } from "./roots-action.js";
-export { searchAction } from "./search-action.js";
+export { hasWordIndex, searchAction } from "./search-action.js";
 export { searchTextAction, TextQueryError, type TextSearchAnswer } from "./search-text-action.js";
 export { textEditAction, textRestoreAction, type FoundPage } from "./text-actions.js";
 export {

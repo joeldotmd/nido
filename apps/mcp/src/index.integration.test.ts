@@ -103,15 +103,28 @@ test("returns the same results for two MCP versions and exits when stdin closes"
     call("read_file", { path: join(nest, "resources/samples/sample.png") }),
     call("read_file", { path: join(shop, "missing.ts") }),
     call("read_file", { path: join(shop, "missing.ts"), endLine: 0 }),
+    call("grep", { root: "shop", pattern: "[" }),
   ];
   const readOnly = expect.objectContaining({ readOnlyHint: true });
   const [older, newest] = await Promise.all([ask(false, requests), ask(true, requests)]);
   for (const { code, answers } of [older, newest]) {
     expect(code).toBe(0);
-    const [connected, tools, skills, roots, image, missing, invalid] = answers;
+    const [connected, tools, skills, roots, image, missing, invalid, badPattern] = answers;
     expect(connected?.instructions?.length).toBeLessThanOrEqual(2_048);
+    const opening = connected?.instructions?.slice(0, 512);
+    expect(opening).toContain("call `search` first");
+    expect(opening).toContain("Open the best few results before you answer.");
     expect(tools?.tools).toEqual(
-      ["list_roots", "list_directory", "read_file", "read_files"].map((name) => ({
+      [
+        "list_roots",
+        "list_directory",
+        "read_file",
+        "read_files",
+        "glob",
+        "grep",
+        "search",
+        "fetch",
+      ].map((name) => ({
         name,
         annotations: readOnly,
       })),
@@ -137,6 +150,14 @@ test("returns the same results for two MCP versions and exits when stdin closes"
     });
     expect(invalid?.isError).toBe(true);
     expect(JSON.stringify(invalid?.content)).toContain("endLine");
+    expect(badPattern).toMatchObject({
+      isError: true,
+      content: [
+        {
+          text: 'Unable to search the files: the regular expression has a "[" without its "]". Set `literal` to true to search for the exact text.',
+        },
+      ],
+    });
   }
   expect(older.answers.slice(1)).toEqual(newest.answers.slice(1));
 });
