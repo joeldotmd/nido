@@ -30,7 +30,7 @@ export type VersionChange = {
 /** What the caller knows about a save. Both histories get the same text, minus private names. */
 export type SaveText = {
   reason: SaveReason;
-  /** The version's name. Without one it's "Save changes". */
+  /** The version's name. Without one it's "Saved changes". */
   name?: string | undefined;
   /** The changes this version belongs to. A name that holds item names needs their paths here. */
   changes?: readonly VersionChange[] | undefined;
@@ -46,7 +46,7 @@ export type LeftFiles =
   /** Without names, because the main history can leave this device. */
   | { rule: "moved-to-device-only"; count: number };
 
-const DEFAULT_NAME = "Save changes";
+const DEFAULT_NAME = "Saved changes";
 const CLIENT_MAX_LENGTH = 64;
 const NOTE_MAX_LENGTH = 500;
 

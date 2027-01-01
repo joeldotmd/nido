@@ -94,7 +94,7 @@ const refused = (...err: string[]) => ({ ok: false, out: [], err, bytes: Buffer.
 /** The version IDs of the Nest, the oldest first. */
 async function ids(): Promise<string[]> {
   const { out } = await run({});
-  return out.flatMap((line) => /^\| {2}Save changes {2}([0-9a-f]{8})$/.exec(line)?.[1] ?? []);
+  return out.flatMap((line) => /^\| {2}Saved changes {2}([0-9a-f]{8})$/.exec(line)?.[1] ?? []);
 }
 
 describe("a file that was edited, moved and deleted", () => {
@@ -120,13 +120,13 @@ describe("a file that was edited, moved and deleted", () => {
       "The newest 2 of 4 versions",
       "",
       "o Nov 10, 2026, 9:03:00 AM UTC",
-      `|  Save changes  ${version[2]}`,
-      "|  1 moved",
+      `|  Saved changes  ${version[2]}`,
+      "|  1 file moved",
       "`  studio",
       "",
       "o Nov 10, 2026, 9:04:00 AM UTC",
-      `|  Save changes  ${version[3]}`,
-      "|  1 deleted",
+      `|  Saved changes  ${version[3]}`,
+      "|  1 file deleted",
       "`  studio",
     ]);
   });
@@ -185,7 +185,7 @@ describe("a file that was edited, moved and deleted", () => {
     const [first = "", second = "", third = "", fourth = ""] = version;
     expect(await run({ action: "show", version: third })).toEqual(
       printed(
-        "Save changes",
+        "Saved changes",
         "",
         `Version: ${third}`,
         "Time:    Nov 10, 2026, 9:03:00 AM UTC",
@@ -327,9 +327,9 @@ test("a page is meant by its folder, and follows its ID to a new place", async (
   );
   const { out } = await run({ path: "plans/trip" });
   expect(out.slice(-4)).toEqual([
-    `|  Save changes  ${second}`,
+    `|  Saved changes  ${second}`,
     "|  trip → plans/trip",
-    "|  2 moved",
+    "|  2 files moved",
     "`  studio",
   ]);
 });
@@ -396,9 +396,7 @@ test("without versions it says how they come, and with history off old ones stil
   const [version = ""] = await ids();
   expect(await run({ action: "show", version, path: "a.txt" })).toEqual(printed("one"));
   expect(await run({ path: "b.txt" }, { nest: "personal" })).toEqual(
-    printed(
-      "No versions of `b.txt` yet. Run `nido versions on --nest personal` to start saving them.",
-    ),
+    printed("No versions of `b.txt` yet. Run `nido versions on --nest personal` to start saving."),
   );
 });
 

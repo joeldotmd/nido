@@ -27,7 +27,7 @@ export const lookBackText = {
     `No versions of ${code(name)} yet. ${
       turnOn === null
         ? "Changes are saved a few minutes after you make them."
-        : `Run ${code(turnOn)} to start saving them.`
+        : `Run ${code(turnOn)} to start saving.`
     }`,
   noDeletedItems: (name: string) => `No deleted items in ${code(name)}.`,
   versions: (shown: number, total: number) =>

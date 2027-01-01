@@ -51,7 +51,7 @@ async function addVersions(gitDir: string): Promise<void> {
     return [
       `commit ${HISTORY_BRANCH}`,
       `committer Sample <sample@nido.invalid> ${1_790_000_000 + index} +0000`,
-      "data 12\nSave changes",
+      "data 12\nSaved changes",
       "M 100644 inline log.txt",
       `data ${log.length}\n${log}\n`,
     ].join("\n");
@@ -179,7 +179,7 @@ test("cleaning keeps versions that the branch no longer leads to", async () => {
   // As if the branch was lost, and the next save began again.
   const tree = gitText(await git.run(["mktree"], { gitDir, input: "" }));
   const first = gitText(
-    await git.run(["commit-tree", tree], { gitDir, input: "Save changes", env: IDENTITY }),
+    await git.run(["commit-tree", tree], { gitDir, input: "Saved changes", env: IDENTITY }),
   );
   await git.run(["update-ref", HISTORY_BRANCH, first], { gitDir });
   for (let run = 0; run < 2; run += 1) await tidyHistories(context, id, "clean");

@@ -74,7 +74,15 @@ export class TestNest {
 
   private version(id: string, parents: string[]): SavedVersion {
     const time = new Date(Date.UTC(2026, 10, 10, this.startHour, this.saves)).toISOString();
-    return { v: 1, id, parents, time, name: "Save changes", save: `save ${this.saves}`, files: [] };
+    return {
+      v: 1,
+      id,
+      parents,
+      time,
+      name: "Saved changes",
+      save: `save ${this.saves}`,
+      files: [],
+    };
   }
 
   private write(history: HistoryKind, files: InventedFiles, options: InventedSave): void {

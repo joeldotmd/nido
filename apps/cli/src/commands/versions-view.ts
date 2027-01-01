@@ -65,7 +65,7 @@ function whatHappened({ what, from, guessed, left }: SavedFile): string {
 
 const styledLabel = (label: string) => (label === "Added" ? successStrong(label) : heading(label));
 
-/** "2 added, 1 changed", without Nido's own files. */
+/** "2 files added, 1 changed", without Nido's own files. */
 function fileCounts(files: readonly SavedFile[]): string {
   const counts = new Map<string, number>();
   for (const file of files.filter((one) => !isNidoFile(one))) {
@@ -74,7 +74,10 @@ function fileCounts(files: readonly SavedFile[]): string {
   }
   if (counts.size === 0) return lookBackText.nidoFiles(files.length);
   return [...counts]
-    .map(([label, count]) => `${count.toLocaleString("en-US")} ${label}`)
+    .map(([label, count], index) => {
+      const noun = index > 0 ? "" : count === 1 ? " file" : " files";
+      return `${count.toLocaleString("en-US")}${noun} ${label}`;
+    })
     .join(", ");
 }
 
