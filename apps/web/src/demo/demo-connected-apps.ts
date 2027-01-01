@@ -1,0 +1,36 @@
+import type { ConnectedApp } from "@nido/core/content-contract";
+import { http, HttpResponse } from "msw";
+
+const MINUTE_MS = 60_000;
+const DAY_MS = 24 * 60 * MINUTE_MS;
+
+export const demoConnectedApps = (now = Date.now()): ConnectedApp[] => [
+  {
+    id: "demo-chatgpt",
+    name: "ChatGPT",
+    runsIn: "signed-in",
+    connectedAt: now - 30 * DAY_MS,
+    // The page counts from the start of the current minute.
+    lastUsedAt: now - (now % MINUTE_MS) - 5 * MINUTE_MS,
+  },
+  {
+    id: "demo-claude",
+    name: "Claude",
+    runsIn: "signed-in",
+    connectedAt: now - DAY_MS,
+    lastUsedAt: null,
+  },
+  {
+    id: "demo-claude-code",
+    name: "Claude Code",
+    runsIn: "local",
+    connectedAt: now - 60 * DAY_MS,
+    lastUsedAt: now - DAY_MS - MINUTE_MS,
+  },
+];
+
+/** Removing an app in the demo leaves the list unchanged. */
+export const demoConnectedAppsHandlers = [
+  http.get("/v1/apps", () => HttpResponse.json({ apps: demoConnectedApps() })),
+  http.delete("/v1/apps/:id", () => HttpResponse.json({})),
+];

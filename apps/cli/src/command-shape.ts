@@ -1,3 +1,4 @@
+import { MCP_ACTIONS } from "./commands/connected-apps.js";
 import { DAEMON_ACTIONS } from "./commands/daemon-status.js";
 import { NEST_ACTIONS } from "./commands/nests.js";
 import { SETTINGS_ACTION_NAMES } from "./commands/settings.js";
@@ -25,7 +26,7 @@ export const WEB_ACTIONS: readonly WebAction[] = [...WEB_SERVICE_ACTIONS, "pair"
 export const SERVICES: Readonly<Record<"web" | "daemon" | "mcp", readonly string[]>> = {
   web: WEB_ACTIONS,
   daemon: DAEMON_ACTIONS,
-  mcp: [],
+  mcp: MCP_ACTIONS,
 };
 
 /** Every action word in use. A new one is added here, where a reviewer sees it. */
@@ -50,6 +51,7 @@ export const ACTION_WORDS: readonly string[] = [
   "restart",
   "uninstall",
   "pair",
+  "remove",
 ];
 
 export type AreaOrService = keyof typeof AREAS | keyof typeof SERVICES;

@@ -293,7 +293,12 @@ const COMMAND_HELP: Record<
   },
   mcp: {
     description: "Allow apps on this computer to read your files.",
-    usage: "nido mcp",
+    usage: ["nido mcp", "nido mcp list", "nido mcp remove <app>"].join("\n"),
+    arguments: [
+      ["list", "Show connected apps and what they can do"],
+      ["remove", "Take an app off the list until it connects again"],
+      ["<app>", "The name shown by `nido mcp list`, such as `chatgpt`"],
+    ],
   },
   settings: {
     description: "View and change Nido settings.",

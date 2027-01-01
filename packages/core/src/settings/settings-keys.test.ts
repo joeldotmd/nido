@@ -47,6 +47,7 @@ describe("createSettingsJsonSchema", () => {
       "chats.conversation.finishedReplies",
       "chats.conversation.todoListLength",
       "chats.conversation.todoListPlacement",
+      "connectedApps.removeAfter",
       "contents.folderLayouts",
       "contents.layout",
       "devices.signOutAfter",

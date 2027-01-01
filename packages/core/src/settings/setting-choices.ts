@@ -14,11 +14,19 @@ export const COLOR_THEME_CHOICES = [...BUNDLED_THEME_IDS, "system"] as const;
 export const BUNDLED_FILE_ICON_THEME_IDS = ["modern-file-icons"] as const;
 export const BUNDLED_INTERFACE_ICON_THEME_IDS = ["nido-default"] as const;
 
-export const SIGN_OUT_AFTER_VALUES = ["7-days", "30-days", "90-days", "never"] as const;
+/** How long a device or a connected app can go unused. */
+export const UNUSED_LIMIT_VALUES = ["7-days", "30-days", "90-days", "never"] as const;
 
-export function signOutAfterDays(value: (typeof SIGN_OUT_AFTER_VALUES)[number]): number | null {
+export function unusedLimitDays(value: (typeof UNUSED_LIMIT_VALUES)[number]): number | null {
   return value === "never" ? null : Number.parseInt(value, 10);
 }
+
+const UNUSED_LIMIT_LABELS = {
+  "7-days": "7 days",
+  "30-days": "30 days",
+  "90-days": "90 days",
+  never: "Never",
+} as const;
 
 // The first toast position is the default.
 export const TOAST_POSITIONS = [
@@ -255,12 +263,8 @@ export const SETTING_CHOICES = {
   "appearance.interfaceIconTheme": choices(BUNDLED_INTERFACE_ICON_THEME_IDS, {
     "nido-default": "Nido default",
   }),
-  "devices.signOutAfter": choices(SIGN_OUT_AFTER_VALUES, {
-    "7-days": "7 days",
-    "30-days": "30 days",
-    "90-days": "90 days",
-    never: "Never",
-  }),
+  "devices.signOutAfter": choices(UNUSED_LIMIT_VALUES, UNUSED_LIMIT_LABELS),
+  "connectedApps.removeAfter": choices(UNUSED_LIMIT_VALUES, UNUSED_LIMIT_LABELS),
   "appearance.toastPosition": choices(TOAST_POSITIONS, {
     "bottom-right": "Bottom right",
     "bottom-center": "Bottom center",
@@ -662,6 +666,11 @@ export const SETTING_TEXT = {
   "devices.signOutAfter": {
     title: "Sign out inactive devices",
     description: "Signs out devices you haven't used for the selected time.",
+  },
+  "connectedApps.removeAfter": {
+    title: "Remove unused apps",
+    description:
+      "Choose how long an app can go unused before it's removed. You can connect it again later.",
   },
   "versionHistory.readableByOtherAccounts": {
     title: "Allow other accounts to read versions",

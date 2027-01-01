@@ -87,6 +87,9 @@ export const ROUTE_ACTIONS: Readonly<Record<string, RouteAction | readonly Route
   "GET /v1/devices/codes/:id": "device add status",
   "DELETE /v1/devices/codes/:id": "device add cancel",
 
+  "GET /v1/apps": "mcp list",
+  "DELETE /v1/apps/:id": "mcp remove",
+
   "GET /v1/settings": "settings list",
   "PATCH /v1/settings": ["settings set own", "settings set home", "settings set computer"],
   "GET /v1/settings/events": "settings watch",

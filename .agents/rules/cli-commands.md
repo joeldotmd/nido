@@ -10,9 +10,10 @@ Ask what the command works on.
   area and then an action. `nido settings set`, `nido catalog refresh`. Typed alone, it prints
   its help and exits 0.
 - **A service Nido runs** starts with its name alone. `nido web` and `nido daemon` run here
-  until Ctrl+C. Their actions manage the background service, as in `nido daemon status`.
+  until Ctrl+C. Their actions manage the service or its connections, as in `nido daemon status`.
   An app on the same computer starts `nido mcp`, which runs until the app closes the connection.
-  `mcp` has no actions. No service has a `run` or `start` action.
+  `nido mcp list` shows connected apps; `nido mcp remove <app>` takes one off the list.
+  No service has a `run` or `start` action.
 
 When an area has a group, every command about it goes there, also the one that takes an
 item: `nido home use <path>`.
@@ -35,8 +36,9 @@ table against them.
 - The kind of item is an argument, never part of a name: `nido create page`,
   `nido list --type page`.
 - Use the action word another area or service already uses for the same thing (`list`,
-  `get`, `set`, `status`, `install`). Never two words for one action, such as `remove`
-  beside `delete`. Every action word in use is in `ACTION_WORDS`.
+  `get`, `set`, `status`, `install`). Use different words for different actions: `delete`
+  puts content in the trash; `mcp remove` ends an app's access without touching files.
+  Every action word in use is in `ACTION_WORDS`.
 - A flag filters or changes how a command runs. It never picks the action (no `--list`).
 - One name per command. A second name is the user's decision (`monitor`, `directory`).
 
@@ -44,7 +46,6 @@ table against them.
 
 If an area or service gets an unknown action, print one line.
 "Unable to run `nido <name typed> <action typed>`: this action does not exist. Use <action list>."
-Omit the "Use …" sentence if the service has no actions.
 
 ## Renaming a command
 

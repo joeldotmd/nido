@@ -17,15 +17,17 @@ export function accessStateFolder(
 export type AccessPlaces = {
   state: string;
   programKey: string;
+  connections: string;
   record: string;
   olderRecord: string;
 };
 
-/** Resolves the current and previous records alongside the sign-ins and program key. */
+/** Resolves the current and previous records alongside the sign-ins, program key, and connected apps. */
 export function accessPlaces(folder: string): AccessPlaces {
   return {
     state: join(folder, "access.json"),
     programKey: join(folder, "api-key"),
+    connections: join(folder, "connections.json"),
     record: join(folder, "record.jsonl"),
     olderRecord: join(folder, "record.1.jsonl"),
   };

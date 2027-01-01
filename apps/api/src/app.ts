@@ -4,7 +4,8 @@ import {
   createPageHeadCache,
   loadRegisteredNests,
   openAccess,
-  signOutAfterDays,
+  openConnectedApps,
+  unusedLimitDays,
 } from "@nido/core";
 import Fastify, { type FastifyInstance } from "fastify";
 import { registerBlockMoveRoutes } from "./block-move-routes.js";
@@ -42,6 +43,7 @@ import { registerMoveRoutes } from "./move-routes.js";
 import { nestRootOf } from "./registered-nest.js";
 import { requireSender } from "./request-sender.js";
 import { requireRouteActions, type ListedRoute } from "./route-actions.js";
+import { registerAppsRoutes } from "./apps-routes.js";
 import { registerDevicesRoutes } from "./devices-routes.js";
 import { registerSettingsRoutes } from "./settings-routes.js";
 import { registerSignInRoutes } from "./sign-in-routes.js";
@@ -79,6 +81,7 @@ export async function createApiApp(options: CreateApiAppOptions): Promise<Fastif
   const accessFolder = options.accessFolder ?? accessStateFolder(options.homePath);
   if (!accessFolder) throw new Error(NO_STATE_FOLDER);
   const access = await openAccess(accessFolder);
+  const connectedApps = openConnectedApps(accessFolder);
   const app = Fastify({ logger: false });
   requireRouteActions(app, options.onRoutes);
   app.addHook("onRequest", keepAnswersOwn);
@@ -189,13 +192,15 @@ export async function createApiApp(options: CreateApiAppOptions): Promise<Fastif
     counts,
   });
   await registerDevicesRoutes(app, access, endSignedOut);
+  await registerAppsRoutes(app, connectedApps);
   await registerSettingsRoutes(app, {
     homePath: options.homePath,
     async applySettings({ status, values }) {
-      // An invalid file returns defaults. Keep the last known inactivity limit.
+      // An invalid file returns defaults. Keep the last known inactivity limits.
       if (status === "invalid") return;
       try {
-        await access.setUnusedLimit(signOutAfterDays(values["devices.signOutAfter"]));
+        await access.setUnusedLimit(unusedLimitDays(values["devices.signOutAfter"]));
+        await connectedApps.setUnusedLimit(unusedLimitDays(values["connectedApps.removeAfter"]));
       } finally {
         await endSignedOut();
       }

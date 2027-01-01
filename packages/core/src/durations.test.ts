@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { formatDuration } from "./durations.js";
+import { formatDuration, timeAgo } from "./durations.js";
 
 describe("formatDuration", () => {
   test("writes nothing elapsed as 0s", () => {
@@ -47,5 +47,21 @@ describe("formatDuration", () => {
     expect(formatDuration(-500)).toEqual({ text: "0s", spoken: "0 seconds" });
     expect(formatDuration(Number.NaN)).toEqual({ text: "0s", spoken: "0 seconds" });
     expect(formatDuration(Number.POSITIVE_INFINITY)).toEqual({ text: "0s", spoken: "0 seconds" });
+  });
+});
+
+describe("timeAgo", () => {
+  const MINUTE = 60_000;
+  const HOUR = 60 * MINUTE;
+  test.each([
+    [0, "1m ago", "1 minute ago"],
+    [-5 * MINUTE, "1m ago", "1 minute ago"],
+    [59 * MINUTE, "59m ago", "59 minutes ago"],
+    [2 * HOUR + 30 * MINUTE, "2h ago", "2 hours ago"],
+    [34 * HOUR, "yesterday", "yesterday"],
+    [47 * HOUR, "2d ago", "2 days ago"],
+  ])("writes %ims ago as %p and %p", (ago, text, spoken) => {
+    const now = new Date(2026, 6, 15, 10).getTime();
+    expect(timeAgo(now - ago, now)).toEqual({ text, spoken });
   });
 });

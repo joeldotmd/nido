@@ -1,4 +1,5 @@
 import { sameChoice } from "@nido/chats/client";
+import { demoConnectedAppsHandlers } from "./demo-connected-apps";
 import { demoDevicesHandlers } from "./demo-devices";
 import type { CollectionAnswer } from "@nido/core/fields-contract";
 import type { ApiErrorBody, PageSaveAnswer } from "@nido/core/content-contract";
@@ -281,6 +282,7 @@ const NO_COLLECTION: CollectionAnswer = {
 export const demoHandlers = [
   http.all("/v1/settings*", () => passthrough()),
   ...demoDevicesHandlers,
+  ...demoConnectedAppsHandlers,
   http.get("/v1/nests", () => HttpResponse.json(demoAnswers.nests)),
   http.get(
     "/v1/nests/:nestId",
