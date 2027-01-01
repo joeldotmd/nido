@@ -228,8 +228,9 @@ export class ChatThreads {
     const { modes } = await this.agentOptions(body.choice.agent);
     const risky = checkMode(body.choice.mode, modes, body.allowRiskyModes === true);
     checkMessage(body.message);
-    const files = await this.options.uploads.find(body.message.files ?? []);
+    // Finding the files marks them as used, so check the folder first.
     const folder = await folderAt(body.folder);
+    const files = await this.options.uploads.find(body.message.files ?? []);
     const transcript: Transcript = {
       head: {
         id,

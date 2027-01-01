@@ -24,14 +24,19 @@ import {
 } from "../../contract";
 import { imageSize } from "../engine/image-size";
 import type { EngineLog } from "../engine/options";
+import { inOrder } from "../thread-state/files";
 import { ChatsRequestError } from "../threads/request-error";
 
 /** The declared byte count lets the writer detect a stream that ends early. */
 export type ByteBody = { bytes: AsyncIterable<Uint8Array>; length: number };
 
-const keepMs = 24 * 60 * 60 * 1000;
+const keepMs = 7 * 24 * 60 * 60 * 1000;
 const cleanEveryMs = 60 * 60 * 1000;
 const unfinished = ".part-";
+/** Starts the folder name of an upload removed from a draft, until it's deleted. */
+const removed = ".removed-";
+/** An empty file in an upload's folder. It means a message has used the upload. */
+const used = "used";
 /** Photo details and color profiles can come before a JPEG's dimensions. */
 const pictureHeadBytes = 1_048_576;
 
@@ -61,13 +66,15 @@ export class Uploads {
     /** Waiting messages keep their uploads regardless of age. */
     private readonly queued: (ids: readonly string[]) => Promise<ReadonlySet<string>> = async () =>
       new Set(),
+    /** Another window may be sending a file while it's removed, so its message can still take it. */
+    private readonly removedMs = 60_000,
   ) {}
 
-  /** Run before accepting uploads so every unfinished directory belongs to a previous run. */
+  /** Run before accepting uploads so every unfinished or removed one belongs to a previous run. */
   async start(): Promise<void> {
     this.#timer = setInterval(() => void this.removeOld(), cleanEveryMs);
     this.#timer.unref();
-    await this.#remove((name) => name.startsWith(unfinished));
+    await this.#remove((name) => name.startsWith(unfinished) || name.startsWith(removed));
     await this.removeOld();
     for (const name of await this.#names()) {
       const file = await stat(path.join(this.folder, name, "file")).catch(() => null);
@@ -129,26 +136,54 @@ export class Uploads {
   }
 
   /**
-   * Returns uploads in the requested order. Extending their lifetime by 24h keeps cleanup
-   * from deleting them before the service saves the message.
+   * Returns uploads for a message in the requested order. Restarting their 7 days keeps cleanup
+   * from deleting them before the service saves the message, and marking them as used keeps
+   * `discard` from deleting them. If any file is already missing, the others stay as they were.
    */
-  async find(ids: readonly string[]): Promise<Attachment[]> {
+  find(ids: readonly string[]): Promise<Attachment[]> {
+    return inOrder(this.folder, () => this.#find(ids));
+  }
+
+  async #find(ids: readonly string[]): Promise<Attachment[]> {
     const found = await Promise.all(
       ids.map(async (id) => {
-        try {
-          const folder = path.join(this.folder, id);
-          const text = await readFile(path.join(folder, "upload.json"), "utf8");
-          const { version: _, ...attachment } = SavedUploadSchema.parse(JSON.parse(text));
-          await utimes(folder, new Date(), new Date());
-          return attachment;
-        } catch {
-          return null;
+        for (const name of [id, removed + id]) {
+          try {
+            const text = await readFile(path.join(this.folder, name, "upload.json"), "utf8");
+            const { version: _, ...attachment } = SavedUploadSchema.parse(JSON.parse(text));
+            return { name, attachment };
+          } catch {
+            // Try the next name.
+          }
         }
+        return null;
       }),
     );
     const gone = ids.filter((_, place) => found[place] === null);
     if (gone.length > 0) throw notFound(gone);
-    return found.filter((each) => each !== null);
+    const here = found.filter((each) => each !== null);
+    const lost: string[] = [];
+    await Promise.all(
+      here.map(async ({ name, attachment: { id, size } }) => {
+        const folder = path.join(this.folder, id);
+        try {
+          if (name !== id) {
+            await rename(path.join(this.folder, name), folder);
+            this.#sizes.set(id, size);
+          }
+          // A full disk must not stop the message.
+          await writeFile(path.join(folder, used), "", { mode: 0o600 }).catch(() => {});
+          await utimes(folder, new Date(), new Date());
+        } catch (error) {
+          if (Reflect.get(Object(error), "code") !== "ENOENT") throw error;
+          // The upload was deleted after we read it.
+          this.#sizes.delete(id);
+          lost.push(id);
+        }
+      }),
+    );
+    if (lost.length > 0) throw notFound(lost);
+    return here.map(({ attachment }) => attachment);
   }
 
   /** The upload's bytes. */
@@ -166,6 +201,34 @@ export class Uploads {
     return this.#remove((name) => ids.includes(name));
   }
 
+  /**
+   * Removes an upload that left a draft and returns whether it's gone. Its room is free at once, and
+   * its files are deleted after `removedMs` unless a message takes them first. Keeps it if a message
+   * has used it. That message may be waiting, or Undo send may have returned the file to other drafts.
+   */
+  async discard(id: string): Promise<boolean> {
+    // Uploads from an earlier version have no mark.
+    if ((await this.queued([id])).has(id)) return false;
+    return inOrder(this.folder, async () => {
+      const folder = path.join(this.folder, id);
+      const marked = await stat(path.join(folder, used)).catch(() => null);
+      if (marked) return false;
+      const name = removed + id;
+      try {
+        await rename(folder, path.join(this.folder, name));
+      } catch (error) {
+        if (Reflect.get(Object(error), "code") === "ENOENT") return true;
+        this.log({ event: "chats.uploads.not_removed", count: 1 });
+        return false;
+      }
+      this.#sizes.delete(id);
+      setTimeout(() => {
+        void inOrder(this.folder, () => this.remove([name]));
+      }, this.removedMs).unref();
+      return true;
+    });
+  }
+
   /** Removes nothing when the waiting messages can't be read. */
   async removeOld(): Promise<void> {
     const old: string[] = [];
@@ -176,8 +239,10 @@ export class Uploads {
     const queued = await this.queued(old).catch(() => null);
     if (!queued) return;
     // A message may have claimed the upload since the first check.
-    await this.#remove(
-      async (name) => old.includes(name) && !queued.has(name) && (await this.#isOld(name)),
+    await inOrder(this.folder, () =>
+      this.#remove(
+        async (name) => old.includes(name) && !queued.has(name) && (await this.#isOld(name)),
+      ),
     );
   }
 

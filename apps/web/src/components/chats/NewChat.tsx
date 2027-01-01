@@ -244,7 +244,7 @@ export function NewChat({
     if (started === null) return;
     allowedNewChats.delete(nest.id);
     // Don't carry edits made while the chat was starting into the next new chat.
-    draft.clear();
+    draft.clear(host);
     void queryClient.invalidateQueries({ queryKey: chatThreadsKey(nest.id) });
     // Send can outlast a tab switch. Open the chat only if this Nest's New chat page
     // is open now, even if you left and came back.

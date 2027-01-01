@@ -36,6 +36,7 @@ import {
   TurnRecordSchema,
   AttachmentSchema,
   AttachmentUploadQuerySchema,
+  UploadRemovedSchema,
   attachmentKind,
   type AttachmentKind,
 } from "./index";
@@ -62,6 +63,7 @@ import {
   isWaitingMessageAnswer,
   isTurnRecord,
   isAttachment,
+  isUploadRemoved,
 } from "./guards";
 
 const thread = "CONV-6f1c0a9be4d27c3a5b8e9f10";
@@ -258,6 +260,12 @@ const cases: Case[] = [
       size: 20_480,
     },
     guard: isAttachment,
+  },
+  {
+    name: "upload removed",
+    schema: UploadRemovedSchema,
+    value: { removed: true },
+    guard: isUploadRemoved,
   },
   {
     name: "new thread",
