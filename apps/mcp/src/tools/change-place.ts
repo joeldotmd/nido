@@ -1,5 +1,5 @@
 import { realpath, stat } from "node:fs/promises";
-import { basename, dirname, isAbsolute, join, resolve } from "node:path";
+import { basename, dirname, isAbsolute, join, relative, resolve } from "node:path";
 import {
   CreateItemError,
   findRegisteredNestAt,
@@ -86,11 +86,13 @@ export async function placeOfNewItem(
     });
     if (real === null) existing = dirname(existing);
   }
-  const found = await placeInFolder(real, name, context);
-  if (found.place.path === ".")
-    throw new CreateItemError("name-taken", `\`${wanted}\` already exists`, "folder");
+  // Keep the missing folders in the path, or it could look like a root itself.
+  const folder = join(real, relative(existing, parent));
+  const found = await placeInFolder(folder, name, context);
   if (!(await stat(real)).isDirectory()) throw new NotAFolderError(existing);
   if (existing !== parent) throw new NoFolderError(parent);
+  if (found.place.path === ".")
+    throw new CreateItemError("name-taken", `\`${wanted}\` already exists`, "folder");
   return { ...found, name };
 }
 

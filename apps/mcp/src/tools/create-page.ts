@@ -7,7 +7,7 @@ import {
   runAction,
 } from "@nido/core";
 import { z } from "zod";
-import { changeError, invalidTitle } from "./change-error.js";
+import { changeError } from "./change-error.js";
 import {
   afterChange,
   changeContext,
@@ -89,8 +89,6 @@ export const createPageTool = defineTool({
           throw new PlaceError(
             "`folder` points to a page that is a single file, so it can't contain a project. Give a folder instead",
           );
-        // Core refuses slashes in this title, but its error has no code.
-        if (/[/\\]/u.test(title)) throw new PlaceError(invalidTitle);
         return runAction(pageFromFileAction, { path: parent.file, title, text }, actionContext);
       }
     } catch (error) {

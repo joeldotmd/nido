@@ -10,7 +10,7 @@ import {
   writeFile,
 } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { basename, dirname, join } from "node:path";
 import { takeNestTurn, type IdMap } from "@nido/core";
 import { buildSampleHome, writeGitRepository } from "@nido/core/testing";
 import type { z } from "zod";
@@ -209,6 +209,10 @@ describe("create_file and create_folder", () => {
       );
       expect(await failure(run(createFileTool, { path: root }))).toContain(
         "a folder with this name already exists",
+      );
+      const elsewhere = join(dirname(root), "missing", basename(root));
+      expect(await failure(run(createFolderTool, { path: elsewhere }))).toContain(
+        "isn't in any of the user's Nests or repositories",
       );
     }
     for (const name of [" ", "a".repeat(256)]) {
