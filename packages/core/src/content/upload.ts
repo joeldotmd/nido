@@ -407,6 +407,12 @@ export type ReceiveUploadOptions = {
    * upload later fails.
    */
   replaced?: (path: string) => void;
+  /**
+   * Before placing any files, check each Replace or Merge against the item at its Nest-relative
+   * path. If the check fails, discard that choice and report `upload-clash` if the name is still
+   * taken, regardless of the duplicate name setting.
+   */
+  stillAsked?: (path: string) => boolean;
 };
 
 /**
@@ -463,8 +469,14 @@ export async function receiveUpload(
     const places = [...staged.keys()].map((name) => nestPath(folder, name));
     const place = options.place ?? ((_places, step) => step());
     return await place(places, async () => {
+      const isOutdated = (name: string) =>
+        (plan.choices[name] === "replace" || plan.choices[name] === "merge") &&
+        options.stillAsked?.(nestPath(folder, name)) === false;
+      const outdated = new Set([...staged.keys()].filter(isOutdated));
       const choice = (name: string) =>
-        ifNameTaken(plan.choices[name], options.duplicateNames ?? "ask");
+        outdated.has(name)
+          ? undefined
+          : ifNameTaken(plan.choices[name], options.duplicateNames ?? "ask");
       const unanswered = await clashesIn(
         folder,
         [...staged.values()].filter((item) => choice(item.name) === undefined),

@@ -350,6 +350,44 @@ describe("Move", () => {
       expect(screen.queryByText(/to trash$/)).toBeNull();
     });
 
+    it("asks again if a different item has the name when the user chooses Replace", async () => {
+      const started: unknown[] = [];
+      const runs: unknown[] = [];
+      server.use(
+        http.post("/v1/nests/:nestId/moves", async ({ request }) => {
+          started.push(await request.json());
+          return HttpResponse.json({ id: `preview-${started.length}` }, { status: 202 });
+        }),
+        http.get("/v1/nests/:nestId/moves/:id", ({ params }) => {
+          const answer = params.id === "preview-3" ? moved(readyPreview) : taken;
+          const headers = { "nido-move-count": `now.${String(params.id).at(-1)}` };
+          return HttpResponse.json({ ...answer, id: params.id }, { headers });
+        }),
+        http.post("/v1/nests/:nestId/moves/:id/run", ({ params }) => {
+          runs.push(params.id);
+          return HttpResponse.json({ id: params.id }, { status: 202 });
+        }),
+      );
+      const { question } = await moveOntoTakenName();
+      fireEvent.click(button(question, "Replace"));
+      await waitFor(() => expect(started).toHaveLength(2), { timeout: 3000 });
+      await waitFor(() => expect(question).not.toBeInTheDocument(), { timeout: 3000 });
+      const again = await screen.findByRole(
+        "dialog",
+        { name: "Name already taken" },
+        { timeout: 3000 },
+      );
+      expect(runs).toEqual([]);
+      fireEvent.click(button(again, "Replace"));
+      await waitFor(() => expect(runs).toEqual(["preview-3"]), { timeout: 3000 });
+      const replace = { ...sent, ifTaken: "replace", taken: "resources/notes.txt" };
+      expect(started).toEqual([
+        sent,
+        { ...replace, takenSeen: "now.1" },
+        { ...replace, takenSeen: "now.2" },
+      ]);
+    });
+
     it("offers one Undo for both items after a move with Replace", async () => {
       const replaced = {
         id: "4b0f2c1e-9d7a-4c3b-8e5f-6a7b8c9d0e1f",

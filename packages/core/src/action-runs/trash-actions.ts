@@ -102,6 +102,8 @@ type RestoreContext = TrashContext &
      * If both are missing, refuse a name that's already taken.
      */
     duplicateNames?: DuplicateNames;
+    /** Passed to `restoreTrashEntry` as `RestoreFromTrashOptions.stillAsked`. */
+    stillAsked?: (path: string) => boolean;
   };
 
 const RestoreInputSchema = z
@@ -134,8 +136,9 @@ export const trashRestoreAction = defineWritingAction(
     }) satisfies z.ZodType<RecordedTrashRestore>,
   },
   async (input, context: RestoreContext) => {
-    const { nestRoot, authority, sender, typedPath } = context;
-    const options = { authority, sender, typedPath, ifTaken: choiceFor(input, context) };
+    const { nestRoot, authority, sender, typedPath, stillAsked } = context;
+    const ifTaken = choiceFor(input, context);
+    const options = { authority, sender, typedPath, ifTaken, stillAsked };
     // Validation guarantees a path when there is no entry ID, so the default is never used.
     const { entryId, path = "." } = input;
     return entryId === undefined

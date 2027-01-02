@@ -7,7 +7,14 @@ import { isTrashed } from "@/api/api-guards";
 import { folderQuery, nestPath } from "@/api/content-queries";
 import type { MoveIfTaken } from "@/api/move-queries";
 import { readAgain } from "@/api/read-again";
-import { besideItem, seenField, seenPath, withFreshPaths, type SeenPath } from "@/api/readings";
+import {
+  besideItem,
+  readingOf,
+  seenField,
+  seenPath,
+  withFreshPaths,
+  type SeenPath,
+} from "@/api/readings";
 import { moveToEnd } from "@/api/run-move";
 import { unreachable } from "@/api/undo-queries";
 import { refreshAfterMove } from "@/api/title-queries";
@@ -173,19 +180,22 @@ export async function moveSeveral(
   const action = copy ? "copy" : "move";
   const landed = new Map<string, string>();
   // Reuse this choice for later name conflicts in the same action.
-  let forAll: MoveIfTaken | undefined;
+  // Keep the folder and reading from Apply to all so we can check each later name against the same
+  // preview.
+  let forAll: { choice: MoveIfTaken; folder: string; seen: string | null } | undefined;
   await runInTurn(client, nest, action, items, async (item, rest, progress) => {
     // Save edits first because the move can update links in any open page.
     await saveOpenPages();
     const notes: (() => void)[] = [];
     const isBeside = parentPath(item.path) === folder.path;
-    const move = (ifTaken: MoveIfTaken | undefined) =>
+    const move = (ifTaken: MoveIfTaken | undefined, taken?: SeenPath) =>
       moveToEnd(
         nest.id,
         {
           from: seenPath(item),
           to: { folder: besideItem(item, folder), name: item.name },
           ifTaken: isBeside ? undefined : ifTaken,
+          taken: isBeside ? undefined : taken,
         },
         (to) => {
           // Skip move tracking for copies so open tabs stay on the original.
@@ -193,21 +203,34 @@ export async function moveSeveral(
         },
         copy,
       );
-    let end = await move(forAll);
-    if (
+    let choice = forAll?.choice;
+    let taken: SeenPath | undefined;
+    if (forAll) {
+      const path = forAll.folder === "." ? item.name : `${forAll.folder}/${item.name}`;
+      // Skip the earlier reading for items this group already put there. They arrived after the
+      // preview.
+      if (![...landed.values()].includes(path)) taken = { path, seen: forAll.seen };
+    }
+    let end = await move(choice, taken);
+    // Ask again for this item if a different item now has the name, even after Apply to all.
+    while (
+      (choice === undefined || taken?.seen) &&
       end.state === "answered" &&
       end.answer.state === "blocked" &&
-      !forAll &&
       nameTaken(end.answer)
     ) {
       progress.pause();
       const asking = rest.filter(({ path }) => parentPath(path) !== folder.path);
       const others = countTaken(asking, await namesIn(client, nest.id, folder.path));
-      const answer = await askSeveral(nest.id, { item, to: end.answer.to, others, returnFocus });
+      taken = { path: end.answer.to, seen: readingOf(end.answer) };
+      const answer = await askSeveral(nest.id, { item, to: taken.path, others, returnFocus });
       if (answer === null) return { state: "canceled" };
-      if (answer.forOthers) forAll = answer.choice;
+      choice = answer.choice;
+      forAll = answer.forOthers
+        ? { choice, folder: parentPath(taken.path), seen: taken.seen }
+        : undefined;
       progress.resume();
-      end = await move(answer.choice);
+      end = await move(choice, taken);
     }
     if (end.state === "error") {
       for (const forget of notes) forget();

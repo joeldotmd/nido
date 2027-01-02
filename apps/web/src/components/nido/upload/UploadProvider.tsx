@@ -171,12 +171,15 @@ export function UploadProvider({ children }: { children: ReactNode }) {
         });
 
       const choices: Record<string, UploadChoice> = {};
-      let clashes: readonly UploadClash[];
+      const takenSeen: Record<string, string> = {};
+      let clashes: readonly UploadClash[] = [];
+      let reading: string | null = null;
       try {
-        clashes =
-          asks || replaces
-            ? await send((now) => findUploadClashes(nest.id, now, picked.items))
-            : [];
+        if (asks || replaces) {
+          ({ clashes, reading } = await send((now) =>
+            findUploadClashes(nest.id, now, picked.items),
+          ));
+        }
       } catch (error) {
         showUploadError(id, error, onlyFile(picked.items));
         return;
@@ -189,6 +192,10 @@ export function UploadProvider({ children }: { children: ReactNode }) {
         // Cancel stops the whole upload, before anything is sent.
         if (!(await askAll(clashes, kinds, choices, folderText(folder.path, nest.displayName))))
           return;
+        for (const { name } of clashes) {
+          if (reading === null) delete takenSeen[name];
+          else takenSeen[name] = reading;
+        }
         const sent = picked.items.map((item) => item.name).filter((n) => choices[n] !== "cancel");
         if (sent.length === 0) return;
         const entries = picked.entries.filter((entry) => choices[topName(entry.path)] !== "cancel");
@@ -196,7 +203,9 @@ export function UploadProvider({ children }: { children: ReactNode }) {
         const startedAt = nextMark();
         try {
           const upload = async () => {
-            const result = await send((now) => sendUpload(nest.id, now, choices, entries));
+            const result = await send((now) =>
+              sendUpload(nest.id, now, choices, takenSeen, entries),
+            );
             const landed = result.items.filter((item) => item.outcome !== "cancelled");
             const { changeId, replaced } = result;
             const [firstReplaced] = replaced;
@@ -244,12 +253,14 @@ export function UploadProvider({ children }: { children: ReactNode }) {
           return;
         } catch (error) {
           // A name taken since it was checked: ask about it too, then send again.
+          // Ask again even for a name the user already answered if a different item has it now.
           if (
             error instanceof ApiError &&
             error.code === "upload-clash" &&
             error.details?.clashes
           ) {
             clashes = error.details.clashes;
+            reading = error.reading;
             continue;
           }
           const upload = error instanceof ApiError ? error.details?.upload : undefined;
