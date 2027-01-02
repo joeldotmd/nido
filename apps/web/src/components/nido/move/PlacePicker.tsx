@@ -1,5 +1,5 @@
 import { cn, Input, UiIcon, useOnScreenKeyboard } from "@nido/ui";
-import { useEffect, useId, type KeyboardEvent } from "react";
+import { useId, type KeyboardEvent } from "react";
 import type { PickedPlace } from "@/api/readings";
 import { LoadError } from "../LoadError";
 import { PageSearchRows } from "../page/PageSearchRows";
@@ -40,11 +40,6 @@ export function PlacePicker({
   const { searching, found, error, row } = search;
   const places = found?.places ?? [];
   const active = searching && row >= 0 ? rowId(row) : undefined;
-
-  // Keep the selected row in view when navigating with the arrow keys.
-  useEffect(() => {
-    if (active !== undefined) document.getElementById(active)?.scrollIntoView({ block: "nearest" });
-  }, [active]);
 
   const onKeyDown = (event: KeyboardEvent<HTMLInputElement>) => {
     if ((event.key === "ArrowDown" || event.key === "ArrowUp") && searching && places.length > 0) {

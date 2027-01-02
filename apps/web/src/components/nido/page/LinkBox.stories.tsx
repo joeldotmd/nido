@@ -348,6 +348,45 @@ export const FindsPages: Story = {
   },
 };
 
+const MANY_PAGES = Array.from({ length: 20 }, (_, at) => pageSummary(`camping/Day ${at + 1}.md`));
+
+/** More Pages than fit: the arrow keys scroll the list, so the marked row stays in sight. Pointing doesn't. */
+export const ArrowKeysScroll: Story = {
+  args: { pages: MANY_PAGES },
+  play: async () => {
+    await userEvent.type(await field(), "day");
+    const list = await screen.findByRole("listbox", { name: "Pages" });
+    await expect(list.scrollHeight).toBeGreaterThan(list.clientHeight);
+    const marked = async (name: string) => {
+      const row = screen.getByRole("option", { selected: true });
+      await expect(row).toHaveAccessibleName(name);
+      const { top, bottom } = row.getBoundingClientRect();
+      const box = list.getBoundingClientRect();
+      await expect(top).toBeGreaterThanOrEqual(box.top - 1);
+      await expect(bottom).toBeLessThanOrEqual(box.bottom + 1);
+    };
+    await userEvent.keyboard("{ArrowDown>12/}");
+    await marked("Day 13.md");
+    await userEvent.keyboard("{ArrowDown>7/}");
+    await marked("Day 20.md");
+    // Past the last row, the mark goes back to the first.
+    await userEvent.keyboard("{ArrowDown}");
+    await marked("Day 1.md");
+    await userEvent.keyboard("{ArrowUp}");
+    await marked("Day 20.md");
+    // Pointing at a row cut off at the edge marks it without moving the list under the mouse.
+    list.scrollTop = 20;
+    const cut = screen.getByRole("option", { name: "Day 1.md" });
+    await expect(cut.getBoundingClientRect().top).toBeLessThan(list.getBoundingClientRect().top);
+    await userEvent.hover(cut);
+    await expect(cut).toHaveAttribute("aria-selected", "true");
+    await expect(list.scrollTop).toBe(20);
+    // The next key scrolls again.
+    await userEvent.keyboard("{ArrowUp}");
+    await marked("Day 20.md");
+  },
+};
+
 /** Letters that match no Page. */
 export const NoPagesMatch: Story = {
   args: { pages: TRIP_PAGES },
