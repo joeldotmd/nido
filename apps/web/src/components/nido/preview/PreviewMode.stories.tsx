@@ -48,10 +48,7 @@ type Story = StoryObj<typeof meta>;
  */
 const DRAW_TIMEOUT = 25_000;
 
-/**
- * Waits until the placeholder has gone and the viewer shows. With reduced motion, every part of the
- * viewer still takes 1ms to show.
- */
+/** Waits until the placeholder is gone and the viewer and its controls are visible. */
 async function drawn(canvasElement: HTMLElement) {
   await waitFor(
     () => {
@@ -358,7 +355,8 @@ export const Video: Story = {
     const player = frame.querySelector("video")!;
     await expect(player).toBeVisible();
     await expect(player.paused).toBe(true);
-    await expect(rect(player).slice(2)).toEqual([64, 64]);
+    // The viewer uses 640×360 until the browser reads the video's own size.
+    await waitFor(() => expect(rect(player).slice(2)).toEqual([64, 64]));
     await expect(offCenter(frame, player)).toEqual([0, 0]);
     const toolbar = toolbarOf(canvasElement);
     const names = within(toolbar)

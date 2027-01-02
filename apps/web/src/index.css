@@ -169,7 +169,8 @@
   *::before,
   *::after {
     scroll-behavior: auto !important;
-    transition-duration: 1ms !important;
+    /* transition-property defaults to all, so even 1ms can delay layout changes by a frame. */
+    transition-duration: 0s !important;
     transition-delay: 0ms !important;
     animation-duration: 1ms !important;
     animation-delay: 0ms !important;

@@ -1,3 +1,4 @@
+import { expect, within } from "storybook/test";
 import type { Meta, StoryObj } from "@storybook/react-vite";
 import type { CSSProperties } from "react";
 import { Button, Card, CardContent, CardDescription, CardHeader, CardTitle, Input } from "@nido/ui";
@@ -641,4 +642,16 @@ export const BundledFontAlternatives: Story = {
       </p>
     </div>
   ),
+};
+
+/** Even a 1ms transition can leave the box at its old width until the next frame. */
+export const ReducedMotionLayout: Story = {
+  tags: ["!autodocs"],
+  render: () => <div data-testid="box" className="bg-accent m-6 h-10 w-20" />,
+  play: async ({ canvasElement }) => {
+    const box = within(canvasElement).getByTestId("box");
+    await expect(getComputedStyle(box).width).toBe("80px");
+    box.style.width = "160px";
+    await expect(getComputedStyle(box).width).toBe("160px");
+  },
 };
