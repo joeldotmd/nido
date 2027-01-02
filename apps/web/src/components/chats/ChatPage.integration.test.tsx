@@ -1486,20 +1486,22 @@ describe("writing in a chat", () => {
     expect(fireEvent.keyDown(button, { key: "Tab", code: "Tab", shiftKey: true })).toBe(true);
   });
 
+  /** The settings, with automatic scrolling on or off. */
+  const following = (on: boolean): SettingsStreamState => ({
+    connection: "live",
+    snapshot: {
+      status: "ok",
+      revision: "0".repeat(64),
+      client: "web",
+      values: { ...DEFAULT_SETTING_VALUES, "chats.conversation.followReplies": on },
+      sources: DEFAULT_SETTING_SOURCES,
+      issues: [],
+    },
+    ready: true,
+  });
+
   it("turns automatic scrolling off and on by shortcut while typing, and says so", async () => {
     const saved: unknown[] = [];
-    const following = (on: boolean): SettingsStreamState => ({
-      connection: "live",
-      snapshot: {
-        status: "ok",
-        revision: "0".repeat(64),
-        client: "web",
-        values: { ...DEFAULT_SETTING_VALUES, "chats.conversation.followReplies": on },
-        sources: DEFAULT_SETTING_SOURCES,
-        issues: [],
-      },
-      ready: true,
-    });
     server.use(
       http.patch("/v1/settings", async ({ request }) => {
         saved.push(await request.json());
@@ -1551,6 +1553,68 @@ describe("writing in a chat", () => {
     expect(scroller.scrollTop).toBe(1_234);
     press();
     expect(scroller.scrollTop).toBe(10_000);
+  });
+
+  it("goes to the newest text only in the chat the shortcut is pressed in", async () => {
+    server.use(http.patch("/v1/settings", () => HttpResponse.json({ status: "ok" })));
+    const { id } = demoAnswers.nest;
+    const besideId = "CONV-000000000000000000000004";
+    const tab = {
+      id: "held",
+      key: besideId,
+      label: "Chat",
+      kind: "page",
+      path: null,
+      href: `${nest}/chats/${besideId}`,
+      panel: "right",
+    };
+    localStorage.setItem(`nido.tabs.${id}`, JSON.stringify([tab]));
+    localStorage.setItem("nido.rightPanel.open", "true");
+    sessionStorage.setItem(`nido.rightPanelTab.${id}`, JSON.stringify("held"));
+    const { setSettings } = renderNido(`${nest}/chats/${chatId}`, following(false));
+    await waitFor(
+      () => expect(screen.getAllByRole("textbox", { name: /^Message / })).toHaveLength(2),
+      firstPage,
+    );
+    const boxes = screen.getAllByRole("textbox", { name: /^Message / });
+    const beside = boxes.find((box) => box.closest("[data-held-page]"))!;
+    const main = boxes.find((box) => box !== beside)!;
+    for (const thread of [chatId, besideId]) {
+      const recorded = demoChatStreams[thread] ?? [];
+      const started = recorded.find(
+        (event) => event.type === "thread" && event.head.state === "running",
+      );
+      await waitFor(() => {
+        const source = FakeEventSource.instances.findLast(
+          ({ url, readyState }) =>
+            url.includes("/chats/events") && url.includes(thread) && readyState !== 2,
+        );
+        expect(source).toBeDefined();
+        act(() => source!.emit("chats", { ...started!, seq: recorded.at(-1)!.seq + 1 }));
+      });
+    }
+    expect(await screen.findAllByRole("button", { name: /^Stop/ })).toHaveLength(2);
+    vi.spyOn(HTMLElement.prototype, "scrollHeight", "get").mockReturnValue(10_000);
+    const scrollerOf = (box: HTMLElement) =>
+      box.closest('[role="tabpanel"]')!.querySelector("[data-footer-space]")!.parentElement!;
+    const [code] = COMMAND_SHORTCUTS["chats.toggleFollowReplies"].map((shortcut) => shortcut.code);
+    for (const [pressedIn, other] of [
+      [beside, main],
+      [main, beside],
+    ] as const) {
+      setSettings(following(false));
+      for (const box of boxes) {
+        fireEvent.wheel(scrollerOf(box), { deltaY: -100 });
+        scrollerOf(box).scrollTop = 1_234;
+        fireEvent.scroll(scrollerOf(box));
+      }
+      act(() => pressedIn.focus());
+      fireEvent.keyDown(pressedIn, { code, key: code!.slice(-1), altKey: true, shiftKey: true });
+      await screen.findByText(FOLLOW_REPLIES_NOTICE.on);
+      setSettings(following(true));
+      expect(scrollerOf(pressedIn).scrollTop).toBe(10_000);
+      expect(scrollerOf(other).scrollTop).toBe(1_234);
+    }
   });
 
   it("keeps the Bypass permissions warning until the new mode is saved", async () => {

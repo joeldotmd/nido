@@ -210,7 +210,7 @@ export function ChatPage({ chatId }: { chatId: string }) {
   const showNewest = useCallback(() => {
     if (working) jump();
   }, [working, jump]);
-  useFollowShortcut(followSetting, showNewest);
+  useFollowShortcut(scrollRef, followSetting, showNewest);
 
   const inPanel = useInPanel();
   const find = useFindInChat({
