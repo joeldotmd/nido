@@ -5,6 +5,7 @@ import { useQuery } from "@tanstack/react-query";
 import { useMemo } from "react";
 import { chatFolderQuery } from "@/api/chats-queries";
 import { retryQuietly } from "@/api/query-client";
+import { ReplyItem } from "./ReplyItem";
 
 /**
  * What a chat's links to items need. The chat's `folder` can start with `~`, which only the server
@@ -27,6 +28,7 @@ export function useItemLinks(
     () => ({
       openFile: host.openFile,
       itemAddress: host.itemAddress,
+      Item: ReplyItem,
       places:
         folder === null || !settled
           ? null

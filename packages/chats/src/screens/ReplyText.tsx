@@ -3,7 +3,7 @@ import { createElement, memo, type ComponentProps } from "react";
 import { defaultRehypePlugins, Streamdown, type Components, type ControlsConfig } from "streamdown";
 import { codeBlock } from "./CodeBlock";
 import { codeColors, streamingCodeColors } from "./code-colors";
-import { pathLinks, ReplyLink, type HtmlNode } from "./ReplyLink";
+import { pathLinks, ReplyLink, UnfinishedLine, type HtmlNode } from "./ReplyLink";
 import { canKeep, keepingTrees, keptBlocks, keptRemarkPlugins } from "./kept-replies";
 
 /**
@@ -169,8 +169,8 @@ const streamingPlugins = { code: streamingCodeColors };
  * shows its first 20 lines, at most 2,000 characters, until it's opened. Each paragraph, heading,
  * list item and table cell takes its direction from its own text, so Arabic and Hebrew read right
  * to left; code stays left to right. Web links open in a browser tab, and links written as paths open
- * their item in Nido (`ReplyLink`). Only images from Nido's own address
- * show; any other becomes a link. While the reply is still coming in (`streaming`), a growing code
+ * their item in Nido, or show as its card when alone on a line (`ReplyLink`). Only images from
+ * Nido's own address show; any other becomes a link. While the reply is still coming in (`streaming`), a growing code
  * block only has its new tail colored again; when it ends, every block is colored from scratch.
  * See `kept-replies.ts` for which finished replies can reuse their formatting.
  */
@@ -184,19 +184,21 @@ export const ReplyText = memo(function ReplyText({
   const canCopy = "clipboard" in navigator;
   return (
     <div className="nido-markdown nido-reply">
-      <Streamdown
-        controls={canCopy ? withCopy : withoutCopy}
-        icons={icons}
-        components={canCopy ? componentsWithCopy : componentsWithoutCopy}
-        {...(streaming || !canKeep(text) ? notKeeping : keeping)}
-        plugins={streaming ? streamingPlugins : plugins}
-        linkSafety={linkSafety}
-        lineNumbers={false}
-        codeBlockMaxHeight={0}
-        tableMaxHeight={0}
-      >
-        {text}
-      </Streamdown>
+      <UnfinishedLine value={streaming ? text.slice(text.lastIndexOf("\n") + 1) : ""}>
+        <Streamdown
+          controls={canCopy ? withCopy : withoutCopy}
+          icons={icons}
+          components={canCopy ? componentsWithCopy : componentsWithoutCopy}
+          {...(streaming || !canKeep(text) ? notKeeping : keeping)}
+          plugins={streaming ? streamingPlugins : plugins}
+          linkSafety={linkSafety}
+          lineNumbers={false}
+          codeBlockMaxHeight={0}
+          tableMaxHeight={0}
+        >
+          {text}
+        </Streamdown>
+      </UnfinishedLine>
     </div>
   );
 });
