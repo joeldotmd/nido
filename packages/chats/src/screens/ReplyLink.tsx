@@ -1,14 +1,8 @@
 import { cn, Tooltip, TooltipTrigger } from "@nido/ui";
 import { createContext, use, useState, type ComponentProps, type ReactNode } from "react";
 import { isPageName, isPathLink, linkedItem, nameOf } from "../client";
-import {
-  ItemCard,
-  ItemLinks,
-  ItemWithTip,
-  openOn,
-  TipContent,
-  type ItemLinkActions,
-} from "./ItemParts";
+import { ItemLinks, ItemWithTip, openOn, TipContent, type ItemLinkActions } from "./ItemParts";
+import { TextCard } from "./TextCards";
 
 /** The parts of an HTML tree the replies' own steps read: elements, attributes and children. */
 export type HtmlNode = {
@@ -198,7 +192,7 @@ function LoneLink({ written, ...link }: ShownLink & { written: string }) {
     <actions.Item path={path} read>
       {(item) =>
         !unfinished && (item.isPage ?? looksLikePage(path)) ? (
-          <ItemCard path={path} hash={hash} />
+          <TextCard path={path} hash={hash} />
         ) : (
           <InlineLink {...link} />
         )

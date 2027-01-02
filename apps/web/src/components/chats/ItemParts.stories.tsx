@@ -1,12 +1,12 @@
+import type { TurnRecord } from "@nido/chats/contract";
 import {
   ChangedItems,
+  ChatView,
   ItemLinks,
-  ReplyText,
   type ItemLinkActions,
   type ShownItem,
 } from "@nido/chats/screens";
 import type { Meta, StoryObj } from "@storybook/react-vite";
-import type { ComponentProps } from "react";
 import { expect, fireEvent, fn, screen, userEvent, waitFor, within } from "storybook/test";
 import { ItemIcon } from "../nido/ItemIcon";
 
@@ -52,15 +52,19 @@ const actions: ItemLinkActions = {
   openFile,
   itemAddress: (path, hash) => `#/${path}${hash && `#${hash}`}`,
   Item: ({ path, children }) => children(items[path] ?? shown(path)),
-  places: { folder: "/nest/projects/site", nestFolders: ["/nest"] },
+  places: { folder: "/nest/projects/site", nestFolders: ["/nest"], complete: true },
 };
 
-function Reply({ text, files }: { text: string } & ComponentProps<typeof ChangedItems>) {
+function Reply({ text, files }: { text: string; files: TurnRecord["files"] }) {
   return (
     <ItemLinks value={actions}>
-      <div className="mx-auto flex w-full max-w-[768px] flex-col gap-6 px-5 pt-24 pb-16 max-sm:px-4">
-        <ReplyText text={text} />
-        <ChangedItems files={files} />
+      <div className="pt-16">
+        <ChatView
+          agentName={() => "Codex"}
+          items={[{ id: "turn:1", turnId: "turn", kind: "reply-text", text }]}
+          turns={[{ id: "turn", endedAt: "2027-01-02T10:00:00.000Z", files } as TurnRecord]}
+          turnFooter={({ turn }) => <ChangedItems turn={turn} />}
+        />
       </div>
     </ItemLinks>
   );
@@ -74,7 +78,7 @@ const meta = {
     docs: {
       description: {
         component:
-          "A link to a Page or Collection alone on its line shows as a card. Inside a sentence or a list it stays a link. Below an ended reply, each Page it changed has a card, and each other file a chip with the lines added and removed. More than three cards fold into one row. Hover over a card, chip or link, focus it, or press and hold it to see the item's name, full path, kind and details.",
+          "A link to a Page or Collection alone on its line shows as a card. Inside a sentence or a list it stays a link. Below an ended reply, each Page it changed has a card, unless its text shows one, and each other file a chip with the lines added and removed. More than three cards fold into one row. Hover over a card, chip or link, focus it, or press and hold it to see the item's name, full path, kind and details.",
       },
     },
   },
@@ -144,6 +148,20 @@ export const Changed: Story = {
       expect.anything(),
       "",
     );
+  },
+};
+
+/** The card in the text also shows the lines changed, so there's none below for that page. */
+export const ChangedInText: Story = {
+  args: {
+    text: "The plan is ready:\n\n[the plan](launch-plan.md)\n\nEach step is in [Tasks](tasks).",
+    files: [file("launch-plan.md", 24, 0), file("tasks/page.md", 3, 1)],
+  },
+  play: async ({ canvasElement }) => {
+    const cards = [...canvasElement.querySelectorAll("[data-item-card]")];
+    await expect(cards).toHaveLength(2);
+    await expect(cards[0]).toHaveTextContent("Launch planPage · +24 −0");
+    await expect(cards[1]).toHaveTextContent("TasksCollection · +3 −1");
   },
 };
 

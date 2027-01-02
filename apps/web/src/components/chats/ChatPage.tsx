@@ -394,7 +394,7 @@ export function ChatPage({ chatId }: { chatId: string }) {
               turns={inFrame?.turns}
               turnFooter={({ turn, text, last, complete }) => (
                 <>
-                  <ChangedItems files={turn.files} />
+                  <ChangedItems turn={turn} />
                   <TurnFooter
                     text={startsLoaded(turn.id) ? text : null}
                     loadText={complete ? undefined : () => wholeReply(turn.id)}

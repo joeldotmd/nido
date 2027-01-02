@@ -5,6 +5,7 @@ import type { LinkPlaces } from "./item-links";
 const places: LinkPlaces = {
   folder: "~/nest/projects/site",
   nestFolders: ["/home/demo/nest", "~/nest"],
+  complete: true,
 };
 const file = (path: string) => ({ path, added: 2, removed: 1 });
 const paths = (items: { path: string | null }[]) => items.map(({ path }) => path);

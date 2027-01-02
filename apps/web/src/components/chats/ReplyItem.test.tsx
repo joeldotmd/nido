@@ -1,4 +1,11 @@
-import { ChangedItems, ItemLinks, ReplyText, type ItemLinkActions } from "@nido/chats/screens";
+import type { TurnRecord } from "@nido/chats/contract";
+import {
+  ChangedItems,
+  ChatView,
+  ItemLinks,
+  ReplyText,
+  type ItemLinkActions,
+} from "@nido/chats/screens";
 import type { ItemFacts, ItemSummary } from "@nido/core/content-contract";
 import { TooltipProvider } from "@nido/ui";
 import { QueryClientProvider } from "@tanstack/react-query";
@@ -54,7 +61,7 @@ const actions: ItemLinkActions = {
   openFile,
   itemAddress: (path, hash) => `/open/${path}${hash && `#${hash}`}`,
   Item: ReplyItem,
-  places: { folder: "/nest/site", nestFolders: ["/nest"] },
+  places: { folder: "/nest/site", nestFolders: ["/nest"], complete: true },
 };
 function Chat({ children }: { children: ReactNode }) {
   return (
@@ -122,7 +129,11 @@ describe("what a reply changed", () => {
   const file = (path: string) => ({ path, added: 4, removed: 1 });
 
   it("gives Pages cards and other files chips, with the lines changed", async () => {
-    show(<ChangedItems files={[file("plan.md"), file("gone.md"), file("src/a.ts")]} />);
+    show(
+      <ChangedItems
+        turn={{ id: "t", files: [file("plan.md"), file("gone.md"), file("src/a.ts")] }}
+      />,
+    );
     await waitFor(() => expect(cards()[0]).toMatch(/^Launch planPage · \+4 −1/));
     expect(cards()[1]).toMatch(/^gone\.mdDeleted · \+4 −1/);
     expect(
@@ -131,12 +142,60 @@ describe("what a reply changed", () => {
   });
 
   it("folds more than three cards into one row, and reads them once it's open", async () => {
-    show(<ChangedItems files={["1.md", "2.md", "3.md", "4.md"].map(file)} />);
+    show(<ChangedItems turn={{ id: "t", files: ["1.md", "2.md", "3.md", "4.md"].map(file) }} />);
     const row = screen.getByRole("button", { name: "4 pages, 16 lines added, 4 lines removed" });
     expect(row).toHaveAttribute("aria-expanded", "false");
     expect(cards()).toEqual([]);
     row.click();
     await waitFor(() => expect(cards()).toHaveLength(4));
     await waitFor(() => expect(asked).toHaveLength(1));
+  });
+
+  const chat = (replies: { text: string; files: string[] }[]) => (
+    <ChatView
+      agentName={() => "Codex"}
+      items={replies.map(({ text }, index) => ({
+        id: `t${index}:1`,
+        turnId: `t${index}`,
+        kind: "reply-text",
+        text,
+      }))}
+      turns={replies.map(
+        ({ files }, index) =>
+          ({
+            id: `t${index}`,
+            status: "done",
+            endedAt: "2027-01-02T10:00:00.000Z",
+            files: files.map(file),
+          }) as unknown as TurnRecord,
+      )}
+      turnFooter={({ turn }) => <ChangedItems turn={turn} />}
+    />
+  );
+
+  it("shows the lines on a card in the reply's text, without a second card below", async () => {
+    const text = "[the plan](plan.md)\n\n[tasks](tasks/)\n\nSee [the notes](notes.md).";
+    const files = ["plan.md", "tasks/page.md", "notes.md"];
+    const change = show(chat([{ text, files: [] }]));
+    await waitFor(() => expect(cards()[0]).toMatch(/^Launch planPage · (?!\+4)/));
+    change(chat([{ text, files }]));
+    expect(cards()).toHaveLength(3);
+    expect(cards()[0]).toMatch(/^Launch planPage · \+4 −1/);
+    expect(cards()[1]).toMatch(/^TasksCollection · \+4 −1/);
+    // A link inside a sentence is no card, so its Page has one below.
+    expect(cards()[2]).toMatch(/^notes\.md/);
+  });
+
+  it("folds only the cards that aren't in the text, and looks at each reply alone", async () => {
+    const files = ["plan.md", "1.md", "2.md", "3.md"];
+    show(
+      chat([
+        { text: "[the plan](plan.md)", files },
+        { text: "Done.", files: ["plan.md"] },
+      ]),
+    );
+    await waitFor(() => expect(cards()).toHaveLength(5));
+    expect(screen.queryByRole("button", { name: /pages/ })).toBeNull();
+    await waitFor(() => expect(cards()[4]).toMatch(/^Launch planPage · \+4 −1/));
   });
 });

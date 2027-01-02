@@ -59,12 +59,8 @@ test("shows cards and chips for what a reply wrote, as the items are now", async
   const cards = page.locator("[data-item-card]");
 
   await page.goto(`${nido.nestPath}/chats/${thread.id}`);
-  // The link alone on its line, then the two pages the reply wrote.
-  await expect(cards).toHaveText([
-    /^Launch plan/,
-    /^Launch plan.*\+5 −0/,
-    /^milestones\.md.*\+4 −0/,
-  ]);
+  // The card in the text, then the other page the reply wrote.
+  await expect(cards).toHaveText([/^Launch plan.*\+5 −0/, /^milestones\.md.*\+4 −0/]);
   await expect(page.getByRole("link", { name: "Milestones", exact: true })).toBeVisible();
   const chip = page.getByRole("link", { name: "countdown.ts 3 lines added, 0 lines removed" });
   await chip.hover();

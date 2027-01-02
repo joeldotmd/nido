@@ -4,6 +4,7 @@ import { changedItems, lineWords, type ChangedItem } from "../client";
 import type { TurnRecord } from "../contract";
 import { ItemCard, ItemChip, ItemLinks } from "./ItemParts";
 import { SummaryRow } from "./SummaryRow";
+import { useInText } from "./TextCards";
 
 /** More cards than this fold into one row. */
 const MOST_CARDS = 3;
@@ -12,15 +13,22 @@ const MOST_CHIPS = 12;
 
 /**
  * What an ended reply made or changed: a card for each Page and Collection, and a chip for each
- * other file, with the lines added and removed.
+ * other file, with the lines added and removed. A card in the reply's own text isn't repeated.
  */
-export const ChangedItems = memo(function ChangedItems({ files }: { files: TurnRecord["files"] }) {
+export const ChangedItems = memo(function ChangedItems({
+  turn: { id, files },
+}: {
+  turn: Pick<TurnRecord, "id" | "files">;
+}) {
   const actions = use(ItemLinks);
+  const inText = useInText(id);
   const cardsId = useId();
   const [open, setOpen] = useState(false);
   const [all, setAll] = useState(false);
   if (!actions || files.length === 0) return null;
-  const { pages, others } = changedItems(files, actions.places);
+  const { pages: changed, others } = changedItems(files, actions.places);
+  const pages = changed.filter(({ path }) => !inText(path));
+  if (pages.length === 0 && others.length === 0) return null;
   const folds = pages.length > MOST_CARDS;
   const words = lineWords(total(pages));
   const count = `${pages.length.toLocaleString()} pages`;
