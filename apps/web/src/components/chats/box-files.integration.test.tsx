@@ -560,14 +560,14 @@ describe("files in the message box", () => {
     const frame = box.parentElement;
     const files = { dataTransfer: { types: ["Files"], files: [named("notes.md")] } };
     fireEvent.dragEnter(reply, { dataTransfer: { types: ["text/plain"], files: [] } });
-    expect(frame).not.toHaveClass("ring-4");
+    expect(frame).not.toHaveClass("ring-(length:--focus-ring-width)");
     fireEvent.dragEnter(reply, files);
-    expect(frame).toHaveClass("ring-4");
+    expect(frame).toHaveClass("ring-(length:--focus-ring-width)");
     fireEvent.dragLeave(reply, files);
-    expect(frame).not.toHaveClass("ring-4");
+    expect(frame).not.toHaveClass("ring-(length:--focus-ring-width)");
     fireEvent.dragEnter(reply, files);
     expect(fireEvent.drop(reply, files)).toBe(false);
-    expect(frame).not.toHaveClass("ring-4");
+    expect(frame).not.toHaveClass("ring-(length:--focus-ring-width)");
     expect(squares()).toEqual(["notes.md"]);
   });
 
