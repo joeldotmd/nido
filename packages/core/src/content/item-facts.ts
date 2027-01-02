@@ -47,7 +47,9 @@ export async function readItemFacts(
   const history = gone.length > 0 ? await lastItems.movedFrom(root).catch(() => null) : null;
   const movedFrom = new Map(
     gone.flatMap((path) => {
-      const item = history?.get(posix.normalize(path));
+      const at = posix.normalize(path).replace(/\/$/u, "");
+      // The history has a Page under its folder's path, never under its `page.md`.
+      const item = history?.get(at) ?? history?.get(at.replace(/\/page\.md$/u, ""));
       return item ? [[path, { ...item }]] : [];
     }),
   );

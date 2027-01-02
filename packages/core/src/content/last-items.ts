@@ -17,7 +17,10 @@ export type LastItemIndex = {
 type Kept = {
   tail: HistoryTail;
   movedFrom: Map<string, MovedItem>;
-  /** The same items by where they are. One object for each, so a move counts for all its paths. */
+  /**
+   * The same items by ID and where they are, as two can have been at one path. One object for each,
+   * so a move counts for all its paths.
+   */
   movedTo: Map<string, { id: string; path: string }>;
 };
 
@@ -34,16 +37,15 @@ async function readOn(root: string, kept: Kept | null): Promise<Kept> {
     // Something was there after the item that moved away.
     movedFrom.delete(path);
     if (fromPath === undefined) continue;
-    const known = movedTo.get(fromPath);
-    movedTo.delete(fromPath);
     movedFrom.delete(fromPath);
     // Without an ID, nothing tells whether the item at the new path is still the same one.
     if (id === undefined) continue;
     // A copy can have the ID of its original, so the moves are followed path by path, not by ID.
-    const item = known?.id === id ? known : { id, path };
+    const item = movedTo.get(`${id} ${fromPath}`) ?? { id, path };
+    movedTo.delete(`${id} ${fromPath}`);
     item.path = path;
     movedFrom.set(fromPath, item);
-    movedTo.set(path, item);
+    movedTo.set(`${id} ${path}`, item);
   }
   return { tail, movedFrom, movedTo };
 }
