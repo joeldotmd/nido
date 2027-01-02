@@ -57,7 +57,7 @@ export {
   turnedOffText,
   unsavedText,
 } from "./history-texts.js";
-export { lookBackText } from "./look-back-texts-proposed.js";
+export { lookBackText } from "./look-back-texts.js";
 export { ownerName } from "./history-owner.js";
 export { readNestFileMistake } from "./nest-file-mistake.js";
 export { type NestHistoryFacts, readNestHistory } from "./nest-history.js";

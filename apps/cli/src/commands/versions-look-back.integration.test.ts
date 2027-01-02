@@ -279,16 +279,11 @@ describe("a file that was edited, moved and deleted", () => {
         ),
       );
     }
-    expect((await run({ action: "diff", version: first, against: "previous" })).out).toEqual([
-      `In version \`${first}\`, the first one`,
-      "",
-      "b.txt (Added)",
-      "+ b",
-      "",
-      "plan.txt (Added)",
-      "+ one",
-      "+ two",
-    ]);
+    expect(await run({ action: "diff", version: first, against: "previous" })).toEqual(
+      refused(
+        `There's no version before \`${first}\`. Run \`nido versions show ${first}\` to see its files.`,
+      ),
+    );
     expect(await run({ action: "diff", version: first, path: "b.txt" })).toEqual(
       printed(`Changes since version \`${first}\``, "", "No differences."),
     );
@@ -361,8 +356,9 @@ test("writes the exact bytes, and gives only sizes of what isn't text in a termi
     "photo.jpg",
     "Changed: 1 KB → 3 KB",
   ]);
-  const added = await run({ action: "diff", version, path: "photo.jpg", against: "previous" });
-  expect(added.out.slice(2)).toEqual(["photo.jpg (Added)", "1 KB"]);
+  await write("new.jpg", photo);
+  const added = await run({ action: "diff", version, path: "new.jpg" });
+  expect(added.out.slice(2)).toEqual(["new.jpg (Added)", "1 KB"]);
 });
 
 test("names the earlier item at a path, and what only this device has", async () => {

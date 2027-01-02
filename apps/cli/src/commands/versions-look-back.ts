@@ -268,13 +268,13 @@ const notInVersion = (what: string, { version }: FoundVersion, showLast: string 
 type SideFile = { path: string; id?: string | undefined; content: ComparedFile };
 type SideLookup = SideFile | "folder" | null;
 
-/** The older side first. It's null before the first version. */
+/** The older side first. */
 function sidesOf(
   nest: Opened,
   target: FoundVersion,
   against: string,
   deps: LookBackDeps,
-): { before: FoundVersion | null; after: FoundVersion | "current"; title: string } {
+): { before: FoundVersion; after: FoundVersion | "current"; title: string } {
   const id = shortId(target.version.id);
   if (against === "current") {
     return { before: target, after: "current", title: lookBackText.changesBetween(id, null) };
@@ -283,7 +283,10 @@ function sidesOf(
     const { history } = target;
     const [parent] = target.version.parents;
     const version = nest.versions[history].find((one) => one.id === parent);
-    if (!version) return { before: null, after: target, title: lookBackText.changesInFirst(id) };
+    if (!version) {
+      const show = commandFor(`nido versions show ${id}`, deps);
+      throw new Refusal(lookBackText.noVersionBefore(id, show));
+    }
     const title = lookBackText.changesBetween(shortId(version.id), id);
     return { before: { version, history }, after: target, title };
   }
@@ -341,7 +344,7 @@ async function pairAt(
   { path, from = path }: { path: string; from?: string | undefined },
   what: string,
 ): Promise<Pair | "folder" | null> {
-  const old = sides.before === null ? null : savedSide(nest, sides.before, from);
+  const old = savedSide(nest, sides.before, from);
   const before = old === "folder" ? null : old;
   let now: SideLookup = null;
   if (sides.after === "current") now = await currentSide(nest, path, before, what);
@@ -485,7 +488,7 @@ async function diff(
   }
 
   const { before, after } = sides;
-  const isOther = request.against !== "previous" && before !== null && after !== "current";
+  const isOther = request.against !== "previous" && after !== "current";
   const { files, hasNidoFiles } = isOther
     ? await differentFiles(nest, before, after, folder)
     : folder !== null && after === "current"

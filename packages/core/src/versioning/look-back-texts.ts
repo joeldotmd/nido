@@ -1,4 +1,4 @@
-/** Texts of `nido versions list`, `show` and `diff`. Nobody approved them yet. */
+/** Texts of `nido versions list`, `show` and `diff`. */
 import { sizeText } from "./size-text.js";
 import type { VersioningErrorCode } from "./versioning-errors.js";
 
@@ -72,7 +72,8 @@ export const lookBackText = {
       : `Changes from version ${code(older)} to version ${code(newer)}`,
   /** Without a path, only the files that the version changed are compared with the current ones. */
   onlyFilesOfVersion: "Only includes files changed in that version.",
-  changesInFirst: (id: string) => `In version ${code(id)}, the first one`,
+  noVersionBefore: (id: string, show: string) =>
+    `There's no version before ${code(id)}. Run ${code(show)} to see its files.`,
   noDifferences: "No differences.",
   onlyNidoFilesDiffer: "No differences outside `.nido`.",
   firstFiles: (shown: number, total: number) =>

@@ -406,9 +406,9 @@ const COMMAND_HELP: Record<
       "nido versions status [...flags]",
     ].join("\n"),
     arguments: [
-      ["list", "List the versions of the Nest, or of the item at a path"],
-      ["show", "Show a version and its changed files, or a file as it was in that version"],
-      ["diff", "Compare a version's files, or one file, with the current files"],
+      ["list", "List saved versions"],
+      ["show", "Show a saved version"],
+      ["diff", "Compare a saved version with the current files"],
       ["on", "Start saving versions of the Nest's files"],
       ["off", "Stop saving versions"],
       ["status", "Show whether all changes are saved"],
