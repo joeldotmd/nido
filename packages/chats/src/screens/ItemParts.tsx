@@ -60,11 +60,11 @@ export function openOn(actions: ItemLinkActions, path: string, hash = "") {
 
 type Lines = Pick<ChangedItem, "added" | "removed">;
 
-/** A reply that changed a file knows it was there; a link may name one that never was. */
+/** A reply that changed a file knows it was there, but not whether it was moved or deleted. */
 function goneWords(item: ShownItem, lines: Lines | undefined): string[] {
   if (item.gone === null) return [];
   if (item.gone === "in-trash") return ["In the trash"];
-  return [lines ? "Deleted" : "Not found"];
+  return [lines ? "Moved or deleted" : "Not found"];
 }
 
 export function LineCounts({ lines }: { lines: Lines }) {
@@ -109,6 +109,12 @@ export function TipContent({ children }: { children: ReactNode }) {
 }
 
 /**
+ * For a tooltip's trigger inside a sentence: its words can be selected with the rest on a touch
+ * screen. Only while it's pressed they can't, so a hold opens the tooltip and selects nothing.
+ */
+export const TIP_IN_TEXT = "pointer-coarse:select-text pointer-coarse:active:select-none";
+
+/**
  * Gives a card, chip or link its tooltip, on hover, keyboard focus, and press and hold: the item's
  * name, its full path, then its kind and details. Without `read` it shows `path` alone.
  */
@@ -116,11 +122,13 @@ export function ItemWithTip({
   path,
   lines,
   read = true,
+  className,
   children,
 }: {
   path: string;
   lines?: Lines;
   read?: boolean;
+  className?: string;
   children: (item: ShownItem) => ReactElement;
 }) {
   const actions = use(ItemLinks);
@@ -129,7 +137,9 @@ export function ItemWithTip({
     <actions.Item path={path} read={read}>
       {(item) => (
         <Tooltip>
-          <TooltipTrigger asChild>{children(item)}</TooltipTrigger>
+          <TooltipTrigger asChild className={className}>
+            {children(item)}
+          </TooltipTrigger>
           <TipContent>
             <span className="flex min-w-0 flex-col gap-0.5">
               <span className="font-medium break-words">{item.name}</span>

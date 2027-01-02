@@ -9,7 +9,7 @@ import {
 import type { ItemFacts, ItemSummary } from "@nido/core/content-contract";
 import { TooltipProvider } from "@nido/ui";
 import { QueryClientProvider } from "@tanstack/react-query";
-import { cleanup, render, screen, waitFor } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { http, HttpResponse } from "msw";
 import { setupServer } from "msw/node";
 import type { ReactNode } from "react";
@@ -135,7 +135,7 @@ describe("what a reply changed", () => {
       />,
     );
     await waitFor(() => expect(cards()[0]).toMatch(/^Launch planPage · \+4 −1/));
-    expect(cards()[1]).toMatch(/^gone\.mdDeleted · \+4 −1/);
+    expect(cards()[1]).toMatch(/^gone\.mdMoved or deleted · \+4 −1/);
     expect(
       screen.getByRole("link", { name: "a.ts 4 lines added, 1 line removed" }),
     ).toHaveAttribute("href", "/open/site/src/a.ts");
@@ -149,6 +149,26 @@ describe("what a reply changed", () => {
     row.click();
     await waitFor(() => expect(cards()).toHaveLength(4));
     await waitFor(() => expect(asked).toHaveLength(1));
+  });
+
+  it("shows a long list of cards or chips in steps", async () => {
+    const many = (end: string) => Array.from({ length: 70 }, (_, index) => file(`${index}${end}`));
+    show(<ChangedItems turn={{ id: "t", files: [...many(".md"), ...many(".ts")] }} />);
+    const click = (name: string | RegExp) => fireEvent.click(screen.getByRole("button", { name }));
+    const chips = () => screen.getAllByRole("link", { name: /^\d+\.ts/ });
+    expect(chips()).toHaveLength(12);
+    click("Show 50 more");
+    expect(chips()).toHaveLength(62);
+    click("Show 8 more");
+    expect(chips()).toHaveLength(70);
+    expect(screen.queryByRole("button", { name: /^Show/ })).toBeNull();
+
+    click(/^70 pages/);
+    expect(cards()).toHaveLength(50);
+    click("Show 20 more");
+    expect(cards()).toHaveLength(70);
+    expect(screen.queryByRole("button", { name: /^Show/ })).toBeNull();
+    await waitFor(() => expect(asked.flat().length).toBeGreaterThan(0));
   });
 
   const chat = (replies: { text: string; files: string[] }[]) => (

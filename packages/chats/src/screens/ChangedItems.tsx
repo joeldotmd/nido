@@ -8,8 +8,10 @@ import { useInText } from "./TextCards";
 
 /** More cards than this fold into one row. */
 const MOST_CARDS = 3;
-/** A reply can change thousands of files, so the rest show on request. */
+/** Chips shown at first. */
 const MOST_CHIPS = 12;
+/** A reply can change thousands of files, and drawing them all at once would freeze the page. */
+const STEP = 50;
 
 /**
  * What an ended reply made or changed: a card for each Page and Collection, and a chip for each
@@ -24,7 +26,8 @@ export const ChangedItems = memo(function ChangedItems({
   const inText = useInText(id);
   const cardsId = useId();
   const [open, setOpen] = useState(false);
-  const [all, setAll] = useState(false);
+  const [mostPages, setMostPages] = useState(STEP);
+  const [mostChips, setMostChips] = useState(MOST_CHIPS);
   if (!actions || files.length === 0) return null;
   const { pages: changed, others } = changedItems(files, actions.places);
   const pages = changed.filter(({ path }) => !inText(path));
@@ -32,7 +35,7 @@ export const ChangedItems = memo(function ChangedItems({
   const folds = pages.length > MOST_CARDS;
   const words = lineWords(total(pages));
   const count = `${pages.length.toLocaleString()} pages`;
-  const chips = all ? others : others.slice(0, MOST_CHIPS);
+  const showsPages = pages.length > 0 && (!folds || open);
   return (
     <div data-changed-items="" className="flex min-w-0 flex-col gap-2">
       {folds ? (
@@ -45,32 +48,40 @@ export const ChangedItems = memo(function ChangedItems({
           controls={cardsId}
         />
       ) : null}
-      {pages.length > 0 && (!folds || open) ? (
+      {showsPages ? (
         <ul id={cardsId} className="flex min-w-0 flex-col">
-          {pages.map((page) => (
+          {pages.slice(0, mostPages).map((page) => (
             <li key={page.written}>
               <ItemCard path={page.path} name={page.written} lines={page} />
             </li>
           ))}
         </ul>
       ) : null}
-      {chips.length > 0 ? (
+      {showsPages ? (
+        <ShowMore left={pages.length - mostPages} onMore={() => setMostPages(mostPages + STEP)} />
+      ) : null}
+      {others.length > 0 ? (
         <ul className="flex min-w-0 flex-wrap gap-1.5">
-          {chips.map((file) => (
+          {others.slice(0, mostChips).map((file) => (
             <li key={file.written} className="max-w-full min-w-0">
               <ItemChip path={file.path} name={file.written} lines={file} />
             </li>
           ))}
         </ul>
       ) : null}
-      {chips.length < others.length ? (
-        <Button variant="ghost" size="sm" className="self-start" onClick={() => setAll(true)}>
-          Show all {others.length.toLocaleString()} files
-        </Button>
-      ) : null}
+      <ShowMore left={others.length - mostChips} onMore={() => setMostChips(mostChips + STEP)} />
     </div>
   );
 });
+
+function ShowMore({ left, onMore }: { left: number; onMore: () => void }) {
+  if (left <= 0) return null;
+  return (
+    <Button variant="ghost" size="sm" className="self-start" onClick={onMore}>
+      Show {Math.min(left, STEP)} more
+    </Button>
+  );
+}
 
 function total(items: readonly ChangedItem[]) {
   return items.reduce(

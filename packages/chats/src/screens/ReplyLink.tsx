@@ -1,7 +1,14 @@
 import { cn, Tooltip, TooltipTrigger } from "@nido/ui";
 import { createContext, use, useState, type ComponentProps, type ReactNode } from "react";
 import { isPageName, isPathLink, linkedItem, nameOf } from "../client";
-import { ItemLinks, ItemWithTip, openOn, TipContent, type ItemLinkActions } from "./ItemParts";
+import {
+  ItemLinks,
+  ItemWithTip,
+  openOn,
+  TIP_IN_TEXT,
+  TipContent,
+  type ItemLinkActions,
+} from "./ItemParts";
 import { TextCard } from "./TextCards";
 
 /** The parts of an HTML tree the replies' own steps read: elements, attributes and children. */
@@ -120,7 +127,7 @@ function OutsideLink({ children }: { children: ReactNode }) {
   const [open, setOpen] = useState(false);
   return (
     <Tooltip open={open} onOpenChange={setOpen}>
-      <TooltipTrigger asChild tapOpens closeOnClick={false}>
+      <TooltipTrigger asChild tapOpens closeOnClick={false} className={TIP_IN_TEXT}>
         <a
           className="nido-link-broken wrap-anywhere"
           role="link"
@@ -171,7 +178,7 @@ type ShownLink = { actions: ItemLinkActions; path: string; hash: string; childre
 
 function InlineLink({ actions, path, hash, children }: ShownLink) {
   return (
-    <ItemWithTip path={path}>
+    <ItemWithTip path={path} className={TIP_IN_TEXT}>
       {(item) => (
         <a className={linkClass} data-streamdown="link" {...openOn(actions, item.path, hash)}>
           {children}
