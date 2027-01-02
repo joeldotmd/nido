@@ -20,6 +20,7 @@ import {
 } from "./create-actions.js";
 import { ActionInputError, runAction, type Action } from "./define-action.js";
 import { deleteAction, trashDeleteAction, trashEmptyAction } from "./delete-actions.js";
+import { moveBlocksAction } from "./move-blocks-action.js";
 import { renameAction } from "./rename-action.js";
 import { textEditAction, textRestoreAction } from "./text-actions.js";
 import { trashAddAction, trashRestoreAction } from "./trash-actions.js";
@@ -347,6 +348,57 @@ describe("page text", () => {
 });
 
 const pathsOf = (turn: ActionTurn) => turn.kind === "alone" && turn.paths();
+
+describe("moving blocks", () => {
+  const more = { nestId: "nest", parser: mdastParser };
+  const source = "One\n\n# Hotel\n\nThree\n";
+  const input = {
+    path: "trip.md",
+    revision: textRevision(source, false),
+    blocks: { parent: null, from: 1, to: 2 },
+  };
+
+  test("takes one exclusive turn with no paths for either a page or a folder", async () => {
+    await writeFile(join(folder, "trip.md"), source);
+    await writeFile(join(folder, "lisbon.md"), "Plan\n");
+    const page = await answers(moveBlocksAction, { ...input, target: "lisbon.md" }, more);
+    expect(page.result).toMatchObject({ status: "moved", targets: [{ path: "lisbon.md" }] });
+    expect(page.turns.map(pathsOf)).toEqual([[]]);
+    expect(await readFile(join(folder, "lisbon.md"), "utf8")).toBe("Plan\n\n# Hotel\n");
+
+    await writeFile(join(folder, "trip.md"), source);
+    await answer(createFolderAction, { folder: ".", name: "places" });
+    const pages = await answers(
+      moveBlocksAction,
+      { ...input, target: "places", newPages: "one" as const },
+      { ...more, naming: { separator: "_" as const, lowercase: false } },
+    );
+    expect(pages.result).toMatchObject({ status: "moved", targets: [{ path: "places/Hotel" }] });
+    expect(pages.turns.map(pathsOf)).toEqual([[]]);
+    expect(await readFile(join(folder, "trip.md"), "utf8")).toBe("One\n\nThree\n");
+  });
+
+  test("follows the renamed source when the target takes its old path", async () => {
+    await writeFile(join(folder, "old-trip.md"), source);
+    await writeFile(join(folder, "trip.md"), "New\n");
+    const { result } = await answers(
+      moveBlocksAction,
+      { ...input, target: "trip.md" },
+      { ...more, currentPath: () => "old-trip.md", currentTarget: (path: string) => path },
+    );
+    expect(result).toMatchObject({ status: "moved", source: { path: "old-trip.md" } });
+    expect(await readFile(join(folder, "trip.md"), "utf8")).toBe("New\n\n# Hotel\n");
+  });
+
+  test("reports a source change when the selection is out of date", async () => {
+    const { result } = await answers(
+      moveBlocksAction,
+      { ...input, revision: "older", target: "lisbon.md" },
+      more,
+    );
+    expect(result).toEqual({ status: "source-changed" });
+  });
+});
 
 describe("moving items to trash and restoring them", () => {
   test("takes an exclusive turn to trash an item and restores it without waiting for uploads", async () => {

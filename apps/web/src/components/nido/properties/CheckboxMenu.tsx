@@ -1,6 +1,7 @@
 import { Checkbox, UiIcon } from "@nido/ui";
 import { useRef } from "react";
 import { cn } from "@/lib/utils";
+import { couldnt, saving } from "../collection/field-sentences";
 import { ignoreHeldEnter } from "../collection/held-enter";
 import type { SaveResult } from "../collection/use-item-saves";
 import { ValueTip } from "../collection/ValueTip";
@@ -15,21 +16,22 @@ const CHOICES = [
 /** A checkbox and its name. A click opens a menu that checks it or not, which closes it. */
 export function CheckboxMenu({
   label,
-  itemTitle,
   checked: saved,
   tip,
   className,
   onSave,
 }: {
   label: string;
-  itemTitle: string;
   /** Null when the page doesn't have it. */
   checked: boolean | null;
   tip: string;
   className: string;
   onSave(checked: boolean): Promise<SaveResult>;
 }) {
-  const menu = useValueMenu<boolean, boolean | null>({ itemTitle, value: saved });
+  const menu = useValueMenu<boolean, boolean | null>({
+    failed: couldnt(saving(label)),
+    value: saved,
+  });
   const first = useRef<HTMLButtonElement>(null);
   const checked = menu.sent ? menu.sent.value : saved;
   return (

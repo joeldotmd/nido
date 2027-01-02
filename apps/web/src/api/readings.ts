@@ -1,4 +1,5 @@
 import type { ItemSummary } from "@nido/core/content-contract";
+import { parentPath } from "@/lib/nest-path";
 import { ApiError } from "./api-client";
 
 /**
@@ -43,6 +44,14 @@ export function seenWith(item: object, path: string): SeenPath {
 export type PickedPlace = SeenPath & { item?: ItemSummary };
 
 export const pickedPlace = (item: ItemSummary): PickedPlace => ({ ...seenPath(item), item });
+
+/**
+ * When copying an item into its own folder, use the item’s `seen` value for both paths. That lets
+ * the API keep the copy beside the original if the item moved or was renamed during the drag.
+ */
+export function besideItem(item: { path: string }, folder: SeenPath): SeenPath {
+  return folder.path === parentPath(item.path) ? seenWith(item, folder.path) : folder;
+}
 
 /** Omit the request field when the path has no reading. */
 export function seenField(at: SeenPath, field = "seen"): Record<string, string> {

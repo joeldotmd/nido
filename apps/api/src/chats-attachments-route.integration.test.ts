@@ -146,6 +146,34 @@ describe("attaching a file", () => {
     expect(after[0]?.path).toEndWith(`/${id}/attachments/notes.txt`);
   });
 
+  test("deletes an unsent file, and refuses an ID that isn't one", async () => {
+    const { id } = AttachmentSchema.parse((await upload("a.txt", "x")).body);
+    const remove = async (upload: string) => {
+      const response = await fetch(`${baseUrl}${route}/${upload}`, { method: "DELETE" });
+      return { status: response.status, body: await response.json() };
+    };
+    expect(await uploaded()).toContain(id);
+    expect(await remove(id)).toEqual({ status: 200, body: { removed: true } });
+    expect(await uploaded()).not.toContain(id);
+    expect((await remove("..%2Fthreads")).status).toBe(400);
+  });
+
+  test("still deletes a file from a new chat refused for its folder", async () => {
+    const { id } = AttachmentSchema.parse((await upload("a.txt", "x")).body);
+    const refused = await fetch(`${baseUrl}${route.replace("attachments", "threads")}`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({
+        folder: join(dir, "missing"),
+        choice: { agent: "fake", model: null, effort: null, mode: null },
+        message: { key: `message-${id}`, text: "", files: [id] },
+      }),
+    });
+    expect(await refused.json()).toMatchObject({ error: { code: "folder-not-found" } });
+    const response = await fetch(`${baseUrl}${route}/${id}`, { method: "DELETE" });
+    expect(await response.json()).toEqual({ removed: true });
+  });
+
   test("keeps every byte of the largest file", async () => {
     const bytes = Buffer.alloc(ChatsLimits.attachmentBytes);
     for (let index = 0; index < bytes.length; index += 1) bytes[index] = (index * 31) % 251;

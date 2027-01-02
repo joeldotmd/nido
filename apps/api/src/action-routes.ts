@@ -79,12 +79,16 @@ export const ROUTE_ACTIONS: Readonly<Record<string, RouteAction | readonly Route
 
   "POST /v1/nests/:nestId/undos": "undo",
   "GET /v1/nests/:nestId/undos/:id": "undo status",
+  "POST /v1/nests/:nestId/undos/:id/recover": "undo recover",
 
   "GET /v1/devices": "devices",
   "DELETE /v1/devices/:id": "device sign out",
   "POST /v1/devices/codes": "device add",
   "GET /v1/devices/codes/:id": "device add status",
   "DELETE /v1/devices/codes/:id": "device add cancel",
+
+  "GET /v1/apps": "mcp list",
+  "DELETE /v1/apps/:id": "mcp remove",
 
   "GET /v1/settings": "settings list",
   "PATCH /v1/settings": ["settings set own", "settings set home", "settings set computer"],
@@ -94,6 +98,7 @@ export const ROUTE_ACTIONS: Readonly<Record<string, RouteAction | readonly Route
   // Both POST and PATCH can carry `allowRiskyModes: true` for this chat.
   "POST /v1/nests/:nestId/chats/threads": ["chat start", "chat mode approve"],
   "POST /v1/nests/:nestId/chats/attachments": "chat attach",
+  "DELETE /v1/nests/:nestId/chats/attachments/:uploadId": "chat attach",
   "POST /v1/nests/:nestId/chats/folders": "chat folder check",
   "GET /v1/nests/:nestId/chats/events": "chat watch",
   "GET /v1/nests/:nestId/chats/threads/:id": "chat read",

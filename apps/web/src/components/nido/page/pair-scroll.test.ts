@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   bringPairIntoView,
+  clearRoom,
   type PairView,
   landClear,
   roomWith,
@@ -8,6 +9,7 @@ import {
   TOAST_GAP,
   whenStill,
 } from "./pair-scroll";
+import { addRoomAtEnd } from "./typed-menu-place";
 
 /** The Page's view: 0 to 800 on the screen, scrolled to `top` of `max`. */
 const area = { top: 0, bottom: 800 };
@@ -303,5 +305,80 @@ describe("bringing a pair into view", () => {
     bringPairIntoView(view, () => [0]);
     runFrames(200);
     expect(scrollBy).toHaveBeenCalledTimes(2);
+  });
+
+  describe("when the phone toolbar and a pair both need space", () => {
+    const TOOLBAR = 44;
+    /** Set up a page that exactly fills the viewport, with a pair that needs to scroll above its toast. */
+    const landPair = () => {
+      vi.stubGlobal("matchMedia", () => ({ matches: true }));
+      const scroller = document.createElement("div");
+      scroller.style.overflowY = "auto";
+      const dom = document.createElement("div");
+      const content = () => 800 + (Number.parseFloat(dom.style.paddingBottom) || 0);
+      Object.defineProperty(scroller, "clientHeight", { value: 800 });
+      Object.defineProperty(scroller, "scrollHeight", { get: content });
+      let top = 0;
+      Object.defineProperty(scroller, "scrollTop", { get: () => top });
+      scroller.getBoundingClientRect = () => new DOMRect(0, 0, 100, 800);
+      dom.getBoundingClientRect = () => new DOMRect(0, -top, 100, content());
+      Object.defineProperty(scroller, "scrollBy", {
+        value: ({ top: by = 0 }: ScrollToOptions) => {
+          top = Math.max(0, Math.min(top + by, content() - 800));
+        },
+      });
+      const toast = document.createElement("div");
+      toast.dataset.slot = "toast";
+      toast.getBoundingClientRect = () => new DOMRect(0, 649, 100, 135);
+      const block = document.createElement("p");
+      block.getBoundingClientRect = () => new DOMRect(0, 670 - top, 100, 70);
+      dom.append(block);
+      scroller.append(dom);
+      document.body.append(scroller, toast);
+      const view: PairView = { dom, isDestroyed: false, nodeDOM: () => block };
+      const land = () => {
+        bringPairIntoView(view, () => [0]);
+        runFrames(60);
+      };
+      return { view, land, padding: () => Number.parseFloat(dom.style.paddingBottom) || 0 };
+    };
+
+    it("keeps the toolbar's padding when the pair is resolved", () => {
+      vi.stubGlobal("requestAnimationFrame", (frame: FrameRequestCallback) => frames.push(frame));
+      const { view, land, padding } = landPair();
+      const removeToolbar = addRoomAtEnd(view.dom, TOOLBAR);
+      land();
+      expect(padding()).toBeGreaterThan(TOOLBAR);
+      clearRoom(view);
+      expect(padding()).toBe(TOOLBAR);
+      removeToolbar();
+      expect(padding()).toBe(0);
+    });
+
+    it("leaves no extra padding when the toolbar opens during a conflict and closes after it's resolved", () => {
+      vi.stubGlobal("requestAnimationFrame", (frame: FrameRequestCallback) => frames.push(frame));
+      const { view, land, padding } = landPair();
+      land();
+      const pairs = padding();
+      expect(pairs).toBeGreaterThan(0);
+      const removeToolbar = addRoomAtEnd(view.dom, TOOLBAR);
+      expect(padding()).toBe(pairs + TOOLBAR);
+      clearRoom(view);
+      removeToolbar();
+      expect(padding()).toBe(0);
+    });
+
+    it("keeps the pair's padding when the toolbar closes first", () => {
+      vi.stubGlobal("requestAnimationFrame", (frame: FrameRequestCallback) => frames.push(frame));
+      const { view, land, padding } = landPair();
+      const removeToolbar = addRoomAtEnd(view.dom, TOOLBAR);
+      land();
+      const both = padding();
+      expect(both).toBeGreaterThan(TOOLBAR);
+      removeToolbar();
+      expect(padding()).toBe(both - TOOLBAR);
+      clearRoom(view);
+      expect(padding()).toBe(0);
+    });
   });
 });

@@ -2,6 +2,7 @@ export * from "./templates/index.js";
 export * from "./content/index.js";
 export * from "./access/index.js";
 export * from "./action-runs/index.js";
+export type { Root } from "./nests/roots.js";
 export {
   listNestSummaries,
   nestDisplayName,
@@ -60,6 +61,7 @@ export {
 } from "./filesystem/process-liveness.js";
 export { windowsProcessStartTime } from "./filesystem/windows-processes.js";
 export { writeTextFileAtomic } from "./filesystem/atomic-write.js";
+export { isNidoName } from "./filesystem/nest-exclusions.js";
 export {
   fileErrorCode,
   isPermissionError,

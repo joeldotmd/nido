@@ -1,5 +1,5 @@
 import { replyEnd } from "../client/status-words";
-import type { TurnStatus } from "../contract";
+import type { Interruption, TurnStatus } from "../contract";
 import { memo, useLayoutEffect, useRef, useState } from "react";
 import { CopyReply, RetryReply } from "./MessageActions";
 import { reasonOf } from "./PermissionCard";
@@ -19,6 +19,7 @@ export const TurnFooter = memo(function TurnFooter({
   loadText,
   status,
   stopReason,
+  interruption,
   agentName,
   explained = false,
   onRetry,
@@ -31,6 +32,8 @@ export const TurnFooter = memo(function TurnFooter({
   loadText?: () => Promise<string>;
   status: TurnStatus;
   stopReason: string | null;
+  /** What cut off an interrupted reply, if it's known. */
+  interruption?: Interruption;
   agentName: string;
   /** Omit the status line if a row already explains why the reply ended. */
   explained?: boolean;
@@ -61,7 +64,7 @@ export const TurnFooter = memo(function TurnFooter({
       setFailure(reasonOf(error));
     });
   };
-  const end = explained ? null : replyEnd({ status, stopReason }, agentName);
+  const end = explained ? null : replyEnd({ status, stopReason, interruption }, agentName);
   // Browsers can withhold the clipboard on insecure origins. ReplyText hides Copy
   // for code and tables there too.
   const copy = "clipboard" in navigator ? (text ?? loadText) : undefined;

@@ -16,6 +16,7 @@ export function ValuePanel({
   named,
   initialFocus,
   className,
+  coversAnchor,
   onClose,
   onEscape,
   children,
@@ -27,31 +28,25 @@ export function ValuePanel({
   named: boolean;
   initialFocus?: RefObject<HTMLElement | null>;
   className: string;
+  /** Let the panel overlap the value if it would otherwise extend beyond the window. */
+  coversAnchor?: boolean;
   /** `away` when the focus went elsewhere. */
   onClose(away: boolean): void;
-  /** Escape, when it isn't the same as a click outside. */
-  onEscape?(): void;
+  /** Use this when Escape should behave differently from clicking outside the panel. */
+  onEscape?: () => void;
   children: ReactNode;
 }) {
   const phone = useMediaQuery(PHONE);
   useImperativeHandle(leaving, () => onClose);
-  const content = onEscape ? (
-    <div
-      onKeyDown={(event) => {
-        if (event.key !== "Escape" || event.nativeEvent.isComposing) return;
-        event.preventDefault();
-        event.stopPropagation();
-        onEscape();
-      }}
-    >
-      {children}
-    </div>
-  ) : (
-    children
-  );
   return phone ? (
-    <PhonePanel title={label} onClose={onClose} initialFocus={initialFocus} returnFocus={anchor}>
-      <PhonePanelBody className="p-0.5">{content}</PhonePanelBody>
+    <PhonePanel
+      title={label}
+      onClose={onClose}
+      onEscape={onEscape}
+      initialFocus={initialFocus}
+      returnFocus={anchor}
+    >
+      <PhonePanelBody className="p-0.5">{children}</PhonePanelBody>
     </PhonePanel>
   ) : (
     <Popover
@@ -60,10 +55,12 @@ export function ValuePanel({
       aria-label={label}
       initialFocus={initialFocus}
       className={className}
+      coversAnchor={coversAnchor}
       onClose={onClose}
+      onEscape={onEscape}
     >
       {named ? <PanelName>{label}</PanelName> : null}
-      {content}
+      {children}
     </Popover>
   );
 }

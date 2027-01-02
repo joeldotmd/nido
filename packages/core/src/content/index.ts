@@ -53,6 +53,7 @@ export {
 export { buildIdMap, type BuildIdMapOptions, type IdMap } from "./id-map.js";
 export {
   findItemById,
+  findItemsByPath,
   findItemByPath,
   type FindItemByIdOptions,
   type ItemLookupFileSystem,
@@ -114,9 +115,10 @@ export {
   type ItemTextSearchOptions,
 } from "./item-text-search.js";
 export type { FoundLine, MatchRange } from "./matching-lines.js";
-export { compareRanked, type Rank, type RankedItem, type RankedSearch } from "./ranked-search.js";
+export { RANKS, type Rank, type RankedItem, type RankedSearch } from "./ranked-search.js";
 export {
   searchText,
+  textQueryReason,
   type FoundFile,
   type TextQuery,
   type TextQueryProblem,
@@ -158,9 +160,11 @@ export {
   readPathsUndoChanges,
   readUndoEnd,
   readUndoPlaces,
+  readUnfinishedUndo,
   recoverUndo,
   undoChange,
 } from "./undo/undo.js";
+export { StillRunningError } from "./transfer-runner.js";
 export { undoText } from "./undo/undo-text.js";
 export {
   EarlierUndoInterrupted,
@@ -172,6 +176,7 @@ export {
   type UndoResult,
   type UndoStep,
   type UnfinishedUndo,
+  type UnfinishedUndoState,
   type UnreadableUndo,
 } from "./undo/undo-types.js";
 export {
@@ -626,6 +631,7 @@ export {
   resolveHomePath,
   savedHomeMissingMessage,
 } from "./nido-roots.js";
+export { isPathInside } from "./transfer-path.js";
 export {
   acquireCatalogLock,
   catalogLockPath,

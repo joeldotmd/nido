@@ -103,7 +103,7 @@ Also:
 apps/
 ├── api/                 → Fastify API adapter
 ├── chats/               → Chats service: runs the Chats engine on a local socket
-├── mcp/                 → MCP app scaffold; agent tools/resources target
+├── mcp/                 → Read-only MCP server over stdio
 ├── cli/                 → Terminal CLI application
 └── web/                 → React Web frontend
 packages/
@@ -120,7 +120,7 @@ e2e/                     → Playwright journeys through the Web app, API and Co
 
 Owns Nido business logic and domain behavior:
 
-- browser pairing, sessions, the local program key, and the access record in `src/access/`
+- browser pairing, sessions, connected apps, the local program key, and the access record in `src/access/`
 - domain models and schema validation
 - application services and workflows
 - storage, persistence, and filesystem abstractions
@@ -206,7 +206,7 @@ Owns the Chats service, the one process per Home that runs the Chats engine:
 
 ### `apps/mcp`
 
-**Current State:** The workspace exists as a typed/tested scaffold; the MCP server is not implemented yet.
+**Current State:** The CLI loads this server for `nido mcp`. It provides eight read-only tools and one skill over stdio.
 
 **Target Direction:**
 

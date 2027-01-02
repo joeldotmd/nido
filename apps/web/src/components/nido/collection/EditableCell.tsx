@@ -1,4 +1,3 @@
-import type { HTMLInputTypeAttribute } from "react";
 import { cn } from "@/lib/utils";
 import { CellInput } from "./CellInput";
 import type { SaveResult } from "./use-item-saves";
@@ -7,10 +6,9 @@ import { useTextEdit } from "./use-text-edit";
 /** A cell's text, changed in place (`useTextEdit`): a click, or Enter on it, opens an input. */
 export function EditableCell({
   label,
-  itemTitle,
+  failed,
   text,
   show,
-  type,
   className,
   undone,
   onOpen,
@@ -18,12 +16,12 @@ export function EditableCell({
 }: {
   /** The column's name. */
   label: string;
-  itemTitle: string;
+  /** What a notice says when it wasn't saved. */
+  failed: string;
   /** The saved text, which an edit starts from. */
   text: string;
-  /** The text as the cell shows it, such as a date in words. */
+  /** The text as the cell shows it. */
   show(text: string): string;
-  type?: HTMLInputTypeAttribute;
   className?: string;
   /** Increment after Undo or Redo to clear the cell’s submitted text. */
   undone?: number;
@@ -34,7 +32,7 @@ export function EditableCell({
 }) {
   const { current, draft, problem, button, open, change, send, cancel } = useTextEdit({
     text,
-    itemTitle,
+    failed,
     undone,
     onOpen,
     onSave,
@@ -45,7 +43,6 @@ export function EditableCell({
     return (
       <CellInput
         label={label}
-        type={type}
         value={draft.typed}
         error={problem}
         focus={!draft.refused}

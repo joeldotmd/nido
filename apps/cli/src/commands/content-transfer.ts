@@ -33,6 +33,7 @@ import { nameTakenText, transferFailures, type AskedTransfer } from "./transfer-
 import { recoverCommand, savedHomeNestName } from "./recover-command.js";
 import { undoLine } from "./undo.js";
 import { inTurn } from "../nest-turn.js";
+import { alignColumns } from "../ui/columns.js";
 import { getCliIcons, iconValue, type CliIconMode } from "../ui/icons.js";
 import {
   accent,
@@ -173,16 +174,11 @@ function printUnfixed(unfixed: MoveReviewUnfixed[], deps: Pick<TransferResultDep
       cells: [line === null ? path : `${path}:${line}`, ...(link === null ? [] : [link])],
       reason,
     }));
-    const widthOf = (column: number) =>
-      Math.max(...rows.map((row) => Bun.stringWidth(row.cells[column] ?? "")));
-    const widths = [widthOf(0), widthOf(1)];
+    const aligned = alignColumns(rows.map(({ cells }) => cells));
     deps.print("");
     deps.print(warning(heading));
-    for (const { cells, reason } of rows) {
-      const padded = cells.map(
-        (cell, column) => cell + " ".repeat(widths[column]! - Bun.stringWidth(cell)),
-      );
-      deps.print(`  ${padded.join("  ")}  ${secondary(reason)}`);
+    for (const [index, { reason }] of rows.entries()) {
+      deps.print(`  ${aligned[index]!.join("  ")}  ${secondary(reason)}`);
     }
   }
 }

@@ -23,12 +23,13 @@ export function useSettingChoice<K extends SettingKey>(
 
   async function choose(value: NidoSettings[K]): Promise<boolean> {
     const request = ++latestRequest.current;
-    chosen.choose(value);
+    chosen.choose(value, { saving: true });
     setError(null);
     try {
       const set: Partial<NidoSettings> = {};
       set[key] = value;
       await saveSettings(set);
+      if (request === latestRequest.current) chosen.saved();
       return true;
     } catch (saveError) {
       if (request !== latestRequest.current) return false;

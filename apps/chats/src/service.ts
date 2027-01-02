@@ -153,6 +153,7 @@ export async function startChatsService(options: ChatsServiceOptions): Promise<C
     socket: places.socket,
     engine,
     stop() {
+      engine.expectStop();
       stopped ??= (async () => {
         try {
           uploads.close();

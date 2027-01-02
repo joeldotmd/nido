@@ -93,6 +93,28 @@ export const OverFolder: Story = {
   },
 };
 
+/** Both selected rows fade, and the label beside the pointer reads “2 items”. */
+export const Several: Story = {
+  name: "Drag two selected items",
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    const explorer = await canvas.findByRole("navigation", { name: "Explorer" }, loaded);
+    const from = await within(explorer).findByRole("button", { name: "areas" }, loaded);
+    const other = within(explorer).getByRole("button", { name: "code" });
+    const press = { bubbles: true, cancelable: true, ctrlKey: true };
+    from.dispatchEvent(new MouseEvent("click", press));
+    await waitFor(() => expect(canvas.getByText("1 selected")).toBeVisible());
+    other.dispatchEvent(new MouseEvent("click", press));
+    await waitFor(() => expect(canvas.getByText("2 selected")).toBeVisible());
+    await dragRow(from, within(explorer).getByRole("button", { name: "archive" }));
+    await waitFor(() => expect(explorer.querySelector(".nido-drop-target")).not.toBeNull());
+    await expect(document.querySelector("[data-drag-label]")).toHaveTextContent("2 items");
+    for (const row of [from, other]) {
+      await expect(row.closest("[data-row-index]")).toHaveClass("opacity-50");
+    }
+  },
+};
+
 /** Drag a page over Trash to highlight the row. */
 export const OverTrash: Story = {
   name: "Drag a page over Trash",

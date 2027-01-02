@@ -15,6 +15,8 @@ import {
 } from "./commands/content-filesystem";
 import { contentInspect } from "./commands/content-inspect";
 import { contentList } from "./commands/content-list";
+import { runListApps, runRemoveApp, type ConnectedAppsDeps } from "./commands/connected-apps";
+import { runMcp } from "./commands/mcp";
 import { projects } from "./commands/projects";
 import { pages } from "./commands/pages";
 import { contentFields, contentSet, contentUnset } from "./commands/fields";
@@ -57,6 +59,16 @@ import { runWeb, webPair, webServiceSystem } from "./commands/web";
 import { isWebServiceRunning, restartWebService } from "./commands/web-service";
 import { webServiceControl } from "./commands/web-service-command";
 import pkg from "../package.json";
+
+const connectedAppsDeps: ConnectedAppsDeps = {
+  env: process.env,
+  now: Date.now,
+  print: (line) => console.log(line),
+  printError: (line) => console.error(line),
+  setExitCode: (code) => {
+    process.exitCode = code;
+  },
+};
 
 const cli = createCli({
   version: pkg.version,
@@ -215,6 +227,9 @@ const cli = createCli({
   web: (options) => runWeb(options, pkg.version),
   webService: webServiceControl,
   webPair,
+  mcp: () => runMcp(pkg.version),
+  listApps: () => runListApps(connectedAppsDeps),
+  removeApp: (word) => runRemoveApp(word, connectedAppsDeps),
   settings: (action, args) =>
     runSettingsCommand(action, args, {
       env: process.env,

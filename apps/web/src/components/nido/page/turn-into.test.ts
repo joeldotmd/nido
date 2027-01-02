@@ -559,6 +559,19 @@ describe("several selected blocks", () => {
     expect(typesOf(shown)).toEqual(["heading:one", "heading:two", "paragraph:three"]);
   });
 
+  it("only the first selected block becomes a callout and one undo restores the page", () => {
+    const shown = selecting([p("one"), p("two"), p("three"), p("four")], "one", "three");
+    const start = shown.state.doc;
+    turnSelectionInto(shown, row("Callout"));
+    const { doc } = shown.state;
+    expect(doc.childCount).toBe(4);
+    expect(doc.child(0).type.name).toBe("callout");
+    expect(doc.child(0).textContent).toBe("one");
+    for (const index of [1, 2, 3]) expect(doc.child(index).eq(start.child(index))).toBe(true);
+    undo(shown.state, shown.view.dispatch);
+    expect(shown.state.doc.eq(start)).toBe(true);
+  });
+
   it("have no type when the first is a table or a callout, whose text isn't a block", () => {
     const cell = (words: string) => node("tableCell", {}, p(words));
     const table = node(

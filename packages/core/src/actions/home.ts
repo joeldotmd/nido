@@ -32,10 +32,22 @@ const OWN_DEVICES = {
   changes: false,
 } as const;
 
+const CONNECTED_APPS = {
+  feature: "connections",
+  rights: [],
+  runsIn: "main",
+  reach: "folder",
+  changes: false,
+} as const;
+
 export const HOME_ACTIONS = [
   { name: "home", ...SHOWS },
   { name: "nests", ...SHOWS },
   { name: "roots", ...SHOWS },
+  { name: "mcp", ...RUNS_NIDO },
+  { name: "mcp list", ...CONNECTED_APPS },
+  // Removing an app grants no access; a local app can reconnect on its next call.
+  { name: "mcp remove", ...CONNECTED_APPS, changes: true },
   // Refreshing a whole Nest can update its ID records.
   { name: "catalog refresh", ...SHOWS, reach: "home", changes: true },
   { name: "nest adopt", ...RUNS_NIDO, feature: "nests" },

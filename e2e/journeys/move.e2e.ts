@@ -1,5 +1,5 @@
 import { access, mkdir, readFile, readdir, rm, writeFile } from "node:fs/promises";
-import type { Locator } from "@playwright/test";
+import type { Locator, Page } from "@playwright/test";
 import {
   expandInExplorer,
   explorerItem,
@@ -632,6 +632,123 @@ test("copies a file within Contents and a project from Projects into Contents", 
   } finally {
     await rm(nido.at(folder), { recursive: true, force: true });
   }
+});
+
+/**
+ * Create `budget.txt` and `flights.txt` in `folder` and return helpers for selecting and dragging
+ * them together.
+ */
+async function twoFiles(page: Page, nido: { at(...path: string[]): string }, folder: string) {
+  const files = ["budget.txt", "flights.txt"];
+  await mkdir(nido.at(folder, "into"), { recursive: true });
+  for (const file of files) await writeFile(nido.at(folder, file), `${file}\n`);
+  return {
+    files,
+    filesIn: async (...path: string[]) =>
+      (await readdir(nido.at(folder, ...path))).filter((name) => name.endsWith(".txt")).sort(),
+    says: (name: string) => page.getByRole("dialog", { name, exact: true }),
+    select: async () => {
+      for (const file of files) {
+        await explorerItem(page, file).click({ modifiers: ["ControlOrMeta"] });
+      }
+      await expect(page.getByText("2 selected")).toBeVisible();
+    },
+    dragTo: async (row: Locator, alt = false) => {
+      const from = await middleOf(explorerItem(page, "flights.txt"));
+      const to = await middleOf(row);
+      await page.mouse.move(from.x, from.y);
+      await page.mouse.down();
+      await page.mouse.move(to.x, to.y, { steps: 6 });
+      if (alt) await page.keyboard.down("Alt");
+      const drag = alt ? "copies" : "takes";
+      await expect(page.locator("html")).toHaveAttribute("data-item-drag", drag);
+      await expect(page.locator("[data-drag-label]")).toHaveText("2 items");
+      await page.mouse.up();
+      if (alt) await page.keyboard.up("Alt");
+    },
+  };
+}
+
+test("undoes both copies in one step, then moves the originals and undoes both moves in one step", async ({
+  page,
+  nido,
+}) => {
+  const folder = "drag-several-journey";
+  const { files, filesIn, says, select, dragTo } = await twoFiles(page, nido, folder);
+  try {
+    await page.goto(nido.nestPath);
+    await expandInExplorer(page, folder);
+    const address = page.url();
+    await select();
+    // Copy both files into their own folder so each copy gets a numbered name.
+    await dragTo(explorerItem(page, folder), true);
+    const copied = says(`Copied 2 items to ${folder}`);
+    await expect(copied).toBeVisible();
+    await expect(page.locator(".nido-just-uploaded")).toHaveCount(2);
+    expect(await filesIn()).toEqual([
+      "budget (2).txt",
+      "budget.txt",
+      "flights (2).txt",
+      "flights.txt",
+    ]);
+    await copied.getByRole("button", { name: "Undo" }).click();
+    await expect(says("Moved 2 copies to trash")).toBeVisible();
+    expect(await filesIn()).toEqual(files);
+
+    // The originals stay selected after a copy.
+    await expect(page.getByText("2 selected")).toBeVisible();
+    await dragTo(explorerItem(page, "into"));
+    const moved = says(`Moved 2 items to ${folder}/into`);
+    await expect(moved).toBeVisible();
+    expect(await filesIn("into")).toEqual(files);
+    await moved.getByRole("button", { name: "Undo" }).click();
+    await expect(says(`Moved 2 items to ${folder}`)).toBeVisible();
+    expect(await filesIn()).toEqual(files);
+    expect(page.url()).toBe(address);
+  } finally {
+    await rm(nido.at(folder), { recursive: true, force: true });
+  }
+});
+
+test("drags two selected files onto Trash and restores both with one Undo", async ({
+  page,
+  nido,
+}) => {
+  const folder = "drag-several-to-trash";
+  const { files, filesIn, says, select, dragTo } = await twoFiles(page, nido, folder);
+  try {
+    await page.goto(nido.nestPath);
+    await expandInExplorer(page, folder);
+    await select();
+    await dragTo(page.getByRole("button", { name: "Trash", exact: true }));
+    await expect(says("Moved 2 items to trash")).toBeVisible();
+    expect(await filesIn()).toEqual([]);
+    await page.keyboard.press("ControlOrMeta+z");
+    await expect(says("Restored 2 items")).toBeVisible();
+    expect(await filesIn()).toEqual(files);
+  } finally {
+    await rm(nido.at(folder), { recursive: true, force: true });
+  }
+});
+
+test("keeps the same highlight color when the pointer is over the row", async ({ page, nido }) => {
+  await page.goto(nido.nestPath);
+  await explorerItem(page, "areas").hover();
+  // The highlight lasts only 2s. Apply the class directly to both rows so the timer can’t expire
+  // before we compare their colors.
+  const [hovered, other] = await Promise.all(
+    ["areas", "archive"].map((name) =>
+      explorerItem(page, name).evaluate((button) => {
+        const row = button.closest(".nido-focus-row")!;
+        row.classList.add("nido-just-uploaded");
+        for (const fade of row.getAnimations()) fade.finish();
+        const shown = getComputedStyle(row).backgroundColor;
+        return { shown, isHovered: row.matches(":hover") };
+      }),
+    ),
+  );
+  expect([hovered?.isHovered, other?.isHovered]).toEqual([true, false]);
+  expect(hovered?.shown).toBe(other?.shown);
 });
 
 test("moves a file into a folder by touch in Contents", layout, async ({ page, nido }) => {

@@ -10,7 +10,7 @@ import { readNestCatalog } from "./catalog-items.js";
 import { buildIdMap, type IdMap } from "./id-map.js";
 import { createItem } from "./create-item.js";
 import { ensureItemId } from "./item-identity.js";
-import { findItemById, findItemByPath } from "./item-lookup.js";
+import { findItemById, findItemByPath, findItemsByPath } from "./item-lookup.js";
 import { executeContentTransfer } from "./transfer-execution.js";
 import { planContentTransfer } from "./transfer-plan.js";
 import { recoverContentTransfer } from "./transfer-recovery.js";
@@ -194,12 +194,43 @@ describe("finding items by ID", () => {
     expect((await buildIdMap(nest.path, { fresh: true })).get(id)).toBe("areas/journal");
   });
 
-  test("finds an item by path, with or without an ID", async () => {
+  test("finds items by path with or without IDs and skips missing and internal paths in batches", async () => {
     expect(await findItemByPath(nest.path, "inbox/quick-note.md")).toMatchObject({
       id: null,
       kind: "page",
     });
     expect(await findItemByPath(nest.path, ".nido/nest.json")).toMatchObject({ kind: "file" });
+    const paths = ["inbox/quick-note.md", "inbox/gone.md", ".nido/nest.json"];
+    const { items, notLookedUp } = await findItemsByPath(nest.path, paths);
+    expect([...items]).toEqual([
+      ["inbox/quick-note.md", await findItemByPath(nest.path, "inbox/quick-note.md")],
+    ]);
+    expect(notLookedUp).toBe(0);
+  });
+
+  test("counts lookups the time limit cuts off and adds nothing once they finish", async () => {
+    const held = "inbox/quick-note.md";
+    const release = Promise.withResolvers<void>();
+    const started = Promise.withResolvers<void>();
+    const details = async (path: string) => {
+      if (path === join(nest.path, held)) {
+        started.resolve();
+        await release.promise;
+      }
+      return nodeFileSystem.stat(path);
+    };
+    const fs = { ...nodeFileSystem, stat: details, describe: details };
+    const paths = ["areas/notes", held];
+    const lookup = findItemsByPath(nest.path, paths, { maxTimeMs: 1_000, fs });
+    await started.promise;
+    const { items, notLookedUp } = await lookup;
+    const found = [...items.keys()];
+    expect(found).not.toContain(held);
+    expect(found.length + notLookedUp).toBe(paths.length);
+
+    release.resolve();
+    await Bun.sleep(200);
+    expect([...items.keys()]).toEqual(found);
   });
 
   test("gives no ID to a Page inside .git, as listings don't", async () => {

@@ -122,7 +122,7 @@ function WaitingBubble({
           tabIndex={0}
           role="group"
           aria-label={`Waiting message, ${spoken.join(", ")}`}
-          className={`focus-visible:ring-ring rounded-multiline ml-auto flex max-w-[82%] flex-col items-end gap-1 outline-none focus-visible:ring-2 max-sm:max-w-[88%] ${
+          className={`focus-visible:ring-ring rounded-multiline ml-auto flex max-w-[82%] flex-col items-end gap-1 outline-none focus-visible:ring-(length:--focus-ring-width) max-sm:max-w-[88%] ${
             selected ? "" : "pointer-coarse:select-none pointer-coarse:[-webkit-touch-callout:none]"
           }`}
         >

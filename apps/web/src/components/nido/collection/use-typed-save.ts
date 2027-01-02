@@ -1,6 +1,6 @@
 import type { FieldType, FieldValue } from "@nido/core/fields-contract";
 import { useRef } from "react";
-import { readFieldText } from "./field-text";
+import { readFieldText } from "./read-typed";
 import type { useItemSaves } from "./use-item-saves";
 
 /** Return the handlers `useTextEdit` uses to start an edit and save the typed value. */

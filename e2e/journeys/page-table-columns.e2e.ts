@@ -107,6 +107,11 @@ test("right-click in a cell: Column opens the column's actions at its side", asy
     "Row",
     "Column",
     "Clear contents",
+    "Move up",
+    "Move down",
+    "Move to…",
+    "Copy",
+    "Duplicate",
     "Delete",
   ]);
   const trigger = cellMenu(page).getByRole("menuitem", { name: "Column" });

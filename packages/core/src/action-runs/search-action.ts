@@ -2,12 +2,21 @@ import { z } from "zod";
 import type { FileSearchCut } from "../content/file-search.js";
 import { FOLDER_HIDDEN_RULES } from "../content/item-search.js";
 import { RANKS, searchRanked, type RankedSearch } from "../content/ranked-search.js";
+import { openWordIndexForSearch } from "../content/word-index/open.js";
 import type { ActionContext } from "./context.js";
 import { actionFacts, defineAction } from "./define-action.js";
 import { TextQueryError } from "./search-text-action.js";
 import { wordIndexFor } from "./word-index-for.js";
 
 const DEFAULT_MAX_RESULTS = 100;
+
+/** Whether `searchAction` can use a word index in this context. */
+export async function hasWordIndex(context: ActionContext): Promise<boolean> {
+  const place = await wordIndexFor(context);
+  const index = place === undefined ? null : await openWordIndexForSearch(place.path);
+  index?.close();
+  return index !== null;
+}
 
 /** Searches the whole Nest, or the whole folder outside a Nest. */
 export const searchAction = defineAction(

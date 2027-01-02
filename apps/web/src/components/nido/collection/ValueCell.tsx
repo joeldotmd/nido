@@ -1,13 +1,17 @@
-import type { FieldValue, PageField } from "@nido/core/fields-contract";
+import type { PageField } from "@nido/core/fields-contract";
 import { Checkbox } from "@nido/ui";
 import { useEffect, useRef, useState } from "react";
 import type { ViewItem } from "@/api/collection-queries";
 import { cn } from "@/lib/utils";
+import { isDateType } from "../properties/date-fields";
+import { DateValue } from "../properties/DateValue";
 import { ChoiceCell } from "./ChoiceCell";
 import { EditableCell } from "./EditableCell";
-import { canBeEdited, fieldText, isTooLarge, typedText } from "./field-text";
+import { canBeEdited, fieldText, isTooLarge } from "./field-text";
+import { couldnt, saving } from "./field-sentences";
 import { sayNotSaved } from "./say-not-saved";
 import type { PropertyOwner } from "./use-property-changes";
+import { UnavailableValue } from "./UnavailableValue";
 import { useItemSaves } from "./use-item-saves";
 import { placeOf } from "./use-page-turns";
 import { useTypedSave } from "./use-typed-save";
@@ -24,24 +28,26 @@ export function ValueCell({
   owner: PropertyOwner;
 }) {
   const { name, definition, value } = field;
-  const { saveValue } = useItemSaves(placeOf(item));
+  const { saveValue } = useItemSaves(placeOf(item), { owner, title: item.title });
   const type = definition?.type ?? null;
   const property = { name, type, shown: value };
+  const failed = couldnt(saving(name, item.title));
   const typed = useTypedSave({ name, type, value }, saveValue);
 
   if (isTooLarge(item.cut, field)) {
     return (
-      <span className="text-muted-foreground text-ui-sm block truncate px-2.5">
-        This value can't be shown or edited here.
-      </span>
+      <UnavailableValue
+        className="text-ui-sm relative block h-full w-full truncate px-2.5"
+        before={<span className="sr-only">{name}: </span>}
+      />
     );
   }
   if (type === "checkbox" && value.kind !== "written") {
     return (
       <CheckboxCell
         label={name}
-        itemTitle={item.title}
         checked={value.kind === "checkbox" && value.checked}
+        failed={failed}
         onSave={(checked) => saveValue(property, checked)}
       />
     );
@@ -52,49 +58,53 @@ export function ValueCell({
   if (definition && (type === "status" || type === "single-choice" || type === "multi-choice")) {
     return (
       <ChoiceCell
-        item={item}
         definition={definition}
         value={value}
         owner={owner}
-        onSave={(picked) => saveValue(property, picked)}
+        failed={failed}
+        onSave={(picked, added) => saveValue({ ...property, added }, picked)}
       />
     );
   }
-  // A date input holds only a date, so a value that isn't one is changed as text.
-  const isDate = type === "date" && value.kind !== "written";
+  if (isDateType(type)) {
+    return (
+      <DateValue
+        type={type}
+        label={name}
+        value={value}
+        className="focus-visible:ring-ring h-full w-full cursor-pointer truncate px-2.5 text-left outline-none focus-visible:ring-(length:--focus-ring-width) focus-visible:ring-inset"
+        after={null}
+        failed={failed}
+        onSave={(next, shown) => saveValue({ ...property, shown }, next)}
+      />
+    );
+  }
   return (
     <EditableCell
       label={name}
-      itemTitle={item.title}
-      text={typedText(value)}
-      show={(text) =>
-        fieldText(isDate && text !== "" ? { kind: "date", date: text } : shownAs(text, value))
-      }
-      type={isDate ? "date" : "text"}
+      failed={failed}
+      text={fieldText(value)}
+      show={(text) => text}
       {...typed}
     />
   );
 }
 
-/** The saved value for its own text, and what was typed as it is until it's saved. */
-const shownAs = (text: string, saved: FieldValue): FieldValue =>
-  text === typedText(saved) ? saved : { kind: "text", text };
-
 export function CheckboxCell({
   label,
-  itemTitle,
   checked,
   className = "px-2.5",
   startFocused = false,
+  failed = couldnt(saving(label)),
   onSave,
 }: {
   label: string;
-  /** The page it's on, for when a change isn't saved. */
-  itemTitle: string;
   checked: boolean;
   className?: string;
   /** Takes the focus as it appears. */
   startFocused?: boolean;
+  /** What a notice says when it wasn't saved. */
+  failed?: string;
   onSave(checked: boolean): ReturnType<ReturnType<typeof useItemSaves>["saveValue"]>;
 }) {
   // What was sent, shown until the saved value changes from what it was.
@@ -118,7 +128,7 @@ export function CheckboxCell({
           void onSave(next).then((result) => {
             if (result.saved) return;
             setSent(null);
-            sayNotSaved(itemTitle, result);
+            sayNotSaved(failed, result);
           });
         }}
       />

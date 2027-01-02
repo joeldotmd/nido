@@ -198,7 +198,7 @@
 /* Chats and pages share the same highlight colors. */
 :is(.nido-find-mark, .nido-page-match) {
   --find-mark: var(--search-match);
-  border-radius: 3px;
+  border-radius: var(--radius-checkbox);
 
   &[data-find-match="current"] {
     --find-mark: var(--search-match-current);

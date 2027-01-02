@@ -23,6 +23,7 @@ import { SETTINGS_HELP, SETTINGS_SECTION } from "../nido/row-buttons/row-buttons
 export type SettingsCategoryId =
   | "general"
   | "devices"
+  | "connected-apps"
   | "appearance"
   | "editor"
   | "files"
@@ -34,6 +35,8 @@ export type SettingsSectionId =
   | "general.sidebarRows"
   | "devices.list"
   | "devices.signOut"
+  | "connected-apps.list"
+  | "connected-apps.removal"
   | "appearance.theme"
   | "appearance.style"
   | "appearance.surfaces"
@@ -95,7 +98,10 @@ export type SettingsBlock =
   | { kind: "panel-layout" }
   /** Style template's cards, each with a picture of its template, by `StyleTemplateSetting`. */
   | { kind: "style-template" }
+  /** Transparency's slider, hidden with Solid surfaces, by `GlassTransparencySetting`. */
+  | { kind: "glass-transparency" }
   | { kind: "devices" }
+  | { kind: "connected-apps" }
   /** DictationSettings shows the state of the Home's speech model. */
   | { kind: "dictation" }
   /**
@@ -195,6 +201,24 @@ export const settingsGroups: readonly SettingsGroup[] = [
           },
         ],
       },
+      {
+        id: "connected-apps",
+        label: "Connected apps",
+        icon: "ui.settings.connected-apps",
+        sections: [
+          {
+            id: "connected-apps.list",
+            label: "Apps with access",
+            description: "Connected apps can search and read your Nests and repositories.",
+            blocks: [{ kind: "connected-apps" }],
+          },
+          {
+            id: "connected-apps.removal",
+            label: "Automatic removal",
+            blocks: [{ kind: "setting", setting: "connectedApps.removeAfter" }],
+          },
+        ],
+      },
     ],
   },
   {
@@ -219,7 +243,10 @@ export const settingsGroups: readonly SettingsGroup[] = [
           {
             id: "appearance.surfaces",
             label: "Surfaces",
-            blocks: [{ kind: "setting", setting: "appearance.surfaceStyle" }],
+            blocks: [
+              { kind: "setting", setting: "appearance.surfaceStyle" },
+              { kind: "glass-transparency" },
+            ],
           },
           {
             id: "appearance.icons",
@@ -549,8 +576,10 @@ function blockHasSettings(block: SettingsBlock): boolean {
     case "trash-retention":
     case "panel-layout":
     case "style-template":
+    case "glass-transparency":
       return true;
     case "devices":
+    case "connected-apps":
     case "dictation":
       return false;
     case "group":

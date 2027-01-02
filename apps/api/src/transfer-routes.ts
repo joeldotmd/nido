@@ -7,9 +7,9 @@ import {
   recoverListAction,
   runAction,
 } from "@nido/core";
-import type { UnfinishedTransfers } from "@nido/core/move-review";
+import type { UnfinishedTransfer, UnfinishedTransfers } from "@nido/core/move-review";
 import type { FastifyInstance } from "fastify";
-import { takeTurn } from "./action-turn.js";
+import { otherNestOf, takeTurn } from "./action-turn.js";
 import type { KeptIdMaps } from "./kept-id-maps.js";
 import { MOVE_PREVIEW_LIMIT, MOVE_PREVIEW_MAX_AGE_MS } from "./move-previews.js";
 import { ANOTHER_MOVE_RUNNING, fromNestTop, sendError, thrownAnswer } from "./move-routes.js";
@@ -39,7 +39,12 @@ const transferParamsSchema = {
 type Kept = { nestId: string; id: string; paths: string[]; at: number };
 
 /** A finish the API started: running until Core answers, then why it failed, if it did. */
-type Finish = { running: boolean; error?: UnfinishedTransfers["transfers"][number]["error"] };
+type Finish = {
+  running: boolean;
+  /** The transfer as it appeared before recovery began. */
+  transfer: UnfinishedTransfer;
+  error?: UnfinishedTransfers["transfers"][number]["error"];
+};
 
 /**
  * `GET /v1/nests/:nestId/transfers` and `POST /v1/nests/:nestId/transfers/:id/recover`: the Nest's
@@ -85,9 +90,10 @@ export async function registerTransferRoutes(
         const { transfers, unreadable } = await unfinished(nest.rootPath);
         const listed = new Set(transfers.map((transfer) => key(nest.id, transfer.id)));
         for (const [name, finish] of finishes) {
-          if (name.startsWith(`${nest.id}/`) && !finish.running && !listed.has(name)) {
-            finishes.delete(name);
-          }
+          if (!name.startsWith(`${nest.id}/`) || listed.has(name)) continue;
+          // Recovery removes the record before the API saves the kept paths.
+          if (finish.running) transfers.push(finish.transfer);
+          else finishes.delete(name);
         }
         kept = kept.filter(({ at }) => Date.now() - at < MOVE_PREVIEW_MAX_AGE_MS);
         const keptHere = kept.filter(({ nestId }) => nestId === nest.id);
@@ -141,13 +147,16 @@ export async function registerTransferRoutes(
         }
         // Taken before anything awaits, so two finishes sent at once can't both start.
         movingNests.add(nest.id);
-        const finish: Finish = { running: true };
+        const finish: Finish = { running: true, transfer };
         finishes.set(name, finish);
         // Recovery can complete or undo a move. Mark both paths as uncertain even if recovery
         // fails.
         const unsure = [
           { kind: "unsure" as const, paths: [transfer.sourcePath, transfer.targetPath] },
         ];
+        // Queue recovery before replying so later requests can't jump ahead.
+        let isQueued = () => {};
+        const queued = new Promise<void>((resolve) => (isQueued = resolve));
         void runAction(
           recoverAction,
           { id },
@@ -156,14 +165,16 @@ export async function registerTransferRoutes(
             nestRoot: nest.rootPath,
             recover: recoverContentTransfer,
             inTurn: async (turn, task) => {
-              const { value } = await takeTurn(moves, nest.id, turn, () =>
+              const run = () =>
                 counts.during(nest.id, task, {
                   after: () => idMaps.forget(nest.id),
                   changes: () => unsure,
                   failed: () => unsure,
-                }),
-              );
-              return value;
+                });
+              const other = await otherNestOf(homePath, nest, turn);
+              const running = takeTurn(moves, nest.id, turn, run, other);
+              isQueued();
+              return (await running).value;
             },
           },
         )
@@ -189,7 +200,9 @@ export async function registerTransferRoutes(
             finish.running = false;
             idMaps.forget(nest.id);
             movingNests.delete(nest.id);
+            isQueued();
           });
+        await queued;
         return reply.code(202).send({ id });
       }),
   );
