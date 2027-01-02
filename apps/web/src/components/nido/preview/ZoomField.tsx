@@ -1,7 +1,7 @@
 import { useMenuSurface } from "@nido/ui";
-import { useId, useLayoutEffect, useRef, useState, type KeyboardEvent } from "react";
-import { createPortal } from "react-dom";
+import { useId, useState, type KeyboardEvent } from "react";
 import { cn } from "@/lib/utils";
+import { ListAtField } from "../ListAtField";
 import { clampScale, zoomPercent, type FitMode } from "./zoom-math";
 
 /** A preset in the zoom field's list: a fit mode, or a zoom in percent. */
@@ -26,11 +26,10 @@ function typedScale(text: string): number | null {
  * The area floating controls sit in, or null when `field` is in a docked bar. A docked bar isn't
  * positioned, so it's never the field's offset parent.
  */
-function floatingArea(field: HTMLElement | null): Element | null {
+function floatingArea(field: HTMLElement | null): HTMLElement | null {
   const bar = field?.offsetParent;
-  return bar instanceof HTMLElement && bar.matches("[data-preview-controls]")
-    ? bar.offsetParent
-    : null;
+  const area = bar?.matches("[data-preview-controls]") && (bar as HTMLElement).offsetParent;
+  return area instanceof HTMLElement ? area : null;
 }
 
 /**
@@ -58,34 +57,12 @@ export function ZoomField({
   const [draft, setDraft] = useState<string | null>(null);
   const [open, setOpenState] = useState(false);
   const [active, setActive] = useState<number | null>(null);
-  const [area, setArea] = useState<Element | null>(null);
-  const fieldRef = useRef<HTMLDivElement>(null);
-  const listRef = useRef<HTMLUListElement>(null);
+  const [area, setArea] = useState<HTMLElement | null>(null);
+  const [field, setField] = useState<HTMLElement | null>(null);
   const shown = `${zoomPercent(scale)}%`;
 
-  // Outside the bar, the list doesn't follow the field by itself, and the bar can resize while it's
-  // open.
-  useLayoutEffect(() => {
-    const field = fieldRef.current;
-    const list = listRef.current;
-    if (!open || !area || !field || !list) return;
-    const place = () => {
-      const from = area.getBoundingClientRect();
-      const at = field.getBoundingClientRect();
-      list.style.left = `${at.left + at.width / 2 - from.left - area.clientLeft}px`;
-      const top = at.top - from.top - area.clientTop;
-      list.style.bottom = listAbove ? `${area.clientHeight - top}px` : "";
-      list.style.top = listAbove ? "" : `${top + at.height}px`;
-    };
-    place();
-    const observer = new ResizeObserver(place);
-    observer.observe(area);
-    if (field.offsetParent) observer.observe(field.offsetParent);
-    return () => observer.disconnect();
-  }, [open, area, listAbove]);
-
   function setOpen(next: boolean) {
-    setArea(next ? floatingArea(fieldRef.current) : null);
+    setArea(next ? floatingArea(field) : null);
     setOpenState(next);
     if (!next) setActive(null);
     onOpenChange(next);
@@ -148,7 +125,6 @@ export function ZoomField({
   const list = (
     <ul
       {...surface}
-      ref={listRef}
       id={listId}
       role="listbox"
       aria-label="Zoom presets"
@@ -178,7 +154,7 @@ export function ZoomField({
   );
 
   return (
-    <div ref={fieldRef} className="relative">
+    <div ref={setField} className="relative">
       <input
         role="combobox"
         aria-label="Zoom level"
@@ -207,9 +183,14 @@ export function ZoomField({
         }}
         className="rounded-control hover:bg-accent h-(--control-size) w-16 border-(length:--control-border-width) border-transparent bg-transparent text-center text-sm tabular-nums outline-none focus-visible:border-(--field-edge-active)"
       />
-      {/* Glass can't blur the page from inside another glass surface, so over a file the list opens
-          beside the bar, not in it. */}
-      {area ? createPortal(list, area) : list}
+      {/* Over a file, the bar is glass. */}
+      {field && area ? (
+        <ListAtField field={field} area={area}>
+          {list}
+        </ListAtField>
+      ) : (
+        list
+      )}
     </div>
   );
 }

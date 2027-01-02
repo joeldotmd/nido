@@ -190,6 +190,34 @@ export const ATime: Story = {
   },
 };
 
+/** The list of times blurs the calendar behind it, as the other menus do, and is at its field. */
+export const ATimeSurface: Story = {
+  ...ATime,
+  tags: ["!autodocs"],
+  play: async (context) => {
+    await ATime.play!(context);
+    const field = screen.getByRole("combobox", { name: "Time" });
+    const list = screen.getByRole("listbox", { name: "Times" });
+    const popover = screen.getByRole("dialog", { name: "Leave" });
+    // Inside the popover's glass, the list couldn't blur the calendar.
+    await expect(popover.contains(list)).toBe(false);
+    await waitFor(() => {
+      const look = getComputedStyle(list);
+      expect(look.backdropFilter).toBe(getComputedStyle(popover).backdropFilter);
+      expect(look.backgroundColor).toBe(getComputedStyle(popover).backgroundColor);
+      const at = field.getBoundingClientRect();
+      const box = list.getBoundingClientRect();
+      expect(Math.round(box.right - at.right)).toBe(0);
+      expect(Math.round(box.top - at.bottom)).toBe(4);
+    });
+    await expect(getComputedStyle(list).backdropFilter).toContain("blur");
+    // A pressed row is still picked, without closing the date.
+    await userEvent.click(within(list).getByRole("option", { name: "3:00 PM" }));
+    await expect(field).toHaveValue("3:00 PM");
+    await expect(popover).toBeVisible();
+  },
+};
+
 /** A range has a field for each end. */
 export const ADateRange: Story = {
   ...travel,

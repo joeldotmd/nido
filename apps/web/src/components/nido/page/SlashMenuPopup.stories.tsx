@@ -183,7 +183,10 @@ export const HeadingsSurface: Story = {
   args: { keys: ["ArrowDown", "ArrowRight"] },
   play: async () => {
     const six = await waitFor(() => within(blocks()).getByRole("group", { name: "Headings" }));
-    const headings = within(blocks()).getByRole("option", { name: "Headings" });
+    // With reduced motion, the row shows a moment after the menu does.
+    const headings = await waitFor(() =>
+      within(blocks()).getByRole("option", { name: "Headings" }),
+    );
     const menu = headings.closest<HTMLElement>(".rounded-menu")!;
     // Inside the menu's glass, the headings couldn't blur the page.
     await expect(menu.contains(six)).toBe(false);
