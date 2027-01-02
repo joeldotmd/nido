@@ -368,7 +368,7 @@ async function noAccess(
 }
 
 /** As one word in a terminal. Quotes it only if it needs that. */
-const shellWord = (text: string) =>
+export const shellWord = (text: string) =>
   /^[\w./-]+$/u.test(text) ? text : `'${text.replaceAll("'", `'\\''`)}'`;
 
 /** What `nido versions status` prints for a Nest that has version history on. */

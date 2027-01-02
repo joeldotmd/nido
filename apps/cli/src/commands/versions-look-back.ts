@@ -40,7 +40,13 @@ import {
   timeline,
   versionLines,
 } from "./versions-view.js";
-import { commandFor, type HistoryNest, Refusal, requireHistoryNest } from "./versions.js";
+import {
+  commandFor,
+  type HistoryNest,
+  Refusal,
+  requireHistoryNest,
+  shellWord,
+} from "./versions.js";
 
 export const LOOK_BACK_ACTIONS = ["list", "show", "diff"] as const;
 
@@ -138,7 +144,9 @@ async function list(
 ): Promise<void> {
   const { versions, facts } = nest;
   const path = nestPath(nest, request.path, `list versions of \`${request.path}\``, deps);
-  const turnOn = facts.settings.enabled ? null : commandFor("nido versions on", deps);
+  const turnOn = facts.settings.enabled
+    ? null
+    : lookBackText.turnOn(commandFor("nido versions on", deps));
   const show = async <One>(
     all: readonly One[],
     entry: (one: One) => Parameters<typeof timeline>[0][number],
@@ -162,7 +170,10 @@ async function list(
   const say = (line: string) => deps.page([secondary(line)], { startAt: "top" });
 
   const all = allVersions(versions);
-  if (all.length === 0) return void (await say(lookBackText.noVersions(facts.nestName, turnOn)));
+  if (all.length === 0) {
+    const next = turnOn ?? lookBackText.seeProgress(commandFor("nido versions status", deps));
+    return void (await say(lookBackText.noVersions(facts.nestName, next)));
+  }
   if (request.deleted) {
     const isWanted = (one: string) =>
       path === undefined || one === path || one.startsWith(`${path}/`);
@@ -217,7 +228,11 @@ async function show(
   }
   const at = findFileAt(nest.versions, found, path);
   if (at.kind === "folder") throw new Refusal(lookBackText.isFolder(what));
-  if (at.kind === "none") throw notInVersion(what, found, at.lastVersion);
+  if (at.kind === "none") {
+    const last =
+      at.lastVersion && `nido versions show ${shortId(at.lastVersion)} ${shellWord(typed)}`;
+    throw notInVersion(what, found, last && commandFor(last, deps));
+  }
   const { file, history } = at;
   if (file.path !== path && file.path !== `${path}/page.md`) {
     deps.printError(secondary(lookBackText.wasAt(typed, file.path)));
@@ -235,10 +250,8 @@ async function show(
   }
 }
 
-const notInVersion = (what: string, { version }: FoundVersion, lastVersion: string | null) =>
-  new Refusal(
-    lookBackText.notInVersion(what, shortId(version.id), lastVersion && shortId(lastVersion)),
-  );
+const notInVersion = (what: string, { version }: FoundVersion, showLast: string | null) =>
+  new Refusal(lookBackText.notInVersion(what, shortId(version.id), showLast));
 
 type SideFile = { path: string; id?: string | undefined; content: ComparedFile };
 type SideLookup = SideFile | "folder" | null;

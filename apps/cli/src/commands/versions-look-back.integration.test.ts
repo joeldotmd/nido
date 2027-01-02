@@ -204,7 +204,7 @@ describe("a file that was edited, moved and deleted", () => {
     });
     expect(await run({ action: "show", version: fourth, path: "work/plan.txt" })).toEqual(
       refused(
-        `Unable to show \`work/plan.txt\`: it isn't in version \`${fourth}\`. Version \`${third}\` still has it.`,
+        `Unable to show \`work/plan.txt\`: it isn't in version \`${fourth}\`. Run \`nido versions show ${third} work/plan.txt\` to see the last version that has it.`,
       ),
     );
     expect(await run({ action: "show", version: third, path: "work" })).toEqual(
@@ -388,7 +388,7 @@ test("says what's wrong with a version's ID", async () => {
 
 test("without versions it says how they come, and with history off old ones still open", async () => {
   expect(await run({})).toEqual(
-    printed("No versions of `Personal` yet. Changes are saved a few minutes after you make them."),
+    printed("No versions of `Personal` yet. Run `nido versions status` to see the progress."),
   );
   await write("a.txt", "one");
   await save(1);

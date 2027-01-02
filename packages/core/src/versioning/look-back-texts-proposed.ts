@@ -22,13 +22,11 @@ export const lookBackText = {
     return "Unable to read versions. Try again in a moment.";
   },
 
-  /** `name` is the Nest or the path. `turnOn` is the command, when version history is off. */
-  noVersions: (name: string, turnOn: string | null) =>
-    `No versions of ${code(name)} yet. ${
-      turnOn === null
-        ? "Changes are saved a few minutes after you make them."
-        : `Run ${code(turnOn)} to start saving.`
-    }`,
+  /** `name` is the Nest or the path. `next` says what to do, if there's anything. */
+  noVersions: (name: string, next: string | null) =>
+    `No versions of ${code(name)} yet.${next === null ? "" : ` ${next}`}`,
+  turnOn: (command: string) => `Run ${code(command)} to start saving.`,
+  seeProgress: (command: string) => `Run ${code(command)} to see the progress.`,
   noDeletedItems: (name: string) => `No deleted items in ${code(name)}.`,
   versions: (shown: number, total: number) =>
     shown === total
@@ -54,9 +52,10 @@ export const lookBackText = {
   /** The versions follow, one on each line. */
   severalVersions: (typed: string) =>
     `Unable to choose a version: more than one ID starts with ${code(typed)}. Enter more of the ID:`,
-  notInVersion: (what: string, id: string, lastVersion: string | null) =>
+  /** `showLast` is the command for the last version that has it. */
+  notInVersion: (what: string, id: string, showLast: string | null) =>
     `Unable to ${what}: it isn't in version ${code(id)}.${
-      lastVersion === null ? "" : ` Version ${code(lastVersion)} still has it.`
+      showLast === null ? "" : ` Run ${code(showLast)} to see the last version that has it.`
     }`,
   isFolder: (what: string) => `Unable to ${what}: it's a folder. Choose a file in it.`,
   wasAt: (path: string, before: string) => `${code(path)} was at ${code(before)} in this version.`,
