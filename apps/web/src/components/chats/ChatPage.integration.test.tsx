@@ -10,6 +10,7 @@ import {
   waitForElementToBeRemoved,
   within,
 } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { http, HttpResponse } from "msw";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { resetInstallProgress } from "@/api/agent-installs";
@@ -1555,7 +1556,7 @@ describe("writing in a chat", () => {
     expect(scroller.scrollTop).toBe(10_000);
   });
 
-  it("goes to the newest text only in the chat the shortcut is pressed in", async () => {
+  it("goes to the newest text only in the chat clicked or focused last", async () => {
     server.use(http.patch("/v1/settings", () => HttpResponse.json({ status: "ok" })));
     const { id } = demoAnswers.nest;
     const besideId = "CONV-000000000000000000000004";
@@ -1598,9 +1599,14 @@ describe("writing in a chat", () => {
     const scrollerOf = (box: HTMLElement) =>
       box.closest('[role="tabpanel"]')!.querySelector("[data-footer-space]")!.parentElement!;
     const [code] = COMMAND_SHORTCUTS["chats.toggleFollowReplies"].map((shortcut) => shortcut.code);
-    for (const [pressedIn, other] of [
-      [beside, main],
-      [main, beside],
+    const focus = (box: HTMLElement) => act(() => box.focus());
+    // In the side panel, a click outside its controls focuses nothing.
+    const click = (box: HTMLElement) => userEvent.click(scrollerOf(box));
+    for (const [pressedIn, other, use] of [
+      [beside, main, focus],
+      [main, beside, focus],
+      [beside, main, click],
+      [main, beside, click],
     ] as const) {
       setSettings(following(false));
       for (const box of boxes) {
@@ -1608,8 +1614,13 @@ describe("writing in a chat", () => {
         scrollerOf(box).scrollTop = 1_234;
         fireEvent.scroll(scrollerOf(box));
       }
-      act(() => pressedIn.focus());
-      fireEvent.keyDown(pressedIn, { code, key: code!.slice(-1), altKey: true, shiftKey: true });
+      await use(pressedIn);
+      fireEvent.keyDown(document.activeElement!, {
+        code,
+        key: code!.slice(-1),
+        altKey: true,
+        shiftKey: true,
+      });
       await screen.findByText(FOLLOW_REPLIES_NOTICE.on);
       setSettings(following(true));
       expect(scrollerOf(pressedIn).scrollTop).toBe(10_000);

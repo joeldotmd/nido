@@ -3,7 +3,6 @@ import { toast } from "@nido/ui";
 import { useEffect, useRef, type RefObject } from "react";
 import { useSettings } from "@/settings/settings-context";
 import { useCommandShortcuts } from "../nido/keyboard-shortcuts";
-import { heldPageOf } from "../nido/source-search";
 import { useSettingChoice } from "../settings/use-setting-choice";
 
 const KEY = "chats.conversation.followReplies";
@@ -22,14 +21,20 @@ export function useFollowSetting() {
 /** What the shortcut does in each open chat, by the chat's scroller. */
 const openChats = new Map<HTMLElement, () => void>();
 
-/** The chat in the panel that has the focus, or else the main panel's. */
-function toggleFor(from: Element | null) {
-  const heldPage = heldPageOf(from);
-  const chats = [...openChats];
+/** The chat whose panel was clicked or focused last. A click on plain text may focus nothing. */
+let lastUsed: HTMLElement | null = null;
+
+// In narrow windows, side panel dialogs have no `data-panel`.
+const panelOf = (scroller: HTMLElement) =>
+  scroller.closest("[data-panel]") ?? scroller.closest('[role="tabpanel"]');
+
+/** The chat used last, or else the main panel's. A maximized panel hides the others. */
+function toggleForLastUsed() {
+  const shown = [...openChats].filter(([scroller]) => !scroller.closest("[hidden]"));
   const [, toggle] =
-    chats.find(([scroller]) => heldPage?.contains(scroller)) ??
-    chats.find(([scroller]) => !heldPageOf(scroller)) ??
-    chats[0] ??
+    shown.find(([scroller]) => scroller === lastUsed) ??
+    shown.find(([scroller]) => !scroller.closest("[data-held-page]")) ??
+    shown[0] ??
     [];
   return toggle;
 }
@@ -51,6 +56,23 @@ export function useFollowShortcut(
   useEffect(() => {
     const scroller = scrollRef.current;
     if (!scroller) return;
+    const use = (target: EventTarget | null) => {
+      if (target instanceof Node && panelOf(scroller)?.contains(target)) lastUsed = scroller;
+    };
+    const onUse = (event: Event) => use(event.target);
+    // The message box can take the focus before this listens.
+    use(document.activeElement);
+    document.addEventListener("pointerdown", onUse, true);
+    document.addEventListener("focusin", onUse);
+    return () => {
+      document.removeEventListener("pointerdown", onUse, true);
+      document.removeEventListener("focusin", onUse);
+      if (lastUsed === scroller) lastUsed = null;
+    };
+  }, [scrollRef]);
+  useEffect(() => {
+    const scroller = scrollRef.current;
+    if (!scroller) return;
     openChats.set(scroller, () => {
       if (blocked) return;
       const on = !follows;
@@ -64,6 +86,6 @@ export function useFollowShortcut(
   });
   // With two chats open, only the first one gets the key.
   useCommandShortcuts({
-    "chats.toggleFollowReplies": () => toggleFor(document.activeElement)?.(),
+    "chats.toggleFollowReplies": () => toggleForLastUsed()?.(),
   });
 }
