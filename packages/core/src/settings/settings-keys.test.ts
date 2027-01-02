@@ -341,6 +341,18 @@ test("styles floating surfaces as glass by default", () => {
   expect(defaultSettings()["appearance.surfaceStyle"]).toBe("glass");
 });
 
+test("reads a saved dark-glass as Inverted glass, which replaced it", () => {
+  const schema = NidoSettingsSchema.shape["appearance.surfaceStyle"];
+  expect(schema.parse("dark-glass")).toBe("inverted-glass");
+  expect(schema.parse("inverted-glass")).toBe("inverted-glass");
+  expect(schema.safeParse("clear").success).toBe(false);
+  expect(createSettingsJsonSchema()).toMatchObject({
+    properties: {
+      "appearance.surfaceStyle": { enum: ["glass", "inverted-glass", "solid"], default: "glass" },
+    },
+  });
+});
+
 test("makes glass 15% see-through by default, and takes 0 to 30 in steps of 5", () => {
   expect(defaultSettings()["appearance.glassTransparency"]).toBe(15);
   expect(createSettingsJsonSchema()).toMatchObject({

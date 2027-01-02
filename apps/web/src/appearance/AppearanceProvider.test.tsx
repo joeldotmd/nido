@@ -89,11 +89,11 @@ describe("Nido built-in appearance", () => {
     expect(document.documentElement).toHaveAttribute("data-surface", "glass");
 
     rerender(
-      <AppearanceProvider surfaceStyle="dark-glass">
+      <AppearanceProvider surfaceStyle="inverted-glass">
         <div>Workspace</div>
       </AppearanceProvider>,
     );
-    expect(document.documentElement).toHaveAttribute("data-surface", "dark-glass");
+    expect(document.documentElement).toHaveAttribute("data-surface", "inverted-glass");
     unmount();
     expect(document.documentElement).not.toHaveAttribute("data-surface");
   });

@@ -109,15 +109,17 @@ Every entry in both sidebars (Projects, Explorer and Pages rows, the workspace s
 
 Use `--floating-edge` for the single line around a floating panel, except on Preview controls (`nido-floating-surface`). Never add a second border or choose a separate border color.
 
-Controls that float over content, such as Preview controls, use `nido-floating-surface` (`styles/globals.css`), never a background or blur of their own; Appearance → Surface style picks its look. All glass takes its color, opacity, blur and text colors from the `--glass-*` tokens in `packages/ui/src/tokens.css`. Never lower their contrast; `surface-contrast.test.ts` checks it. An icon-only button in such a bar is a ghost `Button` with `size="icon-control"`. Check floating controls with each Surface style, which Storybook's toolbar switches.
+Controls that float over content, such as Preview controls, use `nido-floating-surface` (`styles/globals.css`), never a background or blur of their own; Appearance → Surface style picks its look. All glass takes its color, opacity, blur and text colors from the `--glass-*` tokens in `packages/ui/src/tokens.css`. Never lower their contrast; `surface-contrast.test.ts` checks it. An icon-only button in such a bar is a ghost `Button` with `size="icon-control"`. Spread `useGlassTheme()` from `@nido/ui` on the element, which gives it the opposite theme with Inverted glass (dark in light mode, light in dark mode), and wrap its file icons in `OnGlass`. Check floating controls with each Surface style in both themes, which Storybook's toolbar switches.
 
-Menus, submenus, popovers and selects get their fill and blur from `useMenuSurface` in `packages/ui`. Never set their own fill or blur. This includes menus in Preview controls, the zoom list, the block menu, the page search and the list of times in a date. A list that opens from a field on glass goes in `ListAtField`, so it can blur the page. Keep `nido-floating-surface` on the bar only.
+Menus, submenus, popovers and selects get their fill, blur and theme from `useMenuSurface` in `packages/ui`. Never set their own fill or blur. This includes menus in Preview controls, the zoom list, the block menu, the page search and the list of times in a date. A list that opens from a field on glass goes in `ListAtField`, so it can blur the page. Keep `nido-floating-surface` on the bar only.
 
 In popovers, use `FIELD_ON_GLASS` for tinted text fields and `bg-popover` for clear ones so the page never shows through. Keep colored fills behind text in menus and popovers opaque so the page underneath can’t reduce contrast. For destructive actions, use `--destructive-tint` and `--destructive-tint-hover`.
 
-The message box in a chat uses the same glass (`nido-message-glass`). Put a footer that floats over page content in the `footer` prop of `WorkspacePage`.
+The message box in a chat uses the same glass (`nido-message-glass`) and `useGlassTheme`. Put a footer that floats over page content in the `footer` prop of `WorkspacePage`.
 
-Buttons that float over content follow Appearance → Surface style (glass or solid), except for the "New" pill below. Use `nido-button-glass` in a chat and `nido-floating-surface` elsewhere.
+Buttons that float over content follow Appearance → Surface style, except for the "New" pill below. Use `nido-button-glass` in a chat and `nido-floating-surface` elsewhere, with `useGlassTheme` on both.
+
+A color that differs between the themes goes in both the `:root, .light` and the `.dark` block of `tokens.css`. A token made from such a color with `var()` goes in `:root, .dark, .light`.
 
 Exception, decided 2026-12-12: the floating "New" pill over a list on a phone (`NewItemFloat`) uses the primary `Button` style instead.
 

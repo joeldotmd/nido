@@ -12,7 +12,12 @@ export * from "./components/card";
 export * from "./components/collapsible";
 export * from "./components/input";
 export * from "./components/label";
-export { FIELD_ON_GLASS, useMenuSurface } from "./components/menu-surface";
+export {
+  FIELD_ON_GLASS,
+  useGlassTheme,
+  useInvertedGlassMode,
+  useMenuSurface,
+} from "./components/menu-surface";
 export { useModalOpen } from "./components/modal";
 export * from "./components/portal-container";
 export * from "./components/radio-group";

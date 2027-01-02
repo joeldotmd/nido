@@ -600,12 +600,20 @@ describe("setting choices", () => {
   test("words Surface style as the owner approved", () => {
     expect({
       ...SETTING_TEXT["appearance.surfaceStyle"],
-      choices: SETTING_CHOICES["appearance.surfaceStyle"].map(({ label }) => label),
+      choices: SETTING_CHOICES["appearance.surfaceStyle"],
     }).toEqual({
       title: "Surface style",
       description:
         "Choose a see-through or solid background for menus, floating buttons, and the message box.",
-      choices: ["Glass", "Solid", "Dark glass"],
+      choices: [
+        { value: "glass", label: "Glass" },
+        {
+          value: "inverted-glass",
+          label: "Inverted glass",
+          description: "Dark in light mode, light in dark mode.",
+        },
+        { value: "solid", label: "Solid" },
+      ],
     });
   });
 

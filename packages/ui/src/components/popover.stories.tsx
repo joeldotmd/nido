@@ -42,9 +42,9 @@ export const Glass: Story = {
   },
 };
 
-/** The field on dark glass should look the same as it does on a dark page. */
-export const DarkGlass: Story = {
-  globals: { surface: "dark-glass" },
+/** On Inverted glass in the light theme, the field should look the same as it does on a dark page. */
+export const InvertedGlass: Story = {
+  globals: { surface: "inverted-glass" },
   play: async () => {
     const shown = await popover();
     await waitFor(() => expect(shown).toHaveClass("dark"));
@@ -54,7 +54,9 @@ export const DarkGlass: Story = {
     const inside = getComputedStyle(field);
     const { backgroundColor, backgroundImage, borderColor, color } = inside;
     // Use the page’s dark theme as the reference for all the field colors.
-    document.documentElement.classList.add("dark");
+    const page = document.documentElement;
+    page.classList.add("dark");
+    page.dataset.surface = "glass";
     try {
       await waitFor(() => expect(shown).not.toHaveClass("dark"));
       await waitFor(() => expect(inside.backgroundColor).toBe(backgroundColor));
@@ -62,7 +64,34 @@ export const DarkGlass: Story = {
       await waitFor(() => expect(inside.borderColor).toBe(borderColor));
       await waitFor(() => expect(inside.color).toBe(color));
     } finally {
-      document.documentElement.classList.remove("dark");
+      page.classList.remove("dark");
+      page.dataset.surface = "inverted-glass";
+    }
+  },
+};
+
+/** In the dark theme, the field should look the same as it does on a light page. */
+export const InvertedGlassDark: Story = {
+  globals: { surface: "inverted-glass", theme: "dark" },
+  play: async () => {
+    const shown = await popover();
+    await waitFor(() => expect(shown).toHaveClass("light"));
+    const field = within(shown).getByRole("textbox", { name: "Address" });
+    await waitFor(() => expect(field.getAnimations()).toHaveLength(0));
+    const inside = getComputedStyle(field);
+    const { backgroundColor, backgroundImage, borderColor, color } = inside;
+    const page = document.documentElement;
+    page.classList.remove("dark");
+    page.dataset.surface = "glass";
+    try {
+      await waitFor(() => expect(shown).not.toHaveClass("light"));
+      await waitFor(() => expect(inside.backgroundColor).toBe(backgroundColor));
+      await waitFor(() => expect(inside.backgroundImage).toBe(backgroundImage));
+      await waitFor(() => expect(inside.borderColor).toBe(borderColor));
+      await waitFor(() => expect(inside.color).toBe(color));
+    } finally {
+      page.classList.add("dark");
+      page.dataset.surface = "inverted-glass";
     }
   },
 };

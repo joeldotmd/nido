@@ -6,7 +6,7 @@ import {
   type SettingText,
   type SimpleSettingKey,
 } from "@nido/core/setting-choices";
-import type { ComponentType } from "react";
+import type { ComponentType, ReactElement } from "react";
 import {
   Label,
   RadioGroup,
@@ -16,6 +16,9 @@ import {
   SelectItem,
   SelectTrigger,
   SelectValue,
+  Tooltip,
+  TooltipContent,
+  TooltipTrigger,
 } from "@nido/ui";
 import { useSettings } from "@/settings/settings-context";
 import { SettingsMessage } from "./SettingsMessage";
@@ -90,12 +93,24 @@ export function SimpleSetting({
           className="flex flex-wrap gap-x-6 gap-y-2"
         >
           {choices.map((choice) => (
-            <div key={choice.value} className="flex items-center gap-2">
-              <RadioGroupItem value={choice.value} id={`${id}-${choice.value}`} />
-              <Label htmlFor={`${id}-${choice.value}`} className="font-normal">
-                {choice.label}
-              </Label>
-            </div>
+            <ChoiceTooltip key={choice.value} description={choice.description}>
+              <div className="flex items-center gap-2">
+                <RadioGroupItem
+                  value={choice.value}
+                  id={`${id}-${choice.value}`}
+                  aria-describedby={choice.description && `${id}-${choice.value}-description`}
+                />
+                <Label htmlFor={`${id}-${choice.value}`} className="font-normal">
+                  {choice.label}
+                </Label>
+                {/* Screen readers get the tooltip's words whether or not it's open. */}
+                {choice.description && (
+                  <span id={`${id}-${choice.value}-description`} hidden>
+                    {choice.description}
+                  </span>
+                )}
+              </div>
+            </ChoiceTooltip>
           ))}
         </RadioGroup>
       ) : (
@@ -117,5 +132,25 @@ export function SimpleSetting({
         </Select>
       )}
     </SettingsRow>
+  );
+}
+
+/** Shows a choice's description on hover and keyboard focus, and when a finger picks the choice. */
+function ChoiceTooltip({
+  description,
+  children,
+}: {
+  description: string | undefined;
+  children: ReactElement;
+}) {
+  if (description === undefined) return children;
+  return (
+    <Tooltip>
+      {/* The radio has the description already. */}
+      <TooltipTrigger asChild tapOpens tapClicks aria-describedby={undefined}>
+        {children}
+      </TooltipTrigger>
+      <TooltipContent sideOffset={7}>{description}</TooltipContent>
+    </Tooltip>
   );
 }

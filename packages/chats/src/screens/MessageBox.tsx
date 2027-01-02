@@ -7,6 +7,7 @@ import {
   TooltipContent,
   TooltipTrigger,
   UiIcon,
+  useGlassTheme,
   useOnScreenKeyboard,
   useOnScreenKeyboardHeight,
 } from "@nido/ui";
@@ -142,6 +143,7 @@ export function MessageBox({
   const sendClickedAt = useRef(-Infinity);
   const empty = text.trim() === "" && !hasFiles;
   const sendOff = !canSend || (text.trim() === "" && !canSendWithoutText);
+  const surface = useGlassTheme(glass);
   const failureId = useId();
   const noticeId = useId();
   // The field requests an overlay on focus so other fields keep the browser's
@@ -293,6 +295,7 @@ export function MessageBox({
         />
       ) : null}
       <div
+        {...surface}
         ref={frame}
         data-message-box=""
         // Let the frame take focus when the browser doesn't focus a clicked button.
@@ -324,6 +327,7 @@ export function MessageBox({
           }
         }}
         className={cn(
+          surface.className,
           "nido-motion-fast rounded-message-box flex flex-wrap items-center gap-1.5 border-(length:--control-border-width) border-(--field-edge) p-1.5 transition-[color,box-shadow,background-color] outline-none",
           glass ? "nido-message-glass" : "bg-(--field-fill) shadow-(--field-shadow)",
           !dictating && "cursor-text",

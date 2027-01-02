@@ -6,6 +6,7 @@ import { foldedCrumbs } from "./breadcrumb-fold";
 import { FolderLink, FolderPathMenu } from "./FolderLink";
 import { ItemContextMenu } from "./ItemContextMenu";
 import { ItemIcon } from "./ItemIcon";
+import { OnGlass } from "./OnGlass";
 import {
   canRename,
   useFocusAfterRename,
@@ -278,13 +279,15 @@ function PathMenu({ folders }: { folders: { label: string; path: string }[] }) {
         {folders.map((folder) => (
           <DropdownMenuItem key={folder.path} asChild>
             <FolderLink path={folder.path}>
-              <ItemIcon
-                kind="container"
-                path={folder.path}
-                name={folder.label}
-                ownIcon={folder.path === "." ? nest.icon : undefined}
-                size="text"
-              />
+              <OnGlass>
+                <ItemIcon
+                  kind="container"
+                  path={folder.path}
+                  name={folder.label}
+                  ownIcon={folder.path === "." ? nest.icon : undefined}
+                  size="text"
+                />
+              </OnGlass>
               {folder.label}
             </FolderLink>
           </DropdownMenuItem>

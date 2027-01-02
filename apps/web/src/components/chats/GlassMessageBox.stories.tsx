@@ -140,6 +140,29 @@ export const Solid: Story = {
   },
 };
 
+/** With Surface style set to Inverted glass, the box is dark in the Light theme. */
+export const InvertedGlass: Story = {
+  args: { draft: "Turn these notes into a short summary." },
+  globals: { surface: "inverted-glass" },
+  play: async ({ canvasElement }) => {
+    const { box, field } = parts(canvasElement);
+    await expect(getComputedStyle(box).colorScheme).toBe("dark");
+    await expect(getComputedStyle(box).backdropFilter).toBe("blur(12px)");
+    await expect(getComputedStyle(field).color).toBe("oklch(0.95514 0 0)");
+  },
+};
+
+/** In the Dark theme, the box is light. */
+export const InvertedGlassDark: Story = {
+  ...InvertedGlass,
+  globals: { surface: "inverted-glass", theme: "dark" },
+  play: async ({ canvasElement }) => {
+    const { box, field } = parts(canvasElement);
+    await expect(getComputedStyle(box).colorScheme).toBe("light");
+    await expect(getComputedStyle(field).color).toBe("oklch(0.28908 0 0)");
+  },
+};
+
 /** When a file is too large, only its square appears in the glass message box. */
 export const RefusedFile: Story = {
   args: {

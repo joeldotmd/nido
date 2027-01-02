@@ -119,15 +119,18 @@ function contrast(one: Rgba, other: Rgba) {
   return ((light ?? 0) + 0.05) / ((dark ?? 0) + 0.05);
 }
 
-const root = declarations(":root");
-const darkControls = 'html[data-surface="dark-glass"]:not(.dark) .nido-floating-surface';
-/** What the dark theme and dark controls on a light page share. */
-const darkSurface = declarations(`.dark,\n${darkControls}`);
-const dark = new Map([...declarations(".dark"), ...darkSurface]);
-const darkGlass = new Map([...darkSurface, ...declarations(darkControls)]);
+const shared = declarations(":root");
+/** Tokens worked out again wherever a part of the page has its own theme. */
+const derived = declarations(":root,\n.dark,\n.light");
+const light = new Map([...declarations(":root,\n.light"), ...derived]);
+const dark = new Map([...derived, ...declarations(".dark")]);
+const root = new Map([...shared, ...light]);
 
 /** What only menus and popovers with the dark theme's colors set. */
-const darkMenu = declarations(".dark .nido-menu-surface,\n.dark.nido-menu-surface");
+const darkMenu = declarations(".dark .nido-menu-surface:not(.light),\n.dark.nido-menu-surface");
+
+/** What only light menus on a dark page set, with Inverted glass. */
+const lightMenu = declarations(".light.nido-menu-surface");
 
 const themes = { light: [root], dark: [dark, root] };
 const backdrops = {
@@ -135,11 +138,14 @@ const backdrops = {
   white: parseColor("rgb(255 255 255 / 1)"),
 };
 
-/** Each look a glass surface has, and the rules its colors come from. */
+/**
+ * Each look a glass surface has, and the rules its colors come from. Inverted glass in light mode
+ * takes its colors from the same rules as the dark theme.
+ */
 const looks = {
   "the light theme": [root],
   "the dark theme": [dark, root],
-  "dark glass on a light page": [darkGlass, root],
+  "light glass on a dark page": [light, dark, shared],
 };
 
 /** How opaque glass may get, in percent. 100 stands for a solid surface. */
@@ -169,6 +175,7 @@ describe("glass", () => {
   });
 
   for (const [look, rules] of Object.entries(looks)) {
+    const isDark = rules === looks["the dark theme"];
     for (const { on, opacity, surface, backdrop } of surfaces(rules)) {
       // Icons take the text color, so text at 4.5:1 also gives icons their 3:1.
       it(`keeps text at 4.5:1 on ${on} in ${look}`, () => {
@@ -186,7 +193,7 @@ describe("glass", () => {
       // In the dark theme, the gray under the pointer is half transparent.
       it(`keeps icons at 4.5:1 on controls that are on or hovered, on ${on} in ${look}`, () => {
         const accent = token("--accent", rules);
-        const hovered = look === "the light theme" ? accent : over({ ...accent, a: 0.5 }, surface);
+        const hovered = isDark ? over({ ...accent, a: 0.5 }, surface) : accent;
         for (const fill of [accent, hovered]) {
           expect(contrast(token("--foreground", rules), fill)).toBeGreaterThanOrEqual(4.5);
         }
@@ -223,10 +230,11 @@ describe("glass", () => {
       expect(contrast(row, solid)).toBeGreaterThanOrEqual(1.2);
     });
 
-    // Light menus keep a fixed line color, which stays visible over a light page.
-    if (rules.length > 1) {
+    // Light menus on a light page keep a fixed line color, which stays visible there.
+    const menu = { "the dark theme": darkMenu, "light glass on a dark page": lightMenu }[look];
+    if (menu !== undefined) {
       it(`keeps a menu's divider lines apart from the menu over any gray in ${look}`, () => {
-        const line = token("--border", [darkMenu, ...rules]);
+        const line = token("--border", [menu, ...rules]);
         const apart = (surface: Rgba) =>
           expect(contrast(over(line, surface), surface)).toBeGreaterThanOrEqual(1.3);
         for (const opacity of opacities) {
@@ -266,8 +274,7 @@ describe("glass", () => {
 
     it(`keeps red text at 4.5:1 on destructive actions in ${look}`, () => {
       for (const tint of ["--destructive-tint", "--destructive-tint-hover"]) {
-        // Dark controls on a light page have no destructive actions; menus take the dark theme.
-        const fill = token(tint, look === "the light theme" ? themes.light : themes.dark);
+        const fill = token(tint, rules);
         for (const opacity of opacities) {
           const red = token("--glass-destructive-text", rules, opacity);
           expect(contrast(red, fill)).toBeGreaterThanOrEqual(4.5);
@@ -342,32 +349,21 @@ describe("error text", () => {
       expect(contrast(text, over(tint, token("--popover", rules)))).toBeGreaterThanOrEqual(4.5);
     });
   }
-
-  // Dark controls on a light page.
-  const onControls = [darkGlass, root];
-  const controlFills = {
-    "dark glass": token("--popover", onControls),
-    "a row under the pointer on dark glass": token("--accent", onControls),
-    "a focused destructive menu item on dark glass": over(
-      { ...token("--destructive", onControls), a: focusTint.light },
-      token("--popover", onControls),
-    ),
-  };
-  for (const [name, fill] of Object.entries(controlFills)) {
-    it(`keeps 4.5:1 on ${name} in the light theme`, () => {
-      const text = token("--glass-destructive-text", onControls);
-      expect(contrast(text, fill)).toBeGreaterThanOrEqual(4.5);
-    });
-  }
 });
 
-describe("dark glass in the light theme", () => {
-  // Its copies of the dark theme's colors, on the glass and on the text over it.
-  for (const name of darkGlass.keys()) {
-    it(`takes ${name} from the dark theme`, () => {
-      expect(token(name, [darkGlass, root])).toEqual(token(name, themes.dark));
-    });
-  }
+describe("Inverted glass", () => {
+  // `.light` and `.dark` give one part of the page the opposite theme, so neither may leave a
+  // color behind that comes from the page around it.
+  it("has a light value for every token the dark theme sets", () => {
+    expect([...dark.keys()].filter((name) => !light.has(name))).toEqual([]);
+  });
+
+  it("works out every token made from a theme's color in each part of the page", () => {
+    const themed = [...shared].filter(([, value]) =>
+      [...value.matchAll(/var\((--[\w-]+)/g)].some(([, name]) => dark.has(name ?? "")),
+    );
+    expect(themed.map(([name]) => name)).toEqual([]);
+  });
 });
 
 describe("the red bar", () => {
@@ -486,13 +482,13 @@ describe("code colors", () => {
     }
   }
 
-  // Dark glass in the light theme: code takes the dark theme's colors there. It sits on a solid
-  // fill, never on see-through glass.
-  const onControls = [darkGlass, root];
-  for (const color of syntaxColors) {
-    it(`keeps --syntax-${color} at 4.5:1 on solid dark glass in the light theme`, () => {
-      const text = token(`--syntax-${color}`, onControls);
-      expect(contrast(text, token("--popover", onControls))).toBeGreaterThanOrEqual(4.5);
-    });
+  // Code on a glass surface sits on a solid fill, never on see-through glass.
+  for (const [look, rules] of Object.entries(looks)) {
+    for (const color of syntaxColors) {
+      it(`keeps --syntax-${color} at 4.5:1 on a solid surface in ${look}`, () => {
+        const text = token(`--syntax-${color}`, rules);
+        expect(contrast(text, token("--popover", rules))).toBeGreaterThanOrEqual(4.5);
+      });
+    }
   }
 });

@@ -9,7 +9,7 @@ import {
 const GLASS =
   "nido-menu-surface bg-[var(--glass-fill,var(--popover))] text-popover-foreground backdrop-blur-(--glass-blur)";
 
-/** A local dark theme can reset the page’s font, spacing and icon sizes. */
+/** A local theme can reset the page’s font, spacing and icon sizes. */
 const copied = [
   styleTemplateAttribute,
   sizeAttribute,
@@ -21,7 +21,7 @@ const copied = [
 export const FIELD_ON_GLASS =
   "bg-popover bg-[linear-gradient(var(--field-fill),var(--field-fill))] dark:bg-popover";
 
-/** The page can omit default settings, but a nested dark theme still needs them. */
+/** The page can omit default settings, but a nested theme still needs them. */
 const defaults = new Map<string, string>([
   [styleTemplateAttribute, defaultStyleTemplate],
   [sizeAttribute, defaultSize],
@@ -50,25 +50,48 @@ function subscribe(listener: () => void) {
   };
 }
 
-/** A string keeps the snapshot stable when the dark popup’s settings haven’t changed. */
-function darkAttributes(): string {
+type Mode = "light" | "dark";
+
+/** The mode of glass surfaces while Surface style is Inverted glass, and null for other styles. */
+function invertedMode(): Mode | null {
   const page = document.documentElement;
-  if (page.dataset.surface !== "dark-glass" || page.classList.contains("dark")) return "";
-  return JSON.stringify(
-    copied.flatMap((name) => {
-      const value = page.getAttribute(name) ?? defaults.get(name);
-      return value === undefined ? [] : [[name, value]];
-    }),
-  );
+  if (page.dataset.surface !== "inverted-glass") return null;
+  return page.classList.contains("dark") ? "light" : "dark";
 }
 
-/** Dark glass on a light page needs the full dark theme so fields and buttons match the popup. */
-export function useMenuSurface(): { className: string } & Record<`data-${string}`, string> {
-  const dark = useSyncExternalStore(subscribe, darkAttributes, () => "");
-  return useMemo(() => {
-    if (dark === "") return { className: GLASS };
-    const pairs: [`data-${string}`, string][] = JSON.parse(dark);
-    const attributes = Object.fromEntries(pairs);
-    return { ...attributes, className: `dark ${GLASS}` };
-  }, [dark]);
+/** A string keeps the snapshot stable when the surface’s theme and settings haven’t changed. */
+function invertedAttributes(): string {
+  const mode = invertedMode();
+  if (mode === null) return "";
+  const page = document.documentElement;
+  const attributes = copied.flatMap((name) => {
+    const value = page.getAttribute(name) ?? defaults.get(name);
+    return value === undefined ? [] : [[name, value]];
+  });
+  return JSON.stringify({ ...Object.fromEntries(attributes), className: mode });
+}
+
+type SurfaceProps = { className?: string } & Record<`data-${string}`, string>;
+
+/**
+ * Props for an element drawn as glass. With Inverted glass they give it the whole opposite theme,
+ * so the text, fields and buttons inside match it. Pass false while the element isn't glass.
+ */
+export function useGlassTheme(glass = true): SurfaceProps {
+  const inverted = useSyncExternalStore(subscribe, invertedAttributes, () => "");
+  return useMemo(() => (glass && inverted !== "" ? JSON.parse(inverted) : {}), [glass, inverted]);
+}
+
+/** The mode of glass surfaces that differ from the page, for artwork with light and dark variants. */
+export function useInvertedGlassMode(): Mode | null {
+  return useSyncExternalStore(subscribe, invertedMode, () => null);
+}
+
+/** The fill, blur and theme of a menu or popover. */
+export function useMenuSurface(): SurfaceProps & { className: string } {
+  const theme = useGlassTheme();
+  return useMemo(
+    () => ({ ...theme, className: theme.className ? `${theme.className} ${GLASS}` : GLASS }),
+    [theme],
+  );
 }

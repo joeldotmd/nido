@@ -317,14 +317,25 @@
   /* The message box in a chat. When glass is solid, the box falls back to the normal field fill and
      shadow. */
   .nido-message-glass {
+    color: var(--foreground);
     background: var(--glass-fill, var(--field-fill));
     box-shadow: var(--glass-shadow, var(--field-shadow));
     backdrop-filter: blur(var(--glass-blur));
   }
 
+  /* With Inverted glass, a solid box needs its own theme's page color under the see-through fill. */
+  .nido-message-glass:is(.dark, .light) {
+    background: var(
+      --glass-fill,
+      linear-gradient(var(--field-fill), var(--field-fill)) border-box,
+      var(--canvas)
+    );
+  }
+
   /* A button floating over a chat. When glass is solid, paint the field fill over the page color so
      nothing shows through. */
   .nido-button-glass {
+    color: var(--foreground);
     background: var(
       --glass-fill,
       linear-gradient(var(--field-fill), var(--field-fill)) border-box,

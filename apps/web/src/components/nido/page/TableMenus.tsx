@@ -17,6 +17,7 @@ import {
   DropdownMenuRadioItem,
   DropdownMenuSeparator,
   DropdownMenuTrigger,
+  useGlassTheme,
   useOnScreenKeyboard,
   UiIcon,
   usePortalContainer,
@@ -382,6 +383,7 @@ function Handle<Place extends { table: number }>({
     };
   }, [editor, hovered, kind, open]);
 
+  const surface = useGlassTheme();
   if (hovered === null || keyboard) return null;
   const on = open || onHandle;
   const change = (next: boolean) => {
@@ -431,11 +433,13 @@ function Handle<Place extends { table: number }>({
       >
         <DropdownMenuTrigger asChild>
           <button
+            {...surface}
             type="button"
             tabIndex={-1}
             aria-label={kind.label}
             data-on={on || undefined}
             className={cn(
+              surface.className,
               "nido-floating-surface rounded-menu flex items-center justify-center border-(length:--menu-border-width) border-(--menu-edge) shadow-(--menu-shadow)",
               on && "border-primary bg-primary text-primary-foreground",
             )}

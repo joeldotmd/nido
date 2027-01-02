@@ -153,6 +153,12 @@ export const OldActivityBarOrderSchema = z
   .array(z.enum(ACTIVITY_CONTEXT_IDS))
   .refine((ids) => new Set(ids).size === ids.length, { error: "Each context can be listed once" });
 
+/** Inverted glass replaced Dark glass, which an older Nido saved as `dark-glass`. */
+const SurfaceStyleSchema = z.preprocess(
+  (value) => (value === "dark-glass" ? "inverted-glass" : value),
+  z.enum(SURFACE_STYLE_VALUES),
+);
+
 const PanelViewsSchema = z.array(z.enum(PANEL_VIEW_IDS));
 
 /** List each view at most once across both panels. `completePanelLayout` fills in missing views. */
@@ -263,12 +269,9 @@ const settingsShape = {
     .describe(
       "Sets the size of icons beside file, folder, page, and project names. Small, medium, and large use 1.4, 1.55, and 1.7 times the text size. Folder arrows use 12, 14, and 16 px in the same order. Row height stays the same.",
     ),
-  "appearance.surfaceStyle": z
-    .enum(SURFACE_STYLE_VALUES)
-    .default("glass")
-    .describe(
-      "Glass gives menus, floating buttons, and the message box in chats a translucent, blurred background in the theme's colors. Dark glass (dark-glass) darkens all of them except the message box and the Latest message button. Solid makes all of them opaque. Systems that ask for less transparency or more contrast always get solid.",
-    ),
+  "appearance.surfaceStyle": SurfaceStyleSchema.default("glass").describe(
+    "Glass gives menus, floating buttons, and the message box in chats a translucent, blurred background in the theme's colors. Inverted glass (inverted-glass) makes them dark in light mode and light in dark mode. Solid makes all of them opaque. Systems that ask for less transparency or more contrast always get solid.",
+  ),
   "appearance.glassTransparency": z
     .number()
     .int()
@@ -688,6 +691,10 @@ export function createSettingsJsonSchema(): Record<string, unknown> {
           jsonSchema.propertyNames = { enum: [...ICON_ROLE_IDS] };
         }
         if (zodSchema === PanelViewsSchema) jsonSchema.uniqueItems = true;
+        // Zod leaves out the default of a value it converts while reading.
+        if (zodSchema === settingsShape["appearance.surfaceStyle"]) {
+          jsonSchema.default = defaultSettings()["appearance.surfaceStyle"];
+        }
       },
     },
   );

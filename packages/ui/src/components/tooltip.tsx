@@ -140,14 +140,21 @@ const claimedPresses = new WeakSet<Event>();
  * Hold a finger or pen still to open the tooltip without clicking the trigger.
  * Moving to scroll cancels the hold. Inside a context menu trigger, the hold opens
  * only the menu. With `tapOpens`, a tap opens the tooltip too, and another tap closes it.
- * Buttons inside such a trigger keep their own taps and holds.
+ * Buttons inside such a trigger keep their own taps and holds. With `tapClicks` as well, the tap
+ * also clicks what it lands on.
  */
 function usePressAndHold(
   {
     enabled,
     tapOpens,
+    tapClicks,
     heldUntil,
-  }: { enabled: boolean; tapOpens: boolean; heldUntil: React.RefObject<number> },
+  }: {
+    enabled: boolean;
+    tapOpens: boolean;
+    tapClicks: boolean;
+    heldUntil: React.RefObject<number>;
+  },
   onHold: () => void,
 ) {
   const press = React.useRef<{ timer: number; x: number; y: number } | null>(null);
@@ -169,7 +176,7 @@ function usePressAndHold(
       claimedPresses.add(event.nativeEvent);
       if (event.currentTarget.closest('[data-slot="context-menu-trigger"]')) return;
       const button = event.target instanceof Element && event.target.closest("button");
-      if (tapOpens && button && button !== event.currentTarget) return;
+      if (tapOpens && !tapClicks && button && button !== event.currentTarget) return;
       const timer = window.setTimeout(() => {
         press.current = null;
         opened.current = true;
@@ -185,7 +192,7 @@ function usePressAndHold(
       const tapped = press.current !== null;
       cancel();
       if (!tapOpens || !tapped) return;
-      opened.current = true;
+      opened.current = !tapClicks;
       if (!closes.current) onHold();
     },
     onPointerCancel: cancel,
@@ -230,6 +237,7 @@ function TooltipTrigger({
   asChild,
   pressAndHold = true,
   tapOpens = false,
+  tapClicks = false,
   className,
   children,
   ref,
@@ -238,15 +246,20 @@ function TooltipTrigger({
   asChild?: boolean;
   /** Disable this when pressing and holding already has another action, such as moving a button. */
   pressAndHold?: boolean;
-  /** Open the tooltip on tap. Use this only when the trigger has no other tap action. */
+  /** Open the tooltip on tap. When the trigger has a tap action of its own, add `tapClicks`. */
   tapOpens?: boolean;
+  /** With `tapOpens`, let the tap keep its own action too, such as choosing an option. */
+  tapClicks?: boolean;
   className?: string;
   style?: React.CSSProperties;
   children?: React.ReactNode;
   ref?: React.Ref<HTMLElement>;
 }) {
   const { contentId, open, triggerRef, openByHold, heldUntil } = useTooltip();
-  const hold = usePressAndHold({ enabled: pressAndHold, tapOpens, heldUntil }, openByHold);
+  const hold = usePressAndHold(
+    { enabled: pressAndHold, tapOpens, tapClicks, heldUntil },
+    openByHold,
+  );
   const setTrigger = React.useCallback(
     (element: HTMLElement | null) => {
       triggerRef.current = element;
@@ -260,6 +273,8 @@ function TooltipTrigger({
       data-slot="tooltip-trigger"
       ref={setTrigger}
       aria-describedby={open ? contentId : undefined}
+      // The click that follows a tap would close the tooltip the tap opened.
+      closeOnClick={!tapClicks}
       // A hold would select the trigger's text or open the phone's own menu for it.
       className={cn(
         pressAndHold && "pointer-coarse:select-none pointer-coarse:[-webkit-touch-callout:none]",

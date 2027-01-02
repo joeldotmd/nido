@@ -19,6 +19,7 @@ import {
   DropdownMenuSubContent,
   DropdownMenuSubTrigger,
   DropdownMenuTrigger,
+  useGlassTheme,
 } from "@nido/ui";
 import { cn } from "@/lib/utils";
 import { InfoTooltip } from "../InfoTooltip";
@@ -328,6 +329,7 @@ export function ControlsBar({
   useCrowding(toolbar, onCrowded);
   const top = atTop(position);
   const docked = layout === "docked";
+  const surface = useGlassTheme(!docked);
   const alongVideo = layout === "over-video" && overVideo !== null;
   const tooltipSide = top ? "bottom" : "top";
 
@@ -341,6 +343,7 @@ export function ControlsBar({
 
   const bar = (
     <div
+      {...surface}
       ref={setToolbar}
       role="toolbar"
       aria-label="Preview controls"
@@ -352,6 +355,7 @@ export function ControlsBar({
       onBlur={onBlur}
       style={alongVideo ? overVideo : undefined}
       className={cn(
+        surface.className,
         "flex items-center gap-(--viewer-bar-gap) p-(--viewer-bar-padding)",
         !docked && [
           "nido-floating-surface nido-motion-standard absolute z-10 transition-opacity",

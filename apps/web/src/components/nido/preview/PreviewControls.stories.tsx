@@ -188,13 +188,24 @@ export const Solid: Story = {
   },
 };
 
-/** The Dark glass surface style keeps the controls dark in the Light theme. */
-export const DarkGlass: Story = {
-  globals: { surface: "dark-glass" },
+/** The Inverted glass surface style makes the controls dark in the Light theme. */
+export const InvertedGlass: Story = {
+  globals: { surface: "inverted-glass" },
   render: OverWhite.render,
   play: async ({ canvas }) => {
     const toolbar = canvas.getByRole("toolbar", { name: "Preview controls" });
     await expect(getComputedStyle(toolbar).colorScheme).toBe("dark");
+  },
+};
+
+/** And light in the Dark theme, with the Light theme's text on its buttons. */
+export const InvertedGlassDark: Story = {
+  globals: { surface: "inverted-glass", theme: "dark" },
+  render: OverBlack.render,
+  play: async ({ canvas }) => {
+    const toolbar = canvas.getByRole("toolbar", { name: "Preview controls" });
+    await expect(getComputedStyle(toolbar).colorScheme).toBe("light");
+    await expect(getComputedStyle(toolbar).color).toBe("oklch(0.28908 0 0)");
   },
 };
 
