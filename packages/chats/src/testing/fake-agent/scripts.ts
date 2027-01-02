@@ -324,6 +324,18 @@ export const fakeAgentScripts = {
       ],
     },
   ],
+  /** A reply with links to items, for a chat in the sample Home's software project, and to a site. */
+  links: [
+    {
+      type: "say",
+      chunks: [
+        "I moved the launch to May in the [Roadmap](planning/road",
+        "map.md#upcoming-milestones) and noted why in [Decisions](/projects/software-project/product/decisions).\n\n",
+        "The timer now reads its limit from [timer.ts](src/timer.ts:3). The old [notes](planning/old-notes.md) are gone.\n\n",
+        "The [release guide](https://example.com/guide) lists the next steps.",
+      ],
+    },
+  ],
   /**
    * A reply with code in three blocks, each cut mid-line as a stream cuts it: TypeScript, a shell
    * command and plain text.
