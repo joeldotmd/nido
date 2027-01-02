@@ -281,6 +281,39 @@ describe("Upload", () => {
     });
   });
 
+  it(
+    "asks again if a different item has the name when the user chooses Replace",
+    firstPageTest,
+    async () => {
+      const clash: UploadClash = { name: "a.txt", existing: "file", keepBothName: "a (2).txt" };
+      const error = { code: "upload-clash", message: "Taken.", clashes: [clash] };
+      const sent = answerUploads(
+        [clash],
+        () =>
+          HttpResponse.json({ error }, { status: 409, headers: { "nido-move-count": "now.2" } }),
+        () => landed("a.txt"),
+      );
+      server.use(
+        http.post("/v1/nests/:nestId/uploads/clashes", () =>
+          HttpResponse.json({ clashes: [clash] }, { headers: { "nido-move-count": "now.1" } }),
+        ),
+      );
+      await uploadFiles(file("a.txt"));
+      fireEvent.click(await screen.findByRole("button", { name: "Replace" }));
+      await waitFor(() => expect(sent).toHaveLength(1));
+      fireEvent.click(await screen.findByRole("button", { name: "Replace" }));
+      await waitFor(() => expect(sent).toHaveLength(2));
+      expect(sent.map(({ plan }) => plan)).toEqual(
+        ["now.1", "now.2"].map((seen) =>
+          expect.objectContaining({
+            choices: { "a.txt": "replace" },
+            takenSeen: { "a.txt": seen },
+          }),
+        ),
+      );
+    },
+  );
+
   it("lists what didn't land and why, and Retry sends just those", firstPageTest, async () => {
     const sent = answerUploads(
       [],

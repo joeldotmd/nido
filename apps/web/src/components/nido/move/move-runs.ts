@@ -2,6 +2,7 @@ import type { ItemSummary } from "@nido/core/content-contract";
 import type { MovePreview, MoveReplaced } from "@nido/core/move-review";
 import { useSyncExternalStore } from "react";
 import type { MoveIfTaken, MoveTo } from "@/api/move-queries";
+import type { SeenPath } from "@/api/readings";
 import type { SidebarList } from "../drag/item-drags";
 import { saveOpenPages } from "../page/save-open-pages";
 import { followShownNest, isNestShown } from "../undo/shown-nest";
@@ -36,6 +37,8 @@ export type Run = { item: ItemSummary; to: MoveTo } & (
       /** Copy the item and leave the original in place. */
       copy?: boolean;
       ifTaken?: MoveIfTaken;
+      /** The path and reading that identify the item `ifTaken` applies to. */
+      taken?: SeenPath;
       /** Return focus here when the name conflict dialog closes. */
       returnFocus?: HTMLElement | null;
       dropped?: Dropped;
@@ -62,7 +65,7 @@ export type StartedRun = {
 };
 
 /** A move waiting for the user to resolve a name conflict at `path`. */
-export type TakenName = { key: number; path: string; run: MoveOnlyRun };
+export type TakenName = { key: number; path: string; seen: string | null; run: MoveOnlyRun };
 
 /** Callbacks for the Nest that’s currently open. */
 type RunEnds = {
@@ -171,8 +174,8 @@ export function nameTaken(answer: Extract<MovePreview, { state: "blocked" }>): b
 /**
  * Keep the move until the user resolves the name conflict. Other changes can run in the meantime.
  */
-export function askTaken(nestId: string, run: MoveOnlyRun, path: string): void {
-  taken.set(nestId, [...(taken.get(nestId) ?? NONE), { key: nextKey++, path, run }]);
+export function askTaken(nestId: string, run: MoveOnlyRun, { path, seen }: SeenPath): void {
+  taken.set(nestId, [...(taken.get(nestId) ?? NONE), { key: nextKey++, path, seen, run }]);
   changed();
 }
 
