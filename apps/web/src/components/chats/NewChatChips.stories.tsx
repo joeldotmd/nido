@@ -381,10 +381,15 @@ const expectView = async (
 };
 
 const closeMenu = async () => {
-  // The first Escape can close a button's name instead of the menu.
   await userEvent.keyboard("{Escape}");
-  if (screen.queryByRole("dialog") !== null) await userEvent.keyboard("{Escape}");
   await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+};
+
+/** Focus starts on the menu itself, so no button's tooltip opens with it. */
+const expectMenuFocus = async () => {
+  const dialog = screen.getByRole("dialog", { name: "Agent and model" });
+  await waitFor(() => expect(dialog).toContainElement(document.activeElement as HTMLElement));
+  await expect(document.activeElement).toHaveAttribute("tabindex", "-1");
 };
 
 const openModelMenu = async (canvasElement: HTMLElement) => {
@@ -448,7 +453,13 @@ export const ExistingChat: Story = {
     await expectView(menu, "Model");
     await expect(menu.queryByRole("button", { name: "Claude Agent" })).toBeNull();
     const star = () => menu.getByRole("button", { name: "Favorites" });
-    await waitFor(() => expect(star()).toHaveFocus());
+    await expectMenuFocus();
+    await closeMenu();
+
+    menu = await openModelMenu(canvasElement);
+    await expectMenuFocus();
+    await userEvent.tab();
+    await expect(star()).toHaveFocus();
     await userEvent.keyboard("{Enter}");
     await expectView(menu, "Favorites");
     const rows = within(menu.getByRole("group", { name: "Favorites" })).getAllByRole("button");
@@ -685,7 +696,7 @@ export const ModelPill: Story = {
     const pill = await canvas.findByRole("button", { name: "Model: Sonnet" });
     await userEvent.click(pill);
     const menu = within(await screen.findByRole("dialog", { name: "Agent and model" }));
-    await waitFor(() => expect(menu.getByRole("button", { name: "Favorites" })).toHaveFocus());
+    await expectMenuFocus();
     await expect(pill).toBeVisible();
     await userEvent.click(menu.getByRole("button", { name: "Mini" }));
     await expect(args.onChoose).toHaveBeenLastCalledWith({
@@ -746,9 +757,8 @@ export const AgentMenuFocus: Story = {
       chip.focus();
       await userEvent.keyboard("{Enter}");
       const menu = within(await screen.findByRole("dialog", { name: "Agent and model" }));
-      await waitFor(() => expect(menu.getByRole("button", { name: "Favorites" })).toHaveFocus());
-      // The first Escape closes the logo's name, the second the menu.
-      if (leave === "escape") await userEvent.keyboard("{Escape}{Escape}");
+      await expectMenuFocus();
+      if (leave === "escape") await userEvent.keyboard("{Escape}");
       else if (leave === "outside") await userEvent.click(canvasElement);
       else {
         const recent = within(menu.getByRole("group", { name: "Recent" }));

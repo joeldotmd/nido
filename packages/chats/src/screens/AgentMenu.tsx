@@ -458,6 +458,8 @@ export function AgentMenu({
           align="start"
           // In short windows, let the menu overlap the button to keep the slider visible.
           coversAnchor
+          // Focusing the star would show its tooltip, and the first Escape would close only that.
+          initialFocus={menuRef}
           onClose={close}
           aria-label="Agent and model"
           className="flex max-h-(--available-height) w-max max-w-[min(500px,calc(100vw-20px))] min-w-[min(360px,calc(100vw-20px))] flex-col overflow-y-auto"

@@ -1248,6 +1248,40 @@ describe("writing in a chat", () => {
     expect(rows[0]).toHaveTextContent("Fake agent · Haiku");
   });
 
+  it("applies a favorite when its agent is no longer installed", async () => {
+    const [fake] = chatsAnswers.agents.agents;
+    server.use(
+      http.get("/v1/chats/agents", () =>
+        HttpResponse.json({
+          agents: [
+            {
+              ...fake,
+              status: "not-installed",
+              adapter: {
+                state: "not-installed",
+                version: null,
+                listedVersion: null,
+                installedAt: null,
+                askedBy: null,
+              },
+            },
+          ],
+        }),
+      ),
+      http.get("/v1/chats/favorites", () =>
+        HttpResponse.json({ favorites: [{ agent: "fake", model: "haiku", effort: null }] }),
+      ),
+    );
+    const { box } = await openChat();
+    act(() => box.focus());
+    fireEvent.click(await screen.findByRole("button", { name: /^Model: / }));
+    const menu = within(await screen.findByRole("dialog", { name: "Agent and model" }));
+    fireEvent.click(await menu.findByRole("button", { name: "Favorites" }));
+    fireEvent.click(menu.getByRole("button", { name: "Fake agent · Haiku" }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    expect(await screen.findByRole("button", { name: "Model: Haiku" })).toBeInTheDocument();
+  });
+
   it("shows the model button when a turn starts and ends between renders", async () => {
     let listed = false;
     const reads = vi.fn();
