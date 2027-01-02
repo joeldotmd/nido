@@ -563,6 +563,7 @@ describe('the "+" beside a block', () => {
       attrs: { kind: "tip" },
       content: [{ type: "calloutTitle", content: [text("Title")] }, list(item("A"), item("B"))],
     };
+    const CALLOUT = "callout(calloutTitle(Title), Body.)";
     const CELL = "table(tableRow(tableHeader(Cell)))";
 
     /** A list with the cursor at some text, and the page after adding each kind of block. */
@@ -629,6 +630,26 @@ describe('the "+" beside a block', () => {
         bullet: ["bulletList(listItem(A, blockquote(Q)), listItem(|), listItem(B))"],
         toDo: ["bulletList(listItem(A, blockquote(Q)), listItem[ ](|), listItem(B))"],
         below: ["bulletList(listItem(A, blockquote(Q)), listItem(B))", "*"],
+      },
+      "a callout in a quote in a bullet": {
+        page: [list(item("A", {}, quote(callout)), item("B"))],
+        at: "Body.",
+        bullet: [`bulletList(listItem(A, blockquote(${CALLOUT})), listItem(|), listItem(B))`],
+        toDo: [`bulletList(listItem(A, blockquote(${CALLOUT})), listItem[ ](|), listItem(B))`],
+        below: [`bulletList(listItem(A, blockquote(${CALLOUT})), listItem(B))`, "*"],
+      },
+      "a callout in a bullet in a quote": {
+        page: [quote(list(item("A", {}, callout), item("B"))), words("After.")],
+        at: "Body.",
+        bullet: [
+          `blockquote(bulletList(listItem(A, ${CALLOUT}), listItem(|), listItem(B)))`,
+          "After.",
+        ],
+        toDo: [
+          `blockquote(bulletList(listItem(A, ${CALLOUT}), listItem[ ](|), listItem(B)))`,
+          "After.",
+        ],
+        below: [`blockquote(bulletList(listItem(A, ${CALLOUT}), listItem(B)), *)`, "After."],
       },
       "an empty bullet between others": {
         page: [list(item("A"), item(""), item("B"))],
@@ -790,6 +811,24 @@ describe('the "+" beside a block', () => {
         }
         const inQuote = /blockquote\((bullet|ordered)List/.test(outside);
         adds(place, name, [outside.replace("*", name === "Quote" && inQuote ? "|" : made)]);
+      });
+    });
+
+    describe.each<[string, (callout: JSONContent) => JSONContent, string]>([
+      ["a callout", (inside) => inside, "*"],
+      [
+        "a callout in a bullet",
+        (inside) => list(item("A", {}, inside), item("B")),
+        "bulletList(listItem(A, *), listItem(B))",
+      ],
+    ])("from an empty heading in %s", (_name, around, outside) => {
+      it.each(ROWS)("replaces it with %s", (name, made) => {
+        // The editor keeps a callout out of another one.
+        if (name === "Callout") return;
+        const heading = { type: "heading", attrs: { level: 2 } };
+        const page = [around({ ...callout, content: [...callout.content!, heading] })];
+        const expected = outside.replace("*", `callout(calloutTitle(Title), Body., ${made})`);
+        adds({ page, at: "", bullet: [], toDo: [], below: [] }, name, [expected]);
       });
     });
 

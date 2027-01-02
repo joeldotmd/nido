@@ -245,8 +245,8 @@ function listAround(
       list = around;
       item ??= blocks;
     } else if (node.type.name === "blockquote" && list !== null) break;
-    // From its title, a callout counts as one block of the item that holds it.
-    else if (HOLDERS.has(node.type.name) && $from.parent.type.name !== "calloutTitle") break;
+    // From its title or in a quote, a callout counts as part of the block to add below.
+    else if (HOLDERS.has(node.type.name) && blocks.from >= $from.start(depth)) break;
   }
   return item && list && { item, list };
 }
@@ -311,6 +311,12 @@ export function addRowBelow(editor: Editor, row: SlashBlockRow): boolean {
   } else {
     if (around === null) addEmptyBlock(editor, blocks, false);
     else addLineBelowList(editor, around);
+    // Block keys would take an empty heading out of its callout before changing it.
+    const { $from } = editor.state.selection;
+    if ($from.parent.type.name === "heading") {
+      const { paragraph } = state.schema.nodes;
+      editor.view.dispatch(editor.state.tr.setBlockType($from.pos, $from.pos, paragraph!));
+    }
     added = makeRow(editor, row, true);
   }
   editor.view.dispatch(closeHistory(editor.state.tr));
