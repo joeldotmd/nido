@@ -55,7 +55,7 @@ export const Waiting: Story = {
     await page.findByRole("heading", { name: "Allow ChatGPT to make changes?" });
     await expect(
       page.getByText(
-        "ChatGPT will be able to create and edit files in your Nests and repositories. You can turn this off at any time in Settings › Connected apps.",
+        "ChatGPT will be able to create, edit, move, and rename files in your Nests and repositories. You can turn this off at any time in Settings › Connected apps.",
       ),
     ).toBeVisible();
     await expect(page.getByRole("button", { name: "Allow" })).toBeVisible();

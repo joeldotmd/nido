@@ -62,6 +62,7 @@ export {
 } from "./item-lookup.js";
 export { cleanNestTurn, nestTurnWaits, type QueuedNestTurn } from "./nest-turn-rule.js";
 export { nestChangesPath } from "./nest-turn-tickets.js";
+export { CHANGE_WORDS } from "./nest-turn-types.js";
 export type {
   ChangeAhead,
   ChangeWord,
@@ -623,6 +624,8 @@ export {
   refreshRegisteredNestCatalogs,
   type RegisteredNest,
 } from "./catalog-home.js";
+export { findTransfer, type FoundTransfer, UnreadableTransferError } from "./transfer-lookup.js";
+export type { TransferAuditRecord } from "./transfer-types.js";
 export {
   findNidoNestRoot,
   isNidoHome,

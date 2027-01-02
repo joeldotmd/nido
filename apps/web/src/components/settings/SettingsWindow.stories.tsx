@@ -135,7 +135,7 @@ export const ConnectedApps: Story = {
     await waitFor(() => expect(apps.getByText("ChatGPT")).toBeVisible());
     await expect(
       apps.getByText(
-        "Connected apps can search and read your Nests and repositories. When Allow changes is on for an app, it can also create and edit files.",
+        "Connected apps can search and read your Nests and repositories. When Allow changes is on for an app, it can also create, edit, move, and rename files.",
       ),
     ).toBeVisible();
     const removal = within(dialog.getByRole("region", { name: "Automatic removal" }));

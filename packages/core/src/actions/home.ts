@@ -52,7 +52,8 @@ export const HOME_ACTIONS = [
     name: "mcp set",
     ...CONNECTED_APPS,
     changes: true,
-    asksPerson: "It can let an app create and edit files in every Nest and repository.",
+    asksPerson:
+      "It can let an app create, edit, move, and rename files in every Nest and repository.",
   },
   { name: "mcp request", ...CONNECTED_APPS },
   {

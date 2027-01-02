@@ -8,6 +8,7 @@ import {
   PageNameError,
   ProtectedContentPathError,
 } from "@nido/core";
+import { ChangeFailedError } from "../change-work.js";
 import { NestBusyError } from "../nest-turn.js";
 import { NoFolderError, NotAFolderError, OutsideRootsError } from "./change-place.js";
 import { unreadableText } from "./file-read.js";
@@ -113,6 +114,7 @@ function createReason(item: Change["item"], { code, existing }: CreateItemError)
 }
 
 export function changeError(change: Change, error: unknown): Error {
+  if (error instanceof ChangeFailedError) return error;
   const reason = changeReason(change, error);
   return toolError(
     `${change.operation} \`${change.name}\``,

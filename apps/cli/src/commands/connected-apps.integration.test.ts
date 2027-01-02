@@ -99,7 +99,7 @@ test("asks for a human's yes without a terminal, and takes `--yes`", async () =>
   await openConnectedApps(folder).useLocalApp("claude-code");
   expect(await set("claude-code", "write")).toEqual(
     refused(
-      "Unable to change access for `claude-code`: a human must confirm this first. Ask the user whether Claude Code may create and edit files in their Nests and repositories. If they say yes, run `nido mcp set claude-code write --yes`.",
+      "Unable to change access for `claude-code`: a human must confirm this first. Ask the user whether Claude Code may create, edit, move, and rename files in their Nests and repositories. If they say yes, run `nido mcp set claude-code write --yes`.",
     ),
   );
   expect(await rights()).toEqual(["read"]);

@@ -22,12 +22,16 @@ If a path is missing, list its parent folder to check the name. If permission is
 
 ## When the user wants a change
 
-1. Find the page or file first. If more than one could be meant, ask the user which one.
+1. Find the page, file, or folder first. If more than one could be meant, ask the user which one.
 2. Read it right before you change it.
 3. Use `edit_file` to make the smallest change that does the job. To create a page, use `create_page` in the folder where similar pages are.
-4. Never write an ID yourself or copy the frontmatter of another page.
-5. If changes aren't allowed yet, follow the tool's instructions to ask the user for permission. Don't change the file another way.
-6. Tell the user what you changed and where. For a repository, say that the change isn't committed.
+4. Use `rename_page` to rename a page or project and its folder. For a single Markdown file, change the title with `edit_file`.
+5. To move an item or rename a file or folder in a Nest, use `preview_move` first. Give the full new path as `to`. Never move items in a Nest another way, because links to them would break.
+6. Before calling `run_move` with the preview ID, tell the user about any links the preview can't fix. If a name is taken, ask the user what to do. Never choose `replace` yourself.
+7. While a move is running, call `run_move` again with the same ID. Never start a second move. If it stops, check `list_unfinished_transfers` before using `finish_transfer`. After the move, use `to` from the answer.
+8. Never write an ID yourself or copy the frontmatter of another page.
+9. If changes aren't allowed yet, follow the tool's instructions to ask the user for permission. Don't change the file another way.
+10. Tell the user what you changed and where. For a repository, say that the change isn't committed.
 
 ## How to answer
 

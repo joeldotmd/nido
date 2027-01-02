@@ -33,7 +33,7 @@ Examples:
 - broad automated organization
 - rollback/recovery itself
 
-Keep `principal` as `local-owner`. Every sender acts for the Home's owner, and older versions reject other values during undo or restore. Read only missing or malformed senders as `null`. Keep every field of a sender even if this version doesn't recognize its kind. Preserve the original `sender` during transfer or undo recovery. Undo steps started by `nido recover` have no sender. Steps started by the API during recovery use the request's sender. On restore or deletion, set `endedSender` on the trash record and leave `sender` unchanged. On a synced Nest, older versions that don't recognize `sender` drop it when they restore or delete an item from the trash.
+Keep `principal` as `local-owner`. Every sender acts for the Home's owner, and older versions reject other values during undo or restore. Read only missing or malformed senders as `null`. Keep every field of a sender even if this version doesn't recognize its kind. Preserve the original `sender` during transfer or undo recovery. Undo steps started by `nido recover` have no sender. Steps started by the API during recovery use the request's sender. For moves requested over MCP, pass `{ kind: "connection", id, name }` as the sender to `apps/mcp/src/change-program.ts`. The move can continue after the app closes. On restore or deletion, set `endedSender` on the trash record and leave `sender` unchanged. On a synced Nest, older versions that don't recognize `sender` drop it when they restore or delete an item from the trash.
 
 ## Recovery Design
 

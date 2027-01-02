@@ -9,7 +9,14 @@ export type ChangeSender =
       /** Browser name at sign-in, such as "Safari on iPhone". */
       browser: string;
     }
-  | { kind: "nido-program" };
+  | { kind: "nido-program" }
+  | {
+      kind: "connection";
+      /** The app's ID in the connected apps list. */
+      id: string;
+      /** Save the app's name at the time of the request in case the user removes it later. */
+      name: string;
+    };
 
 /**
  * A synced Nest may contain sender kinds from a newer version. Keep all their fields when

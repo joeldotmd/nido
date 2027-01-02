@@ -210,7 +210,7 @@ export const settingsGroups: readonly SettingsGroup[] = [
             id: "connected-apps.list",
             label: "Apps with access",
             description:
-              "Connected apps can search and read your Nests and repositories. When Allow changes is on for an app, it can also create and edit files.",
+              "Connected apps can search and read your Nests and repositories. When Allow changes is on for an app, it can also create, edit, move, and rename files.",
             blocks: [{ kind: "connected-apps" }],
           },
           {

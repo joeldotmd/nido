@@ -103,7 +103,7 @@ Also:
 apps/
 ├── api/                 → Fastify API adapter
 ├── chats/               → Chats service: runs the Chats engine on a local socket
-├── mcp/                 → MCP server over stdio for reading, creating, and editing files
+├── mcp/                 → MCP server over stdio for reading, creating, editing, and moving files
 ├── cli/                 → Terminal CLI application
 └── web/                 → React Web frontend
 packages/
@@ -206,7 +206,7 @@ Owns the Chats service, the one process per Home that runs the Chats engine:
 
 ### `apps/mcp`
 
-**Current State:** The CLI loads this server for `nido mcp`. It provides eight read-only tools, four tools that create or edit items, and one skill over stdio. Every tool that changes files sets `changes` in its definition and runs a Core action. `register()` checks permission before each tool that changes files runs.
+**Current State:** The CLI loads this server for `nido mcp`. It serves one skill and 17 tools over stdio. Nine tools work without permission to make changes. The other eight create or edit items, rename pages, preview or run moves, or finish stopped transfers. Changes that need exclusive access to a Nest run in `change-program.ts`, which can outlive the server. Set `changes` on every tool that requires permission, including previews. `register()` checks permission before the tool runs its Core action.
 
 **Target Direction:**
 
