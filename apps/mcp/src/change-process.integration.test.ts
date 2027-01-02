@@ -39,6 +39,7 @@ const AnswerSchema = z.object({
   changeId: z.string().optional(),
   message: z.string().optional(),
   replaced: z.object({ path: z.string() }).optional(),
+  transfers: z.array(z.looseObject({ message: z.string().optional() })).optional(),
 });
 const ReplySchema = z.object({
   id: z.number(),
@@ -205,6 +206,18 @@ test(
     expect(await answer).toMatchObject(stopped);
     expect(await connect().call("run_move", { id })).toMatchObject(stopped);
     expect(await readdir(from)).toHaveLength(FILES);
+
+    const next = connect();
+    const { transfers = [] } = {
+      transfers: undefined,
+      ...(await next.call("list_unfinished_transfers", {})),
+    };
+    expect(transfers).toMatchObject([{ id, operation: "move", from, to, running: false }]);
+    // Recovery depends on whether copying finished before the process was killed.
+    const status = transfers[0]?.message?.includes("complete") ? "complete" : "rolled-back";
+    expect(await next.call("finish_transfer", { id })).toMatchObject({ status });
+    expect(await readdir(status === "complete" ? to : from)).toHaveLength(FILES);
+    expect(await next.call("list_unfinished_transfers", {})).toEqual({ transfers: [] });
   },
   LIMIT_MS,
 );

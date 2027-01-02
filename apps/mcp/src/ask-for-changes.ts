@@ -78,6 +78,7 @@ const BY_HAND: Record<ToolOperation, string> = {
   edit: "what to change so they can do it themselves.",
   move: "what to move and where so they can do it themselves.",
   "run move": "what to move and where so they can do it themselves.",
+  "finish transfer": "which move or copy didn't finish so they can finish it themselves.",
 };
 
 const questionFor = ({ name, word }: Connection) => ({

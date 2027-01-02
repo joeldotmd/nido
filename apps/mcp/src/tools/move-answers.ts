@@ -89,8 +89,9 @@ export function completeAnswer(
   links: MoveReviewLinkResult | null,
   linkNests: string[],
   replaced?: MoveReplaced | null,
+  operation: "move" | "copy" = "move",
 ): MoveAnswer {
-  const review = links && moveLinkResultReview(links, "move");
+  const review = links && moveLinkResultReview(links, operation);
   return {
     status: "complete",
     changeId: place.id,
@@ -120,6 +121,14 @@ export function stoppedAnswer(place: MovePlace, replaced?: MoveReplaced | null):
   };
 }
 
+function leftBehind({ length }: string[]): string {
+  if (length === 0) return "The copied files were removed.";
+  return `${length === 1 ? "One copied file was" : "Some copied files were"} kept at the destination.`;
+}
+
+const keptFiles = (paths: string[], nestRoot: string) =>
+  paths.length > 0 ? paths.map((path) => keptPathText(join(nestRoot, path))) : undefined;
+
 export function rolledBackAnswer(
   place: MovePlace,
   keptPaths: string[],
@@ -127,10 +136,6 @@ export function rolledBackAnswer(
 ): MoveAnswer {
   const { id, from, to, nestRoot } = place;
   const one = keptPaths.length === 1;
-  const left =
-    keptPaths.length === 0
-      ? "The copied files were removed."
-      : `${one ? "One copied file was" : "Some copied files were"} kept at the destination.`;
   const next =
     keptPaths.length === 0
       ? "Preview the move again."
@@ -138,7 +143,7 @@ export function rolledBackAnswer(
   const message = sentences(
     unable(place),
     "the move stopped while copying.",
-    left,
+    leftBehind(keptPaths),
     replaced ? inTrash : false,
     next,
   );
@@ -148,11 +153,26 @@ export function rolledBackAnswer(
     from,
     to,
     replaced: replacedAnswer(replaced, nestRoot),
-    kept:
-      keptPaths.length > 0
-        ? keptPaths.map((path) => keptPathText(join(nestRoot, path)))
-        : undefined,
+    kept: keptFiles(keptPaths, nestRoot),
     message: `${message}\nIf it stops again, tell the user what happened.`,
+  };
+}
+
+function copyRolledBackAnswer(
+  { id, from, to, nestRoot }: MovePlace,
+  keptPaths: string[],
+): MoveAnswer {
+  const next =
+    keptPaths.length === 0
+      ? "Tell the user the copy didn't finish."
+      : `Tell the user which ${keptPaths.length === 1 ? "file was" : "files were"} kept.`;
+  return {
+    status: "rolled-back",
+    id,
+    from,
+    to,
+    kept: keptFiles(keptPaths, nestRoot),
+    message: sentences("The copy stopped before it was complete.", leftBehind(keptPaths), next),
   };
 }
 
@@ -221,7 +241,7 @@ export async function resultAnswer(
 /** `sourceNest` is null if the source Nest is unknown or unavailable. */
 export function recordAnswer(
   id: string,
-  { nestRoot, record, replaced }: Extract<FoundTransfer, { state: "ended" }>,
+  { nestRoot, operation, record, replaced }: Extract<FoundTransfer, { state: "ended" }>,
   sourceNest: string | null,
 ): MoveAnswer {
   const { source } = record;
@@ -231,7 +251,10 @@ export function recordAnswer(
     from: source.scope === "nest" && sourceNest ? join(sourceNest, source.path) : undefined,
     to: join(nestRoot, record.targetPath),
   };
-  if (record.outcome === "rolled-back") return rolledBackAnswer(place, record.keptPaths, replaced);
+  if (record.outcome === "rolled-back")
+    return operation === "copy"
+      ? copyRolledBackAnswer(place, record.keptPaths)
+      : rolledBackAnswer(place, record.keptPaths, replaced);
   if (record.outcome === "interrupted") return stoppedAnswer(place, replaced);
   const skipped = (record.links?.skipped ?? []).map((file) => ({
     editPath: file.path,
@@ -245,6 +268,7 @@ export function recordAnswer(
     links,
     skipped.map(({ nest }) => nest),
     replaced,
+    operation,
   );
 }
 

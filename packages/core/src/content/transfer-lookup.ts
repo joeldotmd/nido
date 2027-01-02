@@ -1,10 +1,10 @@
-import { resolve } from "node:path";
+import { join, resolve } from "node:path";
 import { nodeFileSystem } from "../filesystem/filesystem.js";
 import { isValidUuidv7 } from "../utils/id.js";
 import { isChangeRunning } from "./change-runner.js";
 import type { MoveReplaced } from "./move-review.js";
 import { requireTransferFs } from "./transfer-filesystem.js";
-import { peekTransferTransaction } from "./transfer-state.js";
+import { peekTransferTransaction, transactionRelativePath } from "./transfer-state.js";
 import type { TransferAuditRecord } from "./transfer-types.js";
 import { openTrashEntry } from "./trash-read.js";
 import { findChange } from "./undo/change-lookup.js";
@@ -26,16 +26,31 @@ export type FoundTransfer = {
   | { state: "ended"; record: TransferAuditRecord; replaced: MoveReplaced | null }
 );
 
+/** An unfinished transfer has an unreadable record. */
+export class UnreadableTransferError extends Error {
+  constructor(
+    /** The record's absolute path. */
+    readonly path: string,
+    options: ErrorOptions,
+  ) {
+    super(`Unable to read the transfer record at \`${path}\``, options);
+    this.name = "UnreadableTransferError";
+  }
+}
+
 /**
- * Finds a move or copy by its ID in the Nest it goes to, whether it's running, stopped, or ended.
- * Changes nothing. Returns null for other changes, and for a move that only came from this Nest.
+ * Look up a running, stopped, or completed transfer by ID without changing it.
+ * Returns null for other changes or if this Nest is only the source.
+ * Throws `UnreadableTransferError` if the unfinished transfer record can't be read.
  */
 export async function findTransfer(nestRoot: string, id: string): Promise<FoundTransfer | null> {
   // Validate the ID before using it in a path under `.nido`.
   if (!isValidUuidv7(id)) return null;
   const fs = nodeFileSystem;
   requireTransferFs(fs);
-  const unfinished = await peekTransferTransaction(fs, nestRoot, id);
+  const unfinished = await peekTransferTransaction(fs, nestRoot, id).catch((cause: unknown) => {
+    throw new UnreadableTransferError(join(nestRoot, transactionRelativePath(id)), { cause });
+  });
   if (unfinished) {
     const running = await isChangeRunning(unfinished);
     // A transfer can finish between reading its record and checking who's running it.

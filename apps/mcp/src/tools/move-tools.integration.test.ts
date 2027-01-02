@@ -1,4 +1,12 @@
-import { afterAll, beforeAll, beforeEach, describe, expect, test } from "bun:test";
+import {
+  afterAll,
+  beforeAll,
+  beforeEach,
+  describe,
+  expect,
+  setDefaultTimeout,
+  test,
+} from "bun:test";
 import {
   lstat,
   mkdir,
@@ -12,11 +20,20 @@ import {
 } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { takeNestTurn, type IdMap } from "@nido/core";
-import { buildSampleHome, writeGitRepository } from "@nido/core/testing";
+import {
+  createId,
+  executeContentTransfer,
+  planContentTransfer,
+  takeNestTurn,
+  type IdMap,
+} from "@nido/core";
+import { buildSampleHome, nodeFileSystem, writeGitRepository } from "@nido/core/testing";
 import type { z } from "zod";
-import { createMoveTools } from "./index.js";
+import { createMoveTools, finishTransferTool, listUnfinishedTransfersTool } from "./index.js";
 import type { Tool, ToolContext } from "./tool.js";
+
+// Allow extra time for each move to start a process on a busy machine.
+setDefaultTimeout(60_000);
 
 let dir = "";
 let homePath = "";
@@ -256,5 +273,133 @@ describe("run_move", () => {
     expect(await readdir(area)).toContain("peas.md");
     tools = createMoveTools();
     expect(await move(there.id)).toEqual(answers[0]);
+  });
+});
+
+describe("list_unfinished_transfers and finish_transfer", () => {
+  const list = async (path?: string) => run(listUnfinishedTransfersTool, { nest: path });
+  const finish = (id: string, context?: Partial<ToolContext>) =>
+    run(finishTransferTool, { id }, context);
+  const recordOf = (id: string) => join(nest, `.nido/transactions/transfers/${id}.json`);
+
+  /** Simulate a transfer that stops after copying by blocking cleanup. */
+  async function stoppedTransfer(operation: "move" | "copy") {
+    const inNest = (path: string) => path.slice(nest.length + 1);
+    const { from, to } = beans();
+    const plan = await planContentTransfer(operation, nest, inNest(from), nest, inNest(to));
+    let atCopying = "";
+    const fs = {
+      ...nodeFileSystem,
+      copyFileExclusive: async (source: string, target: string) => {
+        atCopying = await readFile(recordOf(plan.id), "utf8");
+        await nodeFileSystem.copyFileExclusive!(source, target);
+      },
+      removeFile: async (path: string) => {
+        if (path === from || path === recordOf(plan.id)) throw new Error("stopped");
+        await nodeFileSystem.removeFile!(path);
+      },
+    };
+    await executeContentTransfer(
+      plan,
+      { confirmed: true, planId: plan.id, authority: "local-cli" },
+      { fs },
+    );
+    const { id } = plan;
+    /** Simulate an interruption during copying by clearing the runner in the saved record. */
+    const backToCopying = async () => {
+      const record: unknown = JSON.parse(atCopying);
+      const copied = { runner: null, createdTargetPaths: ["."] };
+      await writeFile(recordOf(id), JSON.stringify({ ...Object(record), ...copied }));
+    };
+    return { id, backToCopying };
+  }
+
+  test("completes a move that stopped", async () => {
+    const { id } = await stoppedTransfer("move");
+    const [entry, ...others] = (await list(area)).transfers;
+    expect(others).toEqual([]);
+    expect(entry).toMatchObject({
+      id,
+      operation: "move",
+      ...beans(),
+      running: false,
+      message: "`finish_transfer` will complete the move.",
+    });
+    const answer = await finish(id);
+    expect(answer).toMatchObject({
+      status: "complete",
+      changeId: id,
+      links: "2 updated in 1 file",
+    });
+    expect(await exists(beans().from)).toBe(false);
+    expect(await finish(id)).toEqual(answer);
+    expect(await move(id)).toEqual(answer);
+    expect(await list()).toEqual({ transfers: [] });
+  });
+
+  test("removes partial copies after an interruption", async () => {
+    const { id, backToCopying } = await stoppedTransfer("copy");
+    expect((await list()).transfers[0]?.message).toBe("`finish_transfer` will complete the copy.");
+    await backToCopying();
+    expect((await list()).transfers[0]?.message).toBe(
+      "`finish_transfer` will remove the copied files and list any it keeps.",
+    );
+    expect(await finish(id)).toEqual({
+      status: "rolled-back",
+      id,
+      ...beans(),
+      message:
+        "The copy stopped before it was complete. The copied files were removed. Tell the user the copy didn't finish.",
+    });
+    expect(await exists(beans().from)).toBe(true);
+    expect(await exists(beans().to)).toBe(false);
+  });
+
+  test("keeps a copied file when its original is gone", async () => {
+    const { id, backToCopying } = await stoppedTransfer("copy");
+    await backToCopying();
+    await rm(beans().from);
+    expect(await finish(id)).toMatchObject({
+      status: "rolled-back",
+      kept: [`Kept \`${beans().to}\` because its original was changed or moved.`],
+      message:
+        "The copy stopped before it was complete. One copied file was kept at the destination. Tell the user which file was kept.",
+    });
+    expect(await exists(beans().to)).toBe(true);
+  });
+
+  test("reports transfer errors and invalid Nest paths", async () => {
+    const unknown = createId();
+    for (const id of ["../../x", unknown])
+      expect(await failure(finish(id))).toBe(
+        `Unable to finish transfer \`${id}\`: no unfinished move or copy has this ID. Use \`list_unfinished_transfers\` to check the ID.`,
+      );
+    await writeFile(recordOf(unknown), "{");
+    try {
+      const unreadable = {
+        path: recordOf(unknown),
+        message: `Unable to read the transfer record at \`${recordOf(unknown)}\`. Tell the user which record you couldn't read.`,
+      };
+      expect(await list(nest)).toEqual({ transfers: [], unreadable: [unreadable] });
+      expect(await failure(finish(unknown))).toBe(
+        `Unable to finish transfer \`${unknown}\`: the record at \`${recordOf(unknown)}\` couldn't be read. Tell the user which record you couldn't read.`,
+      );
+    } finally {
+      await rm(recordOf(unknown));
+    }
+    expect(await failure(list(dir))).toBe(
+      `Unable to list unfinished transfers: \`${dir}\` isn't in any of the user's Nests. Use \`list_roots\` to see the user's Nests.`,
+    );
+
+    const { id } = await stoppedTransfer("move");
+    const held = await takeNestTurn(nest, { kind: "alone" }, { what: "change" });
+    try {
+      expect(await failure(finish(id, { maxWaitMs: 1_000 }))).toBe(
+        `Unable to finish transfer \`${id}\`: another change is still running in this Nest. Try again in a moment.`,
+      );
+    } finally {
+      await held.release();
+    }
+    expect((await finish(id)).status).toBe("complete");
   });
 });

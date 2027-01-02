@@ -1,7 +1,13 @@
 // `change-process.ts` starts a separate process so a move can finish after the MCP server exits.
 // Interrupting a move can leave files in both locations.
 import { createInterface } from "node:readline";
-import { moveAction, pageFromFileAction, refreshNestCatalog, runAction } from "@nido/core";
+import {
+  moveAction,
+  pageFromFileAction,
+  recoverAction,
+  refreshNestCatalog,
+  runAction,
+} from "@nido/core";
 import { nestsOf, type ChangeReport, type ChangeWork } from "./change-work.js";
 import { NestBusyError, turnsIn } from "./nest-turn.js";
 import { changeError } from "./tools/change-error.js";
@@ -49,6 +55,8 @@ function run(work: ChangeWork, onStart: () => void): Promise<unknown> {
         authority: "local-scripted",
         sender: work.sender,
       });
+    case "recover":
+      return runAction(recoverAction, work.input, context);
     case "page from file":
       return runAction(pageFromFileAction, work.input, { ...context, naming: work.naming });
   }
@@ -58,6 +66,9 @@ function failure(work: ChangeWork, error: unknown): string {
   switch (work.action) {
     case "move":
       return moveError(work.plan, error).message;
+    case "recover":
+      // `finish_transfer` answers from the transfer's record instead.
+      return error instanceof Error ? error.message : String(error);
     case "page from file": {
       const page = { operation: "create", item: "page", name: work.input.title } as const;
       return changeError(page, error).message;

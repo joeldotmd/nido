@@ -32,10 +32,11 @@ export class NotAFolderError extends Error {
   }
 }
 
-function requireAbsolute(path: string): void {
+/** Pass `"Nest"` for tools that require a Nest path. */
+export function requireAbsolute(path: string, root: "root" | "Nest" = "root"): void {
   if (!isAbsolute(path))
     throw new PlaceError(
-      "the path is relative. Give an absolute path that starts with a root's path from `list_roots`",
+      `the path is relative. Give an absolute path that starts with a ${root}'s path from \`list_roots\``,
     );
 }
 

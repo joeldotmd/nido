@@ -5,6 +5,7 @@ import type {
   moveAction,
   pageFromFileAction,
   PageNaming,
+  recoverAction,
 } from "@nido/core";
 import type { z } from "zod";
 
@@ -20,6 +21,12 @@ export type ChangeWork = {
       input: z.input<typeof moveAction.input>;
       plan: ContentTransferPlan;
       sender?: ChangeSender;
+    }
+  | {
+      action: "recover";
+      input: z.input<typeof recoverAction.input>;
+      /** Null when the item comes from outside every Nest. */
+      sourceNest: string | null;
     }
   | {
       action: "page from file";
@@ -42,6 +49,8 @@ export class ChangeFailedError extends Error {}
 
 /** Every Nest the change can affect. */
 export function nestsOf(work: ChangeWork): string[] {
-  const source = work.action === "move" ? work.plan.sourceNestRootPath : null;
+  let source: string | null | undefined;
+  if (work.action === "move") source = work.plan.sourceNestRootPath;
+  if (work.action === "recover") source = work.sourceNest;
   return [...new Set([work.nestRoot, ...(source ? [source] : [])])];
 }

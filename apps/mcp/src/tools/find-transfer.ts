@@ -1,5 +1,11 @@
-import { findTransfer, loadRegisteredNests, type FoundTransfer } from "@nido/core";
+import {
+  findTransfer,
+  loadRegisteredNests,
+  UnreadableTransferError,
+  type FoundTransfer,
+} from "@nido/core";
 import { recordAnswer, type MoveAnswer } from "./move-answers.js";
+import { PlaceError } from "./place.js";
 import { rootsIn } from "./roots.js";
 import type { ToolContext } from "./tool.js";
 
@@ -18,6 +24,10 @@ export async function findInNests(id: string, context: ToolContext): Promise<Fou
       unreadable ??= error;
     }
   }
+  if (unreadable instanceof UnreadableTransferError)
+    throw new PlaceError(
+      `the record at \`${unreadable.path}\` couldn't be read. Tell the user which record you couldn't read`,
+    );
   if (unreadable !== undefined) throw unreadable;
   return null;
 }

@@ -23,7 +23,7 @@ export type ToolContext = {
 };
 
 /** The verb or phrase after “Unable to” in a permission error. */
-export type ToolOperation = "create" | "edit" | "move" | "run move";
+export type ToolOperation = "create" | "edit" | "move" | "run move" | "finish transfer";
 
 export type Tool<Input extends z.ZodType, Output extends z.ZodType> = {
   name: string;

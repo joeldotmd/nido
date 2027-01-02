@@ -17,10 +17,12 @@ import {
   createPageTool,
   editFileTool,
   fetchTool,
+  finishTransferTool,
   globTool,
   grepTool,
   listDirectoryTool,
   listRootsTool,
+  listUnfinishedTransfersTool,
   readFilesTool,
   readFileTool,
   searchTool,
@@ -117,6 +119,8 @@ export async function serveMcp({
       register(server, editFileTool, context);
       register(server, previewMoveTool, context);
       register(server, runMoveTool, context);
+      register(server, listUnfinishedTransfersTool, context);
+      register(server, finishTransferTool, context);
       return server;
     },
     { onerror: (error) => console.error(error.message) },
