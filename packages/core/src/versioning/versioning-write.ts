@@ -27,6 +27,7 @@ export {
   saveRulesMark,
   writeHistoryState,
 } from "./history-state.js";
+export { repairLookups } from "./lookup-file.js";
 export { listRunningChanges, type RunningChange } from "./running-changes.js";
 export type { FileFacts, SaveWarning } from "./save-file-list.js";
 export type { SaveReason, SaveText, VersionChange } from "./save-message.js";

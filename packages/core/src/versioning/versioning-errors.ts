@@ -18,6 +18,10 @@ export type VersioningErrorCode =
   | "read-only"
   | "read-denied"
   | "write-denied"
+  /** This account can't open the folder with the Home's histories. */
+  | "versions-private"
+  /** The Home has no folder with histories. */
+  | "versions-missing"
   /** The account saving versions must own the file or folder, even if it has write access. */
   | "wrong-owner";
 

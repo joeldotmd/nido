@@ -66,7 +66,7 @@ function historiesOf({ homePath }: VersioningContext, nestId: string): string[] 
 }
 
 /** Git can run programs that `config` names, so no other account may own it. */
-async function assertOwnHistory(gitDir: string): Promise<void> {
+export async function assertOwnHistory(gitDir: string): Promise<void> {
   await ensureOwnFolder(gitDir, READABLE_FOLDER);
   await ensureOwnFile(join(gitDir, "config"));
 }

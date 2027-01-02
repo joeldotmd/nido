@@ -2,6 +2,7 @@ import {
   housekeepingDue,
   isQuiet,
   measureHistories,
+  repairLookups,
   retryDelayMs,
   type RunningChange,
   tidyHistories,
@@ -21,27 +22,46 @@ export type HistoryHousekeeper = {
 };
 
 /**
- * Counts and packs the histories of one Nest at a time, while nothing is being saved there. Saves
- * never wait for it longer than Git needs to end.
+ * Counts and packs the histories of one Nest at a time and repairs their lookup files, while
+ * nothing is being saved there. Saves never wait for it longer than Git needs to end.
  */
 export function createHistoryHousekeeper(options: {
   now: () => Date;
   clock: () => number;
   /** Packs a Nest's histories: Core's `tidyHistories`. Tests wrap it. */
   tidy?: typeof tidyHistories | undefined;
+  /** Repairs a Nest's lookup files: Core's `repairLookups`. Tests wrap it. */
+  repair?: typeof repairLookups | undefined;
   runningChanges: (nest: NestHistory) => Promise<RunningChange[]>;
   isWholeSaveRunning: () => boolean;
   publish: (nest: NestHistory) => void;
 }): HistoryHousekeeper {
   const { now, clock, runningChanges, isWholeSaveRunning, publish } = options;
   const tidy = options.tidy ?? tidyHistories;
+  const repair = options.repair ?? repairLookups;
   let job: { nest: NestHistory; cancel: AbortController; done: Promise<void> } | null = null;
 
   const dueIn = ({ size, state }: NestHistory) =>
     size && state ? housekeepingDue(size, state, now()) : null;
 
-  const canTidy = (nest: NestHistory) =>
-    dueIn(nest) !== null && !isWholeSaveRunning() && isQuiet(clock(), nextSaveAt(nest));
+  const isQuietIn = (nest: NestHistory) =>
+    !isWholeSaveRunning() && isQuiet(clock(), nextSaveAt(nest));
+  const canTidy = (nest: NestHistory) => dueIn(nest) !== null && isQuietIn(nest);
+  const canRepair = (nest: NestHistory) =>
+    nest.isLookupBehind && nest.lookupNotBefore <= clock() && isQuietIn(nest);
+
+  /** Its failures don't hold back packing. Until it works, readers take more from Git. */
+  const repairIn = async (context: VersioningContext, nest: NestHistory, signal: AbortSignal) => {
+    try {
+      await repair(context, nest.nest.id, signal);
+      nest.isLookupBehind = false;
+      nest.lookupFailures = 0;
+    } catch {
+      signal.throwIfAborted();
+      nest.lookupFailures += 1;
+      nest.lookupNotBefore = clock() + retryDelayMs(nest.lookupFailures);
+    }
+  };
 
   const measure = async (context: VersioningContext, nest: NestHistory, signal: AbortSignal) => {
     nest.size = await measureHistories(context, nest.nest.id, signal);
@@ -50,6 +70,8 @@ export function createHistoryHousekeeper(options: {
   };
 
   const run = async (context: VersioningContext, nest: NestHistory, signal: AbortSignal) => {
+    if (canRepair(nest)) await repairIn(context, nest, signal);
+    if (nest.tidyNotBefore > clock()) return;
     if (nest.size === null) await measure(context, nest, signal);
     const kind = dueIn(nest);
     if (kind === null || !canTidy(nest)) return;
@@ -102,9 +124,10 @@ export function createHistoryHousekeeper(options: {
         if (isInTheWay) cancel.abort();
         return;
       }
+      const canMeasureOrTidy = (nest: NestHistory) =>
+        nest.tidyNotBefore <= clock() && (nest.size === null || canTidy(nest));
       const next = nests.find(
-        (nest) =>
-          !nest.isBusy && nest.tidyNotBefore <= clock() && (nest.size === null || canTidy(nest)),
+        (nest) => !nest.isBusy && (canRepair(nest) || canMeasureOrTidy(nest)),
       );
       if (!next) return;
       const cancel = new AbortController();

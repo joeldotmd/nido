@@ -28,6 +28,7 @@ import {
   readHistoryState,
   RECORD_PATHS,
   removeGitLocks,
+  type repairLookups,
   retryDelayMs,
   saveNestHistory,
   type SaveNestResult,
@@ -87,6 +88,8 @@ export type HistorySaverOptions = {
   save?: typeof saveNestHistory;
   /** Packs a Nest's histories: Core's `tidyHistories`. Tests wrap it. */
   tidy?: typeof tidyHistories;
+  /** Repairs a Nest's lookup files: Core's `repairLookups`. Tests wrap it. */
+  repair?: typeof repairLookups;
   /** The free space on the disk. Tests replace it. */
   freeBytes?: FreeBytes;
 };
@@ -170,6 +173,7 @@ export function createHistorySaver(options: HistorySaverOptions): HistorySaver {
         : [],
     );
     nest.whole = { reason: "startup", required: !nest.state?.log };
+    nest.isLookupBehind = true;
     nest.isLoaded = true;
   };
 
@@ -464,6 +468,7 @@ export function createHistorySaver(options: HistorySaverOptions): HistorySaver {
     const isNew = result.main.status === "saved" || result.deviceOnly.status === "saved";
     // Counted again at the next check, so no save waits for it.
     if (isNew) nest.size = null;
+    if (result.isLookupBehind) nest.isLookupBehind = true;
     return { outcome: isNew ? "saved" : "unchanged" };
   };
 
@@ -551,6 +556,7 @@ export function createHistorySaver(options: HistorySaverOptions): HistorySaver {
     now,
     clock,
     tidy: options.tidy,
+    repair: options.repair,
     runningChanges,
     isWholeSaveRunning: () => [...jobs.keys()].some(({ kind }) => kind === "whole"),
     publish,

@@ -79,6 +79,11 @@ export type NestHistory = {
   /** How often in a row packing didn't work, and when to try again. */
   tidyFailures: number;
   tidyNotBefore: number;
+  /** A lookup file may miss versions. True at the start, because nothing else tells. */
+  isLookupBehind: boolean;
+  /** How often in a row the lookup files couldn't be repaired, and when to try again. */
+  lookupFailures: number;
+  lookupNotBefore: number;
   publishedAs: string;
   publishing: Promise<void>;
 };
@@ -120,6 +125,9 @@ export function newNestHistory(nest: RegisteredNest): NestHistory {
     noRoom: null,
     tidyFailures: 0,
     tidyNotBefore: -Infinity,
+    isLookupBehind: true,
+    lookupFailures: 0,
+    lookupNotBefore: -Infinity,
     publishedAs: "",
     publishing: Promise.resolve(),
   };

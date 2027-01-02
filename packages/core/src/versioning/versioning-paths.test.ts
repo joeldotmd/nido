@@ -11,10 +11,15 @@ describe("versioning paths", () => {
     const nests = join(HOME, ".nido", "versioning", "nests");
     const stateDir = join(nests, NEST_ID);
     expect(nestHistoryPaths(HOME, NEST_ID)).toEqual({
-      main: { gitDir: join(nests, `${NEST_ID}.git`), indexBase: join(stateDir, "main.index") },
+      main: {
+        gitDir: join(nests, `${NEST_ID}.git`),
+        indexBase: join(stateDir, "main.index"),
+        lookupFile: join(stateDir, "lookup.jsonl"),
+      },
       deviceOnly: {
         gitDir: join(nests, `${NEST_ID}.device.git`),
         indexBase: join(stateDir, "device.index"),
+        lookupFile: join(stateDir, "lookup-device.jsonl"),
       },
       lock: { lockFile: join(stateDir, "history.lock"), stateDir },
     });

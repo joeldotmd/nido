@@ -23,6 +23,7 @@ import {
   VersioningError,
 } from "@nido/core/versioning";
 import {
+  repairLookups,
   saveNestHistory,
   type SaveNestInput,
   type SaveNestResult,
@@ -52,6 +53,8 @@ let answer: ((input: SaveNestInput) => SaveNestResult | null) | null;
 let adjust: (result: SaveNestResult) => SaveNestResult;
 /** Packs a Nest's histories. Tests can hold it back. */
 let tidy: typeof tidyHistories;
+/** Repairs a Nest's lookup files. Tests can hold it back. */
+let repair: typeof repairLookups;
 /** Null means that the system can't tell. */
 let freeBytes: number | null;
 /** Runs before each save, and can make it wait or fail. */
@@ -83,6 +86,7 @@ function createSaver(stateFolder = join(base, "state")): HistorySaver {
       return answer?.(input) ?? adjust(await saveNestHistory(context, input));
     },
     tidy: (...args) => tidy(...args),
+    repair: (...args) => repair(...args),
     freeBytes: async () => freeBytes,
   });
   created.setNests(nests);
@@ -169,6 +173,7 @@ beforeEach(async () => {
   saves = [];
   answer = null;
   tidy = tidyHistories;
+  repair = repairLookups;
   freeBytes = null;
   adjust = (result) => result;
   beforeSave = () => undefined;
@@ -950,3 +955,82 @@ test.skipIf(process.platform === "win32")(
     expect(await modes()).toEqual([0o755, 0o755]);
   },
 );
+
+describe("the lookup files", () => {
+  const lookupFile = () => nestHistoryPaths(home, nest().id).main.lookupFile;
+
+  test("are built at the next start for a history that has none", async () => {
+    await passAndSave(0);
+    const written = await readFile(lookupFile(), "utf8");
+    await saver.stop(null);
+    await rm(lookupFile());
+
+    const held = gate();
+    repair = async (...args) => {
+      await held.wait();
+      return repairLookups(...args);
+    };
+    saver = createSaver();
+    // The start's whole save comes first, and doesn't wait for the build.
+    await passAndSave(0);
+    await pass(HISTORY_CHECK_MS);
+    await held.reached;
+    expect(existsSync(lookupFile())).toBe(false);
+    held.open();
+    await saver.idle();
+    expect(await readFile(lookupFile(), "utf8")).toBe(written);
+  });
+
+  test.each(["save", "request", "stop"])(
+    "a %s cancels a build, which is tried again",
+    async (by) => {
+      await passAndSave(0);
+      let builds = 0;
+      const started = Promise.withResolvers<AbortSignal | undefined>();
+      repair = async (_context, _nestId, signal) => {
+        builds += 1;
+        if (builds > 1) return;
+        started.resolve(signal);
+        await new Promise((_, reject) =>
+          signal?.addEventListener("abort", () => reject(signal.reason), { once: true }),
+        );
+      };
+      await pass(HISTORY_CHECK_MS);
+      const signal = await started.promise;
+      if (by === "stop") {
+        await saver.stop(null);
+        expect(signal?.aborted).toBe(true);
+        return;
+      }
+      await change("a.txt", "two");
+      if (by === "request") {
+        expect(await saver.saveNow(nest().id)).toEqual({ outcome: "saved" });
+      } else {
+        await pass(2 * MINUTE);
+        await saver.idle();
+      }
+      expect(signal?.aborted).toBe(true);
+      expect(await saved("a.txt")).toBe("two");
+      await passAndSave(HISTORY_CHECK_MS);
+      expect(builds).toBe(2);
+    },
+  );
+
+  test("a build that fails waits, and packing goes on", async () => {
+    let builds = 0;
+    repair = async () => {
+      builds += 1;
+      throw new Error("failed");
+    };
+    // Large enough to count on Windows.
+    await write("long.txt", randomBytes(20_000).toString("hex"));
+    await passAndSave(0);
+    await passAndSave(HISTORY_CHECK_MS);
+    expect(builds).toBe(1);
+    expect((await status())?.sizeBytes).toBeGreaterThan(0);
+    await passAndSave(HISTORY_CHECK_MS);
+    expect(builds).toBe(1);
+    await passAndSave(MINUTE);
+    expect(builds).toBe(2);
+  });
+});
