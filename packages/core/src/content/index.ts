@@ -60,6 +60,7 @@ export {
   type ItemLookupFileSystem,
   type MissingItem,
 } from "./item-lookup.js";
+export { readItemFacts, type ReadItemFactsOptions } from "./item-facts.js";
 export { cleanNestTurn, nestTurnWaits, type QueuedNestTurn } from "./nest-turn-rule.js";
 export { nestChangesPath } from "./nest-turn-tickets.js";
 export type {
@@ -320,6 +321,7 @@ export {
   type TrashedFor,
   type TrashedMark,
 } from "./trash-read.js";
+export { createLastItemIndex, type LastItemIndex } from "./last-items.js";
 export { createTrashedIdIndex, type TrashedIdIndex } from "./trash-id-index.js";
 export {
   findTrashedItemByPath,
@@ -364,6 +366,8 @@ export type {
   BlockData,
   EnsuredItemId,
   ItemDetails,
+  ItemFacts,
+  ItemFactsByPath,
   ItemsById,
   ItemIssueCode,
   ItemKind,
