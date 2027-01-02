@@ -262,6 +262,9 @@ export function NewChat({
   const menu = {
     agents,
     choice: agentReady ? choice : null,
+    // Choosing a mode puts the starting agent in the address, so compare the agent itself.
+    nothingChosen:
+      chosenModel === null && chosenEffort === null && agent === firstAgent(agents, threads),
     optionsOf,
     progress,
     ...favorites,

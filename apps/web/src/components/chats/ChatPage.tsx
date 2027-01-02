@@ -315,7 +315,7 @@ export function ChatPage({ chatId }: { chatId: string }) {
                       <AgentMenu
                         button="model"
                         // The first message fixes the agent for this chat.
-                        agentRow={false}
+                        fixedAgent
                         agents={installableAgents(agents.data?.agents ?? [])}
                         choice={choice}
                         optionsOf={(id) => (id === agent ? options : null)}

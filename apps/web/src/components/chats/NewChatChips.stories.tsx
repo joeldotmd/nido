@@ -65,6 +65,7 @@ const agentOptions: AgentOptionsAnswer = {
 
 /** The agent chip and the model button share the same choice. */
 function Chips({
+  existingChat = false,
   folder: startFolder,
   onCheck,
   options,
@@ -72,6 +73,8 @@ function Chips({
   startFavorites = [],
   onChoose,
 }: {
+  /** An existing chat has only the model button, and its agent stays the same. */
+  existingChat?: boolean;
   folder: string | null;
   onCheck(path: string): Promise<string>;
   /** Models and recent choices for the installed agent. */
@@ -90,6 +93,8 @@ function Chips({
   const menu = {
     agents,
     choice,
+    fixedAgent: existingChat,
+    nothingChosen: choice.agent === "fake" && choice.model === null && choice.effort === null,
     optionsOf: (agent: string) => (agent === "fake" ? options : otherOptions),
     progress: () => ({ kind: "none" as const }),
     favorites,
@@ -110,10 +115,12 @@ function Chips({
   };
   return (
     <div className="flex flex-col gap-1.5">
-      <div className="flex flex-wrap items-center gap-1">
-        <FolderChip folder={folder} recent={recent} onChange={setFolder} onCheck={onCheck} />
-        <AgentMenu {...menu} />
-      </div>
+      {existingChat ? null : (
+        <div className="flex flex-wrap items-center gap-1">
+          <FolderChip folder={folder} recent={recent} onChange={setFolder} onCheck={onCheck} />
+          <AgentMenu {...menu} />
+        </div>
+      )}
       <MessageBox
         ref={boxRef}
         text={text}
@@ -136,7 +143,7 @@ const meta = {
     docs: {
       description: {
         component:
-          "Use the chips above the message box to choose a folder and an agent. The star beside the current model saves the agent, model, and effort level together, and the star before the agent logos opens Favorites.",
+          "Use the chips above the message box to choose a folder and an agent. The star beside the current model saves the agent, model, and effort level together, and the star before the agent logos opens Favorites. In an existing chat, the model button opens the same menu with only the chat's agent and its favorites.",
       },
     },
   },
@@ -309,7 +316,10 @@ export const Favorites: Story = {
       model: "sonnet",
       effort: "medium",
     });
+    // The current choice is a favorite, so the menu opens on Favorites.
     menu = await openMenu(canvasElement);
+    await expect(all()).toHaveAttribute("aria-pressed", "true");
+    await userEvent.click(menu.getByRole("button", { name: "Fake agent" }));
     await userEvent.click(menu.getByRole("button", { name: "Remove from favorites" }));
     await userEvent.click(all());
     await expect(rows()).toHaveLength(1);
@@ -345,6 +355,163 @@ export const FavoriteNotInstalled: Story = {
       document.activeElement as HTMLElement,
     );
     await expect(args.onChoose).not.toHaveBeenCalled();
+  },
+};
+
+const bothAgentsFavorites: RecentChoice[] = [
+  { agent: "fake", model: "haiku", effort: "low" },
+  { agent: "claude-code", model: "sonnet", effort: "high" },
+];
+
+const expectView = async (
+  menu: Awaited<ReturnType<typeof openMenu>>,
+  view: "Favorites" | "Model",
+) => {
+  const other = view === "Model" ? "Favorites" : "Model";
+  await expect(menu.getByRole("group", { name: view })).toBeVisible();
+  await expect(menu.queryByRole("group", { name: other })).toBeNull();
+  await expect(menu.getByRole("button", { name: "Favorites" })).toHaveAttribute(
+    "aria-pressed",
+    String(view === "Favorites"),
+  );
+  await expect(menu.getByRole("button", { name: "Fake agent" })).toHaveAttribute(
+    "aria-pressed",
+    String(view === "Model"),
+  );
+};
+
+const closeMenu = async () => {
+  await userEvent.keyboard("{Escape}");
+  await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+};
+
+/** Focus starts on the menu itself, so no button's tooltip opens with it. */
+const expectMenuFocus = async () => {
+  const dialog = screen.getByRole("dialog", { name: "Agent and model" });
+  await waitFor(() => expect(dialog).toContainElement(document.activeElement as HTMLElement));
+  await expect(document.activeElement).toHaveAttribute("tabindex", "-1");
+};
+
+const openModelMenu = async (canvasElement: HTMLElement) => {
+  const canvas = within(canvasElement);
+  await userEvent.click(canvas.getByRole("textbox", { name: "Message Fake agent" }));
+  await userEvent.click(await canvas.findByRole("button", { name: /^Model: / }));
+  const menu = await screen.findByRole("dialog", { name: "Agent and model" });
+  await waitFor(() => expect(menu).toBeVisible());
+  return within(menu);
+};
+
+/**
+ * A new chat's menu opens on Favorites until you choose a model. After that, it opens on
+ * Favorites only if the chosen model is one of them.
+ */
+export const OpensOnFavorites: Story = {
+  args: { otherOptions: agentOptions, startFavorites: bothAgentsFavorites },
+  play: async ({ canvasElement }) => {
+    let menu = await openMenu(canvasElement);
+    await expectView(menu, "Favorites");
+    await userEvent.click(menu.getByRole("button", { name: "Fake agent" }));
+    await expectView(menu, "Model");
+    await userEvent.click(menu.getByRole("button", { name: "Mini" }));
+    await closeMenu();
+    // Mini isn't a favorite.
+    menu = await openMenu(canvasElement);
+    await expectView(menu, "Model");
+    await userEvent.click(menu.getByRole("button", { name: "Favorites" }));
+    await userEvent.click(menu.getByRole("button", { name: "Fake agent · Haiku · Low" }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    await expectView(await openModelMenu(canvasElement), "Favorites");
+  },
+};
+
+/** On phones, the sheet opens on Favorites too. */
+export const OpensOnFavoritesOnPhone: Story = {
+  ...OpensOnFavorites,
+  globals: { viewport: { value: "phone" } },
+};
+
+/** If none of the saved favorites can be used, a new chat's menu opens on the models. */
+export const OpensOnModels: Story = {
+  args: { startFavorites: [{ agent: "fake", model: "gone", effort: null }] },
+  play: async ({ canvasElement }) => {
+    await expectView(await openMenu(canvasElement), "Model");
+  },
+};
+
+/**
+ * An existing chat's menu always opens on the models, even when the current one is a
+ * favorite. The star lists only the favorites of the chat's agent.
+ */
+export const ExistingChat: Story = {
+  args: {
+    existingChat: true,
+    otherOptions: agentOptions,
+    startFavorites: bothAgentsFavorites,
+  },
+  play: async ({ canvasElement, args }) => {
+    let menu = await openModelMenu(canvasElement);
+    await expectView(menu, "Model");
+    await expect(menu.queryByRole("button", { name: "Claude Agent" })).toBeNull();
+    const star = () => menu.getByRole("button", { name: "Favorites" });
+    await expectMenuFocus();
+    await closeMenu();
+
+    menu = await openModelMenu(canvasElement);
+    await expectMenuFocus();
+    await userEvent.tab();
+    await expect(star()).toHaveFocus();
+    await userEvent.keyboard("{Enter}");
+    await expectView(menu, "Favorites");
+    const rows = within(menu.getByRole("group", { name: "Favorites" })).getAllByRole("button");
+    await expect(rows.map((row) => row.textContent)).toEqual(["Fake agent · Haiku · Low"]);
+    await userEvent.tab();
+    await expect(menu.getByRole("button", { name: "Fake agent" })).toHaveFocus();
+    await userEvent.keyboard("{Enter}");
+    await expectView(menu, "Model");
+
+    await userEvent.click(star());
+    await userEvent.click(menu.getByRole("button", { name: "Fake agent · Haiku · Low" }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    await expect(args.onChoose).toHaveBeenLastCalledWith({
+      agent: "fake",
+      model: "haiku",
+      effort: "low",
+    });
+    menu = await openModelMenu(canvasElement);
+    await expectView(menu, "Model");
+    await expect(menu.getByRole("button", { name: "Remove from favorites" })).toBeVisible();
+  },
+};
+
+/** On phones, an existing chat shows the same row in the sheet. */
+export const ExistingChatOnPhone: Story = {
+  args: ExistingChat.args,
+  globals: { viewport: { value: "phone" } },
+  play: async ({ canvasElement }) => {
+    const menu = await openModelMenu(canvasElement);
+    await expect(screen.getByRole("dialog")).toHaveAttribute("data-slot", "sheet-content");
+    await expectView(menu, "Model");
+    await expect(menu.queryByRole("button", { name: "Claude Agent" })).toBeNull();
+    await userEvent.click(menu.getByRole("button", { name: "Favorites" }));
+    await expectView(menu, "Favorites");
+    await userEvent.click(menu.getByRole("button", { name: "Fake agent" }));
+    await expectView(menu, "Model");
+  },
+};
+
+/** Favorites of other agents don't count in an existing chat. */
+export const ExistingChatWithoutFavorites: Story = {
+  args: {
+    existingChat: true,
+    otherOptions: agentOptions,
+    startFavorites: [{ agent: "claude-code", model: "sonnet", effort: "high" }],
+  },
+  play: async ({ canvasElement }) => {
+    const menu = await openModelMenu(canvasElement);
+    await userEvent.click(menu.getByRole("button", { name: "Favorites" }));
+    await expect(menu.getByText("No favorites yet")).toBeVisible();
+    await userEvent.click(menu.getByRole("button", { name: "Fake agent" }));
+    await expectView(menu, "Model");
   },
 };
 
@@ -529,7 +696,7 @@ export const ModelPill: Story = {
     const pill = await canvas.findByRole("button", { name: "Model: Sonnet" });
     await userEvent.click(pill);
     const menu = within(await screen.findByRole("dialog", { name: "Agent and model" }));
-    await waitFor(() => expect(menu.getByRole("button", { name: "Favorites" })).toHaveFocus());
+    await expectMenuFocus();
     await expect(pill).toBeVisible();
     await userEvent.click(menu.getByRole("button", { name: "Mini" }));
     await expect(args.onChoose).toHaveBeenLastCalledWith({
@@ -590,9 +757,8 @@ export const AgentMenuFocus: Story = {
       chip.focus();
       await userEvent.keyboard("{Enter}");
       const menu = within(await screen.findByRole("dialog", { name: "Agent and model" }));
-      await waitFor(() => expect(menu.getByRole("button", { name: "Favorites" })).toHaveFocus());
-      // The first Escape closes the logo's name, the second the menu.
-      if (leave === "escape") await userEvent.keyboard("{Escape}{Escape}");
+      await expectMenuFocus();
+      if (leave === "escape") await userEvent.keyboard("{Escape}");
       else if (leave === "outside") await userEvent.click(canvasElement);
       else {
         const recent = within(menu.getByRole("group", { name: "Recent" }));

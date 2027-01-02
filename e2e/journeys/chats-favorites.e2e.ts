@@ -20,6 +20,8 @@ test("applies a favorite in a new chat and syncs its removal", async ({ browser,
   await page.goto(`${nido.nestPath}/chats/new?in=resources`);
   const chip = page.getByRole("button", { name: "Agent and model" });
   await chip.click();
+  // The menu can open on Favorites, so go to the agent's models first.
+  await menu.getByRole("button", { name: "Fake agent", exact: true }).click();
   await menu.getByRole("button", { name: "Mini", exact: true }).click();
   await menu.getByRole("button", { name: "Favorites", exact: true }).click();
   const favorite = menu.getByRole("group", { name: "Favorites" }).getByRole("button");
@@ -40,6 +42,16 @@ test("applies a favorite in a new chat and syncs its removal", async ({ browser,
     return turns[0];
   };
   await expect.poll(firstTurn).toMatchObject({ model: "default", effort: "low" });
+
+  // In the chat, the menu opens on the models. Favorites still apply to the next message.
+  await box.click();
+  await model.click();
+  await menu.getByRole("button", { name: "Mini", exact: true }).click();
+  await expect(page.getByRole("button", { name: "Model: Mini" })).toBeVisible();
+  await menu.getByRole("button", { name: "Favorites", exact: true }).click();
+  await favorite.click();
+  await expect(menu).toBeHidden();
+  await expect(page.getByRole("button", { name: /^Model: Default/ })).toBeVisible();
 
   // Keep Favorites open in another window to check that removal needs no reload.
   const context = await browser.newContext({ baseURL: nido.webUrl });

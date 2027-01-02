@@ -1207,13 +1207,80 @@ describe("writing in a chat", () => {
     act(() => box.focus());
     fireEvent.click(await screen.findByRole("button", { name: `Model: ${from}` }));
     const menu = within(await screen.findByRole("dialog", { name: "Agent and model" }));
-    // A chat keeps the same agent after the first message.
-    expect(menu.queryByRole("button", { name: "Fake agent" })).toBeNull();
+    expect(menu.getByRole("button", { name: "Fake agent" })).toHaveAttribute(
+      "aria-pressed",
+      "true",
+    );
     fireEvent.click(menu.getByRole("button", { name }));
     expect(screen.getByRole("dialog", { name: "Agent and model" })).toBeInTheDocument();
     fireEvent.keyDown(menu.getByRole("button", { name }), { key: "Escape" });
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
   };
+
+  it("lists only its own agent and that agent's favorites", async () => {
+    server.use(
+      http.get("/v1/chats/agents", () =>
+        HttpResponse.json({
+          agents: [
+            ...chatsAnswers.agents.agents,
+            { ...chatsAnswers.agents.agents[0], id: "claude-code", name: "Claude Agent" },
+          ],
+        }),
+      ),
+      http.get("/v1/chats/favorites", () =>
+        HttpResponse.json({
+          favorites: [
+            { agent: "fake", model: "haiku", effort: null },
+            { agent: "claude-code", model: "haiku", effort: null },
+          ],
+        }),
+      ),
+    );
+    const { box } = await openChat();
+    act(() => box.focus());
+    fireEvent.click(await screen.findByRole("button", { name: /^Model: / }));
+    const menu = within(await screen.findByRole("dialog", { name: "Agent and model" }));
+    expect(menu.getByRole("group", { name: "Model" })).toBeInTheDocument();
+    expect(menu.queryByRole("button", { name: "Claude Agent" })).toBeNull();
+    fireEvent.click(await menu.findByRole("button", { name: "Favorites" }));
+    const rows = within(menu.getByRole("group", { name: "Favorites" })).getAllByRole("button");
+    expect(rows).toHaveLength(1);
+    expect(rows[0]).toHaveTextContent("Fake agent · Haiku");
+  });
+
+  it("applies a favorite when its agent is no longer installed", async () => {
+    const [fake] = chatsAnswers.agents.agents;
+    server.use(
+      http.get("/v1/chats/agents", () =>
+        HttpResponse.json({
+          agents: [
+            {
+              ...fake,
+              status: "not-installed",
+              adapter: {
+                state: "not-installed",
+                version: null,
+                listedVersion: null,
+                installedAt: null,
+                askedBy: null,
+              },
+            },
+          ],
+        }),
+      ),
+      http.get("/v1/chats/favorites", () =>
+        HttpResponse.json({ favorites: [{ agent: "fake", model: "haiku", effort: null }] }),
+      ),
+    );
+    const { box } = await openChat();
+    act(() => box.focus());
+    fireEvent.click(await screen.findByRole("button", { name: /^Model: / }));
+    const menu = within(await screen.findByRole("dialog", { name: "Agent and model" }));
+    fireEvent.click(await menu.findByRole("button", { name: "Favorites" }));
+    fireEvent.click(menu.getByRole("button", { name: "Fake agent · Haiku" }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    expect(await screen.findByRole("button", { name: "Model: Haiku" })).toBeInTheDocument();
+  });
 
   it("shows the model button when a turn starts and ends between renders", async () => {
     let listed = false;
