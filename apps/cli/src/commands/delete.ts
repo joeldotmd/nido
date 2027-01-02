@@ -10,7 +10,7 @@ import {
   type DeletePreview,
 } from "@nido/core";
 import { deleteQuestionText } from "@nido/core/trash-text";
-import { inTurn } from "../nest-turn.js";
+import { turnsIn } from "../nest-turn.js";
 import { danger } from "../ui/style.js";
 import { pathInNest } from "./content-view.js";
 
@@ -81,6 +81,11 @@ export async function runDelete(
     );
     const answer = await confirmInTerminal(deleteQuestion(path, preview), refusal, deps);
     if (answer !== "yes") return answer === "no";
+    const inTurn = turnsIn({
+      nestRoot,
+      doing: `delete \`${path}\``,
+      printError: deps.printError,
+    });
     const yes = { ...context, authority: "local-interactive", confirmed: true, inTurn } as const;
     const { entryId } = preview;
     if (entryId === undefined) await runAction(deleteAction, { path: inNest }, yes);

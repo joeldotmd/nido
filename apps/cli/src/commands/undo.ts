@@ -13,7 +13,7 @@ import {
 import { requireNestRoot } from "./content-catalog.js";
 import { hasEnteredNest } from "./nest-target.js";
 import { recoverCommand, type NestNameDeps } from "./recover-command.js";
-import { inTurn } from "../nest-turn.js";
+import { turnsIn } from "../nest-turn.js";
 import { command, danger, secondary } from "../ui/style.js";
 
 export type UndoCommandDeps = {
@@ -101,7 +101,11 @@ export async function runUndoCommand(id: string, deps: UndoCommandDeps): Promise
         homePath: deps.homePath ?? undefined,
         authority: "local-cli",
         undo: deps.undo,
-        inTurn,
+        inTurn: turnsIn({
+          nestRoot: deps.nestRootPath,
+          doing: "undo",
+          printError: deps.printError,
+        }),
       },
     );
     result.steps.forEach((step) => deps.print(stepLine(step)));

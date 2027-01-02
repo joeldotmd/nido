@@ -39,7 +39,7 @@ Supply `readTurn` if an `alone` action must read files to find its paths or can 
 
 Use `defineManyTurnsAction` only for `steps` and `receive`. Choose `steps` when the steps can run independently and a single turn would make saves wait too long. Finish each turn before starting the next. Keep steps in the same turn if no other change may come between them. Only uploads may nest turns. For uploads, set `turn` to `receive`. While files arrive, the `receive` turn prevents moves of the destination folder and its ancestors. Saves and other uploads can continue. Take an `alone` turn inside the `receive` turn only to place the files.
 
-Each client must supply `inTurn` in the context. The API uses `NestQueue`. For changes across two Nests, the API waits for both turns in real path order with `NestQueue.runInBoth`. Other programs can use Core's `withNestTurns` to wait in the same order. CLI commands use `apps/cli/src/nest-turn.ts` and run immediately.
+Each client must supply `inTurn` in the context. The API uses `NestQueue`. For changes across two Nests, the API waits for both turns in real path order with `NestQueue.runInBoth`. Other programs can use Core's `withNestTurns` to wait in the same order. For CLI actions, pass `turnsIn` from `apps/cli/src/nest-turn.ts` as `inTurn`. It waits up to 30s for a turn and reports the wait once on stderr after 1s.
 
 Preview a move or copy outside `inTurn`. Use `keepPlan` to store Core's plan in the client. Pass only the preview ID as input to the run action and return the stored plan through `keptPlan`. Never send the plan to the caller or accept a plan from the caller.
 
