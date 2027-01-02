@@ -52,6 +52,7 @@ const pageContent = [
   `${settings}/StyleTemplateSetting.tsx`,
   `${settings}/devices/AddDevice.tsx`,
   `${settings}/devices/DialogError.tsx`,
+  `${chats}/ItemParts.tsx`,
   `${chats}/SentFiles.tsx`,
 ];
 
