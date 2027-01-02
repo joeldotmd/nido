@@ -57,9 +57,9 @@ const movedPath = ({ path, from }: { path: string; from?: string }) =>
     ? styledHistoryPath(path)
     : `${styledHistoryPath(from)} ${accent("→")} ${styledHistoryPath(path)}`;
 
-function whatHappened({ what, from, guessed, left }: SavedFile): string {
+function whatHappened({ what, from, left }: SavedFile): string {
   if (what === "deleted") return left === undefined ? "Deleted" : "No longer saved";
-  if (from !== undefined) return guessed ? "Probably moved" : "Moved";
+  if (from !== undefined) return "Moved";
   return what === "added" ? "Added" : "Changed";
 }
 

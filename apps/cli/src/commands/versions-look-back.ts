@@ -466,7 +466,9 @@ async function diff(
   let isKnown = true;
   if (path !== undefined) {
     if (sides.after === "current" && isNidoFile({ path: `${path}/` })) {
-      throw new Refusal(lookBackText.cannotCompareNidoFile(what));
+      const id = shortId(target.version.id);
+      const previous = `nido versions diff ${id} ${shellWord(request.path ?? "")} --against previous`;
+      throw new Refusal(lookBackText.cannotCompareNidoFile(what, commandFor(previous, deps)));
     }
     // What this version moved here was somewhere else in the one before.
     const moved = target.version.files.find((file) =>

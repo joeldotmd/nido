@@ -91,8 +91,9 @@ export const lookBackText = {
       rounded[0] === rounded[1] ? [plural(before, "byte"), plural(after, "byte")] : rounded;
     return `Changed: ${from} → ${to}`;
   },
-  cannotCompareNidoFile: (what: string) =>
-    `Unable to ${what} with the current file: it's in \`.nido\`. Add \`--against previous\` to compare it with the version before.`,
+  /** `previous` is the command that compares it with the previous version. */
+  cannotCompareNidoFile: (what: string, previous: string) =>
+    `Unable to ${what} with the current file. To compare it with the previous version, run ${code(previous)}.`,
   cannotOpenCurrent: (what: string, reason: string) =>
     `Unable to ${what} with the current file: ${reason}.`,
 };
