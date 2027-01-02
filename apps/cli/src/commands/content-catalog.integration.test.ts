@@ -3,9 +3,15 @@ import { mkdir, mkdtemp, readdir, rename, rm, writeFile } from "node:fs/promises
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createId, NO_HOME_MESSAGE } from "@nido/core";
-import { buildSampleHome, temporaryLocatorEnv, useTemporaryHome } from "@nido/core/testing";
+import {
+  acquireCatalogLock,
+  buildSampleHome,
+  temporaryLocatorEnv,
+  useTemporaryHome,
+} from "@nido/core/testing";
 import { configureCliColor } from "../ui/style.js";
 import {
+  refreshCatalogAfterLocalMutationFallback,
   runCatalogRefresh,
   runIdentifyCommand,
   type CatalogRefreshOptions,
@@ -223,6 +229,18 @@ describe("nido identify", () => {
     expect(again.out[1]).toBe(first.out[1]);
   });
 
+  // The test holds the catalog lock until the refresh gives up after 5s. The 15s limit leaves time
+  // for the rest of the test.
+  test("saves the page ID while the catalog is busy and returns the same ID on the next run", async () => {
+    const release = await acquireCatalogLock(personalPath);
+    const first = await identify(personalPath, "inbox/quick-note.md").finally(release);
+
+    expect({ ok: first.ok, err: first.err }).toEqual({ ok: true, err: [] });
+    expect(first.out[0]).toBe("Identified: inbox/quick-note.md");
+    const again = await identify(personalPath, "inbox/quick-note.md");
+    expect(again.out).toEqual(["Already identified: inbox/quick-note.md", ...first.out.slice(1)]);
+  }, 15_000);
+
   test("says why when the path isn't in a Nest", async () => {
     const { ok, out, err } = await identify(root, "anything.md");
     expect(ok).toBe(false);
@@ -230,3 +248,15 @@ describe("nido identify", () => {
     expect(err).toEqual(["Identify failed: Current path is not inside a registered Nido Nest"]);
   });
 });
+
+// The test holds the catalog lock until the refresh gives up after 5s. The 15s limit leaves time for
+// the rest of the test.
+test("the refresh after a save tolerates a busy catalog and the next refresh finds the file", async () => {
+  await refresh(personalPath);
+  await writeFile(join(personalPath, "new.txt"), "new\n");
+  const release = await acquireCatalogLock(personalPath);
+  await refreshCatalogAfterLocalMutationFallback({ cwd: personalPath }).finally(release);
+
+  // The next refresh should find the file it missed while the catalog was locked.
+  expect((await refresh(personalPath)).out[0]).toBe("Catalog refreshed: 1 change");
+}, 15_000);
