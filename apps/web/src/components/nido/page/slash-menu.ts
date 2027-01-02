@@ -10,7 +10,7 @@ import { exitSuggestion, Suggestion, type SuggestionMount } from "@tiptap/sugges
 import { closeHistory, undo } from "@tiptap/pm/history";
 import { blocksAtCursor, HOLDERS, inPair, WHOLE_BLOCKS, type Blocks } from "./block-actions";
 import { addCallout } from "./callout-kinds";
-import { runPageKey, setBlocks } from "./page-keys";
+import { keepKeys, runPageKey, setBlocks } from "./page-keys";
 import { FROM_CORE, inOneLine } from "./page-typing";
 import type { SlashBlockRow } from "./slash-menu-items";
 import { addTable } from "./table-add-delete";
@@ -197,6 +197,26 @@ export function pickSlashRow(editor: Editor, range: Range, row: SlashBlockRow): 
 }
 
 /**
+ * Move the line at the cursor out of its lists, up to the callout that holds them. Block keys would
+ * take the callout apart. Outside a callout, they move the line themselves.
+ */
+function leaveLists(editor: Editor) {
+  const { $from } = editor.state.selection;
+  let depth = $from.depth - 1;
+  let items = 0;
+  for (; depth > 0 && !HOLDERS.has($from.node(depth).type.name); depth -= 1) {
+    const node = $from.node(depth);
+    if (isListItem(node)) items += 1;
+    else if (!isList(node)) return;
+  }
+  if (depth === 0) return;
+  for (; items > 0; items -= 1) {
+    const { pos } = editor.state.selection.$from;
+    editor.chain().liftListItem("listItem").command(keepKeys(pos, pos)).run();
+  }
+}
+
+/**
  * Turn the empty block at the cursor into the selected type. Set `joins` to include the preceding
  * edit in the same undo step.
  */
@@ -204,6 +224,7 @@ function makeRow(editor: Editor, row: SlashBlockRow, joins = false): boolean {
   if (row.id === "table") return addTable(editor, joins);
   if (row.id === "callout") return addCallout(editor, row.kind ?? "note", joins);
   if (row.command === null) return editor.chain().focus().setHorizontalRule().run();
+  if (["text", "heading", "code"].includes(row.look)) leaveLists(editor);
   const { $from } = editor.state.selection;
   if (joins || HOLDERS.has($from.node(-1).type.name)) {
     // Block keys would take an empty heading out of its callout before changing it.

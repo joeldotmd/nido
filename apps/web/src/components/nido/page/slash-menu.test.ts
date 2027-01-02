@@ -551,6 +551,49 @@ describe('the "+" beside a block', () => {
     });
   });
 
+  it.each([
+    ["Text", "|"],
+    ["Heading 2", "heading(|)"],
+    ["Code block", "nidoCode(|)"],
+  ])("moves a bullet out of its list but not out of its callout for %s", (name, made) => {
+    const lists: [JSONContent, string][] = [
+      [list(item("1"), item("2")), "bulletList(listItem(1), listItem(2)), *"],
+      [
+        list(item("1", {}, list(item("2"))), item("3")),
+        "bulletList(listItem(1, bulletList(listItem(2)))), *, bulletList(listItem(3))",
+      ],
+    ];
+    const places: [(inside: JSONContent) => JSONContent, string][] = [
+      [(inside) => inside, "*"],
+      [
+        (inside) => list(item("A", {}, inside), item("B")),
+        "bulletList(listItem(A, *), listItem(B))",
+      ],
+      [(inside) => ({ type: "blockquote", content: [inside, words("Q")] }), "blockquote(*, Q)"],
+    ];
+    for (const [inner, body] of lists) {
+      for (const [around, outside] of places) {
+        const shown = editing([
+          around({ ...callout, content: [callout.content![0]!, inner] }),
+          words("After."),
+        ]);
+        cursorIn(shown, "2");
+        press(shown, "Enter");
+        shown.view.dispatch(closeHistory(shown.state.tr));
+        const before = shown.state.doc;
+        type(shown, "/");
+        pickSlashRow(shown, slashMenuOf(shown).state!.range, row(name));
+        expect(outline(shown)).toEqual([
+          outside.replace("*", `callout(calloutTitle(Title), ${body.replace("*", made)})`),
+          "After.",
+        ]);
+        undo(shown.state, shown.view.dispatch);
+        expect(shown.state.doc.textContent).toBe(before.textContent);
+        expect(shown.state.doc.childCount).toBe(before.childCount);
+      }
+    }
+  });
+
   describe("adding a block from the phone toolbar", () => {
     it.each(ROWS)("adds %s below the current block in one undo step", (name, expected) => {
       const shown = editing([words("A"), words("B")]);
