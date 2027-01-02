@@ -10,7 +10,8 @@ import { versioningRoot } from "./versioning-paths.js";
 
 const TimeSchema = z.string().datetime({ offset: true });
 const CodeSchema = z.object({ code: z.string() });
-const BytesSchema = z.number().int().min(0);
+const CountSchema = z.number().int().min(0);
+const BytesSchema = CountSchema;
 
 const HistoryStatusSchema = z.object({
   schema: z.literal("nido.history-status.v1"),
@@ -25,6 +26,20 @@ const HistoryStatusSchema = z.object({
   nextSaveAt: TimeSchema.nullable(),
   /** The size of both histories when a version was last written. Null until it was counted. */
   sizeBytes: BytesSchema.nullable().default(null),
+  /** How far the first version is. Null when none is being saved, or before its files are counted. */
+  firstVersion: z
+    .object({
+      files: CountSchema,
+      totalFiles: CountSchema,
+      bytes: BytesSchema,
+      totalBytes: BytesSchema,
+    })
+    .nullable()
+    .default(null),
+  /** Pages that a `.gitignore` left out of the last save that looked at the whole Nest. */
+  excludedPages: CountSchema.default(0),
+  /** Repositories inside the Nest whose files that save left to their own Git. */
+  repositories: CountSchema.default(0),
   /** Why nothing is saved. `historyPauseText` has the text for users. */
   pause: CodeSchema.nullable(),
   /**

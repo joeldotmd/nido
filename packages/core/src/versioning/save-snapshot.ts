@@ -37,7 +37,8 @@ export type SnapshotInput = {
    * tell whether the version exists.
    */
   signal?: AbortSignal | undefined;
-  onProgress?: ((hashedFiles: number) => void) | undefined;
+  /** How much of `wanted` was read so far. */
+  onProgress?: ((files: number, bytes: number) => void) | undefined;
 };
 
 export type WriteOptions = {
@@ -65,8 +66,10 @@ const ZERO_ID = "0".repeat(40);
 const EMPTY_TREE = "4b825dc642cb6eb9a060e54bf8d69288fbee4904";
 // Each batch runs in one Git process. Limit the work per process so the timeout is useful,
 // but keep batches large enough to avoid frequent process starts on Windows.
-const BATCH_FILES = 10_000;
-const BATCH_BYTES = 1024 ** 3;
+const BATCH_FILES = { min: 1000, max: 10_000 };
+const BATCH_BYTES = { min: 100 * 1024 ** 2, max: 1024 ** 3 };
+/** Progress is only known after a batch, so a large save that shows it gets about this many. */
+const PROGRESS_STEPS = 50;
 const WRITE_TIMEOUT_MS = 10 * 60_000;
 /** How often a file that changed during the save is read again. */
 const SETTLE_ROUNDS = 3;
@@ -127,6 +130,15 @@ async function removeUnfinishedPacks(gitDir: string): Promise<void> {
 
 type GitTarget = { gitDir: string; workTree: string; indexFile: string };
 
+const batchSize = ({ min, max }: typeof BATCH_FILES, total: number) =>
+  Math.min(max, Math.max(min, Math.ceil(total / PROGRESS_STEPS)));
+
+function totalBytes(files: Iterable<[string, FileFacts | null]>): number {
+  let bytes = 0;
+  for (const [, facts] of files) bytes += facts?.size ?? 0;
+  return bytes;
+}
+
 /**
  * Hash paths into the index in batches and return the paths Git couldn't read.
  * Git discards the whole batch on failure. Retry the paths before the unreadable one
@@ -136,18 +148,21 @@ async function hashPaths(
   git: GitRunner,
   at: GitTarget,
   entries: [string, FileFacts | null][],
-  onProgress: ((hashedFiles: number) => void) | undefined,
+  onProgress: SnapshotInput["onProgress"],
 ): Promise<string[]> {
   const failed: string[] = [];
   // Runs of paths, each batched on its own.
   const runs = [entries.map(([path, facts]) => ({ path, size: facts?.size ?? 0 }))];
   let done = 0;
+  let doneBytes = 0;
+  const maxFiles = onProgress ? batchSize(BATCH_FILES, entries.length) : BATCH_FILES.max;
+  const maxBytes = onProgress ? batchSize(BATCH_BYTES, totalBytes(entries)) : BATCH_BYTES.max;
   for (let run = runs.shift(); run !== undefined; run = runs.shift()) {
     if (run.length === 0) continue;
     let count = 0;
     let bytes = 0;
     for (const entry of run) {
-      if (count === BATCH_FILES || (count > 0 && bytes + entry.size > BATCH_BYTES)) break;
+      if (count === maxFiles || (count > 0 && bytes + entry.size > maxBytes)) break;
       bytes += entry.size;
       count += 1;
     }
@@ -165,7 +180,8 @@ async function hashPaths(
     );
     if (result.exitCode === 0) {
       done += batch.length;
-      onProgress?.(done);
+      doneBytes += bytes;
+      onProgress?.(done, doneBytes);
       runs.unshift(rest);
       continue;
     }
@@ -207,9 +223,7 @@ async function hashPaths(
 
 function isQuickToRead(files: ReadonlyMap<string, FileFacts>): boolean {
   if (files.size > ALWAYS_READ_MAX_FILES) return false;
-  let bytes = 0;
-  for (const { size } of files.values()) bytes += size;
-  return bytes <= ALWAYS_READ_MAX_BYTES;
+  return totalBytes(files) <= ALWAYS_READ_MAX_BYTES;
 }
 
 /**
@@ -379,7 +393,9 @@ export async function prepareSnapshot(input: SnapshotInput): Promise<PreparedSna
     let pending: [string, FileFacts | null][] = [...input.wanted];
     for (let round = 0; round < SETTLE_ROUNDS && pending.length > 0; round += 1) {
       if (round > 0) await forgetFileTimes(git, at, new Map(pending));
-      const failed = new Set(await hashPaths(git, at, pending, input.onProgress));
+      const failed = new Set(
+        await hashPaths(git, at, pending, round === 0 ? input.onProgress : undefined),
+      );
       const next: [string, FileFacts | null][] = [];
       for (const [path, facts] of pending) {
         const current = await input.describe(path);

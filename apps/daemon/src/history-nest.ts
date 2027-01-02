@@ -4,6 +4,7 @@ import {
   type HistorySize,
   type HistoryState,
   nextSave,
+  type SaveProgress,
   type SaveReason,
   type UnsavedChanges,
 } from "@nido/core/versioning-write";
@@ -39,6 +40,10 @@ export type NestHistory = {
   /** Whether `state` was read since this monitor may write. */
   isLoaded: boolean;
   state: HistoryState | null;
+  /** When it was turned on, until the first `state` holds it. */
+  turnedOnAt: string | null;
+  /** Whether `state` was read for a Nest that's off. */
+  isReadWhileOff: boolean;
   unsaved: UnsavedChanges | null;
   /** A whole save to make. A limited one can come first unless it's `required`. */
   whole: { reason: SaveReason; required: boolean } | null;
@@ -47,6 +52,7 @@ export type NestHistory = {
   requests: WaitingRequest[];
   isBusy: boolean;
   isSaving: boolean;
+  firstVersion: SaveProgress | null;
   isCatchingUp: boolean;
   hasCleanLocks: boolean;
   failures: number;
@@ -75,6 +81,9 @@ export type NestHistory = {
   size: HistorySize | null;
   /** The size to show, which stays while they're counted again. */
   sizeBytes: number | null;
+  /** What the last whole save left out. */
+  excludedPages: number;
+  repositories: number;
   noRoom: { neededBytes: number; freeBytes: number } | null;
   /** How often in a row packing didn't work, and when to try again. */
   tidyFailures: number;
@@ -96,6 +105,8 @@ export function newNestHistory(nest: RegisteredNest): NestHistory {
     settingsUnreadable: false,
     isLoaded: false,
     state: null,
+    turnedOnAt: null,
+    isReadWhileOff: false,
     unsaved: null,
     whole: null,
     wasInterrupted: false,
@@ -103,6 +114,7 @@ export function newNestHistory(nest: RegisteredNest): NestHistory {
     requests: [],
     isBusy: false,
     isSaving: false,
+    firstVersion: null,
     isCatchingUp: false,
     hasCleanLocks: false,
     failures: 0,
@@ -122,6 +134,8 @@ export function newNestHistory(nest: RegisteredNest): NestHistory {
     lastSavedAt: null,
     size: null,
     sizeBytes: null,
+    excludedPages: 0,
+    repositories: 0,
     noRoom: null,
     tidyFailures: 0,
     tidyNotBefore: -Infinity,
@@ -150,7 +164,7 @@ export function nextSaveAt({ settings, whole, requests, unsaved, notBefore }: Ne
 export function statusOf(
   nest: NestHistory,
   isStopping: boolean,
-): Pick<HistoryStatus, "state" | "lastSavedAt" | "sizeBytes" | "pause" | "notices"> & {
+): Omit<HistoryStatus, "schema" | "nestId" | "updatedAt" | "unsavedSince" | "nextSaveAt"> & {
   unsavedSince: number | null;
   nextSaveAt: number | null;
 } {
@@ -173,6 +187,9 @@ export function statusOf(
     lastSavedAt: nest.lastSavedAt,
     pause: pause === null ? null : { code: pause },
     sizeBytes,
+    firstVersion: isSaving ? nest.firstVersion : null,
+    excludedPages: nest.excludedPages,
+    repositories: nest.repositories,
     notices: [...codes, ...sizes, ...places],
     unsavedSince: unsaved?.firstAt ?? null,
     // Something due at once has no time of its own.

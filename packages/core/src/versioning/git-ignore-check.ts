@@ -17,22 +17,57 @@ const splitNames = (output: Buffer) => output.toString("utf8").split("\0").filte
  * because Git would also apply its `info/exclude` rules.
  */
 export function gitIgnoreCheck(git: GitRunner, gitDir: string): IgnoreCheck {
-  return async (folder, paths) => {
-    if (paths.length === 0) return new Set();
-    const result = await git.run(["check-ignore", "--no-index", "-z", "--stdin"], {
-      gitDir,
-      workTree: folder,
-      // Prefix paths with "./" so Git treats a leading ":" literally. Git returns the prefix too.
-      input: paths.map((path) => `./${path}\0`).join(""),
-      timeoutMs: CHECK_TIMEOUT_MS,
-      // 1 means that no path is listed.
-      okExitCodes: [0, 1],
-    });
-    if (missedRules(result.stderr)) {
-      throw new GitCommandError("check-ignore", result.exitCode, result.stderr, CHECK_TIMEOUT_MS);
+  return async (folder, paths) =>
+    new Set((await checkIgnore(git, gitDir, folder, paths)).map(withoutPrefix));
+}
+
+/**
+ * Finds the `.gitignore` that leaves out each path. All paths are relative to the Nest, and every
+ * one must be ignored. `folder` is the repository whose rules count, or "" for the Nest.
+ */
+export function ignoreFileOf(git: GitRunner, gitDir: string) {
+  return async (
+    nestRoot: string,
+    folder: string,
+    paths: string[],
+  ): Promise<Map<string, string>> => {
+    const inside = folder === "" ? "" : `${folder}/`;
+    const relative = paths.map((path) => path.slice(inside.length));
+    const root = join(nestRoot, ...folder.split("/"));
+    // For each path: the file, the line, the rule and the path.
+    const fields = await checkIgnore(git, gitDir, root, relative, "--verbose");
+    const files = new Map<string, string>();
+    for (let index = 0; index + 3 < fields.length; index += 4) {
+      const path = withoutPrefix(fields[index + 3] ?? "");
+      files.set(inside + path, inside + withoutPrefix(fields[index] ?? ""));
     }
-    return new Set(splitNames(result.stdout).map((path) => path.replace(/^\.\//u, "")));
+    return files;
   };
+}
+
+const withoutPrefix = (path: string) => path.replace(/^\.\//u, "");
+
+async function checkIgnore(
+  git: GitRunner,
+  gitDir: string,
+  folder: string,
+  paths: string[],
+  ...options: string[]
+): Promise<string[]> {
+  if (paths.length === 0) return [];
+  const result = await git.run(["check-ignore", "--no-index", "-z", "--stdin", ...options], {
+    gitDir,
+    workTree: folder,
+    // Prefix paths with "./" so Git treats a leading ":" literally. Git returns the prefix too.
+    input: paths.map((path) => `./${path}\0`).join(""),
+    timeoutMs: CHECK_TIMEOUT_MS,
+    // 1 means that no path is listed.
+    okExitCodes: [0, 1],
+  });
+  if (missedRules(result.stderr)) {
+    throw new GitCommandError("check-ignore", result.exitCode, result.stderr, CHECK_TIMEOUT_MS);
+  }
+  return splitNames(result.stdout);
 }
 
 /**

@@ -24,6 +24,10 @@ const HistoryStateSchema = z.object({
   /** When the histories were last packed and cleaned. They count from the first whole save. */
   packedAt: z.string().datetime({ offset: true }).nullable().default(null),
   cleanedAt: z.string().datetime({ offset: true }).nullable().default(null),
+  /** When the monitor saw that version history was turned on or off, the oldest first. */
+  turns: z
+    .array(z.object({ to: z.enum(["on", "off"]), at: z.string().datetime({ offset: true }) }))
+    .default([]),
 });
 
 /** What the monitor remembers between two saves of a Nest. */

@@ -92,6 +92,19 @@ export type SaveFileList = {
   warnings: SaveWarning[];
 };
 
+export function countFiles(...lists: ReadonlyMap<string, FileFacts>[]): {
+  files: number;
+  bytes: number;
+} {
+  let files = 0;
+  let bytes = 0;
+  for (const list of lists) {
+    files += list.size;
+    for (const { size } of list.values()) bytes += size;
+  }
+  return { files, bytes };
+}
+
 /** Null for anything that isn't a file or a link. */
 export function fileFacts(details: FileSystemDetails | null): FileFacts | null {
   if (details === null || (details.kind !== "file" && details.kind !== "symlink")) return null;
