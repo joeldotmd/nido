@@ -1,7 +1,8 @@
-import { basename, posix } from "node:path";
+import { basename, posix, resolve } from "node:path";
 import {
   checkTypedPage,
   createProjectAction,
+  findNidoNestRoot,
   pageNamingFromSettings,
   requireChildProjectName,
   runAction,
@@ -14,7 +15,7 @@ import { getCliIcons, iconValue, type CliIconMode } from "../ui/icons.js";
 import { danger, secondary, successStrong } from "../ui/style.js";
 import { formatCliPath, formatTypeAnnotation } from "./content-format.js";
 import { cliSettings } from "./content-view.js";
-import { inTurn } from "../nest-turn.js";
+import { turnsIn } from "../nest-turn.js";
 import { createFailure } from "./create-failure.js";
 
 type ProjectCommandDeps = {
@@ -43,8 +44,15 @@ async function createProjectIn(
   folder: string,
   title: string,
   { subtype = "general", naming }: ProjectLifecycleOptions = {},
+  printError: (line: string) => void,
 ): Promise<CreatedProject> {
   await checkTypedPage(rootPath, folder, title, naming);
+  const inTurn = turnsIn({
+    nestRoot: await findNidoNestRoot(resolve(rootPath, folder)),
+    folder: rootPath,
+    doing: `create \`${title}\``,
+    printError,
+  });
   const page = await runAction(
     createProjectAction,
     { folder, title, template: subtype },
@@ -88,7 +96,7 @@ export async function runCreateProjectCommand(
     const create: typeof deps.create =
       deps.create ??
       ((rootPath, path, options) =>
-        createProjectIn(rootPath, posix.dirname(path), basename(path), options));
+        createProjectIn(rootPath, posix.dirname(path), basename(path), options, deps.printError));
     const result = await create(deps.rootPath, inputPath, { subtype, naming: deps.naming });
     printCreatedProject(result, deps.print, deps.rootPath, deps.iconMode);
     return true;
@@ -118,7 +126,7 @@ export async function runCreateChildProjectCommand(
       deps.createChild ??
       (async (rootPath, folder, title, options) => {
         requireChildProjectName(title);
-        return createProjectIn(rootPath, folder, title, options);
+        return createProjectIn(rootPath, folder, title, options, deps.printError);
       });
     const result = await createChild(deps.rootPath, parentPath, childName, {
       subtype,

@@ -1,8 +1,7 @@
-import type { Access } from "@nido/core";
+import { LOOPBACK_HOSTNAMES, type Access } from "@nido/core";
 import type { DeviceList, NewDeviceCode } from "@nido/core/content-contract";
 import type { FastifyInstance, FastifyRequest } from "fastify";
-import { LOOPBACK_HOSTNAMES } from "./loopback-guard.js";
-import { NOT_SIGNED_IN, type EndSignedOut } from "./request-sender.js";
+import { NOT_SIGNED_IN, OTHER_SENDER, type EndSignedOut } from "./request-sender.js";
 import { clearedSessionCookie } from "./session-cookie.js";
 
 type DeviceParams = { id: string };
@@ -12,8 +11,6 @@ const paramsSchema = {
   required: ["id"],
   properties: { id: { type: "string", maxLength: 100 } },
 } as const;
-
-const OTHER_SENDER = { error: { code: "other-sender", message: "Request refused." } };
 
 const ownSession = ({ sender }: FastifyRequest) =>
   sender?.kind === "browser" ? sender.session : undefined;

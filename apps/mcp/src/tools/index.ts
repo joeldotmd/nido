@@ -1,3 +1,7 @@
+export { createFileTool } from "./create-file.js";
+export { createFolderTool } from "./create-folder.js";
+export { createPageTool } from "./create-page.js";
+export { editFileTool } from "./edit-file.js";
 export { fetchTool } from "./fetch.js";
 export { globTool } from "./glob.js";
 export { grepTool } from "./grep.js";

@@ -15,7 +15,7 @@ import { useMediaQuery } from "../use-media-query";
 import { PanelName } from "../properties/ValuePanel";
 import { choiceSections, rowName, type ChoiceRow } from "./choice-rows";
 import { ChoiceChip } from "./ChoiceChip";
-import { ChoiceMenu, type ChoiceChange } from "./ChoiceMenu";
+import { ChoiceMenu, type ChoiceActions } from "./ChoiceMenu";
 
 const PHONE = "(max-width: 639px)";
 
@@ -26,15 +26,15 @@ type PickerProps = {
   /** The new value, a choice to add to the property included. */
   onPick(picked: string[]): void;
   /** Changes a choice wherever it's used; without it, choices have no "…". */
-  onChangeChoice?: (choice: string, change: ChoiceChange) => void;
+  choiceActions?: ChoiceActions;
   /** `away` when the focus goes elsewhere, so it stays there. */
   onClose(away: boolean): void;
 };
 
 /**
  * Picks a property's choices: one, which closes it, or several, each with a checkbox. Typing finds
- * a choice, or offers to add what was typed. "…" on a choice changes its color, and a status's
- * group. It opens at `anchor`, and on a phone as a panel at the bottom of the screen.
+ * a choice, or offers to add what was typed. "…" on a choice renames it, changes its color and a
+ * status's group, or deletes it. It opens at `anchor`, and on a phone as a panel at the bottom of the screen.
  */
 export function ChoicePicker({
   anchor,
@@ -73,15 +73,55 @@ type Search = {
   onQuery(query: string): void;
 };
 
+/**
+ * The choice whose menu is open. It follows a rename: the new name is read before the rename ends,
+ * and the menu stays open then.
+ */
+function useOpenChoice({ choices }: FieldDefinition, actions: ChoiceActions | undefined) {
+  const [open, setOpen] = useState<string | null>(null);
+  const [renamed, setRenamed] = useState<{ from: string; to: string } | null>(null);
+  const escaped = useRef(false);
+  const other =
+    renamed?.from === open ? renamed?.to : renamed?.to === open ? renamed?.from : undefined;
+  const known = (name?: string | null) => choices.find((choice) => choice.name === name);
+  if (renamed && open === renamed.to && known(open)) setRenamed(null);
+  return {
+    choice: open === null ? undefined : (known(open) ?? known(other)),
+    /** Set when Escape closes the menu. */
+    escaped,
+    show: (choice: string) => {
+      escaped.current = false;
+      // Listed already, so that rename is over.
+      if (renamed && known(renamed.to)) setRenamed(null);
+      setOpen(choice);
+    },
+    close: () => setOpen(null),
+    actions: actions && {
+      ...actions,
+      onRename: async (from: string, to: string, left: () => boolean) => {
+        const rename = { from, to };
+        setRenamed(rename);
+        const result = await actions.onRename(from, to, left);
+        if (result.saved) setOpen((now) => (now === from ? to : now));
+        else setRenamed((now) => (now === rename ? null : now));
+        return result;
+      },
+    },
+  };
+}
+
 function PhonePicker({
   returnFocus,
   ...props
 }: PickerProps & Search & { returnFocus: RefObject<HTMLElement | null> }) {
-  const { field, definition, onChangeChoice, onClose } = props;
-  const [open, setOpen] = useState<string | null>(null);
-  const choice = definition.choices.find(({ name }) => name === open);
+  const { field, definition, choiceActions, onClose } = props;
+  const { choice, escaped, show, close, actions } = useOpenChoice(definition, choiceActions);
+  const escape = () => {
+    escaped.current = true;
+    close();
+  };
   const back = choice && (
-    <Button variant="ghost" size="sm" className="-ml-3" onClick={() => setOpen(null)}>
+    <Button variant="ghost" size="sm" className="-ml-3" onClick={close}>
       <UiIcon icon="ui.navigation.back" />
       <span className="sr-only">Back to {definition.name}, from</span>
       {choice.name}
@@ -91,19 +131,23 @@ function PhonePicker({
     <PhonePanel
       title={back ?? definition.name}
       onClose={onClose}
+      onEscape={() => (choice ? escape() : onClose(false))}
       initialFocus={field}
       returnFocus={returnFocus}
     >
-      {choice && onChangeChoice ? (
+      {choice && actions ? (
         <PhonePanelBody>
           <ChoiceMenu
             choice={choice}
             type={definition.type}
-            onChange={(change) => onChangeChoice(choice.name, change)}
+            actions={actions}
+            escaped={escaped}
+            onEscape={escape}
+            onClose={close}
           />
         </PhonePanelBody>
       ) : (
-        <Choices onOpenChoice={setOpen} {...props} />
+        <Choices onOpenChoice={show} {...props} />
       )}
     </PhonePanel>
   );
@@ -117,7 +161,7 @@ function Choices({
   definition,
   picked,
   onPick,
-  onChangeChoice,
+  choiceActions,
   onOpenChoice,
   onClose,
 }: PickerProps &
@@ -127,18 +171,22 @@ function Choices({
   }) {
   const ids = useId();
   const several = definition.type === "multi-choice";
-  const sections = choiceSections(definition, picked, query);
+  const menu = useOpenChoice(definition, choiceActions);
+  const sections = choiceSections(definition, picked, query, menu.choice?.name);
   const rows = sections.flatMap((section) => section.rows);
   const [highlight, setHighlight] = useState<string | null>(picked[0] ?? null);
   const active = rows.find((row) => rowName(row) === highlight) ?? rows[0];
   const rowId = (row: ChoiceRow) => `${ids}-row-${rows.indexOf(row)}`;
   const activeId = active && rowId(active);
-  const [menu, setMenu] = useState<{ choice: string; button: HTMLElement } | null>(null);
+  const [menuButton, setMenuButton] = useState<HTMLElement | null>(null);
   const closeMenu = (away: boolean) => {
-    setMenu(null);
+    menu.close();
     if (!away) field.current?.focus();
   };
-  const menuChoice = definition.choices.find(({ name }) => name === menu?.choice);
+  const escapeMenu = () => {
+    menu.escaped.current = true;
+    closeMenu(false);
+  };
 
   // Keeps the highlight in view. The list sets its own scroll, because the panel may not be placed
   // yet; a row under a group's name shows that too when it's the list's first.
@@ -200,9 +248,11 @@ function Choices({
     const name = rowName(row);
     const isActive = row === active;
     const isPicked = row.kind === "choice" && picked.includes(name);
+    const hasMenu = row.kind === "choice" && row.choice === menu.choice;
     return (
       <div
-        key={`${row.kind} ${name}`}
+        // A renamed choice keeps its row, where its menu is open.
+        key={row.kind === "add" ? `add ${name}` : definition.choices.indexOf(row.choice)}
         data-highlighted={isActive ? "" : undefined}
         className="group/choice rounded-menu-item data-[highlighted]:bg-accent flex min-h-9 items-center pr-2 max-sm:min-h-11"
         onMouseMove={() => setHighlight(name)}
@@ -212,8 +262,12 @@ function Choices({
           role="option"
           aria-selected={isPicked}
           className="flex min-w-0 flex-1 cursor-default items-center gap-2 self-stretch pl-3 select-none"
-          // The field keeps the focus.
-          onMouseDown={(event) => event.preventDefault()}
+          // The field keeps the focus, or takes it from an open menu, whose typed name is then saved
+          // before the click picks.
+          onMouseDown={(event) => {
+            event.preventDefault();
+            if (menu.choice) field.current?.focus();
+          }}
           onClick={() => pick(row)}
         >
           {row.kind === "add" ? (
@@ -242,22 +296,22 @@ function Choices({
             </>
           )}
         </div>
-        {row.kind === "choice" && onChangeChoice ? (
+        {row.kind === "choice" && choiceActions ? (
           <Button
             variant="ghost"
             size="icon-sm"
             aria-label={`Change ${name}`}
-            aria-expanded={menu?.choice === name}
+            aria-expanded={hasMenu}
             // A Tab press from the field reaches the highlighted choice's.
             tabIndex={isActive ? 0 : -1}
-            className={cn(
-              "max-sm:opacity-100",
-              isActive || menu?.choice === name ? "opacity-100" : "opacity-0",
-            )}
+            className={cn("max-sm:opacity-100", isActive || hasMenu ? "opacity-100" : "opacity-0")}
             onClick={(event) => {
               if (onOpenChoice) onOpenChoice(name);
-              else if (menu) closeMenu(false);
-              else setMenu({ choice: name, button: event.currentTarget });
+              else if (menu.choice) closeMenu(false);
+              else {
+                setMenuButton(event.currentTarget);
+                menu.show(name);
+              }
             }}
           >
             <UiIcon icon="ui.action.more" />
@@ -327,19 +381,24 @@ function Choices({
         <Note>New statuses go in To do.</Note>
       ) : null}
       {rows.length === 0 ? <Note>Type a name to create a choice.</Note> : null}
-      {menu && menuChoice && onChangeChoice ? (
+      {menu.choice && menu.actions ? (
         <Popover
-          anchor={menu.button}
+          anchor={menuButton}
           side="right"
           sideOffset={20}
-          aria-label={menuChoice.name}
+          aria-label={menu.choice.name}
           onClose={closeMenu}
+          onEscape={escapeMenu}
           className="w-56 p-(--menu-padding)"
         >
           <ChoiceMenu
-            choice={menuChoice}
+            choice={menu.choice}
             type={definition.type}
-            onChange={(change) => onChangeChoice(menuChoice.name, change)}
+            focusName
+            actions={menu.actions}
+            escaped={menu.escaped}
+            onEscape={escapeMenu}
+            onClose={() => closeMenu(false)}
           />
         </Popover>
       ) : null}

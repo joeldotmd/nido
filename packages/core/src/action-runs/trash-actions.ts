@@ -1,4 +1,4 @@
-import { resolve } from "node:path";
+import { join, resolve } from "node:path";
 import { z } from "zod";
 import type { ChangeSender } from "../content/change-sender.js";
 import { ifNameTaken, type DuplicateNames } from "../content/duplicate-names.js";
@@ -13,7 +13,9 @@ import {
   type TrashEntry,
 } from "../content/trash-types.js";
 import { TRASH_SHOWS } from "../content/trash-shows.js";
+import { readTrashEntry, TRASH_RELATIVE_DIR } from "../content/trash-state.js";
 import { listTrash, moveToTrash } from "../content/trash.js";
+import { nodeFileSystem } from "../filesystem/filesystem.js";
 import { currentPath, type NestActionContext, type WritingContext } from "./context.js";
 import { actionFacts, defineAction } from "./define-action.js";
 import { defineWritingAction } from "./define-writing-action.js";
@@ -102,6 +104,8 @@ type RestoreContext = TrashContext &
      * If both are missing, refuse a name that's already taken.
      */
     duplicateNames?: DuplicateNames;
+    /** Passed to `restoreTrashEntry` as `RestoreFromTrashOptions.stillAsked`. */
+    stillAsked?: (path: string) => boolean;
   };
 
 const RestoreInputSchema = z
@@ -121,6 +125,16 @@ const choiceFor = (
   { duplicateNames = "ask" }: RestoreContext,
 ) => ifNameTaken(ifTaken, duplicateNames);
 
+/**
+ * Use the original path, falling back to the item's name if the record is unreadable. Return `null`
+ * if neither is available.
+ */
+async function trashedFrom(nestRoot: string, entryId = ""): Promise<string | null> {
+  const trashFolder = join(nestRoot, TRASH_RELATIVE_DIR);
+  const { record, item } = await readTrashEntry(nodeFileSystem, trashFolder, entryId);
+  return record?.path ?? item?.name ?? null;
+}
+
 export const trashRestoreAction = defineWritingAction(
   actionFacts("trash restore"),
   {
@@ -134,15 +148,22 @@ export const trashRestoreAction = defineWritingAction(
     }) satisfies z.ZodType<RecordedTrashRestore>,
   },
   async (input, context: RestoreContext) => {
-    const { nestRoot, authority, sender, typedPath } = context;
-    const options = { authority, sender, typedPath, ifTaken: choiceFor(input, context) };
+    const { nestRoot, authority, sender, typedPath, stillAsked } = context;
+    const ifTaken = choiceFor(input, context);
+    const options = { authority, sender, typedPath, ifTaken, stillAsked };
     // Validation guarantees a path when there is no entry ID, so the default is never used.
     const { entryId, path = "." } = input;
     return entryId === undefined
       ? restoreFromTrashAt(nestRoot, path, options)
       : restoreTrashEntry(nestRoot, entryId, options);
   },
-  // Only Replace can move a folder that receives uploads. We can't tell which folder it
-  // might move beforehand, so wait for all uploads.
-  (input, context) => (choiceFor(input, context) === "replace" ? undefined : []),
+  {
+    // Replace waits for all uploads because we don't know in advance which folder it will move to
+    // trash. Otherwise, block uploads under the original path until the restore finishes.
+    readTurn: async (input, context) => {
+      if (choiceFor(input, context) === "replace") return { paths: undefined, other: null };
+      const path = input.path ?? (await trashedFrom(context.nestRoot, input.entryId));
+      return { paths: path === null ? [] : [path], other: null };
+    },
+  },
 );

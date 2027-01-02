@@ -215,11 +215,11 @@ describe("undoing a move between Nests", () => {
     "brings back what Replace sent to trash, from %s",
     async (from) => {
       const id = await moveToWork("Roadmap", "replace");
-      expect(await readPathsUndoChanges(nestOf(from), id, home)).toEqual(
-        from === "Personal"
-          ? { paths: ["plans/Roadmap"], other: { nestId: WORK_ID, paths: ["Roadmap"] } }
-          : { paths: ["Roadmap"], other: { nestId: PERSONAL_ID, paths: ["plans/Roadmap"] } },
-      );
+      // Both steps need to finish before uploads can resume in either Nest.
+      expect(await readPathsUndoChanges(nestOf(from), id, home)).toEqual({
+        paths: undefined,
+        other: { nestId: from === "Personal" ? WORK_ID : PERSONAL_ID, paths: undefined },
+      });
 
       const undone = await undo(nestOf(from), id);
 

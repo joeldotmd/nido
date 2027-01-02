@@ -16,7 +16,7 @@ import {
   type TrashListItem,
   type TrashShow,
 } from "@nido/core";
-import { inTurn } from "../nest-turn.js";
+import { NestBusyError, turnsIn } from "../nest-turn.js";
 import { TRASH_SHOW_TYPES } from "../type-option.js";
 import { choiceAnswer } from "../prompts/prompt-answers.js";
 import { askToConfirm, confirmInTerminal, type DeleteCommandDeps } from "./delete.js";
@@ -77,7 +77,17 @@ export async function runTrashAdd(path: string, deps: TrashCommandDeps): Promise
     const entry = await runAction(
       trashAddAction,
       { path: pathInNest(nestRoot, resolve(deps.cwd, path)) },
-      { folder: nestRoot, nestRoot, authority: "local-cli", typedPath: path, inTurn },
+      {
+        folder: nestRoot,
+        nestRoot,
+        authority: "local-cli",
+        typedPath: path,
+        inTurn: turnsIn({
+          nestRoot,
+          doing: `move \`${path}\` to trash`,
+          printError: deps.printError,
+        }),
+      },
     );
     deps.print(`Moved \`${path}\` to trash`);
     deps.print(undoLine(entry.id));
@@ -295,7 +305,11 @@ export async function runTrashRestore(
           authority: "local-cli",
           typedPath: path,
           duplicateNames,
-          inTurn,
+          inTurn: turnsIn({
+            nestRoot,
+            doing: `restore \`${path}\``,
+            printError: deps.printError,
+          }),
         },
       );
     let result;
@@ -355,11 +369,29 @@ export async function runTrashEmpty(
       deps,
     );
     if (answer !== "yes") return answer === "no";
+    const takeTurn = turnsIn({
+      nestRoot,
+      doing: "empty trash",
+      printError: deps.printError,
+    });
+    // Save the reason before Core turns the timeout into a generic deletion error.
+    let busy: NestBusyError | undefined;
+    const inTurn: typeof takeTurn = (turn, task) =>
+      takeTurn(turn, task).catch((error: unknown) => {
+        if (error instanceof NestBusyError) busy = error;
+        throw error;
+      });
     const { deleted, stopped } = await runAction(
       trashEmptyAction,
       { entryIds, show },
       { folder: nestRoot, nestRoot, authority: "local-interactive", confirmed: true, inTurn },
     );
+    if (stopped && busy) {
+      if (deleted === 0) return printFailure(busy, deps);
+      const before = `Deleted \`${deleted}\` ${deleted === 1 ? "item" : "items"} before stopping.`;
+      const line = `Unable to finish emptying trash: ${busy.reason}. ${before} Try again in a moment.`;
+      return printFailure(new Error(line), deps);
+    }
     if (stopped) return printFailure(stopped, deps);
     if (deleted === 0) deps.print(trashEmptyText(show).title);
     else deps.print(`Deleted ${deleted} ${deleted === 1 ? "item" : "items"} from the trash`);

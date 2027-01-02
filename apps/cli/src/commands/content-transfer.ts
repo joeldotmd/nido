@@ -32,7 +32,7 @@ import { askRestoreIfTaken } from "./trash.js";
 import { nameTakenText, transferFailures, type AskedTransfer } from "./transfer-failure.js";
 import { recoverCommand, savedHomeNestName } from "./recover-command.js";
 import { undoLine } from "./undo.js";
-import { inTurn } from "../nest-turn.js";
+import { NestBusyError, turnsIn } from "../nest-turn.js";
 import { alignColumns } from "../ui/columns.js";
 import { getCliIcons, iconValue, type CliIconMode } from "../ui/icons.js";
 import {
@@ -326,7 +326,11 @@ export async function runContentTransferCommand(
           confirmed: true,
           authority,
           execute: deps.execute,
-          inTurn,
+          inTurn: turnsIn({
+            nestRoot: plan.nestRootPath,
+            doing: `${operation} \`${sourcePath}\``,
+            printError: deps.printError,
+          }),
         },
       );
     };
@@ -403,7 +407,7 @@ export async function runContentTransferCommand(
     return await printExecutionResult(result, { ...deps, roots }, asked);
   } catch (error) {
     // Replace's move to trash failed: its sentence says why, and nothing moved.
-    if (error instanceof TrashError) {
+    if (error instanceof TrashError || error instanceof NestBusyError) {
       deps.printError(danger(error.message));
       return false;
     }

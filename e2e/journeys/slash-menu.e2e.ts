@@ -337,11 +337,11 @@ test("with an on-screen keyboard the menu lies full width above it, in two colum
   expect(await top("Bulleted list")).toBeGreaterThan(await top("Heading 1"));
   await press("Headings");
   await expect(six).toBeHidden();
-  // The menu's room goes when it closes; the bar above the keyboard keeps its own.
+  // The menu's room goes when it closes; the 44px toolbar and the 300px keyboard keep theirs.
   const content = page.locator(".nido-page-content [contenteditable=true]");
   await page.keyboard.press("Escape");
   await expect(menu(page)).toBeHidden();
-  expect(await content.evaluate((element) => element.style.paddingBottom)).toBe("44px");
+  expect(await content.evaluate((element) => element.style.paddingBottom)).toBe("344px");
   await page.keyboard.press("Backspace");
   await page.keyboard.type("/");
   await press("Headings");

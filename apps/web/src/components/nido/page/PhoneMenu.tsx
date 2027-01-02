@@ -9,7 +9,7 @@ import { scrollerOf, useTypedInSight } from "./typed-menu-place";
 /** Shared controls for the phone's block and table menus. */
 
 /** Leave room above the menu for the page header and the active row or handle. */
-const KEEP_FREE = 120;
+export const KEEP_FREE = 120;
 
 /** Space above and below the block when scrolling it into view. */
 export const ROOM_AROUND = 16;

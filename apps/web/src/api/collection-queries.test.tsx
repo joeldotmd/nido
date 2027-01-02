@@ -197,6 +197,10 @@ describe("checks of the Collection answers", () => {
       true,
     );
     expect(isCollectionChangeOutcome({ status: "items-read-only" })).toBe(false);
+    expect(isCollectionChangeOutcome({ status: "items-have-choice", paths: ["Tasks/a.md"] })).toBe(
+      true,
+    );
+    expect(isCollectionChangeOutcome({ status: "items-have-choice" })).toBe(false);
     expect(
       isCollectionChangeOutcome({
         status: "refused",

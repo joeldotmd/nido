@@ -737,8 +737,7 @@ function Group({
   }
   return (
     <ContextMenuSub>
-      {/* Match the icon spacing below so all the labels line up. */}
-      <ContextMenuSubTrigger ref={trigger} className="gap-(--menu-row-gap)">
+      <ContextMenuSubTrigger ref={trigger}>
         <UiIcon icon={icon} />
         {label}
       </ContextMenuSubTrigger>

@@ -39,7 +39,7 @@ Supply `readTurn` if an `alone` action must read files to find its paths or can 
 
 Use `defineManyTurnsAction` only for `steps` and `receive`. Choose `steps` when the steps can run independently and a single turn would make saves wait too long. Finish each turn before starting the next. Keep steps in the same turn if no other change may come between them. Only uploads may nest turns. For uploads, set `turn` to `receive`. While files arrive, the `receive` turn prevents moves of the destination folder and its ancestors. Saves and other uploads can continue. Take an `alone` turn inside the `receive` turn only to place the files.
 
-Each client must supply `inTurn` in the context. The API uses `NestQueue`. For changes across two Nests, the API waits for both turns in real path order with `NestQueue.runInBoth`. Other programs can use Core's `withNestTurns` to wait in the same order. CLI commands use `apps/cli/src/nest-turn.ts` and run immediately.
+Each client must supply `inTurn` in the context. The API uses `NestQueue`. For changes across two Nests, the API waits for both turns in real path order with `NestQueue.runInBoth`. Other programs can use Core's `withNestTurns` to wait in the same order. For CLI actions, pass `turnsIn` from `apps/cli/src/nest-turn.ts` as `inTurn`. It waits up to 30s for a turn and reports the wait once on stderr after 1s.
 
 Preview a move or copy outside `inTurn`. Use `keepPlan` to store Core's plan in the client. Pass only the preview ID as input to the run action and return the stored plan through `keptPlan`. Never send the plan to the caller or accept a plan from the caller.
 
@@ -114,7 +114,7 @@ A user workflow isn't done until:
 
 ## Current Gaps
 
-- Over MCP, an agent can list folders, read files, find files by name pattern, search their text, search by word across all Nests and repositories or in a named worktree, and fetch a result by ID. MCP can't change anything. For everything else, use the CLI or API.
+- Over MCP, an agent can list folders, read files, find files by name pattern, search their text, search by word across all Nests and repositories or in a named worktree, and fetch a result by ID. Once the user allows an app to make changes, its agent can create pages and projects in Nests. It can also create folders and text files or edit text files in Nests and repositories. For everything else, use the CLI or API.
 - The API requires a signed-in browser or the local program key for access to the Home. It can't tell a person from an agent running under the same account.
 - An agent can preview, run and finish a move through the API with no person approving, the same as `nido move` and `nido recover`. An agent's Replace (`ifTaken: "replace"`) moves the item at the target to trash, also with no person approving. Limits and a person's approval for moves an agent runs come with agent permissions.
 - A move, a restore or an upload whose name is taken and that sends no choice follows the Duplicate names setting, the person's: under Keep both the item lands beside the other, and under Replace the item already there goes to the trash, with no person asked.
@@ -127,6 +127,8 @@ A user workflow isn't done until:
 ## Intentional Exceptions
 
 Leave adding a browser to a person. A browser signed in with a leaked API key could stay signed in after the key is replaced. Agents may still use the key to list browsers, sign them out, and cancel codes. See [Checking the sender](authentication-authorization.md#checking-the-sender).
+
+Leave answering a connected app's request to make changes to a signed-in browser. Turning changes on in Settings also needs a signed-in browser. In the CLI, typing `write` in a terminal counts as a human's yes; without a terminal, an agent must ask the user before running `nido mcp set <app> write --yes`. Turning changes off, listing apps, and removing apps need no such answer. See [Checking the sender](authentication-authorization.md#checking-the-sender).
 
 If an agent is deliberately barred from an action (e.g. destructive credential export):
 

@@ -5,6 +5,7 @@ export type {
   ManyTurnsContext,
   NestActionContext,
   OtherNestTurn,
+  RepositoryActionContext,
   WritingContext,
 } from "./context.js";
 export {

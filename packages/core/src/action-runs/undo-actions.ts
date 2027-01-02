@@ -61,6 +61,7 @@ export const undoAction = defineWritingAction(
       const affected = await readPathsUndoChanges(nestRoot, changeId, homePath);
       // A change in progress may have no record yet. When the paths are unknown, `undefined`
       // waits for all uploads. An empty list skips the wait.
+      // Undo also waits for all uploads if it needs more than one move, trash, or restore step.
       if (!affected) return { paths: undefined, other: null };
       const { paths, other } = affected;
       const otherRoot = other && homePath ? await findNestRootById(homePath, other.nestId) : null;

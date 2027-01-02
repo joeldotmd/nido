@@ -1,10 +1,10 @@
 import { useMutation, useQuery, useQueryClient, type QueryKey } from "@tanstack/react-query";
 import type { MovePreview } from "@nido/core/move-review";
-import { apiGet, apiSend } from "./api-client";
+import { apiGetLabelled, apiSend } from "./api-client";
 import { isMovePreview, isMoveStarted } from "./api-guards";
-import { nestPath } from "./content-queries";
+import { keepReadings, nestPath } from "./content-queries";
 import { readAgain } from "./read-again";
-import { seenField, withFreshPaths, type SeenPath } from "./readings";
+import { markRead, seenField, withFreshPaths, type SeenPath } from "./readings";
 
 /** How often a move still being planned or run is read again, in milliseconds. */
 export const MOVE_POLL_MS = 1000;
@@ -31,14 +31,27 @@ export type MoveIfTaken = "keep-both" | "replace";
 /** The selected folder with its reading and the name the user entered. */
 export type MoveTo = { folder: SeenPath; name: string };
 
-/** The item, its destination, and what to do if the name is taken. */
-export type MoveRequest = { from: SeenPath; to: MoveTo; ifTaken?: MoveIfTaken };
+/**
+ * The item, its destination, and what to do if the name is taken.
+ * Send the conflicting path in `taken` and the preview's reading in `takenSeen` so Replace applies
+ * only to that item.
+ */
+export type MoveRequest = {
+  from: SeenPath;
+  to: MoveTo;
+  ifTaken?: MoveIfTaken;
+  taken?: SeenPath;
+};
 
 /**
  * Send the item and destination folder with their own `seen` values. If a path is stale, refresh
  * both paths and retry with the name the user entered.
  */
-export const startMove = (nestId: string, { from, to, ifTaken }: MoveRequest, copy = false) =>
+export const startMove = (
+  nestId: string,
+  { from, to, ifTaken, taken }: MoveRequest,
+  copy = false,
+) =>
   withFreshPaths(nestId, [from, to.folder], readAgain, ([source, folder]) =>
     apiSend(
       "POST",
@@ -49,6 +62,7 @@ export const startMove = (nestId: string, { from, to, ifTaken }: MoveRequest, co
         to: folder!.path === "." ? to.name : `${folder!.path}/${to.name}`,
         ...seenField(folder!, "toSeen"),
         ifTaken,
+        ...(taken?.seen && { taken: taken.path, takenSeen: taken.seen }),
       },
       isMoveStarted,
     ),
@@ -57,8 +71,12 @@ export const startMove = (nestId: string, { from, to, ifTaken }: MoveRequest, co
 export const runMove = (nestId: string, id: string, copy = false) =>
   apiSend("POST", movePath(nestId, id, copy, "/run"), { confirmed: true }, isMoveStarted);
 
-export const readMove = (nestId: string, id: string, copy = false) =>
-  apiGet(movePath(nestId, id, copy), isMovePreview);
+/** Keep the preview's reading so the API can check which item the user agreed to replace. */
+export async function readMove(nestId: string, id: string, copy = false, signal?: AbortSignal) {
+  const path = movePath(nestId, id, copy);
+  const { body, label } = await apiGetLabelled(path, isMovePreview, { signal });
+  return markRead(body, label);
+}
 
 /**
  * `from` and `to` are paths from the Nest's top, and `ifTaken` is the owner's answer to a taken
@@ -97,7 +115,8 @@ const settled = (preview: MovePreview | undefined) =>
 export function useMovePreview(nestId: string, id: string | null, copy = false) {
   return useQuery({
     queryKey: moveKeys.move(nestId, id ?? ""),
-    queryFn: ({ signal }) => apiGet(movePath(nestId, id ?? "", copy), isMovePreview, { signal }),
+    queryFn: ({ signal }) => readMove(nestId, id ?? "", copy, signal),
+    structuralSharing: keepReadings,
     enabled: id !== null,
     refetchInterval: (query) =>
       query.state.status === "error" || settled(query.state.data) ? false : MOVE_POLL_MS,

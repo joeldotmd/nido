@@ -51,6 +51,7 @@ export function testDeps(overrides: Partial<CliDeps> = {}): CliDeps {
     mcp: () => {},
     listApps: () => {},
     removeApp: () => {},
+    setApp: () => {},
     settings: () => {},
     trashAdd: () => {},
     trashList: () => {},

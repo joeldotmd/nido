@@ -1,6 +1,8 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
 import { useRef, useState } from "react";
 import { expect, userEvent, waitFor, within } from "storybook/test";
+import { UiIcon } from "../icons/UiIcon";
+import { styleTemplateAttribute, styleTemplates } from "../style-templates/templates";
 import { Button } from "./button";
 import {
   DropdownMenu,
@@ -255,6 +257,47 @@ export const SubmenuSurface: Story = {
     } finally {
       if (before === undefined) delete root.dataset.surface;
       else root.dataset.surface = before;
+    }
+  },
+};
+
+/** A submenu row's label starts where the other rows' labels do, in every style template. */
+export const SubmenuLabelsLineUp: Story = {
+  render: () => (
+    <DropdownMenu>
+      <DropdownMenuTrigger asChild>
+        <Button variant="outline">Open menu</Button>
+      </DropdownMenuTrigger>
+      <DropdownMenuContent className="w-56">
+        <DropdownMenuItem>
+          <UiIcon icon="ui.menu.submenu" />
+          <span>Open</span>
+        </DropdownMenuItem>
+        <DropdownMenuSub>
+          <DropdownMenuSubTrigger>
+            <UiIcon icon="ui.menu.submenu" />
+            <span>Open in</span>
+          </DropdownMenuSubTrigger>
+          <DropdownMenuSubContent>
+            <DropdownMenuItem>Left panel</DropdownMenuItem>
+          </DropdownMenuSubContent>
+        </DropdownMenuSub>
+      </DropdownMenuContent>
+    </DropdownMenu>
+  ),
+  play: async ({ canvasElement }) => {
+    const { menu } = await openMenu(canvasElement);
+    const left = (label: string) => within(menu).getByText(label).getBoundingClientRect().left;
+    const root = document.documentElement;
+    const before = root.getAttribute(styleTemplateAttribute);
+    try {
+      for (const template of styleTemplates) {
+        root.setAttribute(styleTemplateAttribute, template);
+        await expect({ template, left: left("Open in") }).toEqual({ template, left: left("Open") });
+      }
+    } finally {
+      if (before === null) root.removeAttribute(styleTemplateAttribute);
+      else root.setAttribute(styleTemplateAttribute, before);
     }
   },
 };

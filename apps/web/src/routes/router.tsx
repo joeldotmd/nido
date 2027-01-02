@@ -8,6 +8,7 @@ import {
   stringifySearchWith,
   type RouterHistory,
 } from "@tanstack/react-router";
+import { AllowAppPage } from "@/components/nido/allow-app/AllowAppPage";
 import { useInPanel } from "@/components/nido/in-panel";
 import { MoveRuns } from "@/components/nido/move/MoveRuns";
 import { ProjectsView } from "@/components/nido/ProjectsView";
@@ -55,6 +56,14 @@ const nestsHomeRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: "/n/",
   component: HomeRoute,
+});
+
+const allowAppRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: "/allow/$code",
+  component: function AllowAppRoute() {
+    return <AllowAppPage code={allowAppRoute.useParams().code} />;
+  },
 });
 
 /** `/n/<name>-<id>`: the Nest's workspace shell around its pages. */
@@ -155,6 +164,7 @@ const itemRoute = createRoute({
 const routeTree = rootRoute.addChildren([
   homeRoute,
   nestsHomeRoute,
+  allowAppRoute,
   nestRoute.addChildren([
     nestTopRoute,
     projectsRoute,

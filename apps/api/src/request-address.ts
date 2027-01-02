@@ -1,6 +1,6 @@
+import { LOOPBACK_HOSTNAMES } from "@nido/core";
 import { isIP } from "node:net";
 import type { FastifyRequest } from "fastify";
-import { LOOPBACK_HOSTNAMES } from "./loopback-guard.js";
 
 type Headers = FastifyRequest["headers"];
 
