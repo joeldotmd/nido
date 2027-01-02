@@ -15,7 +15,12 @@ import {
 } from "./commands/content-filesystem";
 import { contentInspect } from "./commands/content-inspect";
 import { contentList } from "./commands/content-list";
-import { runListApps, runRemoveApp, type ConnectedAppsDeps } from "./commands/connected-apps";
+import {
+  runListApps,
+  runRemoveApp,
+  runSetApp,
+  type ConnectedAppsDeps,
+} from "./commands/connected-apps";
 import { runMcp } from "./commands/mcp";
 import { projects } from "./commands/projects";
 import { pages } from "./commands/pages";
@@ -61,6 +66,7 @@ import pkg from "../package.json";
 
 const connectedAppsDeps: ConnectedAppsDeps = {
   env: process.env,
+  interactive: Boolean(process.stdin.isTTY && process.stdout.isTTY),
   now: Date.now,
   print: (line) => console.log(line),
   printError: (line) => console.error(line),
@@ -228,6 +234,7 @@ const cli = createCli({
   mcp: () => runMcp(pkg.version),
   listApps: () => runListApps(connectedAppsDeps),
   removeApp: (word) => runRemoveApp(word, connectedAppsDeps),
+  setApp: (word, choice, options) => runSetApp(word, choice, options, connectedAppsDeps),
   settings: (action, args) =>
     runSettingsCommand(action, args, {
       env: process.env,

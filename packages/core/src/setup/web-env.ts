@@ -26,6 +26,9 @@ export function parseTrustedHosts(value: string | undefined): string[] {
     .filter((hostname) => hostname !== "");
 }
 
+/** This computer, as it appears in an address bar. */
+export const LOOPBACK_HOSTNAMES: readonly string[] = ["localhost", "127.0.0.1", "[::1]"];
+
 /** A leading dot includes the domain itself and all its subdomains. */
 export function isTrustedHostname(hostname: string, trustedHosts: readonly string[]): boolean {
   return trustedHosts.some((trusted) =>
