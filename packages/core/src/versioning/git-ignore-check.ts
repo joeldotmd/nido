@@ -1,6 +1,7 @@
 import { join } from "node:path";
 import { GitCommandError } from "../git/git-errors.js";
 import type { GitRunner } from "../git/git-runner.js";
+import { missedRules } from "../git/missed-ignore-rules.js";
 
 /** Returns paths matched by `.gitignore` files at or below `folder`. Paths are relative to `folder`. */
 export type IgnoreCheck = (folder: string, paths: string[]) => Promise<Set<string>>;
@@ -9,16 +10,6 @@ export type IgnoreCheck = (folder: string, paths: string[]) => Promise<Set<strin
 const CHECK_TIMEOUT_MS = 10 * 60_000;
 
 const splitNames = (output: Buffer) => output.toString("utf8").split("\0").filter(Boolean);
-
-/**
- * Git can return a normal exit code after skipping an unreadable `.gitignore`. Check stderr
- * for missed rules. A symlink warning is harmless because Git never follows linked `.gitignore` files.
- */
-function missedRules(stderr: string): boolean {
-  return [...stderr.matchAll(/unable to access '.*': (.*)$/gmu)].some(
-    ([, reason = ""]) => !/symbolic link/iu.test(reason),
-  );
-}
 
 /**
  * Only `.gitignore` files count. Ignoring global rules keeps the result the same across accounts.

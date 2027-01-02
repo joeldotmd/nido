@@ -141,7 +141,7 @@ export function useRestore(nestId: string): {
           else next.delete(entry.id);
           return next;
         });
-      const send = (body: { ifTaken?: IfTaken }) =>
+      const send = (body: { ifTaken?: IfTaken; takenSeen?: string }) =>
         apiSend(
           "POST",
           nestPath(nestId, `/trash/${encodeURIComponent(entry.id)}/restore`),
@@ -154,15 +154,22 @@ export function useRestore(nestId: string): {
       mark(true);
       let replacing = false;
       try {
+        // Ask again if a different item now has the name. Stop if Replace already moved an item to
+        // trash or there's no reading to tell the items apart.
         let restored;
-        try {
-          restored = await send({});
-        } catch (error) {
-          if (!(error instanceof ApiError && error.code === "name-taken")) throw error;
-          const choice = await ask(entry);
-          if (choice === null) return null;
-          replacing = choice === "replace";
-          restored = await send({ ifTaken: choice });
+        let body: Parameters<typeof send>[0] = {};
+        while (!restored) {
+          try {
+            restored = await send(body);
+          } catch (error) {
+            const mayAsk = body.ifTaken === undefined || body.takenSeen !== undefined;
+            if (!(error instanceof ApiError && error.code === "name-taken" && mayAsk)) throw error;
+            if (error.details?.replaced) throw error;
+            const choice = await ask(entry);
+            if (choice === null) return null;
+            replacing = choice === "replace";
+            body = { ifTaken: choice, takenSeen: error.reading ?? undefined };
+          }
         }
         const { replaced, changeId } = restored;
         const text = restoredText(restored.path, restored.beside);

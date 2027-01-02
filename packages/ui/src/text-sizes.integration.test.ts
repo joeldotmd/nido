@@ -29,6 +29,8 @@ const pageContent = [
   `${nido}/EmptyTabsPanel.tsx`,
   `${nido}/PagesView.tsx`,
   `${nido}/ProjectsView.tsx`,
+  `${nido}/allow-app/AllowAppPage.tsx`,
+  `${nido}/allow-app/MessagesToTry.tsx`,
   `${nido}/collection/CellInput.tsx`,
   `${nido}/collection/ChoiceChip.tsx`,
   `${nido}/collection/CollectionTable.tsx`,

@@ -40,6 +40,7 @@ export {
   nodeGitRepositoryService,
   type GitRepositoryService,
 } from "./git-repository.js";
+export { GitIgnoredError, type GitIgnoredErrorCode } from "./git-ignored-path.js";
 export { listItems, type ListItemsFileSystem, type ListItemsOptions } from "./listing.js";
 export {
   ensureItemId,

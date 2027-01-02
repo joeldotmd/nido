@@ -48,6 +48,19 @@ export const HOME_ACTIONS = [
   { name: "mcp list", ...CONNECTED_APPS },
   // Removing an app grants no access; a local app can reconnect on its next call.
   { name: "mcp remove", ...CONNECTED_APPS, changes: true },
+  {
+    name: "mcp set",
+    ...CONNECTED_APPS,
+    changes: true,
+    asksPerson: "It can let an app create and edit files in every Nest and repository.",
+  },
+  { name: "mcp request", ...CONNECTED_APPS },
+  {
+    name: "mcp request answer",
+    ...CONNECTED_APPS,
+    changes: true,
+    personOnly: "An app must not answer its own request to make changes.",
+  },
   // Refreshing a whole Nest can update its ID records.
   { name: "catalog refresh", ...SHOWS, reach: "home", changes: true },
   { name: "nest adopt", ...RUNS_NIDO, feature: "nests" },

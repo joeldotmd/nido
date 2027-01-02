@@ -1178,8 +1178,15 @@ export type ConnectedApp = {
   connectedAt: number;
   /** Null until the app's first call. */
   lastUsedAt: number | null;
+  /** An `asking` app can only read until someone allows changes. */
+  changes: "off" | "asking" | "allowed";
 };
 export type ConnectedAppList = { apps: ConnectedApp[] };
+
+/** What the page behind an app's link shows. The app is null if the code finds no request. */
+export type AppRequest =
+  | { status: "waiting" | "allowed" | "denied"; app: string }
+  | { status: "expired"; app: string | null };
 
 /** Using either the code or the link invalidates both. */
 export type NewDeviceCode = {

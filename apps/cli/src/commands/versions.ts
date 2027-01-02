@@ -471,6 +471,7 @@ function noticeLines(
     if (code === "no-room-to-pack" && neededBytes !== undefined && freeBytes !== undefined) {
       return [noRoomToPackText(nestName, neededBytes - freeBytes)];
     }
+    // With an empty list, a save just read those files and the status is a moment behind.
     if (code === "files-unreadable" && unread?.paths.length !== 0) {
       const files = unread?.isEveryFile ? unread.paths.length : null;
       const paths = (unread?.paths ?? []).map((path) => `  ${path}`);

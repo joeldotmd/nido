@@ -5,16 +5,16 @@ import type { Editor } from "@tiptap/react";
 import { around, type Dispatch } from "./table-rows";
 
 /**
- * Adds a table in place of the cursor's empty block and puts the cursor in its first cell. In a
- * list item it goes under the item's line. It's an undo step of its own, apart from typing before
- * and after.
+ * Replace the empty block with a table and put the cursor in the first cell. In a list item, insert
+ * the table below the item's text. By default the insertion has its own undo step. Set `joins` to
+ * undo it with the preceding edit.
  */
-export function addTable(editor: Editor): boolean {
+export function addTable(editor: Editor, joins = false): boolean {
   const added = editor
     .chain()
     .focus()
     .command(({ tr }) => {
-      closeHistory(tr);
+      if (!joins) closeHistory(tr);
       return true;
     })
     .insertTable({ rows: 3, cols: 3, withHeaderRow: true })

@@ -15,7 +15,8 @@ import {
   quoted,
   type Place,
 } from "../collection/field-sentences";
-import { sayLines, sayNotSaved } from "../collection/say-not-saved";
+import { sayNotSaved } from "../collection/say-not-saved";
+import { saySkipped } from "../collection/skipped-pages";
 import { useItemSaves, type SaveResult } from "../collection/use-item-saves";
 import { usePropertyChanges, type PropertyOwner } from "../collection/use-property-changes";
 import type { PagePlace } from "../collection/use-page-turns";
@@ -169,12 +170,7 @@ export function PageProperties({
       const answer = await (place.kind === "collection" ? changeShared : changeOwn)(() => made);
       const problem = propertyChangeProblem(answer, attempt, to, place);
       if (problem !== null) return { saved: false, problem };
-      const skipped = answer?.status === "saved" && "skipped" in answer ? answer.skipped.length : 0;
-      if (skipped > 0) {
-        sayLines(`The change to “${name}” was saved.`, [
-          skipped === 1 ? "One page skipped." : `${skipped} pages skipped.`,
-        ]);
-      }
+      saySkipped(answer, name, made.kind === "remove" ? "property" : undefined);
       return { saved: true };
     } catch (error) {
       return failedSave(error, attempt, place);

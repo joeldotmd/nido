@@ -42,5 +42,10 @@ export function useNameEdit({
       setRefused(false);
     },
     send: (left: boolean) => void send(left),
+    /** Edit again after a save, from the saved name. */
+    reopen: (saved: string) => {
+      setTyped(saved);
+      setBusy(false);
+    },
   };
 }

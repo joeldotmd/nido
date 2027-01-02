@@ -43,7 +43,11 @@ describe("the list of actions", () => {
 
   test("marks an action as asking a person or as a person's only, never both", () => {
     const personOnly = actions.filter(({ personOnly }) => personOnly);
-    expect(personOnly.map(({ name }) => name)).toEqual(["web pair", "device add"]);
+    expect(personOnly.map(({ name }) => name)).toEqual([
+      "mcp request answer",
+      "web pair",
+      "device add",
+    ]);
     expect(personOnly.filter(({ asksPerson }) => asksPerson)).toEqual([]);
   });
 });

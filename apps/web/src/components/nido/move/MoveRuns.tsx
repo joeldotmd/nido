@@ -3,7 +3,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { ApiError } from "@/api/api-client";
 import { contentKeys } from "@/api/content-queries";
 import { useMovePreview, useRunMove, useStartMove } from "@/api/move-queries";
-import { seenPath } from "@/api/readings";
+import { readingOf, seenPath } from "@/api/readings";
 import { toast } from "@nido/ui";
 import { trashedText, trashedToastId } from "../trash/trash-toasts";
 import { followShownNest, isNestShown } from "../undo/shown-nest";
@@ -85,17 +85,18 @@ function MoveRun({ started }: { started: StartedRun }) {
 
   const { to } = run;
   const ifTaken = run.rename ? undefined : run.ifTaken;
+  const taken = run.rename ? undefined : run.taken;
   useEffect(() => {
     if (checked || asked.current) return;
     asked.current = true;
     startMove.mutate(
-      { from: seenPath(item), to, ifTaken },
+      { from: seenPath(item), to, ifTaken, taken },
       {
         onSuccess: ({ id }) => setId(id),
         onError: (error) => end(null, requestError(error, action)),
       },
     );
-  }, [checked, to, ifTaken, item, action, startMove, end]);
+  }, [checked, to, ifTaken, taken, item, action, startMove, end]);
 
   // Checking links in large folders can take a while. Let the user know what’s happening if the
   // check takes more than 5s.
@@ -150,16 +151,17 @@ function MoveRun({ started }: { started: StartedRun }) {
     }
     // Ask once when a move is blocked only by a name conflict. A rename reports the conflict
     // without offering to replace the item.
+    // Ask again if a different item took the name while the dialog was open.
     if (
       answer.state === "blocked" &&
       !sent &&
       !run.rename &&
-      ifTaken === undefined &&
+      (ifTaken === undefined || taken?.seen) &&
       nameTaken(answer)
     ) {
       ended.current = true;
       toast.close(toastId);
-      askTaken(nestId, run, answer.to);
+      askTaken(nestId, run, { path: answer.to, seen: readingOf(answer) });
       started.end();
       return;
     }
@@ -220,6 +222,7 @@ function MoveRun({ started }: { started: StartedRun }) {
     rename,
     action,
     ifTaken,
+    taken,
     toastId,
     nestId,
     queryClient,

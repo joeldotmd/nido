@@ -46,6 +46,7 @@ export const COMMAND_ACTIONS: Readonly<Record<string, ActionName | readonly Acti
   mcp: "mcp",
   "mcp list": "mcp list",
   "mcp remove": "mcp remove",
+  "mcp set": "mcp set",
   web: "web",
   "web install": "web install",
   "web status": "web status",

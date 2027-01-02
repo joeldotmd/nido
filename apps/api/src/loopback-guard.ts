@@ -1,9 +1,5 @@
-import { isTrustedHostname } from "@nido/core";
+import { isTrustedHostname, LOOPBACK_HOSTNAMES } from "@nido/core";
 import type { FastifyReply, FastifyRequest } from "fastify";
-
-// The API listens on 127.0.0.1 only. Checking Host blocks DNS rebinding (a public name that
-// resolves to 127.0.0.1); checking Origin blocks other websites calling it from the browser.
-export const LOOPBACK_HOSTNAMES: readonly string[] = ["localhost", "127.0.0.1", "[::1]"];
 
 /** How many different refused hostnames the guard logs before it goes quiet. */
 export const MAX_LOGGED_HOSTNAMES = 20;

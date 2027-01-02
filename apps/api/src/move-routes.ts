@@ -141,6 +141,12 @@ type MoveBody = {
    * and destination resolve to the same path, the copy gets a new name even with Replace.
    */
   ifTaken?: ContentTransferIfTaken;
+  /**
+   * The path in the name conflict. Together with `takenSeen`, it identifies the item the user
+   * agreed to replace.
+   */
+  taken?: string;
+  takenSeen?: string;
 };
 
 type MoveParams = NestParams & { id: string };
@@ -161,6 +167,8 @@ const moveBodySchema = {
     leaveLinks: { type: "boolean" },
     leaveLinksIn: { type: "array", items: nestPath },
     ifTaken: { enum: ["keep-both", "replace"] },
+    taken: nestPath,
+    takenSeen: seenProperty.seen,
   },
 } as const;
 
@@ -325,6 +333,13 @@ function registerOperationRoutes(
         // Refuses a path that leaves the Nest before anything starts, with `outside-root`.
         const sentFrom = resolveContentPath(nest.rootPath, body.from).relativePath;
         const sentTo = resolveContentPath(nest.rootPath, body.to).relativePath;
+        const asked =
+          body.taken === undefined || body.takenSeen === undefined
+            ? null
+            : {
+                path: resolveContentPath(nest.rootPath, body.taken).relativePath,
+                seen: body.takenSeen,
+              };
         const leaveLinksIn = (body.leaveLinksIn ?? []).map(
           (path) => resolveContentPath(nest.rootPath, path).absolutePath,
         );
@@ -366,7 +381,10 @@ function registerOperationRoutes(
             // A Replace choice for the original folder could overwrite a different item at the new
             // location. If the name is taken there, ask the user to check again.
             const followedTarget = posix.normalize(to) !== posix.normalize(sentTo);
-            const noReplace = followedTarget && ifTaken === "replace";
+            // With `taken`, follow the item even if its folder moved. Without `taken`, check
+            // whether the destination path changed.
+            const isOther = asked ? !counts.isStillAt(nest.id, asked, to) : followedTarget;
+            const noReplace = isOther && ifTaken === "replace";
             // The plan's own ID is the preview's. A move asks for no other, but any would get its
             // own. Core requests a fresh ID for each copied item that already has one.
             const ids = [id];
@@ -389,7 +407,9 @@ function registerOperationRoutes(
                 plan,
               },
             );
-            if (noReplace && planned.status === "conflict") {
+            // With `taken`, keep the conflict in the preview so the app can ask again. Older
+            // clients still get `reading-stale` if the destination moved.
+            if (noReplace && !asked && planned.status === "conflict") {
               throw new PathLogError(
                 "reading-stale",
                 "The destination folder moved. Check the item there before replacing it.",
@@ -419,7 +439,9 @@ function registerOperationRoutes(
         const preview = keptPreview(nest.id, request.params.id);
         if (!preview) return sendError(reply, 404, "move-not-found");
         // Use the reading from when the move finished, even if other paths have changed since then.
-        const label = preview.done?.label ?? preview.run?.label;
+        // Send the reading from planning so a later Replace refers to the item in this preview.
+        const planned = preview.run ? preview.run.label : preview.reading;
+        const label = preview.done?.label ?? planned;
         if (label !== undefined) reply.header(MOVE_COUNT_HEADER, label);
         return previewAnswer(nest, preview);
       }),
@@ -468,13 +490,8 @@ function registerOperationRoutes(
         const target = inNest(nest, planned.targetRootPath, planned.targetPath);
         // Check both full paths against the reading from before planning. Core checks the rest of
         // the plan when it runs.
-        const unchanged = (path: string) => {
-          try {
-            return counts.follow(nest.id, path, preview.reading) === path;
-          } catch {
-            return false;
-          }
-        };
+        const unchanged = (path: string) =>
+          counts.isStillAt(nest.id, { path, seen: preview.reading });
         let finished: string | undefined;
         void runAction(
           copy ? copyAction : moveAction,

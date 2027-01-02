@@ -3,7 +3,12 @@ import {
   type McpServer,
   type ServerContext,
 } from "@modelcontextprotocol/server";
-import { accessStateFolder, openConnectedApps, type ConnectedApps } from "@nido/core";
+import {
+  accessStateFolder,
+  openConnectedApps,
+  type ConnectedApps,
+  type Connection,
+} from "@nido/core";
 import { z } from "zod";
 import type { ToolContext } from "./tools/tool.js";
 
@@ -18,20 +23,27 @@ function sentName(server: McpServer, call: ServerContext): string {
 
 const listFor = new Map<string, ConnectedApps>();
 
-/** Saves that the app used Nido. Reading works even if this fails. */
+/** The app that made this call, and the list it's in. */
+export type AppAccess = { app: Connection; apps: ConnectedApps };
+
+/**
+ * Finds or records the app's connection. Returns null if there is no Home or the list can't be
+ * saved; tools that only read can still run.
+ */
 export async function saveAppUse(
   server: McpServer,
   call: ServerContext,
   { findHome }: ToolContext,
-): Promise<void> {
+): Promise<AppAccess | null> {
   try {
     const homePath = await findHome();
     const folder = homePath === null ? null : accessStateFolder(homePath);
-    if (folder === null) return;
+    if (folder === null) return null;
     const apps = listFor.get(folder) ?? openConnectedApps(folder);
     listFor.set(folder, apps);
-    await apps.useLocalApp(sentName(server, call));
+    return { app: await apps.useLocalApp(sentName(server, call)), apps };
   } catch (error) {
     console.error(error instanceof Error ? error.message : String(error));
+    return null;
   }
 }

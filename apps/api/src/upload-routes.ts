@@ -21,6 +21,7 @@ import {
   PathLogError,
   seenProperty,
   sendFollowed,
+  withTakenReading,
   type PathChange,
 } from "./path-log.js";
 import { nestParamsSchema, withRegisteredNest, type NestParams } from "./registered-nest.js";
@@ -107,6 +108,8 @@ async function* uploadedFiles(parts: AsyncIterator<Multipart>): AsyncGenerator<U
  * `folder`, a `choices` answer per taken name, and empty `folders` to make), then a `path` field
  * before each `file`. A taken name with no choice follows the Duplicate names setting: kept beside
  * the other under Keep both, the other sent to the trash under Replace, else the upload fails with 409 `upload-clash` and its clashes.
+ * Both the clash check and a rejected upload return a reading. For Replace or Merge, the client
+ * sends it back in `takenSeen` for each name so a different item triggers `upload-clash` again.
  */
 export async function registerUploadRoutes(
   app: FastifyInstance,
@@ -160,7 +163,7 @@ export async function registerUploadRoutes(
           } catch {
             throw new UploadError("invalid-upload", "Unable to read the upload's plan.");
           }
-          const { folderSeen, rest } = withoutReading(plan);
+          const { folderSeen, takenSeen, rest } = withoutReadings(plan);
           const parsed = parseUploadPlan(rest);
           const duplicateNames = await readDuplicateNames(homePath);
           const followed = () => counts.follow(nest.id, parsed.folder, folderSeen);
@@ -196,20 +199,24 @@ export async function registerUploadRoutes(
             duplicateNames: () => (moved && duplicateNames === "replace" ? "ask" : duplicateNames),
             replaced: (path) => replaced.push(path),
             currentPath: followed,
+            stillAsked: (path) =>
+              counts.isStillAt(nest.id, { path, seen: takenSeen.get(posix.basename(path)) }),
             inTurn: (turn, task) =>
               takeTurn(moves, nest.id, turn, async () => {
                 if (turn.kind !== "alone") {
                   start();
                   return task();
                 }
-                const placed = await counts.during(nest.id, task, {
-                  after: () => {},
-                  changes: gone,
-                  failed: (error) => [
-                    ...gone(),
-                    ...uploadUnsure(error, folder, turn.paths() ?? []),
-                  ],
-                });
+                const place = () =>
+                  counts.during(nest.id, task, {
+                    after: () => {},
+                    changes: gone,
+                    failed: (error) => [
+                      ...gone(),
+                      ...uploadUnsure(error, folder, turn.paths() ?? []),
+                    ],
+                  });
+                const placed = await withTakenReading(reply, counts, nest.id, isClash, place);
                 label = placed.label;
                 return placed.value;
               }),
@@ -220,19 +227,33 @@ export async function registerUploadRoutes(
   });
 }
 
-/** Remove `folderSeen` before Core validates the plan. Only the API uses the reading. */
-function withoutReading(plan: unknown): { folderSeen: string | undefined; rest: unknown } {
-  if (typeof plan !== "object" || plan === null || !("folderSeen" in plan)) {
-    return { folderSeen: undefined, rest: plan };
+const isClash = (error: unknown) => error instanceof UploadError && error.code === "upload-clash";
+
+const isReading = (value: unknown): value is string => typeof value === "string" && value !== "";
+
+type PlanReadings = { folderSeen?: string; takenSeen: Map<string, string>; rest: unknown };
+
+/**
+ * Remove `folderSeen` and `takenSeen` before Core validates the plan. Only the API uses the
+ * readings.
+ */
+function withoutReadings(plan: unknown): PlanReadings {
+  if (typeof plan !== "object" || plan === null) return { takenSeen: new Map(), rest: plan };
+  const { folderSeen, takenSeen = {}, ...rest } = plan as Record<string, unknown>;
+  if (
+    typeof takenSeen !== "object" ||
+    takenSeen === null ||
+    !Object.values(takenSeen).every(isReading)
+  ) {
+    throw new UploadError("invalid-upload", "Unable to read the upload's plan.");
   }
-  const { folderSeen, ...rest } = plan as { folderSeen: unknown };
-  if (typeof folderSeen !== "string" || folderSeen === "") {
+  if (folderSeen !== undefined && !isReading(folderSeen)) {
     throw new UploadError(
       "invalid-upload",
       "The upload’s folder details are invalid. Choose the folder again.",
     );
   }
-  return { folderSeen, rest };
+  return { folderSeen, takenSeen: new Map(Object.entries(takenSeen)), rest };
 }
 
 /**

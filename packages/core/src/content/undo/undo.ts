@@ -400,13 +400,19 @@ export async function readUndoResult(nestRoot: string, id: string): Promise<Undo
  * restore actions include the item path. `paths` is `[]` for a title change or a block move
  * alone, or a change that can't be undone. For moves between Nests, `other` lists the paths in the
  * other Nest.
+ * Return `undefined` for `paths` when more than one step moves an item, moves it to trash, or
+ * restores it. Uploads list only their folders, so we wait for all of them to keep a file with the
+ * same name from interrupting the next step.
  * Returns `null` if the record is missing, which can happen while a change is running.
  */
 export async function readPathsUndoChanges(
   nestRoot: string,
   id: string,
   homePath: string | null = null,
-): Promise<{ paths: string[]; other: { nestId: string; paths: string[] } | null } | null> {
+): Promise<{
+  paths: string[] | undefined;
+  other: { nestId: string; paths: string[] | undefined } | null;
+} | null> {
   const change = await findChange(nestRoot, id);
   if (!change) return null;
   try {
@@ -417,8 +423,10 @@ export async function readPathsUndoChanges(
       nests,
       findPages: pageFinder(),
     });
-    const places = actions.flatMap((action) => {
-      if (action.action === "retitle" || action.action === "move-blocks") return [];
+    const steps = actions.filter(
+      (action) => action.action !== "retitle" && action.action !== "move-blocks",
+    );
+    const places = steps.flatMap((action) => {
       if (action.action !== "move") return [{ nestId: action.nestId, path: action.path }];
       return [
         { nestId: action.fromNestId, path: action.from },
@@ -426,13 +434,12 @@ export async function readPathsUndoChanges(
       ];
     });
     const otherId = nests?.other.id ?? null;
-    const pathsIn = (inOther: boolean) => [
-      ...new Set(
-        places
-          .filter(({ nestId }) => (otherId !== null && nestId === otherId) === inOther)
-          .map(({ path }) => path),
-      ),
-    ];
+    const pathsIn = (inOther: boolean) => {
+      if (steps.length > 1) return undefined;
+      return places
+        .filter(({ nestId }) => (otherId !== null && nestId === otherId) === inOther)
+        .map(({ path }) => path);
+    };
     return {
       paths: pathsIn(false),
       other: otherId === null ? null : { nestId: otherId, paths: pathsIn(true) },

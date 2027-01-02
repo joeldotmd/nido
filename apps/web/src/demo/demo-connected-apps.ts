@@ -12,6 +12,7 @@ export const demoConnectedApps = (now = Date.now()): ConnectedApp[] => [
     connectedAt: now - 30 * DAY_MS,
     // The page counts from the start of the current minute.
     lastUsedAt: now - (now % MINUTE_MS) - 5 * MINUTE_MS,
+    changes: "allowed",
   },
   {
     id: "demo-claude",
@@ -19,6 +20,7 @@ export const demoConnectedApps = (now = Date.now()): ConnectedApp[] => [
     runsIn: "signed-in",
     connectedAt: now - DAY_MS,
     lastUsedAt: null,
+    changes: "off",
   },
   {
     id: "demo-claude-code",
@@ -26,11 +28,15 @@ export const demoConnectedApps = (now = Date.now()): ConnectedApp[] => [
     runsIn: "local",
     connectedAt: now - 60 * DAY_MS,
     lastUsedAt: now - DAY_MS - MINUTE_MS,
+    changes: "off",
   },
 ];
 
-/** Removing an app in the demo leaves the list unchanged. */
+/** Removing an app or changing its rights in the demo leaves the list unchanged. */
 export const demoConnectedAppsHandlers = [
   http.get("/v1/apps", () => HttpResponse.json({ apps: demoConnectedApps() })),
   http.delete("/v1/apps/:id", () => HttpResponse.json({})),
+  http.patch("/v1/apps/:id", ({ params }) =>
+    HttpResponse.json(demoConnectedApps().find(({ id }) => id === params.id)),
+  ),
 ];

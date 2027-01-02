@@ -341,6 +341,42 @@ describe("the Trash", () => {
     expect(within(movedToast).queryByRole("button", { name: "Undo" })).toBeNull();
   });
 
+  it(
+    "asks again if a different item has the name when the user chooses Replace",
+    firstPageTest,
+    async () => {
+      serveTrash([boardingPass], () => new Response(null, { status: 500 }));
+      const sent: unknown[] = [];
+      server.use(
+        http.post("/v1/nests/:nestId/trash/:entryId/restore", async ({ request }) => {
+          sent.push(await request.json());
+          if (sent.length === 3) return restored("e1", "inbox/boarding-pass.pdf");
+          return HttpResponse.json(
+            { error: { code: "name-taken", message: "taken" } },
+            { status: 409, headers: { "nido-move-count": `now.${sent.length}` } },
+          );
+        }),
+      );
+      renderNido(trashAddress);
+      fireEvent.click(
+        within(await rowOf("boarding-pass.pdf")).getByRole("button", {
+          name: "Restore boarding-pass.pdf",
+        }),
+      );
+      for (const answers of [1, 2]) {
+        await waitFor(() => expect(sent).toHaveLength(answers), firstPage);
+        const dialog = await screen.findByRole("dialog", { name: "Name already taken" }, firstPage);
+        fireEvent.click(within(dialog).getByRole("button", { name: "Replace" }));
+      }
+      await findToast("Restored inbox/boarding-pass.pdf");
+      expect(sent).toEqual([
+        {},
+        { ifTaken: "replace", takenSeen: "now.1" },
+        { ifTaken: "replace", takenSeen: "now.2" },
+      ]);
+    },
+  );
+
   it("returns a restored item to the trash and offers Redo", firstPageTest, async () => {
     serveTrash([boardingPass], (_, id) => restored(id, "inbox/boarding-pass.pdf"));
     const undos: unknown[] = [];

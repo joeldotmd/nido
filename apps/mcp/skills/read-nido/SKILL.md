@@ -1,13 +1,11 @@
 ---
 name: read-nido
-description: Search the user's notes and code first when a question in any language could be about something specific they own, look after, or do, even if they don't say “my” or mention notes. Skip plainly general questions.
+description: Search the user's notes and code first when a question in any language could be about something specific they own, look after, or do, even if they don't say “my” or mention notes. Also use this skill to create or change their notes and other files. Skip plainly general questions.
 ---
 
 ## When to search
 
 If the user mentions something specific that could be their own, search first, even if you could give a general answer. This applies in any language. For any other question, just answer as you normally would.
-
-This connection only lets you read files, so you don't need confirmation to proceed. If the user asks you to create or change a file, explain that this connection is read-only.
 
 ## How to find and read the files
 
@@ -21,6 +19,15 @@ This connection only lets you read files, so you don't need confirmation to proc
 To search within one root or folder, use `glob` for file names and `grep` for exact text or a regular expression. Use `list_directory` to find the exact names of files and folders instead of guessing their paths.
 
 If a path is missing, list its parent folder to check the name. If permission is denied, tell the user which path you couldn't read and don't try another way.
+
+## When the user wants a change
+
+1. Find the page or file first. If more than one could be meant, ask the user which one.
+2. Read it right before you change it.
+3. Use `edit_file` to make the smallest change that does the job. To create a page, use `create_page` in the folder where similar pages are.
+4. Never write an ID yourself or copy the frontmatter of another page.
+5. If changes aren't allowed yet, follow the tool's instructions to ask the user for permission. Don't change the file another way.
+6. Tell the user what you changed and where. For a repository, say that the change isn't committed.
 
 ## How to answer
 

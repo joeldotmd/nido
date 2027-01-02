@@ -6,7 +6,7 @@ import {
   runAction,
   type PageNaming,
 } from "@nido/core";
-import { inTurn } from "../nest-turn.js";
+import { turnsIn } from "../nest-turn.js";
 import { danger } from "../ui/style.js";
 import { cliSettings } from "./content-view.js";
 import { undoLine } from "./undo.js";
@@ -42,7 +42,17 @@ export async function runRenameCommand(
     const result = await runAction(
       renameAction,
       { path: inNest, title },
-      { folder: nestRoot, nestRoot, naming: deps.naming, authority: "local-cli", inTurn },
+      {
+        folder: nestRoot,
+        nestRoot,
+        naming: deps.naming,
+        authority: "local-cli",
+        inTurn: turnsIn({
+          nestRoot,
+          doing: `rename \`${path}\``,
+          printError: deps.printError,
+        }),
+      },
     );
     deps.print(
       result.moved

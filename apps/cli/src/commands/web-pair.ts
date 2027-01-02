@@ -26,7 +26,7 @@ export type WebPairDeps = {
   copy(): Promise<NidoCopy>;
   isTerminal: boolean;
   callerId: number | null;
-  trustedHosts(copy: NidoCopy): string[];
+  trustedHosts(copy: NidoCopy): string[] | Promise<string[]>;
   /** Return null if the health check fails. Older versions can reply without a proof. */
   askNido(port: number, challenge: string): Promise<{ proof: string | null } | null>;
   /** Terminal width in characters, if known. */
@@ -128,7 +128,7 @@ async function outsideAddress(
   copy: NidoCopy,
   deps: Pick<WebPairDeps, "trustedHosts">,
 ): Promise<string | null> {
-  const trusted = deps.trustedHosts(copy);
+  const trusted = await deps.trustedHosts(copy);
   const last = copy.installed ? await lastSignInAddress(folder, trusted) : null;
   const named = trusted.find((host) => !host.startsWith("."));
   return last ?? (named === undefined ? null : `https://${named}`);

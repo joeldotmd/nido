@@ -54,6 +54,11 @@ export type RestoreFromTrashOptions = {
    * or move the other to trash first. Without it, a taken name is refused with `name-taken`.
    */
   ifTaken?: "keep-both" | "replace";
+  /**
+   * Check whether this Nest-relative path still holds the item the user agreed to replace. If the
+   * check fails, return `name-taken` before moving anything to trash.
+   */
+  stillAsked?: (path: string) => boolean;
   fs?: TrashFileSystem;
   now?: () => Date;
   /**
@@ -324,6 +329,7 @@ async function restoreEntry(
           continue;
         }
         if (options.ifTaken !== "replace" || replaced) throw nameTaken(path);
+        if (options.stillAsked?.(place.relativePath) === false) throw nameTaken(path);
         // Its errors pass through: nothing is restored.
         replaced = await moveToTrash(nestRoot, place.absolutePath, {
           authority: options.authority,

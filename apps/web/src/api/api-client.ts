@@ -25,6 +25,8 @@ export class ApiError extends Error {
     /** The API's error answer, with its `code` and any details; null when it sent none. */
     readonly details: ApiErrorBody["error"] | null,
     message: string,
+    /** The response's `nido-move-count` header, or `null` if absent. */
+    readonly reading: string | null = null,
   ) {
     super(
       details?.message === INVALID_REQUEST
@@ -88,12 +90,13 @@ async function requestLabelled<T>(
     throw new ApiError("unreachable", null, null, "Unable to connect to the server.");
   }
   const body: unknown = await response.json().catch(() => undefined);
+  const label = response.headers.get("nido-move-count");
   return {
     body: markPosition(
-      checkedAnswer(path, response.status, body, guard, answers),
+      checkedAnswer(path, response.status, body, guard, answers, label),
       response.headers.get("nido-change-position"),
     ),
-    label: response.headers.get("nido-move-count"),
+    label,
   };
 }
 
@@ -107,6 +110,7 @@ function checkedAnswer<T>(
   body: unknown,
   guard: Guard<T>,
   answers: readonly number[] = [],
+  label: string | null = null,
 ): T {
   const details = isApiErrorBody(body) ? body.error : null;
   // The dev and preview proxy answers 502–504 without the API's error body when it isn't running.
@@ -124,7 +128,7 @@ function checkedAnswer<T>(
   apiConnection.report("live");
   if (!ok && !(answers.includes(status) && guard(body))) {
     const kind = errorKind(status);
-    throw new ApiError(kind, status, details, errorMessage(kind, details?.code));
+    throw new ApiError(kind, status, details, errorMessage(kind, details?.code), label);
   }
   if (!guard(body)) {
     throw new ApiError("server", status, null, "Invalid response from the server.");

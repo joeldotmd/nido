@@ -391,6 +391,8 @@ describe("nido versions status", () => {
       );
     await write(nest, "notes/taxes.md", "one");
     await write(nest, "notes/budget.md", "two");
+    await useUnread();
+    expect(await status()).toEqual([saved]);
     await useUnread("notes/taxes.md", "notes/budget.md");
     expect(await status()).toEqual([
       saved,

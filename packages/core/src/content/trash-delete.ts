@@ -628,10 +628,11 @@ export async function emptyTrash(
   if (show === "all") {
     // A move to the trash creates the entry folder before it puts the item inside.
     // Without a separate turn, cleanup could remove the folder before the item arrives.
+    // All requested items are gone by now. Keep the deletion count even if cleanup can't get a turn.
     await inTurn(async () => {
       await removeUnusableEntries(fs, trashFolder).catch(() => undefined);
       await sweepTrashLeftovers(fs, trashFolder, now(), 0).catch(() => undefined);
-    });
+    }).catch(() => undefined);
   }
   return { deleted, stopped: null };
 }

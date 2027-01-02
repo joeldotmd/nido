@@ -122,16 +122,16 @@ export function turnIntoCallout(state: EditorState, depth = turningBlock(state))
 }
 
 /**
- * A new callout of `kind` in place of the empty block with the cursor: its label, an empty title
- * line and an empty body line, with the cursor in the body. One undo step of its own, apart from
- * what came before and from typing straight after, as a new table is.
+ * Replace the empty block with a callout of the chosen kind. Leave the title empty and put the
+ * cursor in the empty body. By default the insertion has its own undo step. Set `joins` to undo it
+ * with the preceding edit.
  */
-export function addCallout(editor: Editor, kind: string): boolean {
+export function addCallout(editor: Editor, kind: string, joins = false): boolean {
   const added = editor
     .chain()
     .focus()
     .command(({ tr }) => {
-      closeHistory(tr);
+      if (!joins) closeHistory(tr);
       return true;
     })
     .insertContent({

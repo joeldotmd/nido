@@ -469,6 +469,67 @@ describe("Changing several items", () => {
     },
   );
 
+  it(
+    "asks again after Apply to all if a different file takes the next file’s name",
+    firstPageTest,
+    async () => {
+      serve();
+      const started: Record<string, unknown>[] = [];
+      const blocked = [true, false, true, false];
+      server.use(
+        http.post("/v1/nests/:nestId/moves", async ({ request }) => {
+          started.push((await request.json()) as Record<string, unknown>);
+          return HttpResponse.json({ id: String(started.length - 1) }, { status: 202 });
+        }),
+        http.post("/v1/nests/:nestId/moves/:id/run", ({ params }) =>
+          HttpResponse.json({ id: params.id }, { status: 202 }),
+        ),
+        http.get("/v1/nests/:nestId/moves/:id", ({ params }) => {
+          const at = Number(params.id);
+          const { from, to } = started[at]!;
+          const conflicts = [{ code: "target-exists", path: to, message: "Taken." }];
+          const answer = blocked[at]
+            ? { state: "blocked", conflicts }
+            : { state: "complete", links: { updated: 0, files: [], unfixed: [] } };
+          const headers = { "nido-move-count": `now.${at}` };
+          return HttpResponse.json({ id: params.id, from, to, ...answer }, { headers });
+        }),
+      );
+      await openExplorer();
+      const items = ["archive", "code/quick-note.md"].map((path) => ({
+        ...demoItem("inbox"),
+        path,
+        name: path.split("/").at(-1)!,
+      }));
+      const to = { path: "inbox", seen: null };
+      const shownNest = { id: nestId, displayName: "Personal" };
+      // The folder has the second name, so the question offers to answer for it too.
+      const { items: shown, ...listing } = demoAnswers.listings.shown["."]!;
+      server.use(
+        http.get("/v1/nests/:nestId/items", ({ request }) => {
+          if (new URL(request.url).searchParams.get("path") !== "inbox") return undefined;
+          const inside = { ...shown[0]!, name: "quick-note.md", path: "inbox/quick-note.md" };
+          return HttpResponse.json({ ...listing, items: [inside] });
+        }),
+      );
+      const moving = moveSeveral(new QueryClient(), shownNest, items, to, null);
+      const question = await screen.findByRole("dialog", { name: "Name already taken" }, firstPage);
+      fireEvent.click(within(question).getByRole("checkbox"));
+      fireEvent.click(within(question).getByRole("button", { name: "Replace" }));
+      await waitFor(() => expect(started).toHaveLength(3), firstPage);
+      const again = await screen.findByRole("dialog", { name: "Name already taken" }, firstPage);
+      fireEvent.click(within(again).getByRole("button", { name: "Replace" }));
+      await moving;
+      const replace = (path: string, seen: string) =>
+        expect.objectContaining({ ifTaken: "replace", taken: path, takenSeen: seen });
+      expect(started.slice(1)).toEqual([
+        replace("inbox/archive", "now.0"),
+        replace("inbox/quick-note.md", "now.0"),
+        replace("inbox/quick-note.md", "now.2"),
+      ]);
+    },
+  );
+
   it("deletes nothing when a preview fails", firstPageTest, async () => {
     serve();
     server.use(

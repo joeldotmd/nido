@@ -274,6 +274,8 @@ describe("a Page made from its title", () => {
       await expect(createChildPage(root, "manual.md", "...")).rejects.toThrow(
         "the folder name would be empty",
       );
+      const withSlash = createChildPage(root, "manual.md", "Beans/Peas");
+      await expect(withSlash).rejects.toBeInstanceOf(PageNameError);
       expect(await readdir(root)).toEqual(["manual.md"]);
     });
   });

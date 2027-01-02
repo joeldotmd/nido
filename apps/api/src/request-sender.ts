@@ -61,6 +61,7 @@ export type EndSignedOut = () => Promise<void>;
 
 const CHECK_OPEN_ANSWERS_MS = 30_000;
 
+export const OTHER_SENDER = { error: { code: "other-sender", message: "Request refused." } };
 export const NOT_SIGNED_IN = { error: { code: "not-signed-in", message: "Not signed in." } };
 
 export function requireSender(
