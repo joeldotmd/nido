@@ -52,7 +52,7 @@ export const lookBackText = {
     `Unable to find version ${code(typed)}. Run ${code(list)} to see all versions.`,
   /** The versions follow, one on each line. */
   severalVersions: (typed: string) =>
-    `Unable to choose a version: more than one ID starts with ${code(typed)}. Enter more of the ID:`,
+    `Unable to choose a version: more than one ID starts with ${code(typed)}. Use one of these instead:`,
   /** `showLast` is the command for the last version that has it. */
   notInVersion: (what: string, id: string, showLast: string | null) =>
     `Unable to ${what}: it isn't in version ${code(id)}.${
@@ -72,7 +72,7 @@ export const lookBackText = {
       ? `Changes since version ${code(older)}`
       : `Changes from version ${code(older)} to version ${code(newer)}`,
   /** Without a path, only the files that the version changed are compared with the current ones. */
-  filesOfVersion: (id: string) => `Changes since version ${code(id)}, in the files that it changed`,
+  onlyFilesOfVersion: "Only includes files changed in that version.",
   changesInFirst: (id: string) => `In version ${code(id)}, the first one`,
   noDifferences: "No differences.",
   onlyNidoFilesDiffer: "No differences outside `.nido`.",

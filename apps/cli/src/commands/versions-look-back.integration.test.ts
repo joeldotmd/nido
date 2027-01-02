@@ -238,7 +238,8 @@ describe("a file that was edited, moved and deleted", () => {
     );
     expect(await run({ action: "diff", version: first })).toEqual(
       printed(
-        `Changes since version \`${first}\`, in the files that it changed`,
+        `Changes since version \`${first}\``,
+        "Only includes files changed in that version.",
         "",
         "plan.txt (Deleted)",
         "- one",
@@ -356,7 +357,7 @@ test("writes the exact bytes, and gives only sizes of what isn't text in a termi
       `Unable to show \`photo.jpg\`: it isn't a text file. Run \`nido versions show ${version} photo.jpg > old-photo.jpg\` to save a copy.`,
     ),
   );
-  expect((await run({ action: "diff", version })).out.slice(2)).toEqual([
+  expect((await run({ action: "diff", version })).out.slice(3)).toEqual([
     "photo.jpg",
     "Changed: 1 KB → 3 KB",
   ]);

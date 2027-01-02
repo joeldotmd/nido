@@ -405,10 +405,10 @@ async function diff(
   const sides = sidesOf(nest, target, request.against, deps);
   const what = `compare \`${request.path}\``;
   const path = nestPath(nest, request.path, what, deps);
-  const show = (title: string, blocks: string[][]) =>
+  const show = (title: string[], blocks: string[][]) =>
     deps.page(
       blocks.flatMap((block, at) => (at === 0 ? block : ["", ...block])),
-      { headerLines: [secondary(title), ""], startAt: "top" },
+      { headerLines: [...title.map((line) => secondary(line)), ""], startAt: "top" },
     );
 
   if (path !== undefined) {
@@ -423,7 +423,10 @@ async function diff(
     const pair = await pairAt(nest, sides, { path, from }, what);
     if (pair === "folder") throw new Refusal(lookBackText.isFolder(what));
     if (pair === null) throw notInVersion(what, target, null);
-    return void (await show(sides.title, [(await linesOf(pair)) ?? [lookBackText.noDifferences]]));
+    return void (await show(
+      [sides.title],
+      [(await linesOf(pair)) ?? [lookBackText.noDifferences]],
+    ));
   }
 
   const { before, after } = sides;
@@ -445,8 +448,8 @@ async function diff(
     const { noDifferences, onlyNidoFilesDiffer } = lookBackText;
     blocks.push([hasNidoFiles && after !== "current" ? onlyNidoFilesDiffer : noDifferences]);
   }
-  const id = shortId(target.version.id);
-  await show(after === "current" ? lookBackText.filesOfVersion(id) : sides.title, blocks);
+  const note = after === "current" ? [lookBackText.onlyFilesOfVersion] : [];
+  await show([sides.title, ...note], blocks);
 }
 
 /** Runs it in this process's folder, setting the exit code when it fails. */
