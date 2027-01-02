@@ -1,6 +1,7 @@
 import { relative, resolve, sep } from "node:path";
 import {
   findNidoNestRoot,
+  PageRenameError,
   pageNamingFromSettings,
   renameAction,
   runAction,
@@ -9,9 +10,10 @@ import {
 import { turnsIn } from "../nest-turn.js";
 import { danger } from "../ui/style.js";
 import { cliSettings } from "./content-view.js";
+import { recoverCommand, type NestNameDeps } from "./recover-command.js";
 import { undoLine } from "./undo.js";
 
-export type RenameCommandDeps = {
+export type RenameCommandDeps = NestNameDeps & {
   cwd: string;
   print(line: string): void;
   printError(line: string): void;
@@ -21,15 +23,16 @@ export type RenameCommandDeps = {
 
 /**
  * Print the new title and the undo command. Include both paths if the folder moved. Report Core's
- * reason if the rename fails.
+ * reason if the rename fails, and the `nido recover` command if it stopped partway.
  */
 export async function runRenameCommand(
   path: string,
   title: string,
   deps: RenameCommandDeps,
 ): Promise<boolean> {
+  let nestRoot: string | null = null;
   try {
-    const nestRoot = await findNidoNestRoot(deps.cwd);
+    nestRoot = await findNidoNestRoot(deps.cwd);
     if (!nestRoot) {
       deps.printError(
         danger(
@@ -63,6 +66,10 @@ export async function runRenameCommand(
     return true;
   } catch (error) {
     deps.printError(danger(error instanceof Error ? error.message : String(error)));
+    if (error instanceof PageRenameError && error.transferId) {
+      const command = await recoverCommand(error.transferId, nestRoot, deps);
+      deps.printError(danger(`Recovery is required: run \`${command}\`.`));
+    }
     return false;
   }
 }

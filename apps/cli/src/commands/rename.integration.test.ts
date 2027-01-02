@@ -1,12 +1,13 @@
-import { afterEach, beforeEach, describe, expect, test } from "bun:test";
+import { afterEach, beforeEach, describe, expect, spyOn, test } from "bun:test";
 import { existsSync } from "node:fs";
 import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createItem } from "@nido/core";
-import { buildSampleHome, type SampleNest } from "@nido/core/testing";
+import { buildSampleHome, nodeFileSystem, type SampleNest } from "@nido/core/testing";
 import { configureCliColor } from "../ui/style.js";
 import { runRenameCommand } from "./rename.js";
+import { runRecoverCommand } from "./transfer-recover.js";
 import { runUndoCommand } from "./undo.js";
 
 let root = "";
@@ -73,6 +74,30 @@ describe("nido rename", () => {
     expect(await runRenameCommand("untitled", "Notes", { cwd: nest.path, ...io })).toBe(true);
     expect(io.out[0]).toBe("Renamed `untitled` to `notes-2` and set the title to “Notes”");
     expect(io.err).toEqual([]);
+  });
+
+  test("names the recover command when the move stops partway, and recovering finishes it", async () => {
+    await createItem(nest.path, { kind: "page", folder: "." });
+    const io = output();
+    // Stop after the original `page.md` is removed but before its folder is.
+    const stop = spyOn(nodeFileSystem, "removeDirectory").mockRejectedValue(new Error("stopped"));
+    const renamed = await runRenameCommand("untitled", "Trip plan", {
+      cwd: nest.path,
+      nestName: async () => "work",
+      ...io,
+    }).finally(() => stop.mockRestore());
+    expect(renamed).toBe(false);
+    expect(io.err[0]).toBe("Unable to rename `untitled`: stopped");
+    const id = /^Recovery is required: run `nido recover ([0-9a-f-]{36}) --nest work`\.$/u.exec(
+      io.err[1] ?? "",
+    )?.[1];
+    expect(id).toBeDefined();
+
+    expect(await runRecoverCommand(id!, { nestRootPath: nest.path, ...output() })).toBe(true);
+    expect(existsSync(join(nest.path, "untitled"))).toBe(false);
+    expect(await readFile(join(nest.path, "trip-plan/page.md"), "utf8")).toContain(
+      "title: Trip plan",
+    );
   });
 
   test("refuses a Markdown file, and says why", async () => {

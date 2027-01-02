@@ -68,10 +68,16 @@ export async function refreshCatalogForReadFallback(
   await refreshNestCatalog(nestRoot, { source: "on-demand" });
 }
 
-export async function refreshCatalogAfterLocalMutationFallback(): Promise<void> {
-  const nestRoot = await findNidoNestRoot(process.cwd());
+/**
+ * The change is already saved, so ignore any error from this refresh. The next successful refresh
+ * records the change.
+ */
+export async function refreshCatalogAfterLocalMutationFallback(
+  options: { cwd?: string } = {},
+): Promise<void> {
+  const nestRoot = await findNidoNestRoot(options.cwd ?? process.cwd());
   if (!nestRoot) return;
-  await refreshNestCatalog(nestRoot, { source: "nido-operation" });
+  await refreshNestCatalog(nestRoot, { source: "nido-operation" }).catch(() => null);
 }
 
 /** `inputPath`, typed from `cwd`, as a path from the Nest's top folder. */
@@ -383,7 +389,7 @@ export async function runIdentifyCommand(
       // A fresh walk, so a copy made since the last catalog refresh still gets its own ID.
       const idMap = await buildIdMap(nestRoot, { fresh: true });
       const ensured = await ensureItemId(nestRoot, path, { idMap });
-      await refreshNestCatalog(nestRoot, { source: "nido-operation" });
+      await refreshCatalogAfterLocalMutationFallback({ cwd: nestRoot });
       return ensured;
     });
     deps.print(`${result.created ? "Identified" : "Already identified"}: ${pathStyle(path)}`);
