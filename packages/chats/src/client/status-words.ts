@@ -1,5 +1,5 @@
 import { type DurationText, formatDuration } from "@nido/core/durations";
-import type { PendingRequest, TimelineItem, TurnRecord } from "../contract";
+import type { Interruption, PendingRequest, TimelineItem, TurnRecord } from "../contract";
 import { stepWords, waitingWords } from "./step-words";
 import type { ChatTimeline } from "./timeline";
 
@@ -153,7 +153,7 @@ export function stepStatusWords(step: StepItem): string {
  * Return null when there's nothing to announce, including errors shown in a separate row.
  */
 export function repliedWords(
-  turn: Pick<TurnRecord, "id" | "status" | "stopReason"> | undefined,
+  turn: Pick<TurnRecord, "id" | "status" | "stopReason" | "interruption"> | undefined,
   agentName: (turnId: string) => string,
 ): string | null {
   if (!turn) return null;
@@ -181,22 +181,28 @@ export function canRetry({
 /** The icon and text for the line under a reply that ended early. */
 export type ReplyEnd = { icon: "stopped" | "refused"; words: string };
 
+function interruptedWords(interruption: Interruption | undefined, agentName: string): string {
+  const words: Record<Interruption, string> = {
+    "server-restarted": "The server restarted.",
+    "agent-stopped": `${agentName} stopped unexpectedly.`,
+  };
+  // A page that is still open after an update can get a cause it doesn't know.
+  return (interruption && words[interruption]) ?? "Reply interrupted.";
+}
+
 /**
  * Returns the line explaining why a reply ended early, or null for a complete reply or a turn
  * still running or waiting. Failed replies get no line because their error row explains why.
  */
 export function replyEnd(
-  { status, stopReason }: Pick<TurnRecord, "status" | "stopReason">,
+  { status, stopReason, interruption }: Pick<TurnRecord, "status" | "stopReason" | "interruption">,
   agentName: string,
 ): ReplyEnd | null {
   switch (status) {
     case "stopped":
       return { icon: "stopped", words: "Stopped" };
     case "interrupted":
-      return {
-        icon: "stopped",
-        words: "Connection interrupted. Check your connection and try again.",
-      };
+      return { icon: "stopped", words: interruptedWords(interruption, agentName) };
     case "refused":
       return { icon: "refused", words: "Request refused. Try again." };
     case "finished":

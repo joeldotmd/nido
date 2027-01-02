@@ -268,6 +268,19 @@ describe("the transcript's format", () => {
     expect(read.turns).toHaveLength(1);
   });
 
+  test("reads back what cut off a turn, and opens one whose cause it doesn't know", () => {
+    const record = {
+      ...finished.record,
+      status: "interrupted" as const,
+      stopReason: null,
+      interruption: "agent-stopped" as const,
+    };
+    const text = transcriptText({ head, turns: [{ ...finished, record }] });
+    expect(readTranscript(text).turns[0]?.record).toEqual(record);
+    const newer = readTranscript(text.replace("agent-stopped", "power-lost")).turns[0]?.record;
+    expect(newer).toEqual({ ...record, interruption: undefined });
+  });
+
   test("a turn with no end marker reads as interrupted", () => {
     const running: TranscriptTurn = {
       ...finished,

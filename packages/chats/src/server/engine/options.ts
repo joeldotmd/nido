@@ -136,6 +136,9 @@ export type EngineOptions = {
 /** How long an agent gets to end a stopped turn before its program is stopped. */
 export const stopWaitMs = 5_000;
 
+/** How long a reply that the agent cut off waits to learn whether Chats is stopping too. */
+export const stopSignalMs = 250;
+
 /** How often the engine looks again for an orphaned agent that holds a turn open. */
 export const orphanCheckMs = 1_000;
 

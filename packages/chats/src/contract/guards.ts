@@ -158,6 +158,8 @@ export function isTurnRecord(value: unknown): value is TurnRecord {
     isString(value.startedAt) &&
     isStringOrNull(value.endedAt) &&
     isStringOrNull(value.stopReason) &&
+    // A newer server can name a cause this page doesn't know. The page then shows no cause.
+    (value.interruption === undefined || isString(value.interruption)) &&
     (value.context === null ||
       (isRecord(value.context) && isCount(value.context.used) && isCount(value.context.size))) &&
     (value.cost === null ||

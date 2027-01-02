@@ -91,6 +91,7 @@ function turnBlocks({ record, agentName, rows }: TranscriptTurn, folder: string)
         status: record.status,
         at: record.endedAt,
         stop: record.stopReason,
+        interruption: record.interruption ?? null,
         context: record.context,
         cost: record.cost,
         files: record.files.length > 0 ? record.files : null,
