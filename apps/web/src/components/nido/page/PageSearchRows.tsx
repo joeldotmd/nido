@@ -1,5 +1,6 @@
 import type { ItemSummary } from "@nido/core/content-contract";
 import { cn } from "@nido/ui";
+import { useEffect, useRef } from "react";
 import { parentPath } from "@/lib/nest-path";
 import { FolderPath } from "../FolderPath";
 import { ItemIcon } from "../ItemIcon";
@@ -26,6 +27,17 @@ export function PageSearchRows({
   onPoint?(index: number): void;
   onPick(page: ItemSummary): void;
 }) {
+  // Keep the row marked by a key or by typing in view. Scrolling for a pointed or clicked row would
+  // move the list under the mouse.
+  const marked = active < 0 ? null : rowId(active);
+  const pointed = useRef<string | null>(null);
+  useEffect(() => {
+    const byPointer = pointed.current === marked;
+    pointed.current = null;
+    if (marked === null || byPointer) return;
+    document.getElementById(marked)?.scrollIntoView({ block: "nearest" });
+  }, [marked]);
+
   return pages.map((page, index) => (
     <div
       key={page.path}
@@ -42,8 +54,17 @@ export function PageSearchRows({
           : onPoint === undefined && "hover:bg-accent/50",
       )}
       onMouseDown={(event) => event.preventDefault()}
-      onPointerMove={onPoint && (() => onPoint(index))}
-      onClick={() => onPick(page)}
+      onPointerMove={
+        onPoint &&
+        (() => {
+          pointed.current = rowId(index);
+          onPoint(index);
+        })
+      }
+      onClick={() => {
+        pointed.current = rowId(index);
+        onPick(page);
+      }}
     >
       <ItemIcon
         kind={contentKind(page)}
