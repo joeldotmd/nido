@@ -551,46 +551,106 @@ describe('the "+" beside a block', () => {
     });
   });
 
-  it.each([
-    ["Text", "|"],
-    ["Heading 2", "heading(|)"],
-    ["Code block", "nidoCode(|)"],
-  ])("moves a bullet out of its list but not out of its callout for %s", (name, made) => {
-    const lists: [JSONContent, string][] = [
-      [list(item("1"), item("2")), "bulletList(listItem(1), listItem(2)), *"],
-      [
-        list(item("1", {}, list(item("2"))), item("3")),
-        "bulletList(listItem(1, bulletList(listItem(2)))), *, bulletList(listItem(3))",
-      ],
-    ];
+  const quote = (...content: JSONContent[]): JSONContent => ({ type: "blockquote", content });
+
+  describe.each<[string, JSONContent, string]>([
+    ["the last bullet", list(item("1"), item("2")), "bulletList(listItem(1), listItem(2)), *"],
+    [
+      "a bullet between others",
+      list(item("2"), item("3")),
+      "bulletList(listItem(2), listItem(3)), *",
+    ],
+    [
+      "a nested bullet",
+      list(item("1", {}, list(item("2"), item("3"))), item("4")),
+      "bulletList(listItem(1, bulletList(listItem(2), listItem(3))), listItem(4)), *",
+    ],
+  ])("picking a type in %s", (_name, inner, body) => {
+    const inCallout = (inside: JSONContent) => ({
+      ...callout,
+      content: [callout.content![0]!, inside],
+    });
     const places: [(inside: JSONContent) => JSONContent, string][] = [
-      [(inside) => inside, "*"],
+      [inCallout, "callout(calloutTitle(Title), *)"],
       [
-        (inside) => list(item("A", {}, inside), item("B")),
-        "bulletList(listItem(A, *), listItem(B))",
+        (inside) => list(item("A", {}, inCallout(inside)), item("B")),
+        "bulletList(listItem(A, callout(calloutTitle(Title), *)), listItem(B))",
       ],
-      [(inside) => ({ type: "blockquote", content: [inside, words("Q")] }), "blockquote(*, Q)"],
+      [
+        (inside) => quote(inCallout(inside), words("Q")),
+        "blockquote(callout(calloutTitle(Title), *), Q)",
+      ],
+      [(inside) => quote(inside, words("Q")), "blockquote(*, Q)"],
+      [(inside) => quote(inside), "blockquote(*)"],
+      [
+        (inside) => list(item("A", {}, quote(inside)), item("B")),
+        "bulletList(listItem(A, blockquote(*)), listItem(B))",
+      ],
     ];
-    for (const [inner, body] of lists) {
+
+    it.each([
+      ["Text", "|"],
+      ["Heading 2", "heading(|)"],
+      ["Code block", "nidoCode(|)"],
+    ])("adds %s below the whole list, inside its callout or quote", (name, made) => {
       for (const [around, outside] of places) {
-        const shown = editing([
-          around({ ...callout, content: [callout.content![0]!, inner] }),
-          words("After."),
-        ]);
+        const shown = editing([around(inner), words("After.")]);
         cursorIn(shown, "2");
         press(shown, "Enter");
         shown.view.dispatch(closeHistory(shown.state.tr));
         const before = shown.state.doc;
         type(shown, "/");
         pickSlashRow(shown, slashMenuOf(shown).state!.range, row(name));
-        expect(outline(shown)).toEqual([
-          outside.replace("*", `callout(calloutTitle(Title), ${body.replace("*", made)})`),
-          "After.",
-        ]);
+        expect(outline(shown)).toEqual([outside.replace("*", body.replace("*", made)), "After."]);
         undo(shown.state, shown.view.dispatch);
-        expect(shown.state.doc.textContent).toBe(before.textContent);
-        expect(shown.state.doc.childCount).toBe(before.childCount);
+        expect(shown.state.doc.toJSON()).toEqual(before.toJSON());
       }
+    });
+  });
+
+  it.each([
+    ["Text", "|"],
+    ["Heading 2", "heading(|)"],
+    ["Code block", "nidoCode(|)"],
+  ])("replaces a quote's only bullet with %s, and keeps its ID", (name, made) => {
+    const shown = editing([quote(list(item("", { key: "k", blockId: "one" })))]);
+    cursorIn(shown, "");
+    type(shown, "/");
+    pickSlashRow(shown, slashMenuOf(shown).state!.range, row(name));
+    expect(outline(shown)).toEqual([`blockquote(${made})`]);
+    expect(shown.state.selection.$from.parent.attrs.blockId).toBe("one");
+  });
+
+  it("keeps an empty bullet that has bullets under it when picking a type in a quote", () => {
+    const shown = editing([quote(list(item("", {}, list(item("1"))), item("2")))]);
+    cursorIn(shown, "");
+    const before = shown.state.doc;
+    type(shown, "/");
+    pickSlashRow(shown, slashMenuOf(shown).state!.range, row("Heading 2"));
+    expect(outline(shown)).toEqual([
+      "blockquote(bulletList(listItem(, bulletList(listItem(1))), listItem(2)), heading(|))",
+    ]);
+    undo(shown.state, shown.view.dispatch);
+    expect(shown.state.doc.toJSON()).toEqual(before.toJSON());
+  });
+
+  it("changes only the line when picking a type in a quote in a to-do", () => {
+    for (const [name, made] of ROWS) {
+      const shown = editing([list(item("A", { checked: false }, quote(words("1"))), item("B"))]);
+      cursorIn(shown, "1");
+      press(shown, "Enter");
+      shown.view.dispatch(closeHistory(shown.state.tr));
+      const before = shown.state.doc;
+      type(shown, "/");
+      pickSlashRow(shown, slashMenuOf(shown).state!.range, row(name));
+      // Quote leaves a line of a quote as it is.
+      const line = name === "Quote" ? "|" : made;
+      expect([name, ...outline(shown)]).toEqual([
+        name,
+        `bulletList(listItem[ ](A, blockquote(1, ${line})), listItem(B))`,
+      ]);
+      undo(shown.state, shown.view.dispatch);
+      expect([name, shown.state.doc.toJSON()]).toEqual([name, before.toJSON()]);
     }
   });
 

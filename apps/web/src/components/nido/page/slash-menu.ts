@@ -1,3 +1,4 @@
+import type { Node as ProseMirrorNode } from "@tiptap/pm/model";
 import {
   Plugin,
   PluginKey,
@@ -5,7 +6,7 @@ import {
   type EditorState,
   type Transaction,
 } from "@tiptap/pm/state";
-import { Extension, type Editor, type Range } from "@tiptap/react";
+import { Extension, type CommandProps, type Editor, type Range } from "@tiptap/react";
 import { exitSuggestion, Suggestion, type SuggestionMount } from "@tiptap/suggestion";
 import { closeHistory, undo } from "@tiptap/pm/history";
 import { blocksAtCursor, HOLDERS, inPair, WHOLE_BLOCKS, type Blocks } from "./block-actions";
@@ -192,28 +193,46 @@ export function pickSlashRow(editor: Editor, range: Range, row: SlashBlockRow): 
   if (open?.typed === false) closeSlashMenu(editor);
   // Any edit closes the menu, so the last undo step is still the empty block.
   if (open?.oneStep && undo(editor.state, editor.view.dispatch)) return addRowBelow(editor, row);
-  const cleared = editor.chain().focus().deleteRange(range).run();
-  return cleared && makeRow(editor, row);
+  const clear = editor.chain().focus().deleteRange(range);
+  if (["text", "heading", "code"].includes(row.look) && row.command !== null) {
+    clear.command(moveBelowHeldList).command(keepKeys(range.from, range.from));
+  }
+  return clear.run() && makeRow(editor, row);
 }
 
+/** Whether a line directly in `node` stays there when its type changes. */
+const holdsLines = ({ type }: ProseMirrorNode) =>
+  HOLDERS.has(type.name) || type.name === "blockquote";
+
 /**
- * Move the line at the cursor out of its lists, up to the callout that holds them. Block keys would
- * take the callout apart. Outside a callout, they move the line themselves.
+ * Move the empty line at the cursor below its whole list if a callout or quote holds the list. Block
+ * keys would take the callout or quote apart. An item with more in it stays, and a new line is added.
  */
-function leaveLists(editor: Editor) {
-  const { $from } = editor.state.selection;
-  let depth = $from.depth - 1;
-  let items = 0;
-  for (; depth > 0 && !HOLDERS.has($from.node(depth).type.name); depth -= 1) {
-    const node = $from.node(depth);
-    if (isListItem(node)) items += 1;
-    else if (!isList(node)) return;
+function moveBelowHeldList({ tr }: CommandProps): boolean {
+  const { $from } = tr.selection;
+  let top = $from.depth;
+  while (top > 1 && (isList($from.node(top - 1)) || isListItem($from.node(top - 1)))) top -= 1;
+  if (top === $from.depth || !holdsLines($from.node(top - 1))) return true;
+  const list = { from: $from.before(top), to: $from.after(top) };
+  // An item or list with only this line goes with it.
+  let depth = $from.depth;
+  while (depth > top && $from.node(depth - 1).childCount === 1) depth -= 1;
+  const line = tr.doc.type.schema.nodes.paragraph!.create();
+  let place = list.to;
+  if (depth === top) {
+    place = list.from;
+    tr.replaceWith(list.from, list.to, line);
+  } else {
+    // An item can't start with anything but its line.
+    const starts = depth === $from.depth && $from.index(-1) === 0;
+    if (!starts) {
+      tr.delete($from.before(depth), $from.after(depth));
+      place -= $from.node(depth).nodeSize;
+    }
+    tr.insert(place, line);
   }
-  if (depth === 0) return;
-  for (; items > 0; items -= 1) {
-    const { pos } = editor.state.selection.$from;
-    editor.chain().liftListItem("listItem").command(keepKeys(pos, pos)).run();
-  }
+  tr.setSelection(TextSelection.create(tr.doc, place + 1)).scrollIntoView();
+  return true;
 }
 
 /**
@@ -224,9 +243,8 @@ function makeRow(editor: Editor, row: SlashBlockRow, joins = false): boolean {
   if (row.id === "table") return addTable(editor, joins);
   if (row.id === "callout") return addCallout(editor, row.kind ?? "note", joins);
   if (row.command === null) return editor.chain().focus().setHorizontalRule().run();
-  if (["text", "heading", "code"].includes(row.look)) leaveLists(editor);
   const { $from } = editor.state.selection;
-  if (joins || HOLDERS.has($from.node(-1).type.name)) {
+  if (joins || holdsLines($from.node(-1))) {
     // Block keys would take an empty heading out of its callout before changing it.
     if ($from.parent.type.name === "heading") editor.commands.command(setBlocks("paragraph"));
     // The line is empty and in no list of its own, but its callout or quote may be in a list item or
