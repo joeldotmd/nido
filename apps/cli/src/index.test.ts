@@ -1034,6 +1034,44 @@ describe("@nido/cli", () => {
     expect(calls).toEqual(["019a4b2e-0000-7000-8000-0000000000a1"]);
   });
 
+  it("routes versions on, off and status, and refuses a flag of another action", async () => {
+    const calls: unknown[] = [];
+    const errors: string[] = [];
+    let exitCode = 0;
+    const cli = createCli(
+      testDeps({
+        versions: (action, options) => void calls.push([action, options]),
+        enterNest: async () => true,
+        printError: (message: string) => void errors.push(message),
+        setExitCode: (code: number) => void (exitCode = code),
+      }),
+    );
+    const run = async (...argv: string[]) => {
+      cli.parse(["bun", "nido", ...argv, "--color", "never"], { run: false });
+      await cli.runMatchedCommand();
+    };
+    await run("versions", "on", "--yes", "-n", "work");
+    await run("versions", "off");
+    await run("versions", "status", "--excluded");
+    expect(calls).toEqual([
+      ["on", { yes: true, excluded: false, nest: "work" }],
+      ["off", { yes: false, excluded: false, nest: null }],
+      ["status", { yes: false, excluded: true, nest: null }],
+    ]);
+    expect(exitCode).toBe(0);
+
+    await run("versions", "off", "--yes");
+    await run("versions", "on", "--excluded");
+    await run("versions", "start");
+    expect(errors).toEqual([
+      "Unable to run `nido versions off`: `--yes` is only for `nido versions on`.",
+      "Unable to run `nido versions on`: `--excluded` is only for `nido versions status`.",
+      "Unable to run `nido versions start`: this action does not exist. Use `on`, `off` or `status`.",
+    ]);
+    expect(calls).toHaveLength(3);
+    expect(exitCode).toBe(1);
+  });
+
   it("routes trash add, list, restore and empty, and refuses any other action", async () => {
     const calls: string[] = [];
     const errors: string[] = [];
@@ -1324,6 +1362,7 @@ describe("@nido/cli", () => {
       "rename",
       "undo",
       "trash",
+      "versions",
       "delete",
       "links",
     ]);
@@ -1877,6 +1916,12 @@ describe("@nido/cli", () => {
       seen: (word) => `restore:${word}:replace`,
     },
     {
+      // The word after it is the action, so other words are refused.
+      flag: "--excluded",
+      run: (flag) => ["versions", flag, "status"],
+      seen: () => "versions:status:true",
+    },
+    {
       flag: "--trashed",
       run: (flag, word) => ["delete", flag, word],
       seen: (word) => `delete:${word}:true`,
@@ -1942,6 +1987,9 @@ describe("@nido/cli", () => {
         },
         trashRestore: (path, ifTaken) => {
           calls.push(`restore:${path}:${ifTaken}`);
+        },
+        versions: (action, options) => {
+          calls.push(`versions:${action}:${options.excluded}`);
         },
         delete: (path, options) => {
           calls.push(`delete:${path}:${options.trashed}`);

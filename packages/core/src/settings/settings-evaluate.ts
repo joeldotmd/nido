@@ -81,6 +81,20 @@ const SYNTAX_ERROR_WORDING: Record<ReturnType<typeof printParseErrorCode>, strin
   "<unknown ParseErrorCode>": "Syntax error",
 };
 
+/** The first mistake in strict JSON, for a file that isn't settings. Null when there's none. */
+export function findSyntaxError(text: string): { line: number; problem: string } | null {
+  const errors: ParseError[] = [];
+  parse(text, errors, { allowTrailingComma: false, disallowComments: true });
+  const error = errors[0];
+  if (!error) return null;
+  const wording = SYNTAX_ERROR_WORDING[printParseErrorCode(error.error)];
+  // What's missing belongs after the last text, and the error points at the text that follows.
+  const isMissing = /^Missing (?:comma|colon|closing)/u.test(wording);
+  const offset = isMissing ? text.slice(0, error.offset).trimEnd().length : error.offset;
+  const problem = wording.charAt(0).toLowerCase() + wording.slice(1);
+  return { line: lineAndColumn(text, offset).line, problem };
+}
+
 function syntaxErrorMessage(text: string, error: ParseError, line: number, column: number): string {
   const wording = SYNTAX_ERROR_WORDING[printParseErrorCode(error.error)];
   // Errors such as a missing value or closing brace point past the last character.

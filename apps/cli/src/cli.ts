@@ -18,6 +18,11 @@ import type { WebCliOptions } from "./commands/web.js";
 import { INSTALLED_WEB_PORT } from "./commands/web-plan.js";
 import type { WebServiceAction } from "./commands/web-service.js";
 import { TRASH_ACTIONS } from "./commands/trash.js";
+import {
+  VERSIONS_ACTIONS,
+  type VersionsAction,
+  type VersionsOptions,
+} from "./commands/versions.js";
 import type { SetupOutcome } from "./commands/setup.js";
 import type { SetupOptions } from "./prompts/setup-prompts.js";
 import { MCP_ACTIONS } from "./commands/connected-apps.js";
@@ -219,6 +224,7 @@ export type CliDeps = {
     iconMode: CliIconMode,
   ): void | Promise<void>;
   trashEmpty(show: TrashShow): void | Promise<void>;
+  versions(action: VersionsAction, options: VersionsOptions): void | Promise<void>;
   delete(path: string, options: { trashed: boolean }): void | Promise<void>;
   linksBroken(): void | boolean | Promise<void | boolean>;
   refreshCatalog(options: CatalogRefreshOptions): void | Promise<void>;
@@ -1137,6 +1143,45 @@ export function createCli(deps: CliDeps) {
     else if (action === "empty") await deps.trashEmpty(typed.show);
     else await deps.trashRestore(String(path), choice, iconMode);
   });
+
+  cli
+    .command(
+      "versions [action]",
+      "Turn the current Nest's version history on or off, or see its status",
+    )
+    .option("-n, --nest <name>", NEST_OPTION_DESCRIPTION)
+    .option("--yes", "For on: save a large first version without asking")
+    .option("--excluded", "For status: list the pages a `.gitignore` file excludes")
+    .example("nido versions on")
+    .example("nido versions status")
+    .example("nido versions status --excluded")
+    .action(
+      async (typedAction: unknown, options: { nest?: unknown; yes?: true; excluded?: true }) => {
+        const action = actionFor("versions", VERSIONS_ACTIONS, typedAction);
+        if (!action) return;
+        const wrongFlag =
+          options.yes && action !== "on"
+            ? (["--yes", "on"] as const)
+            : options.excluded && action !== "status"
+              ? (["--excluded", "status"] as const)
+              : null;
+        if (wrongFlag) {
+          const [flag, owner] = wrongFlag;
+          deps.printError(
+            danger(
+              `Unable to run \`nido versions ${action}\`: \`${flag}\` is only for \`nido versions ${owner}\`.`,
+            ),
+          );
+          deps.setExitCode(1);
+          return;
+        }
+        await deps.versions(action, {
+          yes: options.yes === true,
+          excluded: options.excluded === true,
+          nest: options.nest === undefined ? null : String(options.nest),
+        });
+      },
+    );
 
   cli
     .command("delete [path] [...setting]", "Delete an item permanently, or a field or a view")

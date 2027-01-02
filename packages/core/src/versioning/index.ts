@@ -8,7 +8,53 @@ export {
 export { excludedPages, listExcludedPages, measureFirstVersion } from "./current-files.js";
 export { HISTORY_BRANCH, openHistoryForReading } from "./history-store.js";
 export { type HistoryStatus, readHistoryStatus } from "./history-status.js";
-export { historyNoticeText, historyPauseText, otherWriterText } from "./history-texts.js";
+export {
+  allSavedText,
+  alreadyOffText,
+  alreadyOnText,
+  excludedByText,
+  excludedPagesText,
+  firstVersionNeedsYesText,
+  firstVersionProgressText,
+  firstVersionQuestion,
+  firstVersionText,
+  forgottenWriterText,
+  historyLargeText,
+  versionsDamagedText,
+  unregisteredNestText,
+  unknownWriterText,
+  noAccessToFolderText,
+  notAFolderText,
+  nestUnreadableText,
+  nestFileDeniedText,
+  nestFileBusyText,
+  filesUnreadableText,
+  historyNoticeText,
+  historyOffText,
+  historyOnText,
+  historyPauseText,
+  MONITOR_NOT_INSTALLED_TEXT,
+  MONITOR_STOPPED_TEXT,
+  noRoomForFirstVersionText,
+  nestFileMistakeText,
+  noAccessText,
+  noExcludedPagesText,
+  noRoomToPackText,
+  OTHER_ACCOUNT_SAVES_TEXT,
+  outsideNestText,
+  otherWriterText,
+  ownGitText,
+  ownRepositoriesText,
+  SAVE_FAILED_TEXT,
+  SAVING_NOW_TEXT,
+  startingText,
+  statusFolderText,
+  turnedOffText,
+  unsavedText,
+} from "./history-texts.js";
+export { ownerName } from "./history-owner.js";
+export { readNestFileMistake } from "./nest-file-mistake.js";
+export { type NestHistoryFacts, readNestHistory } from "./nest-history.js";
 export { NestSettingsError, turnNestHistory } from "./nest-history-settings.js";
 export {
   compareFiles,
@@ -35,7 +81,9 @@ export {
 } from "./read/saved-content.js";
 export type { SavedFile, SavedVersion } from "./read/saved-version.js";
 export { type NestVersions, readNestVersions } from "./read/version-lookup.js";
-export { type SavePause, savePauseText } from "./save-pause.js";
+export { missingFolder } from "./save-file-list.js";
+export { findReplacedFolder, findReplacedStatusFolder } from "./replaced-folder.js";
+export { pauseForSettings, type SavePause, savePauseText } from "./save-pause.js";
 export {
   parseVersionHistorySettings,
   type VersionHistorySettings,

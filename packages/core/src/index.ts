@@ -57,6 +57,7 @@ export {
   slugifyNestName,
   type NormalizedHomeBasePath,
 } from "./setup/path.js";
+export { processAccount } from "./filesystem/process-account.js";
 export type { FileSystem, FileSystemDetails, FileSystemEntry } from "./filesystem/filesystem.js";
 export {
   currentProcessIdentity,
