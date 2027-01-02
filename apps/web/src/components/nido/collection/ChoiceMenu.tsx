@@ -1,25 +1,95 @@
 import type { FieldChoice, FieldType, StatusGroup } from "@nido/core/fields-contract";
 import { UiIcon } from "@nido/ui";
-import type { ReactNode } from "react";
+import { useLayoutEffect, useRef, type ReactNode, type RefObject } from "react";
 import { cn } from "@/lib/utils";
+import { PropertyInput } from "../properties/PropertyInput";
+import { useNameEdit } from "../properties/use-name-edit";
 import { CHOICE_COLORS } from "./choice-colors";
 import { STATUS_GROUPS } from "./choice-rows";
+import type { SaveResult } from "./use-item-saves";
 
 /** What a choice's menu changes. Gray is saved as no color. */
 export type ChoiceChange = { color: string | null } | { group: StatusGroup };
 
-/** A choice's own settings: its color, and a status's group. */
+/** What a choice's menu can do to it. */
+export type ChoiceActions = {
+  onChange(choice: string, change: ChoiceChange): void;
+  /** `left` tells whether the name field was left by now, so it can't show an error. */
+  onRename(choice: string, to: string, left: () => boolean): Promise<SaveResult>;
+  onDelete(choice: string): void;
+};
+
+/** A choice's name, its color, a status's group, and Delete. */
 export function ChoiceMenu({
   choice,
   type,
-  onChange,
+  focusName = false,
+  actions,
+  escaped,
+  onEscape,
+  onClose,
 }: {
   choice: FieldChoice;
   type: FieldType;
-  onChange(change: ChoiceChange): void;
+  /** Skip autofocus on phones so the keyboard doesn't cover the menu. */
+  focusName?: boolean;
+  actions: ChoiceActions;
+  /** Set when Escape closes the menu: the typed name isn't saved. */
+  escaped: RefObject<boolean>;
+  onEscape(): void;
+  /** Return to the choices after Enter or Delete choice. */
+  onClose(): void;
 }) {
+  const { name } = choice;
+  const onChange = (change: ChoiceChange) => actions.onChange(name, change);
+  const sending = useRef(false);
+  const gone = useRef(false);
+  const naming = useNameEdit({
+    name,
+    onSave: async (to, left) => {
+      sending.current = true;
+      const result = await actions.onRename(name, to, () => left || gone.current);
+      // After Enter the menu closes, so its name isn't sent again.
+      sending.current = result.saved && !left;
+      if (result.saved && left) naming.reopen(to);
+      else if (result.saved && !gone.current) onClose();
+      return result;
+    },
+    onClose: (left) => {
+      if (left) naming.change(name);
+      else onClose();
+    },
+  });
+  const send = (left: boolean) => {
+    if (!sending.current && !(left && escaped.current)) naming.send(left);
+  };
+  // A click outside can remove the field before it hears that the focus left.
+  const leave = useRef(send);
+  useLayoutEffect(() => {
+    leave.current = send;
+  });
+  useLayoutEffect(() => {
+    gone.current = false;
+    return () => {
+      gone.current = true;
+      leave.current(true);
+    };
+  }, []);
   return (
     <>
+      <div className="p-0.5 pb-1.5">
+        <PropertyInput
+          label="Choice name"
+          value={naming.typed}
+          error={naming.problem}
+          busy={naming.busy}
+          focus={focusName}
+          className="rounded-field px-3 max-sm:text-base"
+          onChange={naming.change}
+          onSend={send}
+          onCancel={onEscape}
+        />
+      </div>
       {type === "status" ? (
         <Settings label="Group" className="border-border mb-1 border-b pb-1">
           {STATUS_GROUPS.map(({ group, label }) => (
@@ -52,6 +122,19 @@ export function ChoiceMenu({
           </Setting>
         ))}
       </Settings>
+      <div className="border-border mt-1 border-t pt-1">
+        <button
+          type="button"
+          className="text-menu rounded-menu-item text-destructive-text hover:bg-destructive/10 focus-visible:bg-destructive/10 dark:hover:bg-destructive/20 dark:focus-visible:bg-destructive/20 flex min-h-8 w-full items-center gap-2.5 px-3 text-left outline-none max-sm:min-h-11"
+          onClick={() => {
+            onClose();
+            actions.onDelete(name);
+          }}
+        >
+          <UiIcon icon="ui.action.move-to-trash" size={18} />
+          Delete choice
+        </button>
+      </div>
     </>
   );
 }
@@ -90,7 +173,7 @@ function Setting({
     <button
       type="button"
       aria-pressed={current}
-      className="text-menu rounded-menu-item hover:bg-accent hover:text-accent-foreground focus-visible:bg-accent flex min-h-8 w-full items-center gap-2.5 px-3 text-left outline-none max-sm:min-h-11"
+      className="group/setting text-menu rounded-menu-item hover:bg-accent hover:text-accent-foreground focus-visible:bg-accent flex min-h-8 w-full items-center gap-2.5 px-3 text-left outline-none max-sm:min-h-11"
       onClick={onPick}
     >
       {children}

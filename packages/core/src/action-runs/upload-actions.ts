@@ -40,7 +40,7 @@ export const uploadCheckAction = defineAction(
 
 type UploadContext = NestActionContext &
   ManyTurnsContext &
-  Pick<ReceiveUploadOptions, "authority" | "sender" | "replaced"> & {
+  Pick<ReceiveUploadOptions, "authority" | "sender" | "replaced" | "stillAsked"> & {
     /** Wait until the `receive` turn starts before reading any files. */
     files: AsyncIterable<UploadFile>;
     /** Read the Duplicate names setting when the `receive` turn starts. */
@@ -65,7 +65,8 @@ export const uploadAction = defineManyTurnsAction(
     }) satisfies z.ZodType<UploadResult>,
   },
   async (plan, context: UploadContext) => {
-    const { nestRoot, files, authority, sender, replaced, duplicateNames, inTurn } = context;
+    const { nestRoot, files, authority, sender, replaced, stillAsked, duplicateNames, inTurn } =
+      context;
     // If lookup fails, use the requested folder for scheduling. The task looks it up
     // again when the turn starts and reports any error.
     const folderNow = () => {
@@ -81,6 +82,7 @@ export const uploadAction = defineManyTurnsAction(
         authority,
         sender,
         replaced,
+        stillAsked,
         duplicateNames: duplicateNames?.(),
         // Only file placement may take a turn inside another turn. An `alone` turn waits
         // only for uploads into folders it moves. Every placement path is inside this

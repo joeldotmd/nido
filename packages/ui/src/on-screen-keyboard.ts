@@ -115,6 +115,17 @@ export function onScreenKeyboardHeight(): number {
 }
 
 /**
+ * Return the full keyboard height in CSS pixels, whether the keyboard covers the page or shrinks
+ * the viewport. Return 0 when closed.
+ */
+export function onScreenKeyboardFullHeight(): number {
+  const viewport = window.visualViewport;
+  if (!viewport || !onScreenKeyboardOpen()) return 0;
+  if (pageShortened() && whole) return whole.height - document.documentElement.clientHeight;
+  return Math.max(0, window.innerHeight - viewport.height * viewport.scale);
+}
+
+/**
  * Return the bottom of the space above the keyboard, measured from the top of the window. Return
  * the window's height when the keyboard is closed or the browser has already resized the page.
  */
@@ -157,6 +168,11 @@ export function useOnScreenKeyboardTop(): number {
 /** `onScreenKeyboardHeight()`, following the keyboard and the page's scroll under it. */
 export function useOnScreenKeyboardHeight(): number {
   return useSyncExternalStore(subscribe, onScreenKeyboardHeight, () => 0);
+}
+
+/** Track the full keyboard height as it changes. */
+export function useOnScreenKeyboardFullHeight(): number {
+  return useSyncExternalStore(subscribe, onScreenKeyboardFullHeight, () => 0);
 }
 
 /** `onScreenKeyboardBottom()`, following the keyboard and the window's height. */

@@ -32,6 +32,7 @@ import {
   PathLog,
   seenProperty,
   sendFollowed,
+  withTakenReading,
   type SeenQuery,
 } from "./path-log.js";
 import {
@@ -69,7 +70,16 @@ const pathSeenSchema = {
 } as const;
 
 type EntryParams = NestParams & { entryId: string };
-type RestoreBody = { ifTaken?: "keep-both" | "replace" };
+type RestoreBody = {
+  ifTaken?: "keep-both" | "replace";
+  /**
+   * The reading from `name-taken`. If a different item now has the name, Replace returns
+   * `name-taken` again.
+   */
+  takenSeen?: string;
+};
+
+const isNameTaken = (error: unknown) => error instanceof TrashError && error.code === "name-taken";
 
 /** The Nest and a trash entry's ID, a UUIDv7. */
 const entryParamsSchema = {
@@ -87,13 +97,15 @@ const entryParamsSchema = {
 } as const;
 
 /**
- * `{ ifTaken }` and nothing else, as `trashBodySchema` refuses other properties. A request with no
- * body is taken as `{}` before this checks it.
+ * A restore accepts only `ifTaken` and `takenSeen`. A missing body becomes `{}` before validation.
  */
 const restoreBodySchema = {
   type: "object",
   additionalProperties: { not: {} },
-  properties: { ifTaken: { type: "string", enum: ["keep-both", "replace"] } },
+  properties: {
+    ifTaken: { type: "string", enum: ["keep-both", "replace"] },
+    takenSeen: seenProperty.seen,
+  },
 } as const;
 
 /** `?show=pages` and the like: one list's Trash, as the Web's switch shows it. */
@@ -274,7 +286,7 @@ export async function registerTrashRoutes(
         request.params.nestId,
         reply,
         async (nest): Promise<{ status: "restored"; nestId: string } & RecordedTrashRestore> => {
-          const { ifTaken } = request.body;
+          const { ifTaken, takenSeen } = request.body;
           const duplicateNames = await readDuplicateNames(homePath);
           const result = await runAction(
             trashRestoreAction,
@@ -283,29 +295,34 @@ export async function registerTrashRoutes(
               ...askedBy(request),
               ...nestFolder(nest),
               duplicateNames,
+              stillAsked: (path) => counts.isStillAt(nest.id, { path, seen: takenSeen }),
               inTurn: (turn, task) =>
                 takeTurn(moves, nest.id, turn, () =>
-                  counted(nest, reply, task, {
-                    // The item and what it holds are back, and a replaced item has left. A restore
-                    // that fails after Replace has still moved the other item to trash, so forget
-                    // then too.
-                    after: () => idMaps.forget(nest.id),
-                    // Mark only the replaced item as gone. Use its original path because the
-                    // restored name can differ in case.
-                    changes: (restored) =>
-                      restored.replaced ? [{ kind: "gone", paths: [restored.replaced.path] }] : [],
-                    // If a failed restore identifies the item it sent to the trash, mark that path
-                    // as gone. If Replace may have displaced an unknown item, require fresh
-                    // readings throughout the Nest.
-                    failed: (error) => {
-                      if (error instanceof TrashError && error.replaced !== null) {
-                        return [{ kind: "gone", paths: [error.replaced] }];
-                      }
-                      return ifNameTaken(ifTaken, duplicateNames) === "replace"
-                        ? unsureUnlessNothing(".")(error)
-                        : [];
-                    },
-                  }),
+                  withTakenReading(reply, counts, nest.id, isNameTaken, () =>
+                    counted(nest, reply, task, {
+                      // The item and what it holds are back, and a replaced item has left. A restore
+                      // that fails after Replace has still moved the other item to trash, so forget
+                      // then too.
+                      after: () => idMaps.forget(nest.id),
+                      // Mark only the replaced item as gone. Use its original path because the
+                      // restored name can differ in case.
+                      changes: (restored) =>
+                        restored.replaced
+                          ? [{ kind: "gone", paths: [restored.replaced.path] }]
+                          : [],
+                      // If a failed restore identifies the item it sent to the trash, mark that path
+                      // as gone. If Replace may have displaced an unknown item, require fresh
+                      // readings throughout the Nest.
+                      failed: (error) => {
+                        if (error instanceof TrashError && error.replaced !== null) {
+                          return [{ kind: "gone", paths: [error.replaced] }];
+                        }
+                        return ifNameTaken(ifTaken, duplicateNames) === "replace"
+                          ? unsureUnlessNothing(".")(error)
+                          : [];
+                      },
+                    }),
+                  ),
                 ),
             },
           );

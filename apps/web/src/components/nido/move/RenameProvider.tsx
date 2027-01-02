@@ -208,7 +208,9 @@ export function RenameProvider({ children }: { children: ReactNode }) {
     // Keep the original folder reading so the API can find the destination if it moved while the
     // dialog was open. Core chooses the new name for Keep both.
     if (choice !== null) {
-      queueRun(nest.id, nest.displayName, { ...question.run, ifTaken: choice });
+      const { path, seen } = question;
+      const run = { ...question.run, ifTaken: choice, taken: { path, seen } };
+      queueRun(nest.id, nest.displayName, run);
     }
   };
 

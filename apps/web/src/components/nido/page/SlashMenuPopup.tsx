@@ -20,6 +20,7 @@ import { createPortal } from "react-dom";
 import { useAppWindow } from "../app-window";
 import { ariaShortcut, useShortcutHint } from "../keyboard-shortcuts";
 import { isMacPlatform } from "../use-show-hidden";
+import { isTouchScreen } from "./block-handle";
 import { PHONE_BAR_HEIGHT } from "./phone-bar";
 import { blockLabel } from "./callout-kinds";
 import {
@@ -44,7 +45,7 @@ import {
 const HEADING_SIZES = ["27px", "25px", "23px", "21px", "19px", "17px"];
 
 /** A row's name, drawn the way its block looks in a Page. The lists show their name only. */
-function RowName({ row }: { row: SlashRow }) {
+export function RowName({ row }: { row: SlashRow }) {
   if (!("command" in row))
     return (
       <span data-slot="slash-row-name" className="min-w-0 font-semibold">
@@ -189,6 +190,9 @@ const Separator = ({ className }: { className?: string }) => (
  */
 type Place = { row: number; open: boolean; heading: number | null };
 
+/** How long the block menu waits for the phone keyboard to appear, in milliseconds. */
+const KEYBOARD_WAIT = 700;
+
 const START: Place = { row: 0, open: false, heading: null };
 
 /**
@@ -231,6 +235,14 @@ function OpenMenu({ editor, state }: { editor: Editor; state: SlashMenuState }) 
   const store = slashMenuOf(editor);
   const phone = useOnScreenKeyboard();
   const bottom = useOnScreenKeyboardBottom();
+  // When + opens the menu without a keyboard, wait before showing the desktop layout so it doesn't
+  // flash on screen.
+  const [waiting, setWaiting] = useState(() => !state.typed && !phone && isTouchScreen());
+  useEffect(() => {
+    if (!waiting) return;
+    const timer = setTimeout(() => setWaiting(false), KEYBOARD_WAIT);
+    return () => clearTimeout(timer);
+  }, [waiting]);
   const container = usePortalContainer() ?? document.body;
   const baseId = useId();
   const filtered = state.query.trim() !== "";
@@ -337,7 +349,7 @@ function OpenMenu({ editor, state }: { editor: Editor; state: SlashMenuState }) 
         });
       },
     });
-  }, [phone, state]);
+  }, [phone, state, waiting]);
 
   // On a phone the Page scrolls so the "/" stays in sight above the menu.
   const panelRef = useRef<HTMLDivElement>(null);
@@ -463,6 +475,7 @@ function OpenMenu({ editor, state }: { editor: Editor; state: SlashMenuState }) 
     );
   }
 
+  if (waiting) return null;
   return createPortal(
     <div
       key="desktop"

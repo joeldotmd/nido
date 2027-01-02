@@ -22,7 +22,7 @@ export const isOneBlock = ({ doc }: EditorState, { from, to }: Blocks) =>
   from + (doc.nodeAt(from)?.nodeSize ?? 0) === to;
 
 /** Containers whose child blocks can move independently. */
-const HOLDERS = new Set(["callout", "colonFence"]);
+export const HOLDERS = new Set(["callout", "colonFence"]);
 
 /** A movable block and the start of its parent's content. */
 type Unit = Blocks & { holder: number };

@@ -329,6 +329,122 @@ describe("Limit 3: following never turns a refusal into a Replace", () => {
   });
 });
 
+describe("Problem 3: Replace applies only to the item in the original question", () => {
+  const text = (path: string) => readFile(join(nest.path, path), "utf8");
+  const trashed = async () =>
+    (await send("GET", "/trash"))
+      .json<{ entries: { path: string }[] }>()
+      .entries.map(({ path }) => path);
+
+  beforeEach(async () => {
+    await make({ shelf: null, spare: null, "a.txt": "new", "shelf/a.txt": "asked" });
+    await make({ "spare/a.txt": "other" });
+  });
+
+  const move = async (from: string, to: string) =>
+    expect((await run((await preview({ from, to })).id)).state).toBe("complete");
+
+  /**
+   * While the question is open, another window moves the original file away and puts a different
+   * file in its place.
+   */
+  const swap = async () => {
+    await move("shelf/a.txt", "shelf/asked.txt");
+    await move("spare/a.txt", "shelf/a.txt");
+  };
+
+  async function upload(plan: object) {
+    const form = new FormData();
+    form.append("plan", JSON.stringify({ folder: "shelf", ...plan }));
+    form.append("path", "a.txt");
+    form.append("file", new Blob(["new"]), "a.txt");
+    const encoded = new Response(form);
+    return app.inject({
+      method: "POST",
+      url: `${base}/uploads`,
+      headers: { "content-type": encoded.headers.get("content-type")! },
+      payload: Buffer.from(await encoded.arrayBuffer()),
+    });
+  }
+
+  for (const route of ["moves", "copies"]) {
+    test(`${route} require a new Replace choice if a different file takes the name`, async () => {
+      const ask = async (more: object = {}) => {
+        const body = { from: "a.txt", to: "shelf/a.txt", ...more };
+        const { id } = (await send("POST", `/${route}`, body)).json<{ id: string }>();
+        for (;;) {
+          const answer = await send("GET", `/${route}/${id}`);
+          const { state } = answer.json<MovePreview>();
+          if (state !== "planning") return { id, state, answer, seen: label(answer) };
+          await Bun.sleep(10);
+        }
+      };
+      const first = await ask();
+      expect(first.state).toBe("blocked");
+      await swap();
+      const replace = { ifTaken: "replace", taken: "shelf/a.txt" };
+      const second = await ask({ ...replace, takenSeen: first.seen });
+      expect(second.answer.json<MovePreview>()).toMatchObject({
+        state: "blocked",
+        conflicts: [{ code: "target-exists" }],
+      });
+      expect(await trashed()).toEqual([]);
+      const third = await ask({ ...replace, takenSeen: second.seen });
+      expect(third.state).toBe("ready");
+      await send("POST", `/${route}/${third.id}/run`, { confirmed: true });
+      while ((await send("GET", `/${route}/${third.id}`)).json<MovePreview>().state === "running") {
+        await Bun.sleep(10);
+      }
+      expect([await text("shelf/a.txt"), await text("shelf/asked.txt")]).toEqual(["new", "asked"]);
+      expect(await trashed()).toEqual(["shelf/a.txt"]);
+    });
+  }
+
+  for (const setting of ["ask", "replace"] as const) {
+    test(`asks again before replacing a different file during upload when files.duplicateNames is ${setting}`, async () => {
+      await updateSettings(homePath, { set: { "files.duplicateNames": setting } });
+      const items = [{ name: "a.txt", kind: "file" }];
+      const asked = await send("POST", "/uploads/clashes", { folder: "shelf", items });
+      await swap();
+      const replace = (seen: string) =>
+        upload({ choices: { "a.txt": "replace" }, takenSeen: { "a.txt": seen } });
+      const again = await replace(label(asked));
+      expect([again.statusCode, code(again)]).toEqual([409, "upload-clash"]);
+      expect(await text("shelf/a.txt")).toBe("other");
+      expect((await replace(label(again))).statusCode).toBe(200);
+      expect([await text("shelf/a.txt"), await text("shelf/asked.txt")]).toEqual(["new", "asked"]);
+    });
+  }
+
+  test("asks again before restoring over a different file", async () => {
+    const binned = await send("POST", "/trash", { path: "shelf/a.txt" });
+    const { entry } = binned.json<{ entry: { id: string } }>();
+    await make({ "shelf/a.txt": "asked" });
+    const restore = (body: object) => send("POST", `/trash/${entry.id}/restore`, body);
+    const asked = await restore({});
+    expect(code(asked)).toBe("name-taken");
+    await swap();
+    const again = await restore({ ifTaken: "replace", takenSeen: label(asked) });
+    expect([again.statusCode, code(again)]).toEqual([409, "name-taken"]);
+    expect(await text("shelf/a.txt")).toBe("other");
+    const replaced = await restore({ ifTaken: "replace", takenSeen: label(again) });
+    expect(replaced.statusCode).toBe(200);
+    expect(await text("shelf/asked.txt")).toBe("asked");
+    expect(await trashed()).toEqual(["shelf/a.txt"]);
+  });
+
+  test("uploads without asking again if the name is now free", async () => {
+    const first = await send("POST", "/uploads/clashes", {
+      folder: "shelf",
+      items: [{ name: "a.txt", kind: "file" }],
+    });
+    await move("shelf/a.txt", "shelf/asked.txt");
+    const takenSeen = { "a.txt": label(first) };
+    expect((await upload({ choices: { "a.txt": "replace" }, takenSeen })).statusCode).toBe(200);
+    expect(await text("shelf/asked.txt")).toBe("asked");
+  });
+});
+
 describe("Problem 10: a move that's already done", () => {
   test("answers that it's done instead of asking about a taken name", async () => {
     await make({ shelf: null, other: null, "shelf/a.txt": "a" });

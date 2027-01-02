@@ -3,6 +3,7 @@ import {
   childPageFolder,
   ContentInspectError,
   createPageAction,
+  findNidoNestRoot,
   inspectContent,
   materializePage,
   pageFromFileAction,
@@ -17,10 +18,10 @@ import {
   type PageNode,
   type TitledPageOptions,
 } from "@nido/core";
-import { inTurn } from "../nest-turn.js";
+import { turnsIn } from "../nest-turn.js";
 import { createFailure } from "./create-failure.js";
 import { cliSettings } from "./content-view.js";
-import { posix } from "node:path";
+import { dirname, posix, resolve } from "node:path";
 import { getCliIcons, iconValue, type CliIconMode } from "../ui/icons.js";
 import { danger, secondary, success, successStrong } from "../ui/style.js";
 import {
@@ -47,9 +48,16 @@ async function createPageIn(
   rootPath: string,
   folder: string,
   title: string,
-  { naming }: TitledPageOptions = {},
+  { naming }: TitledPageOptions,
+  printError: (line: string) => void,
 ): Promise<CreatedPage> {
   await checkTypedPage(rootPath, folder, title, naming);
+  const inTurn = turnsIn({
+    nestRoot: await findNidoNestRoot(resolve(rootPath, folder)),
+    folder: rootPath,
+    doing: `create \`${title}\``,
+    printError,
+  });
   const context = { folder: rootPath, naming, inTurn };
   const page = await runAction(createPageAction, { folder, title }, context);
   return { id: page.id, page };
@@ -60,7 +68,8 @@ async function createPageUnder(
   rootPath: string,
   parentPath: string,
   title: string,
-  options: TitledPageOptions = {},
+  options: TitledPageOptions,
+  printError: (line: string) => void,
 ): Promise<CreatedChildPage> {
   const folder = await childPageFolder(rootPath, parentPath, title, options).catch(
     (error: unknown) => {
@@ -70,11 +79,17 @@ async function createPageUnder(
     },
   );
   if (folder === null) {
+    const inTurn = turnsIn({
+      nestRoot: await findNidoNestRoot(dirname(resolve(rootPath, parentPath))),
+      folder: rootPath,
+      doing: `create \`${title}\``,
+      printError,
+    });
     const context = { folder: rootPath, naming: options.naming, inTurn };
     const page = await runAction(pageFromFileAction, { path: parentPath, title }, context);
     return { id: page.id, page, parentPath: page.parentPath, parentConverted: true };
   }
-  const created = await createPageIn(rootPath, folder, title, options);
+  const created = await createPageIn(rootPath, folder, title, options, printError);
   return { ...created, parentPath: folder, parentConverted: false };
 }
 
@@ -113,7 +128,10 @@ export async function runCreatePageCommand(
   },
 ): Promise<boolean> {
   try {
-    const create = deps.create ?? createPageIn;
+    const create: typeof deps.create =
+      deps.create ??
+      ((rootPath, folder, title, options = {}) =>
+        createPageIn(rootPath, folder, title, options, deps.printError));
     const slash = inputPath.lastIndexOf("/");
     const folder = slash === -1 ? "." : posix.normalize(inputPath.slice(0, slash) || ".");
     printCreatedPage(
@@ -258,7 +276,10 @@ export async function runCreateChildPageCommand(
   },
 ): Promise<boolean> {
   try {
-    const createChild = deps.createChild ?? createPageUnder;
+    const createChild: typeof deps.createChild =
+      deps.createChild ??
+      ((rootPath, parentPath, title, options = {}) =>
+        createPageUnder(rootPath, parentPath, title, options, deps.printError));
     const result = await createChild(deps.rootPath, parentPath, childName, {
       naming: deps.naming,
     });

@@ -109,7 +109,7 @@ export async function createPage(
   };
 }
 
-/** No usable folder name remains, or all numbered alternatives are taken. */
+/** The title can't be used as a folder name, or all numbered alternatives are taken. */
 export class PageNameError extends Error {
   constructor(
     readonly code: "no-name" | "name-taken",
@@ -266,7 +266,7 @@ async function convertStandalonePageToContainer(
 
 function validateChildName(childName: string): void {
   if (childName.includes("/") || childName.includes("\\")) {
-    throw new Error(`Invalid child page name: "${childName}"`);
+    throw new PageNameError("no-name", `Invalid child page name: "${childName}"`);
   }
 }
 

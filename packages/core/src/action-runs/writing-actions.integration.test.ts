@@ -401,7 +401,7 @@ describe("moving blocks", () => {
 });
 
 describe("moving items to trash and restoring them", () => {
-  test("takes an exclusive turn to trash an item and restores it without waiting for uploads", async () => {
+  test("takes an exclusive turn on the item's path both when moving it to trash and when restoring it", async () => {
     await mkdir(join(folder, "box"));
     await writeFile(join(folder, "box/a.txt"), "first");
     const { result: entry, turn } = await answer(trashAddAction, { path: "box/a.txt" });
@@ -410,7 +410,11 @@ describe("moving items to trash and restoring them", () => {
 
     const back = await answer(trashRestoreAction, { entryId: entry.id });
     expect(back.result).toMatchObject({ path: "box/a.txt", beside: false, replaced: null });
-    expect(pathsOf(back.turn)).toEqual([]);
+    expect(pathsOf(back.turn)).toEqual(["box/a.txt"]);
+
+    await answer(trashAddAction, { path: "box/a.txt" });
+    const byPath = await answer(trashRestoreAction, { path: "box/a.txt" });
+    expect(pathsOf(byPath.turn)).toEqual(["box/a.txt"]);
   });
 
   test("waits for all uploads before restoring an item with Replace", async () => {

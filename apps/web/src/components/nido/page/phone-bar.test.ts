@@ -173,6 +173,7 @@ describe("phoneBarAt", () => {
     cursorIn(page, "Saturday is");
     expect(phoneBarAt(page.state)).toEqual({
       icon: "nido.block.text",
+      add: true,
       on: none,
       link: true,
       table: false,
@@ -315,28 +316,32 @@ describe("phoneBarLayout", () => {
   };
 
   it("leaves the gaps as they are where every button fits", () => {
-    expect(phoneBarLayout(390)).toEqual({ scrolls: false });
-    expect(phoneBarLayout(389)).toEqual({ scrolls: false });
-    expect(phoneBarLayout(388).scrolls).toBe(true);
+    expect(phoneBarLayout(440)).toEqual({ scrolls: false });
+    expect(phoneBarLayout(439)).toEqual({ scrolls: false });
+    expect(phoneBarLayout(438).scrolls).toBe(true);
   });
 
-  it('cuts "Redo" through its middle at 358px, with the closer dividers', () => {
-    const { gap, centers } = centersAt(358);
-    expect(centers.at(-1)).toBeCloseTo(358, 5);
+  it("shows half of Redo at 408px with narrower gaps around the dividers", () => {
+    const { gap, centers } = centersAt(408);
+    expect(centers.at(-1)).toBeCloseTo(408, 5);
     expect(gap - PHONE_BAR_BASE_GAP).toBeLessThan(0.1);
   });
 
-  it('at 375px grows each gap by about 1px so "Redo" is cut again', () => {
-    const { gap, centers } = centersAt(375);
-    expect(centers.at(-1)).toBeCloseTo(375, 5);
+  it("widens each gap by about 1px at 425px to show half of Redo", () => {
+    const { gap, centers } = centersAt(425);
+    expect(centers.at(-1)).toBeCloseTo(425, 5);
     expect(gap - PHONE_BAR_BASE_GAP).toBeCloseTo(1, 0);
   });
 
+  it("shows half of Undo at 390px", () => {
+    expect(centersAt(390).centers.at(-2)).toBeCloseTo(390, 5);
+  });
+
   it("cuts a button through its middle at every width the bar scrolls at", () => {
-    for (let width = 320; width <= 388; width += 0.5) {
+    for (let width = 320; width <= 438; width += 0.5) {
       const { gap, centers } = centersAt(width);
       expect(gap, `${width}`).toBeGreaterThanOrEqual(PHONE_BAR_BASE_GAP);
-      expect(gap - PHONE_BAR_BASE_GAP, `${width}`).toBeLessThan(4);
+      expect(gap - PHONE_BAR_BASE_GAP, `${width}`).toBeLessThan(5);
       expect(
         centers.some((center) => Math.abs(center - width) < 1e-6),
         `${width}`,

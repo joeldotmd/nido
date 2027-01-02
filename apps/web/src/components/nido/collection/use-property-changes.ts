@@ -57,8 +57,11 @@ function useFileChanges<Change, Answer extends { status: string }>(
   };
 }
 
-/** Changes the properties `owner`'s file defines (`useFileChanges`). */
-export function usePropertyChanges(owner: OwnerPlace) {
+/**
+ * Changes the properties `owner`'s file defines (`useFileChanges`). `removeFromItems` takes a
+ * deleted choice out of a Collection's items.
+ */
+export function usePropertyChanges(owner: OwnerPlace, { removeFromItems = false } = {}) {
   const { nest } = useWorkspace();
   const { mutateAsync: sendToCollection } = useChangeCollection(nest.id);
   const { mutateAsync: sendToPage } = useChangePageField(nest.id);
@@ -67,7 +70,11 @@ export function usePropertyChanges(owner: OwnerPlace) {
     (start, change) =>
       owner.kind === "page"
         ? sendToPage({ start, change })
-        : sendToCollection({ start, change: { kind: "field", change } }),
+        : sendToCollection({
+            start,
+            change: { kind: "field", change },
+            removeFromItems: removeFromItems || undefined,
+          }),
   );
 }
 

@@ -3,6 +3,7 @@ export * from "./content/index.js";
 export * from "./access/index.js";
 export * from "./action-runs/index.js";
 export type { Root } from "./nests/roots.js";
+export { placeOfPath, type PlaceOfPath } from "./nests/place-of-path.js";
 export {
   listNestSummaries,
   nestDisplayName,
@@ -43,7 +44,12 @@ export {
   saveHomeLocator,
   type HomeLocator,
 } from "./setup/home-locator.js";
-export { isTrustedHostname, parseTrustedHosts, webEnvPath } from "./setup/web-env.js";
+export {
+  isTrustedHostname,
+  LOOPBACK_HOSTNAMES,
+  parseTrustedHosts,
+  webEnvPath,
+} from "./setup/web-env.js";
 export {
   expandHome,
   normalizeHomeBasePath,
@@ -64,6 +70,7 @@ export { writeTextFileAtomic } from "./filesystem/atomic-write.js";
 export { isNidoName } from "./filesystem/nest-exclusions.js";
 export {
   fileErrorCode,
+  isMissingPathError,
   isPermissionError,
   plainFileErrorReason,
 } from "./filesystem/file-errors.js";

@@ -121,7 +121,8 @@ export class PathLog {
    * Otherwise, a read could return old paths with the new count.
    *
    * Record the entries from `changes` together, giving each its own count. On failure, record the
-   * entries from `failed` instead. Errors carry no reading.
+   * entries from `failed` instead. Only name conflicts reported through `withTakenReading` include a
+   * reading on error.
    */
   async during<T>(
     nestId: string,
@@ -190,6 +191,19 @@ export class PathLog {
       }
     }
     return moved ? now : path;
+  }
+
+  /**
+   * Does `now` contain the item that was at `path` at the given reading? Return false if the log
+   * can't tell, or compare paths if there's no reading.
+   */
+  isStillAt(nestId: string, { path, seen }: SeenPath, now = path): boolean {
+    try {
+      return clean(this.follow(nestId, path, seen)) === clean(now);
+    } catch (error) {
+      if (error instanceof PathLogError) return false;
+      throw error;
+    }
   }
 
   /**
@@ -412,6 +426,26 @@ export async function sendFollowed<T>(
 ): Promise<FastifyReply> {
   const { value, label } = await log.readAt(nestId, asked, read);
   return reply.header(MOVE_COUNT_HEADER, label).send(value);
+}
+
+/**
+ * Take the reading before checking the name so the log includes any moves during the check. Send it
+ * with the conflict so the client can identify the item on retry.
+ */
+export async function withTakenReading<T>(
+  reply: FastifyReply,
+  log: PathLog,
+  nestId: string,
+  isTaken: (error: unknown) => boolean,
+  task: () => Promise<T>,
+): Promise<T> {
+  const label = log.label(nestId);
+  try {
+    return await task();
+  } catch (error) {
+    if (isTaken(error)) reply.header(MOVE_COUNT_HEADER, label);
+    throw error;
+  }
 }
 
 /** Send the result with the label captured by `log.read`. */

@@ -5,6 +5,7 @@ import { blocksAtCursor } from "./block-actions";
 import { linkBoxAt } from "./link-box-edit";
 import { allowed } from "./page-link-popup";
 import { selectionToolbarAt, type ToolbarMark } from "./selection-toolbar";
+import { blocksToAddBelow } from "./slash-menu";
 import { phoneTableAt } from "./table-phone";
 import { blockTypeOf, typeAtCursor } from "./turn-into";
 
@@ -18,6 +19,8 @@ export const PHONE_BAR_TOAST_GAP = 8;
 export type PhoneBarState = {
   /** The icon of the block its menu is for, or null where there's none. */
   icon: IconRoleId | null;
+  /** Whether + can add a block here. */
+  add: boolean;
   /** Which styles and the link are on, or null where no style can go. */
   on: Record<ToolbarMark, boolean> | null;
   /** Whether "Link" opens the Link box there, as Ctrl/⌘+K does. */
@@ -84,6 +87,7 @@ export function phoneBarAt(state: EditorState): PhoneBarState {
   }
   return {
     icon: iconAt(state),
+    add: blocksToAddBelow(state) !== null,
     on,
     link: on !== null && linkBoxAt(state) !== null,
     table: phoneTableAt(state) !== null,
@@ -94,22 +98,25 @@ export function phoneBarAt(state: EditorState): PhoneBarState {
 
 /** The space at each side of a button while the bar fits, and where it scrolls before it grows. */
 export const PHONE_BAR_BASE_GAP = 2.75;
-/** The bar's padding at each end while it scrolls. */
+/** The + button and its divider stay fixed as the other buttons scroll. */
+const PLUS_WIDTH = 50;
+/** Padding at both ends of the scrollable area. */
 const PADDING = 4;
-/** The first button, which opens the menu: its width, and the space at each side of it. */
+/** Width and side margins of the button for the current block's menu. */
 const TYPE_WIDTH = 46;
 const TYPE_GAP = 4;
 const BUTTON = 32;
 /** The space at each side of a divider: while every button fits, and closer while it scrolls. */
 const DIVIDER_GAP = 4;
 const TIGHT_DIVIDER_GAP = 2.5;
-/** The buttons after the first, by group: the styles, "Link", Undo and Redo. */
+/** Scrollable groups after the two menu buttons. */
 const GROUPS = [5, 1, 2];
 
 /** The bar's width with `gap` at each side of a button and `divider` at each side of a divider. */
 function barWidth(gap: number, divider: number): number {
   const buttons = GROUPS.reduce((sum, count) => sum + count, 0);
   return (
+    PLUS_WIDTH +
     2 * PADDING +
     TYPE_WIDTH +
     2 * TYPE_GAP +
@@ -118,9 +125,12 @@ function barWidth(gap: number, divider: number): number {
   );
 }
 
-/** The centers of the bar's buttons, from its left edge, while it scrolls with `gap`. */
+/**
+ * Horizontal distance from the toolbar's left edge to each button center after +, using `gap`
+ * between buttons.
+ */
 export function barCenters(gap: number): number[] {
-  let x = PADDING + TYPE_GAP;
+  let x = PLUS_WIDTH + PADDING + TYPE_GAP;
   const centers = [x + TYPE_WIDTH / 2];
   x += TYPE_WIDTH + TYPE_GAP;
   for (const count of GROUPS) {

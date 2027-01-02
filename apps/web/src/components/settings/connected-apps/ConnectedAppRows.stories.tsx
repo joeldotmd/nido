@@ -19,7 +19,7 @@ const meta = {
     docs: {
       description: {
         component:
-          "Settings › Connected apps lists the apps that can use Nido, with the most recently used app first. Remove asks for confirmation. An app on this computer returns to the list the next time you use it. Any other app must be connected again.",
+          "Settings › Connected apps lists pending requests first, then the most recently used apps. When Allow changes is on for an app, it can create and edit files. Remove asks for confirmation. An app on this computer returns to the list the next time you use it, with a read-only connection. Any other app must be connected again.",
       },
       story: { inline: false, height: "22rem" },
     },
@@ -53,6 +53,7 @@ export const Phone: Story = {
       runsIn: "signed-in",
       connectedAt: Date.now(),
       lastUsedAt: Date.now(),
+      changes: "asking",
     },
     {
       id: "a2",
@@ -60,6 +61,7 @@ export const Phone: Story = {
       runsIn: "local",
       connectedAt: Date.now(),
       lastUsedAt: Date.now(),
+      changes: "off",
     },
   ]),
   play: async ({ canvasElement }) => {
@@ -71,6 +73,14 @@ export const Phone: Story = {
         .getBoundingClientRect();
       await expect(button.left).toBeGreaterThanOrEqual(text.right);
       await expect(button.right).toBeLessThanOrEqual(window.innerWidth);
+    }
+    for (const [name, control] of [
+      [/^ChatGPT$/, rows.getByRole("button", { name: "Allow ChatGPT to make changes" })],
+      [/^AnAppWith/, rows.getByText("Allow changes")],
+    ] as const) {
+      const title = rows.getByText(name).getBoundingClientRect();
+      await expect(control.getBoundingClientRect().left).toBeCloseTo(title.left, 0);
+      await expect(control.getBoundingClientRect().top).toBeGreaterThanOrEqual(title.bottom);
     }
   },
 };
@@ -84,6 +94,7 @@ export const SameAppTwice: Story = {
       runsIn: "signed-in",
       connectedAt: new Date(2026, 11, 20, 10).getTime(),
       lastUsedAt: Date.now(),
+      changes: "off",
     },
     {
       id: "a2",
@@ -91,6 +102,7 @@ export const SameAppTwice: Story = {
       runsIn: "signed-in",
       connectedAt: new Date(2026, 11, 3, 10).getTime(),
       lastUsedAt: null,
+      changes: "off",
     },
   ]),
   play: async ({ canvasElement }) => {
@@ -140,13 +152,110 @@ export const RemoveAsksFirst: Story = {
   },
 };
 
+const saving: Pick<Story, "beforeEach" | "parameters"> = {
+  beforeEach: () => {
+    listed = demoConnectedApps().map((app) =>
+      app.name === "Claude" ? { ...app, changes: "asking" } : app,
+    );
+  },
+  parameters: {
+    demoHandlers: [
+      http.get("/v1/apps", () =>
+        HttpResponse.json({
+          apps: listed.toSorted(
+            (a, b) => Number(b.changes === "asking") - Number(a.changes === "asking"),
+          ),
+        }),
+      ),
+      http.patch<{ id: string }, { allowed: boolean }>(
+        "/v1/apps/:id",
+        async ({ params, request }) => {
+          const { allowed } = await request.json();
+          listed = listed.map((app) =>
+            app.id === params.id ? { ...app, changes: allowed ? "allowed" : "off" } : app,
+          );
+          return HttpResponse.json(listed.find(({ id }) => id === params.id));
+        },
+      ),
+    ],
+  },
+};
+
+export const AppAsks: Story = {
+  ...saving,
+  play: async ({ canvasElement }) => {
+    const rows = within(canvasElement);
+    const allow = await rows.findByRole("button", { name: "Allow Claude to make changes" });
+    await expect(rows.getByText("Requested access to make changes")).toBeVisible();
+    const names = rows.getAllByRole("button", { name: /^Remove / });
+    await expect(names[0]).toHaveAccessibleName("Remove Claude");
+    await userEvent.click(allow);
+    const choice = await rows.findByRole("switch", { name: "Allow changes for Claude" });
+    await expect(choice).toBeChecked();
+    await waitFor(() => expect(choice).toHaveFocus());
+    await expect(rows.queryByText("Requested access to make changes")).toBeNull();
+  },
+};
+
+export const DenyAnApp: Story = {
+  ...saving,
+  play: async ({ canvasElement }) => {
+    const rows = within(canvasElement);
+    await userEvent.click(
+      await rows.findByRole("button", { name: "Deny Claude's request to make changes" }),
+    );
+    const choice = await rows.findByRole("switch", { name: "Allow changes for Claude" });
+    await expect(choice).not.toBeChecked();
+    await waitFor(() => expect(choice).toHaveFocus());
+  },
+};
+
+export const AllowChanges: Story = {
+  ...saving,
+  play: async ({ canvasElement }) => {
+    const rows = within(canvasElement);
+    const choice = await rows.findByRole("switch", { name: "Allow changes for Claude Code" });
+    await expect(choice).not.toBeChecked();
+    await userEvent.click(choice);
+    await waitFor(() => expect(choice).toBeChecked());
+    await userEvent.click(rows.getByRole("switch", { name: "Allow changes for ChatGPT" }));
+    await waitFor(() =>
+      expect(rows.getByRole("switch", { name: "Allow changes for ChatGPT" })).not.toBeChecked(),
+    );
+    await expect(choice).toBeChecked();
+  },
+};
+
+const switchGoesBack = async (canvasElement: HTMLElement, reason: string) => {
+  const rows = within(canvasElement);
+  const choice = await rows.findByRole("switch", { name: "Allow changes for Claude Code" });
+  await userEvent.click(choice);
+  await waitFor(() => expect(rows.getByText(reason)).toBeVisible());
+  await expect(choice).not.toBeChecked();
+  await expect(choice).toHaveAccessibleDescription(reason);
+};
+
+export const ChangeNotSaved: Story = {
+  parameters: {
+    demoHandlers: [http.patch("/v1/apps/:id", () => new HttpResponse(null, { status: 500 }))],
+  },
+  play: ({ canvasElement }) => switchGoesBack(canvasElement, "Change not saved."),
+};
+
+export const NoConnection: Story = {
+  parameters: { demoHandlers: [http.patch("/v1/apps/:id", () => HttpResponse.error())] },
+  play: ({ canvasElement }) => switchGoesBack(canvasElement, "Unable to connect to the server."),
+};
+
 export const RemoveAnAppOnThisComputer: Story = {
   play: async ({ canvasElement }) => {
     const rows = within(canvasElement);
     await userEvent.click(await rows.findByRole("button", { name: "Remove Claude Code" }));
     const dialog = within(await screen.findByRole("dialog", { name: "Remove Claude Code?" }));
     await expect(
-      dialog.getByText("Claude Code will be back in this list the next time you use it."),
+      dialog.getByText(
+        "Claude Code will be back in this list the next time you use it, with Allow changes turned off.",
+      ),
     ).toBeInTheDocument();
   },
 };

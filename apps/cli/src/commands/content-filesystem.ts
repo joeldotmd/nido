@@ -2,6 +2,7 @@ import {
   createFileAction,
   createFolderAction,
   createMarkdownAction,
+  findNidoNestRoot,
   runAction,
   typedItemPlace,
   type FilesystemCreationKind,
@@ -15,7 +16,8 @@ import {
 } from "./content-format.js";
 import { getCliIcons, iconValue, type CliIconMode } from "../ui/icons.js";
 import { danger, successStrong } from "../ui/style.js";
-import { inTurn } from "../nest-turn.js";
+import { turnsIn } from "../nest-turn.js";
+import { resolve } from "node:path";
 import { createFailure } from "./create-failure.js";
 
 type FilesystemCreateDeps = {
@@ -38,8 +40,15 @@ async function createTyped(
   kind: FilesystemCreationKind,
   rootPath: string,
   inputPath: string,
+  printError: (line: string) => void,
 ): Promise<FilesystemCreationResult> {
   const place = await typedItemPlace(kind, rootPath, inputPath);
+  const inTurn = turnsIn({
+    nestRoot: await findNidoNestRoot(resolve(rootPath, place.folder)),
+    folder: rootPath,
+    doing: `create \`${inputPath}\``,
+    printError,
+  });
   const context = { folder: rootPath, anyName: true, inTurn };
   return { kind, path: (await runAction(ACTIONS[kind], place, context)).path };
 }
@@ -70,7 +79,8 @@ export async function runCreateFilesystemCommand(
   deps: FilesystemCreateDeps & { create?: CreateFunction },
 ): Promise<boolean> {
   try {
-    const create = deps.create ?? ((rootPath, path) => createTyped(kind, rootPath, path));
+    const create =
+      deps.create ?? ((rootPath, path) => createTyped(kind, rootPath, path, deps.printError));
     const result = await create(deps.rootPath, inputPath);
     deps.print(
       `${successStrong(iconValue(getCliIcons(deps.iconMode).success, "Created"))}: ${createdLabel(
