@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, spyOn, test } from "bun:test";
-import { appendFile, cp, mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { appendFile, cp, mkdir, mkdtemp, rename, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { nodeFileSystem } from "../filesystem/filesystem.js";
@@ -147,6 +147,57 @@ describe("what cards and tooltips read", () => {
     await inTrash({ summary: { path: "resources/fitness" } });
     const folder = await trash("resources");
     await inTrash({ missing: true, insideTrashed: { entryId: folder.id, path: "resources" } });
+  });
+
+  test("follows a Page by the path of its page.md, or with a slash at the end", async () => {
+    const asked = ["areas/health/page.md", "areas/health/", "areas/health"];
+    const all = async (facts: object) =>
+      expect(await read(asked)).toMatchObject(
+        Object.fromEntries(asked.map((path) => [path, facts])),
+      );
+    await move("areas/health", "areas/fitness");
+    await all({ summary: { path: "areas/fitness" } });
+    const entry = await trash("areas/fitness");
+    await all({ missing: true, trash: { entryId: entry.id } });
+  });
+
+  test("follows each of two items that were at the same new path", async () => {
+    // As an agent replaces a Page with its draft, before Nido looks again.
+    for (const path of ["inbox/plan.md", "inbox/draft.md"]) {
+      await write(path, `${path}\n`);
+      await ensureItemId(nest.path, path);
+    }
+    await refresh();
+    await rename(join(nest.path, "inbox/plan.md"), join(nest.path, "inbox/old-plan.md"));
+    await rename(join(nest.path, "inbox/draft.md"), join(nest.path, "inbox/plan.md"));
+    await refresh();
+    await move("inbox/plan.md", "areas/plan.md");
+    await move("inbox/old-plan.md", "areas/old-plan.md");
+    expect(await read(["inbox/draft.md", "inbox/plan.md", "inbox/old-plan.md"])).toMatchObject({
+      "inbox/draft.md": { summary: { path: "areas/plan.md" } },
+      "inbox/plan.md": { summary: { path: "areas/plan.md" } },
+      "inbox/old-plan.md": { summary: { path: "areas/old-plan.md" } },
+    });
+  });
+
+  test("follows an item restored under another name, and the one that took its path", async () => {
+    for (const path of ["inbox/a.md", "inbox/b.md"]) {
+      await write(path, `${path}\n`);
+      await ensureItemId(nest.path, path);
+    }
+    await refresh();
+    await move("inbox/a.md", "inbox/x.md");
+    const entry = await trash("inbox/x.md");
+    await move("inbox/b.md", "inbox/x.md");
+    const restored = await restoreFromTrash(nest.path, entry.id, {
+      authority: "local-api",
+      ifTaken: "keep-both",
+    });
+    await move("inbox/x.md", "inbox/y.md");
+    expect(await read(["inbox/a.md", "inbox/b.md"])).toMatchObject({
+      "inbox/a.md": { summary: { path: restored.path } },
+      "inbox/b.md": { summary: { path: "inbox/y.md" } },
+    });
   });
 
   test("reads only what the history got since, and skips a damaged line", async () => {
