@@ -1,4 +1,5 @@
 /** `nido versions list`, `show` and `diff`. They only read. */
+import { posix } from "node:path";
 import { decodeText, fileErrorCode, plainFileErrorReason } from "@nido/core";
 import {
   compareFiles,
@@ -154,9 +155,11 @@ async function list(
     notes: string[] = [],
   ) => {
     const shown = all.slice(0, request.limit);
+    const open = lookBackText.openVersion(commandFor("nido versions show <version>", deps));
+    const last = request.deleted ? notes : [...notes, secondary(open)];
     const title = heading(request.deleted ? "Deleted items" : "Versions");
     await deps.page(
-      [...timeline(shown.map(entry), deps.timeZone), ...notes.flatMap((note) => ["", note])],
+      [...timeline(shown.map(entry), deps.timeZone), ...last.flatMap((note) => ["", note])],
       {
         headerLines: [
           path === undefined ? title : `${title}  ${pathStyle(path)}`,
@@ -240,13 +243,16 @@ async function show(
   const maxBytes = deps.isTerminal ? TERMINAL_MAX_BYTES : Infinity;
   const { nestId } = nest.facts;
   const content = await readSavedContent(nest.reader, nestId, history, file, maxBytes);
-  const say = (line: string) => deps.page([line], { startAt: "top" });
-  if (content.kind === "too-large") await say(lookBackText.tooLarge(typed, content.size));
-  else if (!deps.isTerminal) deps.write(content.bytes);
+  const copy = `> ${shellWord(`old-${posix.basename(file.path)}`)}`;
+  const open = `nido versions show ${shortId(found.version.id)} ${shellWord(typed)}`;
+  const saveCopy = `${commandFor(open, deps)} ${copy}`;
+  if (content.kind === "too-large") {
+    throw new Refusal(lookBackText.tooLarge(what, content.size, saveCopy));
+  } else if (!deps.isTerminal) deps.write(content.bytes);
   else {
     const text = decodeText(content.bytes);
-    if (text === null) await say(lookBackText.notText(typed, content.bytes.length));
-    else await deps.page(textLines(text), { startAt: "top" });
+    if (text === null) throw new Refusal(lookBackText.notText(what, saveCopy));
+    await deps.page(textLines(text), { startAt: "top" });
   }
 }
 

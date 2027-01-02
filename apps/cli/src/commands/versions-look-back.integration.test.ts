@@ -91,6 +91,9 @@ async function run(request: Request, deps: Partial<LookBackDeps> = {}) {
 const printed = (...out: string[]) => ({ ok: true, out, err: [], bytes: Buffer.alloc(0) });
 const refused = (...err: string[]) => ({ ok: false, out: [], err, bytes: Buffer.alloc(0) });
 
+/** The last lines under each list of versions. */
+const OPEN_ONE = ["", "Run `nido versions show <version>` to see what changed."];
+
 /** The version IDs of the Nest, the oldest first. */
 async function ids(): Promise<string[]> {
   const { out } = await run({});
@@ -128,6 +131,7 @@ describe("a file that was edited, moved and deleted", () => {
       `|  Saved changes  ${version[3]}`,
       "|  1 file deleted",
       "`  studio",
+      ...OPEN_ONE,
     ]);
   });
 
@@ -154,6 +158,7 @@ describe("a file that was edited, moved and deleted", () => {
       `|  Deleted plan.txt  ${version[3]}`,
       "|  work/plan.txt",
       "`  studio",
+      ...OPEN_ONE,
     ];
     expect(await run({ path: "plan.txt" })).toEqual(printed("Versions  plan.txt", ...lines));
     expect(await run({ path: "../plan.txt" }, { cwd: inNest("work") })).toEqual(
@@ -218,7 +223,7 @@ describe("a file that was edited, moved and deleted", () => {
   test("compares with the current files, the version before, or another one", async () => {
     const [first = "", second = "", third = ""] = version;
     await write("work/plan.txt", "one\n2\nthree");
-    const toCurrent = `From version \`${first}\` to the current files`;
+    const toCurrent = `Changes since version \`${first}\``;
     expect(await run({ action: "diff", version: first, path: "work/plan.txt" })).toEqual(
       printed(
         toCurrent,
@@ -233,7 +238,7 @@ describe("a file that was edited, moved and deleted", () => {
     );
     expect(await run({ action: "diff", version: first })).toEqual(
       printed(
-        `Files changed in version \`${first}\`, compared with the current files`,
+        `Changes since version \`${first}\`, in the files that it changed`,
         "",
         "plan.txt (Deleted)",
         "- one",
@@ -242,7 +247,7 @@ describe("a file that was edited, moved and deleted", () => {
     );
     expect(await run({ action: "diff", version: second, against: "previous" })).toEqual(
       printed(
-        `From version \`${first}\` to version \`${second}\``,
+        `Changes from version \`${first}\` to version \`${second}\``,
         "",
         "plan.txt",
         "  one",
@@ -252,7 +257,7 @@ describe("a file that was edited, moved and deleted", () => {
     );
     expect(await run({ action: "diff", version: third, against: "previous" })).toEqual(
       printed(
-        `From version \`${second}\` to version \`${third}\``,
+        `Changes from version \`${second}\` to version \`${third}\``,
         "",
         "plan.txt → work/plan.txt (Moved)",
       ),
@@ -264,7 +269,7 @@ describe("a file that was edited, moved and deleted", () => {
     ] as const) {
       expect(await run({ action: "diff", version: one, path: "work/plan.txt", against })).toEqual(
         printed(
-          `From version \`${first}\` to version \`${third}\``,
+          `Changes from version \`${first}\` to version \`${third}\``,
           "",
           "plan.txt → work/plan.txt (Moved)",
           "  one",
@@ -284,7 +289,7 @@ describe("a file that was edited, moved and deleted", () => {
       "+ two",
     ]);
     expect(await run({ action: "diff", version: first, path: "b.txt" })).toEqual(
-      printed(`From version \`${first}\` to the current files`, "", "No differences."),
+      printed(`Changes since version \`${first}\``, "", "No differences."),
     );
     // The item is deleted, and another one has its first path.
     await rm(inNest("work/plan.txt"));
@@ -326,11 +331,12 @@ test("a page is meant by its folder, and follows its ID to a new place", async (
     "trip/page.md → plans/trip/page.md (Moved)",
   );
   const { out } = await run({ path: "plans/trip" });
-  expect(out.slice(-4)).toEqual([
+  expect(out.slice(-6)).toEqual([
     `|  Saved changes  ${second}`,
     "|  trip → plans/trip",
     "|  2 files moved",
     "`  studio",
+    ...OPEN_ONE,
   ]);
 });
 
@@ -346,7 +352,9 @@ test("writes the exact bytes, and gives only sizes of what isn't text in a termi
   expect(await bytesOf("photo.jpg")).toEqual(Buffer.from(photo));
   expect(await bytesOf("crlf.txt")).toEqual(Buffer.from("one\r\ntwo"));
   expect(await run({ action: "show", version, path: "photo.jpg" })).toEqual(
-    printed("`photo.jpg` isn't a text file. Its size in this version is 1 KB."),
+    refused(
+      `Unable to show \`photo.jpg\`: it isn't a text file. Run \`nido versions show ${version} photo.jpg > old-photo.jpg\` to save a copy.`,
+    ),
   );
   expect((await run({ action: "diff", version })).out.slice(2)).toEqual([
     "photo.jpg",
@@ -368,9 +376,9 @@ test("names the earlier item at a path, and what only this device has", async ()
   const { out } = await run({ path: "a.txt" });
   expect(out[1]).toBe("1 version");
   const { out: diary } = await run({ path: "diary/day.txt" });
-  expect(diary.at(-1)).toBe("`  studio · Only on this device");
+  expect(diary.at(-3)).toBe("`  studio · Only on this device");
   const last = /^Another item was at `a.txt` before\. Its last version is `([0-9a-f]{8})`\.$/.exec(
-    out.at(-1) ?? "",
+    out.at(-3) ?? "",
   )?.[1];
   expect(await run({ action: "show", version: last ?? "", path: "a.txt" })).toEqual(printed("one"));
 });
@@ -450,7 +458,7 @@ test("without a path, compares everything that differs between two versions", as
   // The third version itself only changed `a.txt`.
   expect(await run({ action: "diff", version: third, against: first })).toEqual(
     printed(
-      `From version \`${first}\` to version \`${third}\``,
+      `Changes from version \`${first}\` to version \`${third}\``,
       ...["", "a.txt", "- a", "+ 1"],
       ...["", "b.txt", "- b", "+ 2"],
       ...["", "diary/day.txt", "- one", "+ two"],

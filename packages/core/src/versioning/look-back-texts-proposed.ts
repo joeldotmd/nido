@@ -27,6 +27,7 @@ export const lookBackText = {
     `No versions of ${code(name)} yet.${next === null ? "" : ` ${next}`}`,
   turnOn: (command: string) => `Run ${code(command)} to start saving.`,
   seeProgress: (command: string) => `Run ${code(command)} to see the progress.`,
+  openVersion: (command: string) => `Run ${code(command)} to see what changed.`,
   noDeletedItems: (name: string) => `No deleted items in ${code(name)}.`,
   versions: (shown: number, total: number) =>
     shown === total
@@ -59,22 +60,24 @@ export const lookBackText = {
     }`,
   isFolder: (what: string) => `Unable to ${what}: it's a folder. Choose a file in it.`,
   wasAt: (path: string, before: string) => `${code(path)} was at ${code(before)} in this version.`,
-  notText: (path: string, size: number) =>
-    `${code(path)} isn't a text file. Its size in this version is ${sizeText(size)}.`,
-  tooLarge: (path: string, size: number) =>
-    `${code(path)} is too large to show here (${sizeText(size)}). To save a copy, add \`> <file>\` to the command.`,
+  /** `saveCopy` is the command that writes the file somewhere else. */
+  notText: (what: string, saveCopy: string) =>
+    `Unable to ${what}: it isn't a text file. Run ${code(saveCopy)} to save a copy.`,
+  tooLarge: (what: string, size: number, saveCopy: string) =>
+    `Unable to ${what}: it's too large to show here (${sizeText(size)}). Run ${code(saveCopy)} to save a copy.`,
 
   /** Null stands for the files as they are now. */
   changesBetween: (older: string, newer: string | null) =>
-    `From version ${code(older)} to ${newer === null ? "the current files" : `version ${code(newer)}`}`,
+    newer === null
+      ? `Changes since version ${code(older)}`
+      : `Changes from version ${code(older)} to version ${code(newer)}`,
   /** Without a path, only the files that the version changed are compared with the current ones. */
-  filesOfVersion: (id: string) =>
-    `Files changed in version ${code(id)}, compared with the current files`,
+  filesOfVersion: (id: string) => `Changes since version ${code(id)}, in the files that it changed`,
   changesInFirst: (id: string) => `In version ${code(id)}, the first one`,
   noDifferences: "No differences.",
   onlyNidoFilesDiffer: "No differences outside `.nido`.",
   firstFiles: (shown: number, total: number) =>
-    `Showing the first ${number(shown)} of ${plural(total, "file")}. Add a path to compare one file.`,
+    `Showing the first ${number(shown)} of ${plural(total, "file")}. Add a file's path to see only that file.`,
   unchangedLines: (count: number) => plural(count, "unchanged line"),
   noLineBreak: "No line break at the end",
   onlyLineEndings: "Only the line endings are different.",
