@@ -206,7 +206,7 @@ Owns the Chats service, the one process per Home that runs the Chats engine:
 
 ### `apps/mcp`
 
-**Current State:** The CLI loads this server for `nido mcp`. It provides nine read-only tools, four tools that create or edit items, two that preview and run moves, one that finishes moves and copies that stopped, and one skill over stdio. Changes that need their Nest alone run in `change-program.ts`, a process that outlives the server. Every tool that changes files sets `changes` in its definition and runs a Core action. `register()` checks permission before each tool that changes files runs.
+**Current State:** The CLI loads this server for `nido mcp`. It serves one skill and 17 tools over stdio. Nine tools work without permission to make changes. The other eight create or edit items, rename pages, preview or run moves, or finish stopped transfers. Changes that need exclusive access to a Nest run in `change-program.ts`, which can outlive the server. Set `changes` on every tool that requires permission, including previews. `register()` checks permission before the tool runs its Core action.
 
 **Target Direction:**
 

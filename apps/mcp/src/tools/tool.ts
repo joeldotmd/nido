@@ -1,4 +1,4 @@
-import type { Connection, IdMap } from "@nido/core";
+import type { ChangeSender, Connection, IdMap } from "@nido/core";
 import type { ActionFacts } from "@nido/core/actions";
 import type { z } from "zod";
 
@@ -23,7 +23,7 @@ export type ToolContext = {
 };
 
 /** The verb or phrase after “Unable to” in a permission error. */
-export type ToolOperation = "create" | "edit" | "move" | "run move" | "finish transfer";
+export type ToolOperation = "create" | "edit" | "move" | "run move" | "finish transfer" | "rename";
 
 export type Tool<Input extends z.ZodType, Output extends z.ZodType> = {
   name: string;
@@ -56,3 +56,7 @@ export function defineTool<Input extends z.ZodType, Output extends z.ZodType>(
 
 /** Core requires a whole number of milliseconds and a minimum of 1ms. */
 export const timeLeft = (until: number) => Math.max(1, Math.floor(until - performance.now()));
+
+/** Identify the requesting app in the change record. */
+export const senderOf = ({ app }: ToolContext): ChangeSender | undefined =>
+  app && { kind: "connection", id: app.id, name: app.name };

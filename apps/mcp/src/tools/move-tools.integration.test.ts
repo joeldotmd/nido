@@ -29,7 +29,12 @@ import {
 } from "@nido/core";
 import { buildSampleHome, nodeFileSystem, writeGitRepository } from "@nido/core/testing";
 import type { z } from "zod";
-import { createMoveTools, finishTransferTool, listUnfinishedTransfersTool } from "./index.js";
+import {
+  createMoveTools,
+  finishTransferTool,
+  listUnfinishedTransfersTool,
+  renamePageTool,
+} from "./index.js";
 import type { Tool, ToolContext } from "./tool.js";
 
 // Allow extra time for each move to start a process on a busy machine.
@@ -390,6 +395,9 @@ describe("list_unfinished_transfers and finish_transfer", () => {
     expect(await failure(list(dir))).toBe(
       `Unable to list unfinished transfers: \`${dir}\` isn't in any of the user's Nests. Use \`list_roots\` to see the user's Nests.`,
     );
+    expect(await failure(list("garden"))).toBe(
+      "Unable to list unfinished transfers: the path is relative. Give an absolute path that starts with a Nest's path from `list_roots`.",
+    );
 
     const { id } = await stoppedTransfer("move");
     const held = await takeNestTurn(nest, { kind: "alone" }, { what: "change" });
@@ -401,5 +409,119 @@ describe("list_unfinished_transfers and finish_transfer", () => {
       await held.release();
     }
     expect((await finish(id)).status).toBe("complete");
+  });
+});
+
+describe("rename_page", () => {
+  const rename = (path: string, title: string, context?: Partial<ToolContext>) =>
+    run(renamePageTool, { path, title }, context);
+  const pageFile = (name: string) => join(area, name, "page.md");
+
+  async function makePage(name: string, head = `title: ${name}`) {
+    await mkdir(join(area, name));
+    await writeFile(pageFile(name), `---\n${head}\n---\n`);
+  }
+
+  test("renames the page and its folder, and updates links", async () => {
+    const id = createId();
+    await makePage(
+      "garden",
+      `title: Garden\nnido:\n  schema: nido.page.v1\n  id: ${id}\n  name: garden\n  role: project`,
+    );
+    await writeFile(join(area, "home.md"), "See [it](garden/page.md).\n");
+    const app = { id: createId(), name: "Claude" };
+    const answer = await rename(join(area, "garden"), "Kitchen Garden", { app });
+    expect(answer).toMatchObject({
+      path: pageFile("kitchen-garden"),
+      page: { kind: "project", title: "Kitchen Garden", id },
+    });
+    expect(await exists(join(area, "garden"))).toBe(false);
+    expect(await readFile(join(area, "home.md"), "utf8")).toBe(
+      "See [it](kitchen-garden/page.md).\n",
+    );
+    const records = join(nest, ".nido/audit/transfers");
+    const names = await readdir(records);
+    const record = names.find((name) => name.includes(answer.changeId)) ?? "";
+    expect(JSON.parse(await readFile(join(records, record), "utf8"))).toMatchObject({
+      sender: { kind: "connection", ...app },
+    });
+
+    // A case-only rename via `page.md` leaves the folder name unchanged.
+    expect(await rename(answer.path, "KITCHEN garden")).toMatchObject({
+      path: answer.path,
+      page: { title: "KITCHEN garden", id },
+    });
+  });
+
+  test("adds a number when the folder name is taken", async () => {
+    await makePage("garden");
+    await makePage("shed");
+    expect(await rename(pageFile("shed"), "Garden")).toMatchObject({
+      path: pageFile("garden-2"),
+      page: { title: "Garden" },
+    });
+  });
+
+  test("says why it can't rename a page", async () => {
+    await makePage("garden");
+    await symlink(join(area, "done"), join(area, "garden/link"), "junction");
+    const repository = join(area, "code");
+    await writeGitRepository(repository);
+    await writeFile(join(repository, "page.md"), "# Code\n");
+    const outside = join(dir, "outside.md");
+    await writeFile(outside, "");
+    const garden = join(area, "garden");
+    const cases: [path: string, title: string, reason: string][] = [
+      [
+        join(area, "gone"),
+        "X",
+        "the page couldn't be found. Use `list_directory` to list the parent folder.",
+      ],
+      [
+        join(area, "done"),
+        "X",
+        "this item isn't a page. Use `preview_move` to rename a file or folder.",
+      ],
+      [
+        beans().from,
+        "X",
+        "this page is a single Markdown file. Use `edit_file` to change its title or `preview_move` to rename the file.",
+      ],
+      [garden, " ", "the title is empty. Give a `title`."],
+      [garden, "CON", "`con` is a reserved name on Windows. Give a different `title`."],
+      [
+        garden,
+        "Shed",
+        `this folder contains a symlink at \`${join(garden, "link")}\`. The original title was restored. Tell the user which page you couldn't rename.`,
+      ],
+      [
+        outside,
+        "X",
+        "this page isn't in any of the user's Nests. Use `list_roots` to see the user's Nests.",
+      ],
+      [
+        join(repository, "page.md"),
+        "X",
+        "this tool can't rename pages in a repository. Tell the user what to rename and what to call it so they can do it themselves.",
+      ],
+      [
+        "garden",
+        "X",
+        "the path is relative. Give an absolute path that starts with a Nest's path from `list_roots`.",
+      ],
+      [nest, "X", "this item isn't a page. Use `preview_move` to rename a file or folder."],
+    ];
+    for (const [path, title, reason] of cases)
+      expect(await failure(rename(path, title))).toBe(`Unable to rename \`${path}\`: ${reason}`);
+    expect(await readFile(pageFile("garden"), "utf8")).toContain("title: garden");
+
+    const held = await takeNestTurn(nest, { kind: "alone" }, { what: "change" });
+    try {
+      expect(await failure(rename(garden, "Shed", { maxWaitMs: 1_000 }))).toBe(
+        `Unable to rename \`${garden}\`: another change is still running in this Nest. Nothing was changed. Try again in a moment.`,
+      );
+    } finally {
+      await held.release();
+    }
   });
 });

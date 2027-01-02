@@ -6,12 +6,14 @@ import {
   pageFromFileAction,
   recoverAction,
   refreshNestCatalog,
+  renameAction,
   runAction,
 } from "@nido/core";
 import { nestsOf, type ChangeReport, type ChangeWork } from "./change-work.js";
 import { NestBusyError, turnsIn } from "./nest-turn.js";
 import { changeError } from "./tools/change-error.js";
 import { moveError } from "./tools/move-conflicts.js";
+import { renameError } from "./tools/rename-error.js";
 
 /** Keep running if the server exits and closes the pipe. */
 process.stdout.on("error", () => undefined);
@@ -57,18 +59,27 @@ function run(work: ChangeWork, onStart: () => void): Promise<unknown> {
       });
     case "recover":
       return runAction(recoverAction, work.input, context);
+    case "rename":
+      return runAction(renameAction, work.input, {
+        ...context,
+        naming: work.naming,
+        authority: "local-scripted",
+        sender: work.sender,
+      });
     case "page from file":
       return runAction(pageFromFileAction, work.input, { ...context, naming: work.naming });
   }
 }
 
-function failure(work: ChangeWork, error: unknown): string {
+async function failure(work: ChangeWork, error: unknown): Promise<string> {
   switch (work.action) {
     case "move":
       return moveError(work.plan, error).message;
     case "recover":
       // `finish_transfer` answers from the transfer's record instead.
       return error instanceof Error ? error.message : String(error);
+    case "rename":
+      return (await renameError(work.givenPath, error)).message;
     case "page from file": {
       const page = { operation: "create", item: "page", name: work.input.title } as const;
       return changeError(page, error).message;
@@ -85,10 +96,10 @@ if (line !== null) {
     void report({ kind: "started" });
   }).then(
     (answer): ChangeReport => ({ kind: "answer", answer }),
-    (error: unknown): ChangeReport =>
+    async (error: unknown): Promise<ChangeReport> =>
       error instanceof NestBusyError
         ? { kind: "busy", running: error.running }
-        : { kind: "failed", message: failure(work, error) },
+        : { kind: "failed", message: await failure(work, error) },
   );
   if (started) {
     for (const nest of nestsOf(work))

@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, spyOn, test } from "bun:test";
 import { existsSync } from "node:fs";
-import { mkdir, mkdtemp, readFile, readdir, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, readdir, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { nodeFileSystem } from "../filesystem/filesystem.js";
@@ -129,6 +129,19 @@ describe("renaming a page by its title", () => {
     expect((await refused(renamePage(nest, "untitled", "  ", byCli))).code).toBe("empty-title");
     expect((await refused(renamePage(nest, "untitled", "?:*", byCli))).code).toBe("no-name");
     expect((await refused(renamePage(nest, "untitled", "CON", byCli))).code).toBe("reserved-name");
+    expect(await head("untitled")).toEqual({ title: "Untitled", name: "untitled" });
+  });
+
+  test("restores the title and reports a conflict when a symlink blocks the move", async () => {
+    await createItem(nest, { kind: "page", folder: "." });
+    await symlink(join(nest, ".nido"), join(nest, "untitled/link"), "junction");
+    const error = await renamePage(nest, "untitled", "Garden", byCli).then(
+      () => null,
+      (caught: unknown) => (caught instanceof PageRenameError ? caught : null),
+    );
+    expect(error?.code).toBe("move-failed");
+    expect(error?.savedTitle).toBe("old");
+    expect(error?.blockedPlan?.conflicts[0]?.code).toBe("source-tree-unsafe");
     expect(await head("untitled")).toEqual({ title: "Untitled", name: "untitled" });
   });
 

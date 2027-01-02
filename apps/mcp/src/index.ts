@@ -25,6 +25,7 @@ import {
   listUnfinishedTransfersTool,
   readFilesTool,
   readFileTool,
+  renamePageTool,
   searchTool,
 } from "./tools/index.js";
 import type { Tool, ToolContext } from "./tools/tool.js";
@@ -117,6 +118,7 @@ export async function serveMcp({
       register(server, createFileTool, context);
       register(server, createFolderTool, context);
       register(server, editFileTool, context);
+      register(server, renamePageTool, context);
       register(server, previewMoveTool, context);
       register(server, runMoveTool, context);
       register(server, listUnfinishedTransfersTool, context);

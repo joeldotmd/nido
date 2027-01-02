@@ -146,6 +146,7 @@ test("returns the same results for two MCP versions and exits when stdin closes"
       { name: "create_file", annotations: hints(false) },
       { name: "create_folder", annotations: hints(false) },
       { name: "edit_file", annotations: hints(false, true) },
+      { name: "rename_page", annotations: hints(false) },
       { name: "preview_move", annotations: hints(true) },
       { name: "run_move", annotations: hints(false, true) },
       { name: "list_unfinished_transfers", annotations: hints(true) },

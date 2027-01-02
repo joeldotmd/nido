@@ -22,7 +22,11 @@ import {
 } from "./page-names.js";
 import type { TitleAndName } from "./page-title-write.js";
 import { executeContentTransfer, planContentTransfer } from "./transfer.js";
-import type { ContentTransferConflict, TransferAuthority } from "./transfer-types.js";
+import type {
+  ContentTransferConflict,
+  ContentTransferPlan,
+  TransferAuthority,
+} from "./transfer-types.js";
 
 export type PageRenameErrorCode =
   | "not-found"
@@ -37,6 +41,11 @@ export type PageRenameErrorCode =
 
 /** A rename failed or was refused. An interrupted move can leave the new title in place. */
 export class PageRenameError extends Error {
+  /** The title left in place after `move-failed`. Unset if unknown. */
+  savedTitle?: "old" | "new";
+  /** The blocked move plan, if available, including its conflicts. */
+  blockedPlan?: ContentTransferPlan;
+
   constructor(
     readonly code: PageRenameErrorCode,
     message: string,
@@ -233,17 +242,24 @@ async function renameKeeping(
       // If the path exists now, another item took it.
       targetTaken = !keepTitle && (await fs.stat(posix.join(nestRoot, target))) !== null;
       if (result.status === "blocked") {
-        throw new PageRenameError("move-failed", moveMessage(path, result.conflicts[0]));
+        const error = new PageRenameError("move-failed", moveMessage(path, result.conflicts[0]));
+        error.blockedPlan = plan;
+        throw error;
       }
       throw new PageRenameError("move-failed", `Unable to rename \`${path}\`: ${result.message}`);
     } catch (error) {
-      if (keepTitle) throw error;
+      const known = error instanceof PageRenameError ? error : null;
+      if (keepTitle) {
+        if (known) known.savedTitle = "new";
+        throw error;
+      }
       const restored = await retitleAsStep(before).then(
         () => true,
         () => false,
       );
       // Restore the original title before retrying so undo returns to that title.
       if (targetTaken && restored) return null;
+      if (known && restored) known.savedTitle = "old";
       throw error;
     }
   }

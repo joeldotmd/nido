@@ -6,6 +6,7 @@ import type {
   pageFromFileAction,
   PageNaming,
   recoverAction,
+  renameAction,
 } from "@nido/core";
 import type { z } from "zod";
 
@@ -27,6 +28,14 @@ export type ChangeWork = {
       input: z.input<typeof recoverAction.input>;
       /** Null when the item comes from outside every Nest. */
       sourceNest: string | null;
+    }
+  | {
+      action: "rename";
+      input: z.input<typeof renameAction.input>;
+      /** The path the agent gave, for errors. */
+      givenPath: string;
+      naming?: PageNaming;
+      sender?: ChangeSender;
     }
   | {
       action: "page from file";

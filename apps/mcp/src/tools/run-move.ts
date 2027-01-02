@@ -18,7 +18,7 @@ import { endedAnswer, findInNests } from "./find-transfer.js";
 import { moveError } from "./move-conflicts.js";
 import { toolError } from "./place.js";
 import { withReplace } from "./preview-move.js";
-import { defineTool, type ToolContext } from "./tool.js";
+import { defineTool, senderOf, type ToolContext } from "./tool.js";
 
 const LOOK_AGAIN_MS = 250;
 
@@ -44,14 +44,13 @@ async function answerFromRecord(
 
 export function createRunMoveTool(previews: MovePreviews) {
   function start({ plan }: KeptPreview, until: number, context: ToolContext) {
-    const { app } = context;
     const work: ChangeWork = {
       action: "move",
       nestRoot: placeOfPlan(plan).nestRoot,
       startBy: Date.now() + (until - performance.now()),
       input: { previewId: plan.id },
       plan,
-      sender: app && { kind: "connection", id: app.id, name: app.name },
+      sender: senderOf(context),
     };
     return startChange(work, moveAction.output, async () => {
       previews.renew(plan.id);

@@ -78,7 +78,7 @@ function problemReason(problem: Problem, edits: number): string {
 export const editFileTool = defineTool({
   name: "edit_file",
   description:
-    "Edit a text file in a Nest or repository by replacing exact text. Read the file first. Give 1 to 50 `edits`. They run in order, and if one fails, nothing is changed. Each `oldText` must match exactly once unless `all` is true. Leave out `oldText` to add `newText` on a new line at the end of the file.",
+    "Edit a text file in a Nest or repository by replacing exact text. Read the file first. Give 1 to 50 `edits`. They run in order, and if one fails, nothing is changed. Each `oldText` must match exactly once unless `all` is true. Leave out `oldText` to add `newText` on a new line at the end of the file. To rename a page and its folder, use `rename_page`.",
   input: textReplaceAction.input,
   output: z.object({ path: z.string(), replaced: z.number() }),
   changes: {

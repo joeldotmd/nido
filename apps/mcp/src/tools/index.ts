@@ -12,4 +12,5 @@ export { listUnfinishedTransfersTool } from "./list-unfinished-transfers.js";
 export { createMoveTools } from "./move.js";
 export { readFileTool } from "./read-file.js";
 export { readFilesTool } from "./read-files.js";
+export { renamePageTool } from "./rename-page.js";
 export { searchTool } from "./search.js";
