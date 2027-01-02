@@ -1,75 +1,87 @@
 /** One line of a lookup file: what one version says about itself, and which files it changed. */
-import { z } from "zod";
+import { isPlainObject } from "../../settings/settings-evaluate.js";
+import type { VersionChange } from "../save-message.js";
 
-const GitIdSchema = z.string().regex(/^[0-9a-f]{40}$/);
-// Checked when it was read from Git. Checking it in each line again takes noticeably longer.
-const ItemIdSchema = z.string().min(1);
-
-const SavedFileSchema = z.object({
+export type SavedFile = {
   /** The Nest path. */
-  path: z.string().min(1),
-  what: z.enum(["added", "changed", "deleted"]),
+  path: string;
+  what: "added" | "changed" | "deleted";
   /** Where Git keeps the content. For a deleted file, the content it had. */
-  object: GitIdSchema,
+  object: string;
   /** In bytes. */
-  size: z.number().int().min(0),
+  size: number;
   /** A symbolic link. Its content is the path it points to. */
-  link: z.literal(true).optional(),
+  link?: true;
   /** The item's ID, if it has one. For a deleted file, the ID it had. */
-  id: ItemIdSchema.optional(),
+  id?: string;
   /** Where the file was before. It's certain by the item's ID or by exactly equal content. */
-  from: z.string().min(1).optional(),
+  from?: string;
   /** Git only guessed `from`, because the contents are alike. */
-  guessed: z.literal(true).optional(),
+  guessed?: true;
   /** The rule that left the file out. It wasn't deleted from the Nest. */
-  left: z.string().optional(),
+  left?: string;
   /** What an ID record under `.nido/content/` says, and which path it gave before. */
-  record: z
-    .object({ id: ItemIdSchema, path: z.string().min(1), from: z.string().optional() })
-    .optional(),
-});
+  record?: { id: string; path: string; from?: string };
+};
 
-export const SavedVersionSchema = z.object({
-  v: z.literal(1),
+export type SavedVersion = {
+  v: 1;
   /** The version's Git ID. */
-  id: GitIdSchema,
+  id: string;
   /** The versions before it. A version that joins two histories has two. */
-  parents: z.array(GitIdSchema),
-  time: z.string().regex(/^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3}Z$/),
-  name: z.string(),
-  reason: z.string().optional(),
+  parents: string[];
+  time: string;
+  name: string;
+  reason?: string;
   /** The same for the main and the device-only version of one save. */
-  save: z.string().optional(),
-  device: z.string().optional(),
-  deviceName: z.string().optional(),
-  client: z.string().optional(),
-  note: z.string().optional(),
-  changes: z
-    .array(
-      z.object({
-        id: z.string(),
-        outcome: z.string(),
-        action: z.string().optional(),
-        from: z.string().optional(),
-        to: z.string().optional(),
-      }),
-    )
-    .optional(),
+  save?: string;
+  device?: string;
+  deviceName?: string;
+  client?: string;
+  note?: string;
+  changes?: VersionChange[];
   /** How many files moved to the device-only history. The main history doesn't name them. */
-  movedToDeviceOnly: z.number().int().min(0).optional(),
+  movedToDeviceOnly?: number;
   /** Nido didn't write this version. */
-  imported: z.literal(true).optional(),
-  files: z.array(SavedFileSchema),
-});
-
-export type SavedFile = z.infer<typeof SavedFileSchema>;
-export type SavedVersion = z.infer<typeof SavedVersionSchema>;
+  imported?: true;
+  files: SavedFile[];
+};
 
 export const lookupLine = (version: SavedVersion) => `${JSON.stringify(version)}\n`;
 
+const WHATS: ReadonlySet<unknown> = new Set(["added", "changed", "deleted"]);
+const isText = (value: unknown) => typeof value === "string";
+const isGitId = (value: unknown) => typeof value === "string" && /^[0-9a-f]{40}$/u.test(value);
+const isTime = (value: unknown) =>
+  typeof value === "string" && /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3}Z$/u.test(value);
+
+function isSavedFile(value: unknown): boolean {
+  if (!isPlainObject(value)) return false;
+  const { path, what, object, size } = value;
+  const isNamed = isText(path) && path !== "" && WHATS.has(what);
+  return isNamed && isGitId(object) && Number.isInteger(size) && Number(size) >= 0;
+}
+
+/**
+ * Only Nido writes these lines, so this looks for damage and for another format. It checks what a
+ * version needs, and not the optional fields: a full schema check would take much longer.
+ */
+function isSavedVersion(value: unknown): value is SavedVersion {
+  if (!isPlainObject(value) || value.v !== 1) return false;
+  const { id, parents, time, name, files } = value;
+  if (!isGitId(id) || !isTime(time) || !isText(name)) return false;
+  return (
+    Array.isArray(parents) &&
+    parents.every(isGitId) &&
+    Array.isArray(files) &&
+    files.every(isSavedFile)
+  );
+}
+
 function parseLine(line: string): SavedVersion | null {
   try {
-    return SavedVersionSchema.safeParse(JSON.parse(line)).data ?? null;
+    const value: unknown = JSON.parse(line);
+    return isSavedVersion(value) ? value : null;
   } catch {
     return null;
   }

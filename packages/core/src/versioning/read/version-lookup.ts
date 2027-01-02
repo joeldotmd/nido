@@ -72,7 +72,7 @@ async function readHistory(
  * Packing and saving can remove a file of Git's just when it's read. The content is then somewhere
  * else, so reading once more finds it.
  */
-async function readTwice<Result>(storagePath: string, read: () => Promise<Result>) {
+export async function readTwice<Result>(storagePath: string, read: () => Promise<Result>) {
   try {
     return await read().catch(read);
   } catch (error) {
@@ -80,7 +80,7 @@ async function readTwice<Result>(storagePath: string, read: () => Promise<Result
   }
 }
 
-async function assertCanOpen(homePath: string): Promise<void> {
+export async function assertCanOpen(homePath: string): Promise<void> {
   const { nests } = historyFolders(homePath);
   try {
     await nodeFileSystem.readdir(nests);

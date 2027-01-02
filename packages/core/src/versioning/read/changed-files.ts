@@ -11,7 +11,8 @@ export type FileChange = {
   isMove: boolean;
 };
 
-const NO_CONTENT = "e69de29bb2d1d6434b8b29ae775ad8c2e48c5391";
+/** What Git calls an empty file. */
+export const NO_CONTENT = "e69de29bb2d1d6434b8b29ae775ad8c2e48c5391";
 
 function savedFile(side: FileSide, what: SavedFile["what"]): SavedFile {
   const { path, object, size, link, id } = side;

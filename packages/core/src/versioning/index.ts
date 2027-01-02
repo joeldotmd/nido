@@ -8,6 +8,29 @@ export {
 export { HISTORY_BRANCH, openHistoryForReading } from "./history-store.js";
 export { type HistoryStatus, readHistoryStatus } from "./history-status.js";
 export { historyNoticeText, historyPauseText, otherWriterText } from "./history-texts.js";
+export {
+  compareFiles,
+  type ComparedFile,
+  type Comparison,
+  currentFileToCompare,
+  type LineChange,
+  savedFileToCompare,
+} from "./read/compare-versions.js";
+export { type DeletedItem, listDeletedItems } from "./read/deleted-items.js";
+export type { FolderVersion } from "./read/folder-versions.js";
+export {
+  type FileVersion,
+  findItemVersions,
+  type ItemQuery,
+  type ItemVersions,
+} from "./read/item-versions.js";
+export {
+  fileInVersion,
+  findVersions,
+  type FoundVersion,
+  readSavedContent,
+  type SavedContent,
+} from "./read/saved-content.js";
 export type { SavedFile, SavedVersion } from "./read/saved-version.js";
 export { type NestVersions, readNestVersions } from "./read/version-lookup.js";
 export { type SavePause, savePauseText } from "./save-pause.js";
