@@ -2,6 +2,7 @@ import { posix } from "node:path";
 import {
   buildIdMap,
   ContentInspectError,
+  createLastItemIndex,
   createTrashedIdIndex,
   ensureItemId,
   findItemById,
@@ -11,9 +12,11 @@ import {
   findTrashedForId,
   isOldIdRecordsError,
   loadRegisteredNests,
+  readItemFacts,
   type ApiErrorBody,
   type IdMap,
   type ItemDetails,
+  type ItemFactsByPath,
   type ItemIdentityError,
   type ItemsById,
   type ItemLastSeen,
@@ -21,7 +24,7 @@ import {
   type PageHeadCache,
   type RegisteredNest,
 } from "@nido/core";
-import { expandId, MAX_IDS_PER_LOOKUP } from "@nido/core/addresses";
+import { expandId, MAX_IDS_PER_LOOKUP, MAX_PATHS_PER_LOOKUP } from "@nido/core/addresses";
 import type { FastifyInstance } from "fastify";
 import { entryProperty, type EntryQuery } from "./entry-read.js";
 import { errorReply } from "./error-reply.js";
@@ -44,6 +47,7 @@ import {
   sendFollowed,
   type SeenQuery,
 } from "./path-log.js";
+import { readWebListSettings } from "./web-settings.js";
 
 type ItemLookupRoutesOptions = {
   homePath: string;
@@ -104,6 +108,22 @@ const identifyBodySchema = {
   properties: { ...pathSchema.properties, ...seenProperty },
 } as const;
 
+type FactsBody = { paths: string[] };
+
+const factsBodySchema = {
+  type: "object",
+  additionalProperties: false,
+  required: ["paths"],
+  properties: {
+    paths: {
+      type: "array",
+      minItems: 1,
+      maxItems: MAX_PATHS_PER_LOOKUP,
+      items: pathSchema.properties.path,
+    },
+  },
+} as const;
+
 const idParamsSchema = {
   type: "object",
   additionalProperties: false,
@@ -121,6 +141,9 @@ const idParamsSchema = {
  * `by-path` takes `entry`, a trash entry's ID, to find a trashed item, or something in it, at
  * `path` where it was. An item that's gone answers 404, `item-not-found` by ID and `not-found` by path, with `trash`
  * when the trash holds it, or `insideTrashed` when it was inside a folder the trash holds.
+ *
+ * `POST /v1/nests/:nestId/items/facts` reads what cards and tooltips show for up to
+ * `MAX_PATHS_PER_LOOKUP` paths, and answers 200 with a gone item marked `missing`.
  */
 export async function registerItemLookupRoutes(
   app: FastifyInstance,
@@ -143,6 +166,8 @@ export async function registerItemLookupRoutes(
   // Each Nest's trashed IDs, read again only once its trash changes: every missing item open in a
   // window asks again after each change to a trash.
   const trashedIds = createTrashedIdIndex();
+  // The item last at each path, for cards of gone items, which also ask again after each change.
+  const lastItems = createLastItemIndex();
 
   /** Each ID looked up in every Nest at once, with ID maps of its own. */
   async function lookUp(ids: readonly string[]): Promise<Found[]> {
@@ -274,6 +299,27 @@ export async function registerItemLookupRoutes(
           const { status, body } = errorReply(error);
           return reply.code(status).send({ error: { ...body.error, ...trashed } });
         }
+      }),
+  );
+
+  // A read. It's a `POST` because many long paths wouldn't fit in an address.
+  app.post<{ Params: NestParams; Body: FactsBody }>(
+    "/v1/nests/:nestId/items/facts",
+    {
+      schema: { params: nestParamsSchema, body: factsBodySchema },
+    },
+    async (request, reply) =>
+      withRegisteredNest(homePath, request.params.nestId, reply, async (nest) => {
+        const { hidden } = await readWebListSettings(homePath, false);
+        const idMap = await idMaps.get(nest);
+        const facts = await readItemFacts(nest.rootPath, request.body.paths, {
+          idMap,
+          hidden,
+          headCache,
+          lastItems,
+          trashedIds,
+        });
+        return { items: Object.fromEntries(facts) } satisfies ItemFactsByPath;
       }),
   );
 

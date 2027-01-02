@@ -1,4 +1,4 @@
-import { join } from "node:path";
+import { join, resolve } from "node:path";
 import { nodeFileSystem } from "../filesystem/filesystem.js";
 import { loadRegisteredNests, type RegisteredNest } from "./catalog-home.js";
 import {
@@ -54,25 +54,27 @@ export type TrashedIdIndex = {
     id: string,
     options?: { nestId?: string | null },
   ): Promise<TrashedById | null>;
+  /** The entry holding `id` in the trash of the Nest at `nestRoot`, or null. */
+  findIn(nestRoot: string, id: string): Promise<Omit<TrashedById, "nest"> | null>;
 };
 
 export function createTrashedIdIndex(): TrashedIdIndex {
   const kept = new Map<string, NestIds>();
 
-  async function idsOf(nest: RegisteredNest): Promise<Map<string, Held>> {
-    if ((await trashFolderState(nodeFileSystem, nest.rootPath)) !== "folder") {
-      kept.delete(nest.rootPath);
+  async function idsOf(nestRoot: string): Promise<Map<string, Held>> {
+    if ((await trashFolderState(nodeFileSystem, nestRoot)) !== "folder") {
+      kept.delete(nestRoot);
       return new Map();
     }
-    const trashFolder = join(nest.rootPath, TRASH_RELATIVE_DIR);
+    const trashFolder = join(nestRoot, TRASH_RELATIVE_DIR);
     const names = (await nodeFileSystem.readdir(trashFolder)).sort().join("\n");
-    const known = kept.get(nest.rootPath);
+    const known = kept.get(nestRoot);
     if (known?.names === names) return known.ids;
     const ids = readIds(trashFolder);
-    kept.set(nest.rootPath, { names, ids });
+    kept.set(nestRoot, { names, ids });
     // A failed read isn't kept: the next call reads again.
     ids.catch(() => {
-      if (kept.get(nest.rootPath)?.ids === ids) kept.delete(nest.rootPath);
+      if (kept.get(nestRoot)?.ids === ids) kept.delete(nestRoot);
     });
     return ids;
   }
@@ -82,10 +84,13 @@ export function createTrashedIdIndex(): TrashedIdIndex {
       const nests = await loadRegisteredNests(homePath);
       const own = nests.find((nest) => nest.id === nestId);
       for (const nest of own ? [own] : nests) {
-        const held = (await idsOf(nest)).get(id);
+        const held = (await idsOf(nest.rootPath)).get(id);
         if (held) return { nest, ...held };
       }
       return null;
+    },
+    async findIn(nestRoot, id) {
+      return (await idsOf(resolve(nestRoot))).get(id) ?? null;
     },
   };
 }

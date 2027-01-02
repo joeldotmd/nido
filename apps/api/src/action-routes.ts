@@ -28,6 +28,7 @@ export const ROUTE_ACTIONS: Readonly<Record<string, RouteAction | readonly Route
   "GET /v1/items/:id": "item",
   "GET /v1/nests/:nestId/items": ["list", "trash show"],
   "GET /v1/nests/:nestId/items/by-path": ["item", "trash show"],
+  "POST /v1/nests/:nestId/items/facts": ["item", "trash show"],
   "GET /v1/nests/:nestId/items/search": "find",
   "GET /v1/nests/:nestId/items/collection": "items",
   "GET /v1/nests/:nestId/items/fields": "fields",
