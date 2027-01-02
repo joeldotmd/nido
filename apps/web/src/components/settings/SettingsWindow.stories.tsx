@@ -1,4 +1,5 @@
 import type { NidoSettings } from "@nido/core/settings-contract";
+import { SETTING_TEXT } from "@nido/core/setting-choices";
 import type { Decorator, Meta, StoryObj } from "@storybook/react-vite";
 import { expect, fn, userEvent, waitFor, within } from "storybook/test";
 import { Button } from "@nido/ui";
@@ -495,8 +496,9 @@ export const Features: Story = {
 };
 
 /**
- * In Chats → Conversation, the defaults are “Morphing mark” for Activity indicator, “Answer only”
- * for Finished replies, “In the reply” for To-do list placement and 5 steps for To-do list length.
+ * In Chats → Conversation, both scrolling switches are on, and the defaults are “Morphing mark” for
+ * Activity indicator, “Answer only” for Finished replies, “In the reply” for To-do list placement
+ * and 5 steps for To-do list length.
  */
 export const Chats: Story = {
   decorators: Features.decorators,
@@ -506,6 +508,10 @@ export const Chats: Story = {
     await waitFor(() => expect(within(nav).getByRole("list", { name: "Features" })).toBeVisible());
     await userEvent.click(within(nav).getByRole("button", { name: "Chats" }));
     const conversation = await within(dialog).findByRole("region", { name: "Conversation" });
+    for (const key of ["chats.conversation.sentToTop", "chats.conversation.followReplies"] as const)
+      await expect(
+        within(conversation).getByRole("switch", { name: SETTING_TEXT[key].title }),
+      ).toBeChecked();
     const indicator = within(conversation).getByRole("radiogroup", { name: "Activity indicator" });
     await expect(within(indicator).getByRole("radio", { name: "Morphing mark" })).toBeChecked();
     await expect(within(indicator).getByRole("radio", { name: "Dot" })).not.toBeChecked();

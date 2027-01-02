@@ -1,27 +1,32 @@
-import { chatsTest as test, expect, layout } from "../support/fixtures.js";
+import type { Page } from "@playwright/test";
+import { chatsTest as test, expect, layout, type ChatsNido } from "../support/fixtures.js";
+
+/** Opens a chat with enough history to scroll a new reply out of view. */
+async function openChat(page: Page, nido: ChatsNido) {
+  const chats = `/v1/nests/${nido.personal.id}/chats/threads`;
+  const started = await page.request.post(chats, {
+    data: {
+      folder: nido.at("resources"),
+      choice: { agent: "fake", model: null, effort: null, mode: null },
+      message: { key: crypto.randomUUID(), text: "Message 1" },
+    },
+  });
+  expect(started.ok(), await started.text()).toBe(true);
+  const { thread } = (await started.json()) as { thread: { id: string } };
+  for (let turn = 2; turn <= 10; turn++) {
+    const sent = await page.request.post(`${chats}/${thread.id}/messages`, {
+      data: { key: crypto.randomUUID(), text: `Message ${turn}` },
+    });
+    expect(sent.ok(), await sent.text()).toBe(true);
+  }
+  await page.goto(`${nido.nestPath}/chats/${thread.id}`);
+}
 
 test(
   "follows a reply at the end, stops when you scroll up, and jumps back to the latest message",
   layout,
   async ({ page, nido }) => {
-    const chats = `/v1/nests/${nido.personal.id}/chats/threads`;
-    const started = await page.request.post(chats, {
-      data: {
-        folder: nido.at("resources"),
-        choice: { agent: "fake", model: null, effort: null, mode: null },
-        message: { key: crypto.randomUUID(), text: "Message 1" },
-      },
-    });
-    expect(started.ok(), await started.text()).toBe(true);
-    const { thread } = (await started.json()) as { thread: { id: string } };
-    // Give the chat enough history to scroll the new reply out of view.
-    for (let turn = 2; turn <= 10; turn++) {
-      const sent = await page.request.post(`${chats}/${thread.id}/messages`, {
-        data: { key: crypto.randomUUID(), text: `Message ${turn}` },
-      });
-      expect(sent.ok(), await sent.text()).toBe(true);
-    }
-    await page.goto(`${nido.nestPath}/chats/${thread.id}`);
+    await openChat(page, nido);
     await expect(page.getByText("pong", { exact: true })).toHaveCount(10);
 
     const jump = page.getByRole("button", { name: /Latest message$/ });
@@ -69,5 +74,81 @@ test(
     await jump.click();
     await expect(newest).toBeInViewport();
     await expect(jump).toHaveCount(0);
+  },
+);
+
+test(
+  "moves a sent message near the top and keeps it there while the reply grows past the screen",
+  layout,
+  async ({ page, nido, browser }) => {
+    await openChat(page, nido);
+    await expect(page.getByText("pong", { exact: true })).toHaveCount(10);
+    // Its own context, so the two windows don't share the browser's six connections to the API.
+    const context = await browser.newContext({ storageState: await page.context().storageState() });
+    const other = await context.newPage();
+    await other.goto(page.url());
+    await expect(other.getByText("pong", { exact: true })).toHaveCount(10);
+    const first = other.getByRole("paragraph").filter({ hasText: /^Message 1$/ });
+    await other.getByRole("textbox", { name: "Message Fake agent" }).press("Home");
+    await expect(first).toBeInViewport();
+
+    const jump = page.getByRole("button", { name: /Latest message$/ });
+    const box = page.getByRole("textbox", { name: "Message Fake agent" });
+    const message = page.locator("[data-row-id]").filter({ hasText: /^notes/ });
+    /** How far the message is below the top edge of the chat. */
+    const below = () =>
+      message.evaluate((row) => {
+        let scroller = row.parentElement!;
+        while (!/auto|scroll/.test(getComputedStyle(scroller).overflowY)) {
+          scroller = scroller.parentElement!;
+        }
+        return Math.round(row.getBoundingClientRect().top - scroller.getBoundingClientRect().top);
+      });
+
+    const toggleFollowing = async () => {
+      const saved = page.waitForResponse(
+        (answer) => answer.request().method() === "PATCH" && answer.url().includes("/settings"),
+      );
+      await box.press("Alt+Shift+S");
+      expect((await saved).ok()).toBe(true);
+    };
+    // Without following, the view also holds still when the reply passes the end of the screen.
+    await toggleFollowing();
+
+    // The reply to "notes" grows taller than the screen, then folds into a short summary.
+    await box.fill("notes");
+    await box.press("Enter");
+    await expect.poll(below).toBe(24);
+    const places = new Set<number>();
+    await expect(async () => {
+      places.add(await below());
+      await expect(page.getByText("All ten notes are done.")).toBeAttached({ timeout: 1 });
+    }).toPass({ intervals: [50] });
+    await expect(page.getByRole("button", { name: "Stop" })).toHaveCount(0);
+    places.add(await below());
+    expect([...places]).toEqual([24]);
+    await expect(page.getByText("All ten notes are done.")).toBeInViewport();
+    await expect(jump).toHaveCount(0);
+
+    // Only the window that sent the message moves.
+    await expect(other.getByText("All ten notes are done.")).toBeAttached();
+    await expect(first).toBeInViewport();
+
+    await context.close();
+
+    // Opening the chat again leaves no empty space below the short reply.
+    await page.reload();
+    const last = page.getByText("All ten notes are done.");
+    await expect(last).toBeInViewport();
+    await expect
+      .poll(async () => {
+        const reply = (await last.boundingBox())!;
+        const glass = (await page.locator("[data-message-box]").boundingBox())!;
+        return glass.y - reply.y - reply.height;
+      })
+      .toBeLessThan(120);
+
+    // Other journeys share these settings.
+    await toggleFollowing();
   },
 );

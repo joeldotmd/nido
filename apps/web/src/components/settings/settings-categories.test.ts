@@ -262,6 +262,8 @@ describe("the Features categories", () => {
       [
         "Conversation",
         [
+          { kind: "switch", setting: "chats.conversation.sentToTop" },
+          { kind: "switch", setting: "chats.conversation.followReplies" },
           { kind: "setting", setting: "chats.conversation.activityIndicator" },
           { kind: "setting", setting: "chats.conversation.finishedReplies" },
           { kind: "setting", setting: "chats.conversation.todoListPlacement" },

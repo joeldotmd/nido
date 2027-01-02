@@ -689,6 +689,14 @@ export const SETTING_TEXT = {
     title: "Activity indicator",
     description: "Choose how agent activity is displayed.",
   },
+  "chats.conversation.sentToTop": {
+    title: "Move new messages to the top",
+    description: "Make room below your message for the reply.",
+  },
+  "chats.conversation.followReplies": {
+    title: "Scroll automatically during replies",
+    description: "Keep the newest text in view as the agent writes.",
+  },
   "chats.conversation.finishedReplies": {
     title: "Finished replies",
     description: "Choose which sections stay expanded after an agent finishes.",
@@ -946,6 +954,12 @@ export const SETTING_TEXT = {
   },
 } as const satisfies Record<TitledSettingKey, SettingText>;
 
+/** What a notice says when the shortcut turns `chats.conversation.followReplies` on or off. */
+export const FOLLOW_REPLIES_NOTICE = {
+  on: "Automatic scrolling on",
+  off: "Automatic scrolling off",
+} as const;
+
 /**
  * The settings the Settings window shows by name. It lists only those in its categories, so it
  * doesn't show `versionHistory.readableByOtherAccounts` yet.
@@ -953,6 +967,8 @@ export const SETTING_TEXT = {
 export type TitledSettingKey =
   | SimpleSettingKey
   | "layout.views"
+  | "chats.conversation.sentToTop"
+  | "chats.conversation.followReplies"
   | "appearance.glassTransparency"
   | "appearance.iconOverrides"
   | "files.hideDotfiles"

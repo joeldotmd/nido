@@ -14,6 +14,7 @@ import { apiConnection } from "@/api/api-connection";
 import { readStored, removeStored, writeStored } from "@/lib/browser-storage";
 import { useWorkspace } from "../nido/workspace-context";
 import { useChatsHost } from "./screens-host";
+import { rememberSent } from "./sent-messages";
 
 const STORAGE_PREFIX = "nido.chatOutbox.";
 const FIRST_RETRY_MS = 1_000;
@@ -53,8 +54,14 @@ const refusal = (error: unknown): string | null =>
     ? null
     : reasonOf(error);
 
+const send = async (host: ChatsHost, chatId: string, body: SendMessageBody) => {
+  const answer = await sendMessage(host, chatId, body);
+  rememberSent(answer);
+  return answer;
+};
+
 const flush = (outbox: Outbox, host: ChatsHost) =>
-  outbox.flush(({ chatId, key, text }) => sendMessage(host, chatId, { key, text }), refusal);
+  outbox.flush(({ chatId, key, text }) => send(host, chatId, { key, text }), refusal);
 
 const useMessages = (outbox: Outbox) =>
   useSyncExternalStore(outbox.subscribe, () => outbox.messages());
@@ -84,7 +91,7 @@ export function useOutbox(nestId: string, host: ChatsHost, chatId: string) {
           else if (outbox.add(message)) return void flush(outbox, host);
         }
         try {
-          return await sendMessage(host, chatId, body);
+          return await send(host, chatId, body);
         } catch (error) {
           const lost = error instanceof ApiError && error.kind === "unreachable";
           if (!lost || files || !outbox.add(message)) throw error;

@@ -118,6 +118,7 @@ function WaitingBubble({
         <div
           ref={row}
           data-below-reply=""
+          data-waiting-key={message.key}
           // Let keyboard users focus the message before pressing Shift+F10 or the Menu key.
           tabIndex={0}
           role="group"

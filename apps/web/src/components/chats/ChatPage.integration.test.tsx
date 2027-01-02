@@ -1,5 +1,6 @@
 import { resetKeptReplies } from "@nido/chats/screens";
 import { compactId } from "@nido/core/addresses";
+import { FOLLOW_REPLIES_NOTICE } from "@nido/core/setting-choices";
 import {
   act,
   cleanup,
@@ -9,6 +10,7 @@ import {
   waitForElementToBeRemoved,
   within,
 } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { http, HttpResponse } from "msw";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { resetInstallProgress } from "@/api/agent-installs";
@@ -23,6 +25,7 @@ import { firstPage, renderNido } from "@/test/render-nido";
 import { DEFAULT_SETTING_SOURCES, DEFAULT_SETTING_VALUES } from "@/test/settings-defaults";
 import type { SettingsStreamState } from "@/settings/settings-stream";
 import { apiConnection } from "@/api/api-connection";
+import { COMMAND_SHORTCUTS } from "../nido/keyboard-shortcuts";
 import { resetKeptChats } from "./kept-chats";
 import { resetDrafts } from "./use-draft";
 import { resetOutboxes } from "./use-outbox";
@@ -1482,6 +1485,147 @@ describe("writing in a chat", () => {
     // Elsewhere, Shift+Tab moves the focus back.
     const button = screen.getByRole("button", { name: "Mode, Standard" });
     expect(fireEvent.keyDown(button, { key: "Tab", code: "Tab", shiftKey: true })).toBe(true);
+  });
+
+  /** The settings, with automatic scrolling on or off. */
+  const following = (on: boolean): SettingsStreamState => ({
+    connection: "live",
+    snapshot: {
+      status: "ok",
+      revision: "0".repeat(64),
+      client: "web",
+      values: { ...DEFAULT_SETTING_VALUES, "chats.conversation.followReplies": on },
+      sources: DEFAULT_SETTING_SOURCES,
+      issues: [],
+    },
+    ready: true,
+  });
+
+  it("turns automatic scrolling off and on by shortcut while typing, and says so", async () => {
+    const saved: unknown[] = [];
+    server.use(
+      http.patch("/v1/settings", async ({ request }) => {
+        saved.push(await request.json());
+        return HttpResponse.json({ status: "ok" });
+      }),
+    );
+    const { setSettings } = renderNido(`${nest}/chats/${chatId}`, following(true));
+    const stream = await chatStream();
+    for (const event of events) act(() => stream.emit("chats", event));
+    const scroller = (await screen.findByText("pong", {}, firstPage)).closest(".overflow-y-auto")!;
+    const box = await screen.findByRole("textbox", { name: /^Message / }, firstPage);
+    const [{ code }] = COMMAND_SHORTCUTS["chats.toggleFollowReplies"];
+    const press = () =>
+      fireEvent.keyDown(box, { code, key: code.slice(-1), altKey: true, shiftKey: true });
+    press();
+    await waitFor(() =>
+      expect(saved).toEqual([
+        { set: { "chats.conversation.followReplies": false }, client: "web" },
+      ]),
+    );
+    expect(await screen.findByText(FOLLOW_REPLIES_NOTICE.off)).toBeVisible();
+    vi.spyOn(HTMLElement.prototype, "scrollHeight", "get").mockReturnValue(10_000);
+    const scrollUp = () => {
+      fireEvent.wheel(scroller, { deltaY: -100 });
+      scroller.scrollTop = 1_234;
+      fireEvent.scroll(scroller);
+    };
+    scrollUp();
+    // The settings stream hasn't brought the first choice back yet.
+    press();
+    expect(await screen.findByText(FOLLOW_REPLIES_NOTICE.on)).toBeVisible();
+    // The second notice replaces the first.
+    expect(screen.queryByText(FOLLOW_REPLIES_NOTICE.off)).not.toBeInTheDocument();
+    expect(saved.at(-1)).toEqual({
+      set: { "chats.conversation.followReplies": true },
+      client: "web",
+    });
+    // No reply is running, so the chat stays where it is.
+    expect(scroller.scrollTop).toBe(1_234);
+
+    act(() => stream.emit("chats", { ...running, seq: last + 1 }));
+    await screen.findByRole("button", { name: /^Stop/ });
+    setSettings(following(false));
+    scrollUp();
+    // Turned on in Settings, it stays too.
+    setSettings(following(true));
+    expect(scroller.scrollTop).toBe(1_234);
+    press();
+    expect(scroller.scrollTop).toBe(1_234);
+    press();
+    expect(scroller.scrollTop).toBe(10_000);
+  });
+
+  it("goes to the newest text only in the chat clicked or focused last", async () => {
+    server.use(http.patch("/v1/settings", () => HttpResponse.json({ status: "ok" })));
+    const { id } = demoAnswers.nest;
+    const besideId = "CONV-000000000000000000000004";
+    const tab = {
+      id: "held",
+      key: besideId,
+      label: "Chat",
+      kind: "page",
+      path: null,
+      href: `${nest}/chats/${besideId}`,
+      panel: "right",
+    };
+    localStorage.setItem(`nido.tabs.${id}`, JSON.stringify([tab]));
+    localStorage.setItem("nido.rightPanel.open", "true");
+    sessionStorage.setItem(`nido.rightPanelTab.${id}`, JSON.stringify("held"));
+    const { setSettings } = renderNido(`${nest}/chats/${chatId}`, following(false));
+    await waitFor(
+      () => expect(screen.getAllByRole("textbox", { name: /^Message / })).toHaveLength(2),
+      firstPage,
+    );
+    const boxes = screen.getAllByRole("textbox", { name: /^Message / });
+    const beside = boxes.find((box) => box.closest("[data-held-page]"))!;
+    const main = boxes.find((box) => box !== beside)!;
+    for (const thread of [chatId, besideId]) {
+      const recorded = demoChatStreams[thread] ?? [];
+      const started = recorded.find(
+        (event) => event.type === "thread" && event.head.state === "running",
+      );
+      await waitFor(() => {
+        const source = FakeEventSource.instances.findLast(
+          ({ url, readyState }) =>
+            url.includes("/chats/events") && url.includes(thread) && readyState !== 2,
+        );
+        expect(source).toBeDefined();
+        act(() => source!.emit("chats", { ...started!, seq: recorded.at(-1)!.seq + 1 }));
+      });
+    }
+    await waitFor(() => expect(screen.getAllByRole("button", { name: /^Stop/ })).toHaveLength(2));
+    vi.spyOn(HTMLElement.prototype, "scrollHeight", "get").mockReturnValue(10_000);
+    const scrollerOf = (box: HTMLElement) =>
+      box.closest('[role="tabpanel"]')!.querySelector("[data-footer-space]")!.parentElement!;
+    const [code] = COMMAND_SHORTCUTS["chats.toggleFollowReplies"].map((shortcut) => shortcut.code);
+    const focus = (box: HTMLElement) => act(() => box.focus());
+    // In the side panel, a click outside its controls focuses nothing.
+    const click = (box: HTMLElement) => userEvent.click(scrollerOf(box));
+    for (const [pressedIn, other, use] of [
+      [beside, main, focus],
+      [main, beside, focus],
+      [beside, main, click],
+      [main, beside, click],
+    ] as const) {
+      setSettings(following(false));
+      for (const box of boxes) {
+        fireEvent.wheel(scrollerOf(box), { deltaY: -100 });
+        scrollerOf(box).scrollTop = 1_234;
+        fireEvent.scroll(scrollerOf(box));
+      }
+      await use(pressedIn);
+      fireEvent.keyDown(document.activeElement!, {
+        code,
+        key: code!.slice(-1),
+        altKey: true,
+        shiftKey: true,
+      });
+      await screen.findByText(FOLLOW_REPLIES_NOTICE.on);
+      setSettings(following(true));
+      expect(scrollerOf(pressedIn).scrollTop).toBe(10_000);
+      expect(scrollerOf(other).scrollTop).toBe(1_234);
+    }
   });
 
   it("keeps the Bypass permissions warning until the new mode is saved", async () => {

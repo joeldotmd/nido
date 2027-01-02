@@ -38,6 +38,7 @@ import { WorkspacePage } from "../nido/WorkspacePage";
 import { ConnectionNoticeSlot } from "../nido/connection-notice-slot";
 import { useShortcutHint } from "../nido/keyboard-shortcuts";
 import { useChatsHost } from "./screens-host";
+import { rememberFirst } from "./sent-messages";
 import { useBoxFiles } from "./use-box-files";
 import { useDictation } from "./use-dictation";
 import { newChatDraft, useDraft } from "./use-draft";
@@ -242,6 +243,7 @@ export function NewChat({
     );
     // Keep the draft open with the missing files marked.
     if (started === null) return;
+    rememberFirst(started.thread.id, started.message);
     allowedNewChats.delete(nest.id);
     // Don't carry edits made while the chat was starting into the next new chat.
     draft.clear(host);

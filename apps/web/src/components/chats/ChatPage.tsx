@@ -48,6 +48,7 @@ import { WorkspacePage } from "../nido/WorkspacePage";
 import { ConnectionNoticeSlot } from "../nido/connection-notice-slot";
 import { ChatMenu } from "./ChatFind";
 import { useChatsHost } from "./screens-host";
+import { firstSent, forgetFirst } from "./sent-messages";
 import { useBoxFiles } from "./use-box-files";
 import { useBottomStaysPut } from "./use-bottom-stays-put";
 import { useChatChoice } from "./use-chat-choice";
@@ -55,6 +56,7 @@ import { useDictation } from "./use-dictation";
 import { useDraft } from "./use-draft";
 import { useFindInChat } from "./use-find-in-chat";
 import { useFollowReply } from "./use-follow-reply";
+import { useFollowSetting, useFollowShortcut } from "./use-follow-setting";
 import { useNextMode } from "./use-next-mode";
 import { useOlderMessages } from "./use-older-messages";
 import { useOutbox } from "./use-outbox";
@@ -192,11 +194,23 @@ export function ChatPage({ chatId }: { chatId: string }) {
   useTypingGoesToBox(boxRef, [scrollRef, footerRef]);
   const boxShows = timeline !== null && agentName !== null;
   useBottomStaysPut(scrollRef, boxShows || !returning);
+  const [first] = useState(() => firstSent(chatId));
+  useEffect(() => forgetFirst(chatId), [chatId]);
+  const followSetting = useFollowSetting();
   // After `useBottomStaysPut`, so its observer has the last word while it follows.
-  const { away, jump, stay, onBoxKeyDown } = useFollowReply(scrollRef, {
+  const { away, jump, stay, showSent, forgetSent, onBoxKeyDown } = useFollowReply(scrollRef, {
     ready: boxShows,
     returning,
+    toTop: settings?.["chats.conversation.sentToTop"] ?? true,
+    follows: followSetting.follows,
+    working,
+    first,
   });
+  // After `useFollowReply`, so its jump already follows.
+  const showNewest = useCallback(() => {
+    if (working) jump();
+  }, [working, jump]);
+  useFollowShortcut(scrollRef, followSetting, showNewest);
 
   const inPanel = useInPanel();
   const find = useFindInChat({
@@ -345,7 +359,15 @@ export function ChatPage({ chatId }: { chatId: string }) {
                     files.sendWithinLimit(() =>
                       draft.send(async (message) => {
                         await saved();
-                        return outbox.send(message);
+                        showSent(message.key);
+                        try {
+                          const answer = await outbox.send(message);
+                          showSent(message.key);
+                          return answer;
+                        } catch (error) {
+                          forgetSent(message.key);
+                          throw error;
+                        }
                       }),
                     )
                   }

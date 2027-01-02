@@ -288,6 +288,18 @@ const settingsShape = {
     .describe(
       "What a chat's status line shows while the agent works, before its words: a shape that turns and changes shape (morphing-mark), or a pulsing dot (dot). Both hold still with reduced motion.",
     ),
+  "chats.conversation.sentToTop": z
+    .boolean()
+    .default(true)
+    .describe(
+      "Move a message you send near the top of the chat, with room below it for the reply. When off, and chats.conversation.followReplies is off too, your message shows just above the message box.",
+    ),
+  "chats.conversation.followReplies": z
+    .boolean()
+    .default(true)
+    .describe(
+      "Keep a chat that is at its end scrolled to the end as the reply grows. When off, the view stays in place.",
+    ),
   "chats.conversation.finishedReplies": z
     .enum(FINISHED_REPLIES_VALUES)
     .default("answer-only")
