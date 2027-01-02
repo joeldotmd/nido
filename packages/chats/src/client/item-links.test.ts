@@ -4,6 +4,7 @@ import { isPathLink, linkedItem, type LinkPlaces } from "./item-links";
 const places: LinkPlaces = {
   folder: "~/nido/nests/personal/projects/site",
   nestFolders: ["/home/demo/nido/nests/personal", "~/nido/nests/personal"],
+  complete: true,
 };
 const item = (path: string, hash = "") => ({ kind: "item" as const, path, hash });
 const outside = { kind: "outside" as const };
@@ -86,7 +87,7 @@ describe("linkedItem", () => {
   });
 
   test("reads Windows paths", () => {
-    const windows = { folder: "C:\\Nest\\projects", nestFolders: ["C:\\Nest"] };
+    const windows = { folder: "C:\\Nest\\projects", nestFolders: ["C:\\Nest"], complete: true };
     expect(linkedItem("C:\\Nest\\a.md", windows)).toEqual(item("a.md"));
     expect(linkedItem("C:%5CNest%5Ca.md", windows)).toEqual(item("a.md"));
     expect(linkedItem("..\\b.ts:7", windows)).toEqual(item("b.ts", "L7"));

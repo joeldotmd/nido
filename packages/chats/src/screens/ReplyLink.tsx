@@ -1,5 +1,5 @@
-import { cn } from "@nido/ui";
-import { createContext, use, type ComponentProps, type MouseEvent } from "react";
+import { cn, Tooltip, TooltipContent, TooltipTrigger, useMenuSurface } from "@nido/ui";
+import { createContext, use, useState, type ComponentProps, type MouseEvent } from "react";
 import { isPathLink, linkedItem, type ChatsHost, type LinkPlaces } from "../client";
 
 /** The parts of an HTML tree the replies' own steps read: elements, attributes and children. */
@@ -74,6 +74,50 @@ export function ReplyLink({
   );
 }
 
+const OUTSIDE = "This link points outside the Nest.";
+
+/** Opens nothing and says why: on hover and keyboard focus, and on a tap, a click or Enter. */
+function OutsideLink({ children }: { children: ComponentProps<"a">["children"] }) {
+  const [open, setOpen] = useState(false);
+  const surface = useMenuSurface();
+  return (
+    <Tooltip open={open} onOpenChange={setOpen}>
+      <TooltipTrigger asChild tapOpens closeOnClick={false}>
+        <a
+          className="nido-link-broken wrap-anywhere"
+          role="link"
+          aria-disabled
+          aria-description={OUTSIDE}
+          tabIndex={0}
+          onClick={({ nativeEvent }) => {
+            // `tapOpens` handles taps, and a second one closes the tooltip.
+            const { pointerType } = nativeEvent as PointerEvent;
+            if (pointerType !== "touch" && pointerType !== "pen") setOpen(true);
+          }}
+          onKeyDown={(event) => {
+            if (event.key === "Enter") setOpen(true);
+          }}
+        >
+          {children}
+        </a>
+      </TooltipTrigger>
+      <TooltipContent
+        {...surface}
+        side="top"
+        align="start"
+        sideOffset={6}
+        collisionPadding={8}
+        className={cn(
+          "max-w-[min(24rem,calc(100vw-1rem))] border-(length:--menu-border-width) border-(--menu-edge) shadow-(--menu-shadow)",
+          surface.className,
+        )}
+      >
+        {OUTSIDE}
+      </TooltipContent>
+    </Tooltip>
+  );
+}
+
 function PathLink({
   written,
   children,
@@ -85,16 +129,10 @@ function PathLink({
   if (!actions?.places) return <span>{children}</span>;
   const item = linkedItem(written, actions.places);
   if (item.kind === "outside") {
-    return (
-      <a
-        className="nido-link-broken wrap-anywhere"
-        role="link"
-        aria-disabled
-        tabIndex={0}
-        title="This link points outside the Nest."
-      >
-        {children}
-      </a>
+    return actions.places.complete ? (
+      <OutsideLink>{children}</OutsideLink>
+    ) : (
+      <span>{children}</span>
     );
   }
   const open = (event: MouseEvent) => {

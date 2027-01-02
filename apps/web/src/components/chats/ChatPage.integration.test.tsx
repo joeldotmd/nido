@@ -664,10 +664,46 @@ describe("a chat in its tab", () => {
       const router = await showReply("Done: [secret](../../../../secret.md)");
       const link = await screen.findByRole("link", { name: "secret" });
       expect(link).not.toHaveAttribute("href");
-      expect(link).toHaveAttribute("title", "This link points outside the Nest.");
+      expect(link).toHaveAttribute("aria-description", "This link points outside the Nest.");
       const before = router.state.location.href;
-      fireEvent.click(link);
+      const reason = () => screen.queryByRole("tooltip");
+      const touch = { pointerType: "touch", button: 0, clientX: 5, clientY: 5 };
+      const ways: [string, () => void][] = [
+        ["a click", () => fireEvent.click(link)],
+        ["Enter", () => fireEvent.keyDown(link, { key: "Enter" })],
+        [
+          "a tap",
+          () => {
+            fireEvent.pointerDown(link, touch);
+            fireEvent.pointerUp(link, touch);
+          },
+        ],
+      ];
+      for (const [way, press] of ways) {
+        expect(reason(), `before ${way}`).toBeNull();
+        press();
+        await waitFor(() =>
+          expect(reason(), way).toHaveTextContent("This link points outside the Nest."),
+        );
+        fireEvent.keyDown(link, { key: "Escape" });
+        await waitFor(() => expect(reason()).toBeNull());
+      }
       expect(router.state.location.href).toBe(before);
+    });
+
+    it("doesn't say a link leaves the Nest when the Nest's folder can't be read", async () => {
+      let asked = 0;
+      server.use(
+        http.post("/v1/nests/:nestId/chats/folders", () => {
+          asked += 1;
+          return HttpResponse.json({ error: { code: "internal-error" } }, { status: 500 });
+        }),
+      );
+      await showReply("Done: [the roadmap](planning/roadmap.md), [top](/projects)");
+      expect(await screen.findByRole("link", { name: "top" })).toBeVisible();
+      expect(asked).toBe(3);
+      expect(screen.getByText("the roadmap")).toBeVisible();
+      expect(screen.queryByRole("link", { name: "the roadmap" })).toBeNull();
     });
   });
 

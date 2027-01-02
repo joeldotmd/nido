@@ -28,6 +28,11 @@ describe("ReplyText", () => {
     errors.mockRestore();
   });
 
+  it("draws a path link that holds half an emoji", () => {
+    render(<ReplyText text={"[the file](notes-\ud83d.md)"} />);
+    expect(screen.getByText("the file")).toBeVisible();
+  });
+
   it("draws headings, lists and a quote as plain elements, for the Page's look", () => {
     const { container } = render(<ReplyText text={markdown} />);
     expect(container.firstElementChild).toHaveClass("nido-markdown");

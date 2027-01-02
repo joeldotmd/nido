@@ -4,6 +4,8 @@ export type LinkPlaces = {
   folder: string;
   /** Each name the Nest's top folder goes by: its full path, and its `~/…` form. */
   nestFolders: readonly string[];
+  /** False while a name is missing, so a path that matches none may still be in the Nest. */
+  complete: boolean;
 };
 
 /** An item's path in the Nest, and the `#…` to go to inside it, or "". */
