@@ -1,5 +1,5 @@
 import { textWithEdits } from "@nido/core/page-text";
-import { undo } from "@tiptap/pm/history";
+import { closeHistory, undo } from "@tiptap/pm/history";
 import type { Node } from "@tiptap/pm/model";
 import { NodeSelection, TextSelection, type Transaction } from "@tiptap/pm/state";
 import { Editor, type JSONContent } from "@tiptap/react";
@@ -481,6 +481,76 @@ describe('the "+" beside a block', () => {
     ["Callout", "callout(calloutTitle(), |)"],
   ];
 
+  describe.each<[string, (callout: JSONContent) => JSONContent, string]>([
+    ["a callout", (inside) => inside, "*"],
+    [
+      "a callout in a bullet",
+      (inside) => list(item("A", {}, inside), item("B")),
+      "bulletList(listItem(A, *), listItem(B))",
+    ],
+    [
+      "a callout in a numbered to-do",
+      (inside) => ({
+        type: "orderedList",
+        content: [item("A", { checked: false }, inside), item("B")],
+      }),
+      "orderedList(listItem[ ](A, *), listItem(B))",
+    ],
+    [
+      "a callout in a quote",
+      (inside) => ({ type: "blockquote", content: [inside, words("Q")] }),
+      "blockquote(*, Q)",
+    ],
+    [
+      "a callout in a quote in a bullet",
+      (inside) => list(item("A", {}, { type: "blockquote", content: [inside] }), item("B")),
+      "bulletList(listItem(A, blockquote(*)), listItem(B))",
+    ],
+  ])("picking a type in %s", (_name, around, outside) => {
+    const TYPES = [...ROWS, ["Heading 2", "heading(|)"]].filter(([name]) => name !== "Callout");
+    const heading: JSONContent = { type: "heading", attrs: { level: 2, key: "k", blockId: "one" } };
+    const line = paragraph("", { key: "k", blockId: "one" });
+
+    it.each<[string, JSONContent[], string]>([
+      ["a new block", [], "Body."],
+      ["an empty line", [line], ""],
+      ["an empty heading", [heading], ""],
+    ])("changes only %s", (_from, last, at) => {
+      // Beside a quote, the "+" adds below the whole quote.
+      if (outside.includes("blockquote")) return;
+      for (const [name, made] of TYPES) {
+        const shown = editing([around({ ...callout, content: [...callout.content!, ...last] })]);
+        const expected = outside.replace("*", `callout(calloutTitle(Title), Body., ${made})`);
+        const before = shown.state.doc;
+        add(shown, at);
+        // Someone takes longer to pick than undo's half second for joining edits.
+        shown.view.dispatch(closeHistory(shown.state.tr));
+        const added = shown.state.doc;
+        expect(pickSlashRow(shown, slashMenuOf(shown).state!.range, row(name!))).toBe(true);
+        expect([name, ...outline(shown)]).toEqual([name, expected]);
+        if (!shown.state.doc.eq(added)) undo(shown.state, shown.view.dispatch);
+        expect([name, shown.state.doc.eq(added)]).toEqual([name, true]);
+        if (!added.eq(before)) undo(shown.state, shown.view.dispatch);
+        expect(shown.state.doc.eq(before)).toBe(true);
+      }
+    });
+
+    it('changes only the line with a typed "/", and keeps its ID', () => {
+      for (const [name, made] of TYPES) {
+        const shown = editing([around({ ...callout, content: [...callout.content!, line] })]);
+        cursorIn(shown, "");
+        type(shown, "/");
+        pickSlashRow(shown, slashMenuOf(shown).state!.range, row(name!));
+        const expected = outside.replace("*", `callout(calloutTitle(Title), Body., ${made})`);
+        expect([name, ...outline(shown)]).toEqual([name, expected]);
+        if (name === "Table") continue;
+        const ids: unknown[] = [];
+        shown.state.doc.descendants((node) => void ids.push(node.attrs.blockId));
+        expect([name, ids.filter((id) => id === "one").length]).toEqual([name, 1]);
+      }
+    });
+  });
+
   describe("adding a block from the phone toolbar", () => {
     it.each(ROWS)("adds %s below the current block in one undo step", (name, expected) => {
       const shown = editing([words("A"), words("B")]);
@@ -861,6 +931,20 @@ describe('the "+" beside a block', () => {
       const kept: unknown[] = [];
       inside.state.doc.descendants((node) => void kept.push(node.attrs.blockId));
       expect(kept.filter((value) => value === id)).toHaveLength(1);
+    });
+
+    it("replaces an empty heading in a callout in a bullet with a divider", () => {
+      const heading = { type: "heading", attrs: { level: 2 } };
+      const inside = { ...callout, content: [...callout.content!, heading] };
+      const shown = editing([list(item("A", {}, inside), item("B"))]);
+      cursorIn(shown, "");
+      const before = shown.state.doc;
+      addRowBelow(shown, row("Divider"));
+      expect(outline(shown)).toEqual([
+        "bulletList(listItem(A, callout(calloutTitle(Title), Body., horizontalRule(), |)), listItem(B))",
+      ]);
+      undo(shown.state, shown.view.dispatch);
+      expect(shown.state.doc.eq(before)).toBe(true);
     });
 
     it("joins a new list with one of its kind beside it in a callout in a bullet", () => {

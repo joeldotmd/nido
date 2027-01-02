@@ -205,10 +205,12 @@ function makeRow(editor: Editor, row: SlashBlockRow, joins = false): boolean {
   if (row.id === "callout") return addCallout(editor, row.kind ?? "note", joins);
   if (row.command === null) return editor.chain().focus().setHorizontalRule().run();
   const { $from } = editor.state.selection;
-  if (joins) {
-    // The line is new or empty and in no list of its own, but its callout or quote may be in a list
-    // item or quote. Text and Quote must leave that one as it is.
-    if (row.id === "text" && $from.parent.type.name === "paragraph") return true;
+  if (joins || HOLDERS.has($from.node(-1).type.name)) {
+    // Block keys would take an empty heading out of its callout before changing it.
+    if ($from.parent.type.name === "heading") editor.commands.command(setBlocks("paragraph"));
+    // The line is empty and in no list of its own, but its callout or quote may be in a list item or
+    // quote. Text and Quote must leave that one as it is.
+    if (row.id === "text") return true;
     if (row.id === "quote") {
       if ($from.node(-1).type.name === "blockquote") return true;
       return editor.chain().focus().wrapIn("blockquote").run();
@@ -311,9 +313,6 @@ export function addRowBelow(editor: Editor, row: SlashBlockRow): boolean {
   } else {
     if (around === null) addEmptyBlock(editor, blocks, false);
     else addLineBelowList(editor, around);
-    // Block keys would take an empty heading out of its callout before changing it.
-    const line = editor.state.selection.$from.parent;
-    if (line.type.name === "heading") editor.commands.command(setBlocks("paragraph"));
     added = makeRow(editor, row, true);
   }
   editor.view.dispatch(closeHistory(editor.state.tr));
