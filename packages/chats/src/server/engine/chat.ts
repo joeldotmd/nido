@@ -1004,7 +1004,7 @@ export class Chat {
     // Keep uploads until the saved queue no longer includes the message. It may run again after a restart.
     const inNest = (message.files ?? []).filter((_, at) => files[at]?.path != null);
     if (left && inNest.length > 0) await this.options.uploads.remove(inNest.map(({ id }) => id));
-    this.#index();
+    await this.#saved(turnId, "index", async () => this.#index());
     running.unseen = false;
     this.events.publish({ type: "turn", turn: record });
     if (retryOf === undefined) {
@@ -1414,9 +1414,9 @@ export class Chat {
       endedAt: endedAt ?? now(),
     };
     await this.#written(record.id, this.parts.file.end(record.id, indexedTurn(record), rows));
-    await this.#savedAtEnd(record.id, "index", async () => this.#index());
+    await this.#saved(record.id, "index", async () => this.#index());
     if (prompted) {
-      await this.#savedAtEnd(record.id, "state", () =>
+      await this.#saved(record.id, "state", () =>
         this.#updateState((state) => ({
           ...state,
           sessions: state.sessions.map((session) =>
@@ -1451,17 +1451,16 @@ export class Chat {
     }
   }
 
-  /** Logs a failed save at a turn's end: the turn has ended, so it can't keep showing as running. */
-  async #savedAtEnd(
-    turnId: string,
-    what: "index" | "state",
-    save: () => Promise<void>,
-  ): Promise<void> {
+  /**
+   * Logs a failed save and goes on. The transcript has the turn already, so stopping here would
+   * leave the turn open and block the chat's next messages.
+   */
+  async #saved(turnId: string, what: "index" | "state", save: () => Promise<void>): Promise<void> {
     try {
       await save();
     } catch {
       this.options.log({
-        event: "chats.engine.turn_end_not_saved",
+        event: "chats.engine.turn_not_saved",
         thread: this.id,
         turn: turnId,
         what,

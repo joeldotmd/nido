@@ -816,10 +816,38 @@ test.each(["index", "state"] as const)(
       turn: { id: turnId, status: "finished" },
     });
     expect(logged).toEqual([
-      { event: "chats.engine.turn_end_not_saved", thread: head.id, turn: turnId, what },
+      { event: "chats.engine.turn_not_saved", thread: head.id, turn: turnId, what },
     ]);
   },
 );
+
+test("a reply whose index save fails at its start still runs, and so does the next one", async () => {
+  const { chat, events } = await openChat("reply");
+  const save = chatIndex.indexTranscript.bind(chatIndex);
+  chatIndex.indexTranscript = () => {
+    chatIndex.indexTranscript = save;
+    throw new Error("database is locked");
+  };
+  const first = await send(chat, "Ping");
+  expect((await within(first.ended)).status).toBe("finished");
+  expect(logged).toEqual([
+    {
+      event: "chats.engine.turn_not_saved",
+      thread: head.id,
+      turn: first.turnId,
+      what: "index",
+    },
+  ]);
+  const second = await send(chat, "Ping again");
+  expect((await within(second.ended)).status).toBe("finished");
+  for (const { turnId } of [first, second]) {
+    expect(
+      events.flatMap((event) =>
+        event.type === "turn" && event.turn.id === turnId ? [event.turn.status] : [],
+      ),
+    ).toEqual(["running", "finished"]);
+  }
+});
 
 test("a failed transcript write is logged, and the chat still takes the next messages", async () => {
   const { chat, events } = await openChat("reply");
@@ -2421,7 +2449,7 @@ test(
       turn: { status: "interrupted" },
     });
     expect(logged).toContainEqual(
-      expect.objectContaining({ event: "chats.engine.turn_end_not_saved", what: "index" }),
+      expect.objectContaining({ event: "chats.engine.turn_not_saved", what: "index" }),
     );
   },
   crashTestMs,

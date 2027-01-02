@@ -12,7 +12,7 @@ export type EngineLogEvent =
   | { event: "chats.engine.events_not_saved"; thread: string; count: number }
   | { event: "chats.engine.transcript_not_written"; thread: string; turn: string }
   | {
-      event: "chats.engine.turn_end_not_saved";
+      event: "chats.engine.turn_not_saved";
       thread: string;
       turn: string;
       what: "index" | "state";
