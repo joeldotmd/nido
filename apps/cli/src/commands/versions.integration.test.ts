@@ -460,6 +460,11 @@ describe("nido versions status", () => {
 
     await mkdir(folder);
     expect(await status()).toEqual(["Unable to save the latest changes. Trying again soon."]);
+    deps.freeBytes = async () => 0;
+    expect(await status()).toEqual([
+      "Version history paused: not enough disk space. Free up at least 500 MB to continue.",
+    ]);
+    delete deps.freeBytes;
     deps.accountOf = async () => ({ id: 4_000_000, name: "monitor" });
     expect(await status()).toEqual([denied, `  sudo chown -R monitor ${folder}`]);
   });
@@ -509,6 +514,12 @@ describe("nido versions status", () => {
         `Unable to check version history: \`${folder}\` has to be a regular folder, but it's a file. Replace the file with the real folder, then run the command again.`,
       ),
     );
+    await rm(folder);
+    await mkdir(join(root, "other"));
+    await symlink(join(root, "other"), folder, "junction");
+    // The owner of the folder that the link leads to doesn't matter.
+    deps.accountOf = async () => ({ id: 4_000_000, name: "monitor" });
+    expect((await run("status")).err[0]).toContain("but it's a link.");
     // Versions are still saved, so turning it on says what it saves.
     await useHistory({ enabled: false });
     expect((await run("on", { yes: true })).out).toEqual([
