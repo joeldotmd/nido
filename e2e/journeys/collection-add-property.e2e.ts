@@ -41,7 +41,7 @@ test("adds a property from a table's header, in that view only", async ({ page, 
     await page.keyboard.type("Due");
     await page.keyboard.press("Enter");
     await expect(page.getByRole("alert")).toHaveText(
-      "“Errands” already has a property named “Due”.",
+      "A property named “Due” already exists in “Errands”.",
     );
     await page.keyboard.press("ControlOrMeta+a");
     await page.keyboard.type("Fee");

@@ -1,13 +1,11 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
-import { UNFINISHED_DATE } from "./field-text";
 import { sayNotSaved } from "./say-not-saved";
 import type { SaveResult } from "./use-item-saves";
 
 /**
- * `unfinished` marks a partial date. After a failed save, `refused` prevents another attempt when
- * focus leaves the input.
+ * After a failed save, `refused` prevents another attempt when focus leaves the input.
  */
-type Draft = { typed: string; unfinished: boolean; refused: boolean };
+type Draft = { typed: string; refused: boolean };
 
 /**
  * Edit a table cell or page property in place. Show the draft while it saves. If the input leaves
@@ -16,7 +14,7 @@ type Draft = { typed: string; unfinished: boolean; refused: boolean };
  */
 export function useTextEdit({
   text,
-  itemTitle,
+  failed,
   startOpen = false,
   undone = 0,
   onOpen,
@@ -24,7 +22,8 @@ export function useTextEdit({
 }: {
   /** Saved text at the start of the edit. */
   text: string;
-  itemTitle: string;
+  /** What a notice says when it wasn't saved, such as “Due” couldn't be saved. */
+  failed: string;
   /** Opens the input at once. */
   startOpen?: boolean;
   /** When this counter changes, show the saved text again even if the view hasn’t refreshed. */
@@ -38,7 +37,7 @@ export function useTextEdit({
   onSave(typed: string): Promise<SaveResult> | { problem: string } | null;
 }) {
   const [draft, setDraft] = useState<Draft | null>(
-    startOpen ? { typed: text, unfinished: false, refused: false } : null,
+    startOpen ? { typed: text, refused: false } : null,
   );
   const [problem, setProblem] = useState<string | null>(null);
   // Show the submitted text until the saved value changes or the save is undone.
@@ -64,16 +63,12 @@ export function useTextEdit({
     button.current?.focus();
   }, [draft]);
 
-  const send = (left: boolean, unfinished = draft?.unfinished) => {
+  const send = (left: boolean) => {
     if (draft === null) return;
     const { typed } = draft;
     // After a failed save, retry only on another edit or Enter.
     if (left && draft.refused) return;
-    const saving = unfinished
-      ? { problem: UNFINISHED_DATE }
-      : typed === current
-        ? null
-        : onSave(typed);
+    const saving = typed === current ? null : onSave(typed);
     if (saving === null) {
       // In development, `StrictMode` runs the unmount effect on an input that stays.
       if (mounted.current) close(!left);
@@ -81,7 +76,7 @@ export function useTextEdit({
     }
     if ("problem" in saving) {
       if (!mounted.current) {
-        return sayNotSaved(itemTitle, { saved: false, problem: saving.problem });
+        return sayNotSaved(failed, { saved: false, problem: saving.problem });
       }
       setProblem(saving.problem);
       return setDraft({ ...draft, refused: true });
@@ -94,9 +89,9 @@ export function useTextEdit({
       if (result.saved || turn !== sends.current) return;
       if (mounted.current) setSent(null);
       if (mounted.current && !editing.current) {
-        setDraft({ typed, unfinished: false, refused: true });
+        setDraft({ typed, refused: true });
         setProblem(result.problem);
-      } else sayNotSaved(itemTitle, result);
+      } else sayNotSaved(failed, result);
     });
   };
 
@@ -123,11 +118,11 @@ export function useTextEdit({
     button,
     open: () => {
       setProblem(null);
-      setDraft({ typed: current, unfinished: false, refused: false });
+      setDraft({ typed: current, refused: false });
       onOpen?.();
     },
-    change: (typed: string, unfinished = false) => {
-      setDraft({ typed, unfinished, refused: false });
+    change: (typed: string) => {
+      setDraft({ typed, refused: false });
       setProblem(null);
     },
     send,

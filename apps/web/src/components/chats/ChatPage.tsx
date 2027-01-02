@@ -393,6 +393,7 @@ export function ChatPage({ chatId }: { chatId: string }) {
                 loadText={complete ? undefined : () => wholeReply(turn.id)}
                 status={turn.status}
                 stopReason={turn.stopReason}
+                interruption={turn.interruption}
                 agentName={nameOf(turn.agent)}
                 explained={turn.status === "stopped" && denyStopped(turn.id)}
                 onRetry={

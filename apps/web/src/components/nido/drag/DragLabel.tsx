@@ -1,8 +1,10 @@
 import type { ItemSummary } from "@nido/core/content-contract";
+import { UiIcon } from "@nido/ui";
 import type { Ref } from "react";
 import { createPortal } from "react-dom";
 import { ItemIcon } from "../ItemIcon";
 import { contentKind, itemTitle } from "../item-labels";
+import { itemsText } from "../several/several-sentences";
 
 /** Offset the label to keep the pointer and the drop destination visible. */
 const OFFSET = { x: 14, y: 16 };
@@ -33,18 +35,20 @@ export function placeDragLabel(element: HTMLElement | null, { x, y, touch }: Dra
 }
 
 /**
- * Show the item’s icon and name beside the pointer. Use the title in Pages and Projects. Hide this
- * copy from screen readers and let pointer events reach the list underneath.
+ * Show the item’s icon and name for one item or the count for several. Use the title in Pages and
+ * Projects. Hide this copy from screen readers and let pointer events reach the list underneath.
  */
 export function DragLabel({
-  item,
+  items,
   titled,
   ref,
 }: {
-  item: ItemSummary;
+  items: readonly ItemSummary[];
   titled: boolean;
   ref: Ref<HTMLDivElement>;
 }) {
+  const [item] = items;
+  if (!item) return null;
   return createPortal(
     <div
       ref={ref}
@@ -52,8 +56,17 @@ export function DragLabel({
       data-drag-label=""
       className="nido-floating-surface text-navigation rounded-control pointer-events-none fixed top-0 left-0 z-60 flex w-max max-w-60 items-center gap-(--tree-row-gap) px-(--drop-label-padding-x) py-(--drop-label-padding-y)"
     >
-      <ItemIcon kind={contentKind(item)} name={item.name} layout={item.collectionLayout} />
-      <span className="truncate">{titled ? itemTitle(item) : item.name}</span>
+      {items.length > 1 ? (
+        <>
+          <UiIcon icon="ui.projection.pages" />
+          <span>{itemsText(items.length)}</span>
+        </>
+      ) : (
+        <>
+          <ItemIcon kind={contentKind(item)} name={item.name} layout={item.collectionLayout} />
+          <span className="truncate">{titled ? itemTitle(item) : item.name}</span>
+        </>
+      )}
     </div>,
     document.body,
   );

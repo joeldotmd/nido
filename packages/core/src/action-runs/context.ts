@@ -50,8 +50,18 @@ export type NestActionContext = ActionContext & { nestRoot: string };
  */
 export type ActionTurn =
   | { kind: "together" }
-  | { kind: "alone"; paths: () => readonly string[] | undefined }
+  | { kind: "alone"; paths: () => readonly string[] | undefined; other?: OtherNestTurn }
   | { kind: "receive"; folder: () => string };
+
+/**
+ * In the second Nest, `paths()` follows the same rules but returns paths relative to `nestRoot`.
+ * Take both turns in real path order, as `withNestTurns` does, so changes in opposite directions
+ * can't deadlock.
+ */
+export type OtherNestTurn = {
+  nestRoot: string;
+  paths: () => readonly string[] | undefined;
+};
 
 export type WritingContext<Answer> = ActionContext & {
   /** When the turn starts, run `task` once and return its result. */

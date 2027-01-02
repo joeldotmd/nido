@@ -24,7 +24,14 @@ import {
   type RenameState,
   type Renaming,
 } from "./move-actions";
-import { followRuns, forgetTaken, queueRun, SLOW_PREVIEW_MS, useTakenNames } from "./move-runs";
+import {
+  followRuns,
+  forgetTaken,
+  queueRun,
+  SLOW_PREVIEW_MS,
+  useTakenNames,
+  type Dropped,
+} from "./move-runs";
 import { NAME_HAS_SLASH, previewError, requestError } from "./move-sentences";
 import { movedHere } from "./moves-here";
 import { MoveDialog } from "./MoveDialog";
@@ -205,22 +212,22 @@ export function RenameProvider({ children }: { children: ReactNode }) {
     }
   };
 
-  useEffect(
-    () =>
-      followRuns(nest.id, {
-        onDone: (run, path) => {
-          if (run.rename) setFollow({ path, place: run.place });
-          else if (run.dropped) {
-            if (run.dropped.focused) setFollow({ path, place: run.dropped.list });
-            run.dropped.onLanded(path);
-          }
-        },
-        // The item a Replace moved to trash: its own message, with Undo only if the move itself has
-        // no Undo button. Undoing a completed move restores the replaced item too.
-        onReplaced: (entry, withUndo) => (withUndo ? offerUndo : showTrashed)(entry),
-      }),
-    [nest.id, offerUndo],
-  );
+  useEffect(() => {
+    const onDropped = ({ focused, list, onLanded }: Dropped, path: string) => {
+      if (focused) setFollow({ path, place: list });
+      onLanded(path);
+    };
+    return followRuns(nest.id, {
+      onDone: (run, path) => {
+        if (run.rename) setFollow({ path, place: run.place });
+        else if (run.dropped) onDropped(run.dropped, path);
+      },
+      onDropped,
+      // The item a Replace moved to trash: its own message, with Undo only if the move itself has
+      // no Undo button. Undoing a completed move restores the replaced item too.
+      onReplaced: (entry, withUndo) => (withUndo ? offerUndo : showTrashed)(entry),
+    });
+  }, [nest.id, offerUndo]);
 
   const renaming: Renaming | null = editing && {
     item: editing.item,

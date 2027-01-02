@@ -14,21 +14,47 @@ export function scrollerOf(element: Element): Element | null {
   return document.scrollingElement;
 }
 
+/** Track each caller's extra space and the page's original bottom padding and transition. */
+const roomsAtEnd = new WeakMap<
+  HTMLElement,
+  { rooms: Set<{ room: number }>; padding: number; paddingBottom: string; transition: string }
+>();
+
 /**
- * Add bottom padding immediately so the page can scroll as soon as the toolbar or a menu opens.
- * With reduced motion, index.css applies a 1 ms transition that delays the change.
- * Return a function that restores the original padding and transition.
+ * Add bottom padding immediately so the page can scroll. With reduced motion,
+ * index.css applies a 1ms transition that would delay the change.
+ * Return a function that removes only this caller's padding. Restore the original
+ * padding and transition once all callers have released their space.
  */
 export function addRoomAtEnd(page: HTMLElement, room: number): () => void {
-  const { paddingBottom, transitionProperty } = page.style;
+  const { style } = page;
   const padding = () => Number.parseFloat(getComputedStyle(page).paddingBottom) || 0;
-  page.style.transitionProperty = "none";
-  page.style.paddingBottom = `${padding() + room}px`;
+  const added = roomsAtEnd.get(page) ?? {
+    rooms: new Set(),
+    padding: padding(),
+    paddingBottom: style.paddingBottom,
+    transition: style.transitionProperty,
+  };
+  roomsAtEnd.set(page, added);
+  const setPadding = () => {
+    const total = [...added.rooms].reduce((sum, each) => sum + each.room, added.padding);
+    style.paddingBottom = `${total}px`;
+  };
+  const mine = { room };
+  added.rooms.add(mine);
+  style.transitionProperty = "none";
+  setPadding();
   return () => {
-    page.style.paddingBottom = paddingBottom;
+    if (!added.rooms.delete(mine)) return;
+    if (added.rooms.size > 0) {
+      setPadding();
+      return;
+    }
+    roomsAtEnd.delete(page);
+    style.paddingBottom = added.paddingBottom;
     // Read the computed padding so the browser applies it before transitions resume.
     padding();
-    page.style.transitionProperty = transitionProperty;
+    style.transitionProperty = added.transition;
   };
 }
 

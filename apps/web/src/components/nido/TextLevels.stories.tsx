@@ -1,9 +1,12 @@
+import { bypassingWords } from "@nido/chats/client";
+import { MessageBox } from "@nido/chats/screens";
 import { composeStories, type Meta, type StoryObj } from "@storybook/react-vite";
 import { http, HttpResponse } from "msw";
 import { expect, fn, userEvent, waitFor, within } from "storybook/test";
 import { styleTemplates } from "@nido/ui/style-templates";
 import { drawnInStyle } from "../../../.storybook/drawn-in-style";
 import { demoNestParam, NidoAppStory } from "../../../.storybook/story-router";
+import * as installs from "../chats/AgentInstall.stories";
 import { SettingsWindow } from "../settings/SettingsWindow";
 import * as projectDialogs from "./new-item/NewProjectDialog.stories";
 import * as clashes from "./upload/UploadClashDialog.stories";
@@ -205,6 +208,53 @@ export const NameTakenDialog: Story = {
         "“Apply to all” label must be no larger than the message": {
           above: line,
           below: dialog.getByText("Apply to all 3 when possible"),
+        },
+      }),
+    ).toEqual([]);
+  },
+};
+
+const { NotInstalled } = composeStories(installs);
+
+export const AgentsAndMessageBox: Story = {
+  name: "Available agents and message box",
+  render: () => (
+    <div className="space-y-8 p-8">
+      <NotInstalled />
+      <MessageBox
+        text=""
+        onTextChange={fn()}
+        placeholder="Message Fake agent"
+        working={false}
+        notice={bypassingWords("Fake agent")}
+        pickerError={new Error("Couldn’t switch models.")}
+        onSend={async () => {}}
+        onStop={fn()}
+      />
+    </div>
+  ),
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    const field = canvas.getByRole("textbox");
+    await expect(
+      reversed({
+        "“Install an agent to get started.” must be smaller than “Available agents”": {
+          above: canvas.getByRole("heading", { name: "Available agents" }),
+          below: canvas.getByText("Install an agent to get started."),
+          larger: true,
+        },
+        "“Not installed” must be smaller than the agent’s name": {
+          above: canvas.getByText("Claude Agent", { selector: "[data-slot=install-row] *" }),
+          below: canvas.getByText("Not installed", { selector: "[data-slot=install-row] *" }),
+          larger: true,
+        },
+        "The error must be no larger than the text in the message box": {
+          above: field,
+          below: canvas.getByRole("alert"),
+        },
+        "The warning must be no larger than the text in the message box": {
+          above: field,
+          below: canvas.getByText(bypassingWords("Fake agent")),
         },
       }),
     ).toEqual([]);

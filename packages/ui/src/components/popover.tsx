@@ -29,6 +29,7 @@ function buttonOf(anchor: PopoverAnchor): HTMLButtonElement | null {
 function Popover({
   anchor,
   onClose,
+  onEscape,
   side = "bottom",
   align = "start",
   sideOffset = 6,
@@ -45,6 +46,10 @@ function Popover({
   anchor: PopoverAnchor;
   /** `away` when a press outside or the focus moving elsewhere closed it. */
   onClose(away: boolean): void;
+  /**
+   * Override the default close action. The focused control gets the first chance to handle Escape.
+   */
+  onEscape?: () => void;
   side?: PopoverPrimitive.Positioner.Props["side"];
   align?: PopoverPrimitive.Positioner.Props["align"];
   sideOffset?: number;
@@ -65,6 +70,7 @@ function Popover({
       modal={false}
       onOpenChange={(open, { reason, event }) => {
         if (open) return;
+        if (reason === "escape-key" && onEscape) return onEscape();
         // Let the button close the panel. If we close it on press or focus change,
         // the click that follows reopens it.
         const to =

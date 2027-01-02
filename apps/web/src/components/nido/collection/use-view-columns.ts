@@ -1,15 +1,22 @@
 import type { CollectionViewRun, FieldType } from "@nido/core/fields-contract";
-import { toast } from "@nido/ui";
 import { useQueryClient } from "@tanstack/react-query";
 import { collectionViewQuery, localDay } from "@/api/collection-queries";
 import { fetchNow } from "@/api/read-again";
 import { useWorkspace } from "../workspace-context";
-import { failedSave, propertyChangeProblem } from "./field-sentences";
+import {
+  couldnt,
+  failedSave,
+  propertyChangeProblem,
+  quoted,
+  readOnlyReason,
+  UNCONFIRMED,
+  type Attempt,
+  type Place,
+} from "./field-sentences";
+import { sayLines, sayNotSaved } from "./say-not-saved";
 import type { SaveResult } from "./use-item-saves";
 import type { PagePlace } from "./use-page-turns";
 import { usePropertyChanges, useViewChanges } from "./use-property-changes";
-
-const failed = (error: unknown, name: string) => failedSave(error, name, undefined, "collection");
 
 /** Append a column to the current Collection view. */
 export function useViewColumns({
@@ -29,6 +36,12 @@ export function useViewColumns({
   // With no view saved, the one table shows every property.
   const saved = collection?.views.some(({ name }) => name === view.name) ?? false;
 
+  const place: Place = { kind: "collection", title };
+  const showing = (name: string): Attempt => ({
+    what: quoted(name),
+    done: `shown in ${quoted(view.name)}`,
+  });
+
   const save = async (name: string): Promise<SaveResult> => {
     if (!saved) return { saved: true };
     try {
@@ -41,10 +54,17 @@ export function useViewColumns({
         if (show.includes(name)) return null;
         return { kind: "view", name: view.name, settings: { show: [...show, name] } };
       });
-      const problem = answer && propertyChangeProblem(answer, name, name, title);
+      const viewChanged =
+        answer?.status === "field-changed" ||
+        (answer?.status === "refused" && answer.reason === "no-such-view");
+      if (viewChanged) {
+        const problem = `${couldnt(showing(name))}\n${quoted(view.name)} changed elsewhere.`;
+        return { saved: false, problem };
+      }
+      const problem = answer && propertyChangeProblem(answer, showing(name), name, place);
       return problem === null ? { saved: true } : { saved: false, problem };
     } catch (error) {
-      return failed(error, name);
+      return failedSave(error, showing(name), place);
     }
   };
 
@@ -52,35 +72,32 @@ export function useViewColumns({
     /** Shows a property the view hides. */
     show: async (name: string) => {
       const result = await save(name);
-      if (result.saved || result.problem === null) return;
-      if (result.mayBeSaved) {
-        toast.add({
-          title: `The “${name}” column may still be hidden in “${view.name}”.`,
-        });
-        return;
+      if (!result.saved && result.mayBeSaved) {
+        return sayLines(`${quoted(name)} may still be hidden in ${quoted(view.name)}.`, [
+          UNCONFIRMED,
+        ]);
       }
-      toast.add({
-        title: `This view couldn't show the “${name}” column.`,
-        description: result.problem,
-      });
+      sayNotSaved(couldnt(showing(name)), result);
     },
     /** Adds a property to the Collection, then shows it in this view only. */
     add: async (name: string, type: FieldType): Promise<SaveResult> => {
+      const attempt = { what: quoted(name), done: "added" };
       try {
         const answer = await changeProperties(() => ({ kind: "add", name, type }));
-        const problem = propertyChangeProblem(answer, name, name, title);
+        const problem = propertyChangeProblem(answer, attempt, name, place);
         if (problem !== null) return { saved: false, problem };
       } catch (error) {
-        return failed(error, name);
+        return failedSave(error, attempt, place);
       }
       const shown = await save(name);
       if (!shown.saved && shown.problem !== null) {
-        toast.add({
-          title: `“${name}” was added to the Collection.`,
-          description: shown.mayBeSaved
-            ? `The new column may not appear in “${view.name}”.`
-            : `Choose “${name}” under Hidden to show the column.`,
-        });
+        const readOnly = readOnlyReason(place);
+        if (shown.problem.endsWith(readOnly))
+          sayLines(`${quoted(name)} was added, but the column is hidden.`, [readOnly]);
+        else
+          sayLines(`${quoted(name)} was added to the Collection.`, [
+            `The column ${shown.mayBeSaved ? "may still be hidden" : "couldn't be shown"} in ${quoted(view.name)}.`,
+          ]);
       }
       return { saved: true };
     },

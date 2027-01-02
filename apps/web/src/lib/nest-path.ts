@@ -21,3 +21,14 @@ export function isAtOrInside(path: string, folder: string): boolean {
 export function canDropInto(item: string, folder: string, copy = false): boolean {
   return (copy || folder !== parentPath(item)) && !isAtOrInside(folder, item);
 }
+
+/**
+ * Reject the whole drop if the destination is a selected folder or lies inside one. A move needs at
+ * least one item from another folder. A copy can include items already here.
+ */
+export function canDropAllInto(items: readonly string[], folder: string, copy = false): boolean {
+  return (
+    items.every((item) => canDropInto(item, folder, true)) &&
+    items.some((item) => canDropInto(item, folder, copy))
+  );
+}

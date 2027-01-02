@@ -29,12 +29,16 @@ export const TurnStatusSchema = z.enum([
 ]);
 export type TurnStatus = z.infer<typeof TurnStatusSchema>;
 
+/** What cut off an `interrupted` turn: Chats or its server restarted, or the agent's program quit. */
+export const InterruptionSchema = z.enum(["server-restarted", "agent-stopped"]);
+export type Interruption = z.infer<typeof InterruptionSchema>;
+
 /** A commit in the hidden checkpoint database: SHA-1 or SHA-256. */
 const CommitIdSchema = z.string().regex(/^(?:[0-9a-f]{40}|[0-9a-f]{64})$/);
 
 /**
- * One message and its reply. The transcript's markers carry it, and the index mirrors it; the
- * checkpoints and `agentFiles` live in thread state only.
+ * One message and its reply. The transcript's markers carry it, and the index mirrors all of
+ * it but `interruption`; the checkpoints and `agentFiles` live in thread state only.
  */
 export const TurnRecordSchema = z.strictObject({
   id: TurnIdSchema,
@@ -50,6 +54,8 @@ export const TurnRecordSchema = z.strictObject({
   endedAt: TimeSchema.nullable(),
   /** The agent's own stop reason, kept as sent. */
   stopReason: LabelSchema.nullable(),
+  /** Omitted unless the turn is `interrupted`, and when the cause is unknown, as in older chats. */
+  interruption: InterruptionSchema.optional(),
   /** Tokens used and the context's size, when the agent reports them. */
   context: z.strictObject({ used: CountSchema, size: CountSchema }).nullable(),
   /** When the agent reports it. */

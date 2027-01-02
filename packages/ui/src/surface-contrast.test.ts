@@ -141,7 +141,13 @@ const looks = {
 
 /** How opaque glass may get, in percent. 100 stands for a solid surface. */
 const opacities = [70, 75, 80, 85, 90, 95, 100];
-const standard = Number(/^(\d+)%$/.exec(root.get("--glass-opacity") ?? "")?.[1]);
+const standard =
+  100 -
+  Number(
+    /^calc\(100% - var\(--glass-transparency, (\d+)%\)\)$/.exec(
+      root.get("--glass-opacity") ?? "",
+    )?.[1],
+  );
 
 /** Glass over each backdrop, and a solid surface, which looks the same over both. */
 function* surfaces(rules: Map<string, string>[]) {

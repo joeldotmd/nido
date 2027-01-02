@@ -44,6 +44,7 @@ const TOP_LEVEL_COMMANDS = [
   ["items <path>", "List a Collection's items"],
   ["daemon, monitor", "Start Nido's background monitor"],
   ["web", "Run the API and the Web app here, until Ctrl+C"],
+  ["mcp", "Allow connected apps to use your files"],
   ["settings <action> [...args]", "View and change Nido settings"],
   null,
   ["create <kind> [...args]", "Create content"],
@@ -289,6 +290,15 @@ const COMMAND_HELP: Record<
       "nido web pair [--port <n>]",
     ].join("\n"),
     arguments: [["<action>", "Web app action"]],
+  },
+  mcp: {
+    description: "Allow apps on this computer to read your files.",
+    usage: ["nido mcp", "nido mcp list", "nido mcp remove <app>"].join("\n"),
+    arguments: [
+      ["list", "Show connected apps and what they can do"],
+      ["remove", "Take an app off the list until it connects again"],
+      ["<app>", "The name shown by `nido mcp list`, such as `chatgpt`"],
+    ],
   },
   settings: {
     description: "View and change Nido settings.",

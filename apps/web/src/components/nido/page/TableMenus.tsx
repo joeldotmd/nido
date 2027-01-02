@@ -21,7 +21,7 @@ import {
   UiIcon,
   usePortalContainer,
 } from "@nido/ui";
-import type { Transaction } from "@tiptap/pm/state";
+import type { EditorState, Transaction } from "@tiptap/pm/state";
 import type { EditorView } from "@tiptap/pm/view";
 import type { Editor } from "@tiptap/react";
 import {
@@ -38,6 +38,7 @@ import { createPortal } from "react-dom";
 import { linkAtCursor, linkPlace } from "./page-link-popup";
 import type { WrittenAs } from "./page-edits";
 import type { Blocks } from "./block-actions";
+import { blockRows, runBlockAction, type BlockRow } from "./block-menu-rows";
 import { PhoneTableMenus } from "./PhoneTableMenus";
 import { deleteTable } from "./table-add-delete";
 import { pickRow } from "./table-cell-view";
@@ -274,15 +275,17 @@ const COLUMN_HANDLE: HandleKind<ColumnPlace> = {
 };
 
 /**
- * A table's row and column handles and their menus, and the right-click menu on a cell, on
- * desktop. The pointer over a cell of a table Core can save shows its row's
- * handle at the table's left and its column's above the table; hovering never opens a menu. A
- * click on a handle, or a right-click, opens its row's or column's actions; the row is tinted
- * while its menu is open. Right-click in a cell, or the Menu key with the cursor in one, opens
- * "Row" and "Column", whose actions open at their side, or in place under them where there's no
- * room there, and "Clear contents", for the cell or, when it's among cells selected as cells, every
- * selected cell. None shows on a touch screen or in a table Core can't save. Above a phone's
- * on-screen keyboard, the phone's own handles and menus show instead (`PhoneTableMenus`).
+ * On desktop, hover over a cell to show its row handle on the left and its
+ * column handle above the table. Click or right-click a handle to open its menu.
+ * The row stays highlighted while its menu is open.
+ *
+ * Right-click a cell or press the Menu key to open the cell menu. Row and
+ * Column open submenus beside the menu or below each label if space is tight.
+ * Clear contents empties the cell or all selected cells. The actions below
+ * Clear contents apply to the whole table.
+ *
+ * These controls are hidden on touch screens and in tables Core can't save.
+ * On phones, PhoneTableMenus shows the controls above the keyboard.
  */
 export function TableMenus({
   editor,
@@ -297,7 +300,7 @@ export function TableMenus({
     <>
       <Handle editor={editor} kind={ROW_HANDLE} />
       <Handle editor={editor} kind={COLUMN_HANDLE} />
-      <CellMenu editor={editor} />
+      <CellMenu editor={editor} writtenAs={writtenAs} onMoveTo={onMoveTo} />
       <PhoneTableMenus editor={editor} writtenAs={writtenAs} onMoveTo={onMoveTo} />
     </>
   );
@@ -476,8 +479,26 @@ type CellMenuState = {
   open: boolean;
 };
 
-function CellMenu({ editor }: { editor: Editor }) {
+/** Return the range of the table that starts at `position`, or null if no table starts there. */
+function tableAt({ doc }: EditorState, position: number): Blocks | null {
+  const table = doc.nodeAt(position);
+  if (table?.type.spec.tableRole !== "table") return null;
+  return { from: position, to: position + table.nodeSize };
+}
+
+function CellMenu({
+  editor,
+  writtenAs = () => undefined,
+  onMoveTo,
+}: {
+  editor: Editor;
+  writtenAs?: WrittenAs;
+  onMoveTo?: (blocks: Blocks) => void;
+}) {
+  const canMoveTo = onMoveTo !== undefined;
   const [menu, setMenu] = useState<CellMenuState | null>(null);
+  /** Keep the table actions visible until the menu finishes closing. */
+  const [rows, setRows] = useState<BlockRow[][]>([]);
   const row = usePlace(editor, menu?.row ?? null);
   const column = usePlace(editor, menu?.column ?? null);
   const cell = useRef<number | null>(null);
@@ -544,6 +565,8 @@ function CellMenu({ editor }: { editor: Editor }) {
       event.preventDefault();
       opened += 1;
       cell.current = inside;
+      const table = tableAt(editor.state, found.table);
+      if (table !== null) setRows(blockRows(editor.state, table, { canMoveTo }));
       setMenu({
         x,
         y,
@@ -561,7 +584,7 @@ function CellMenu({ editor }: { editor: Editor }) {
       listening.removeEventListener("keydown", onKeyDown, true);
       listening.removeEventListener("contextmenu", onContextMenu, true);
     };
-  }, [editor]);
+  }, [editor, canMoveTo]);
 
   // The clicked cell moves with the Page's changes while the menu is open.
   useEffect(() => {
@@ -577,7 +600,27 @@ function CellMenu({ editor }: { editor: Editor }) {
     };
   }, [editor, menu]);
 
+  // Update the available actions as the page changes. Close the menu if the table disappears.
+  useEffect(() => {
+    if (menu === null || !menu.open) return;
+    const update = () => {
+      const at = row();
+      const table = at && tableAt(editor.state, at.table);
+      if (table) setRows(blockRows(editor.state, table, { canMoveTo }));
+      else setMenu({ ...menu, open: false });
+    };
+    editor.on("transaction", update);
+    return () => {
+      editor.off("transaction", update);
+    };
+  });
+
   if (menu === null) return null;
+  const run = (action: BlockRow["action"]) => {
+    const at = row();
+    const table = at && tableAt(editor.state, at.table);
+    if (table) runBlockAction(editor, action, table, writtenAs, onMoveTo);
+  };
   const anchor = {
     getBoundingClientRect: () => new DOMRect(menu.x, menu.y, 0, 0),
   };
@@ -594,7 +637,9 @@ function CellMenu({ editor }: { editor: Editor }) {
         anchor={anchor}
         onCloseAutoFocus={(event) => {
           event.preventDefault();
-          editor.view.focus();
+          // Don't return focus to the editor if the Move to… window already has focus.
+          const focused = document.activeElement;
+          if (focused === document.body || focused?.closest('[role="menu"]')) editor.view.focus();
         }}
       >
         <Group label="Row" icon="ui.table.row">
@@ -612,6 +657,18 @@ function CellMenu({ editor }: { editor: Editor }) {
           <UiIcon icon="ui.table.cell.clear" />
           Clear contents
         </ContextMenuItem>
+        {/* Skip the last group because this menu already has its own Delete action. */}
+        {rows.slice(0, -1).map((group) => (
+          <Fragment key={group[0]!.action.label}>
+            <ContextMenuSeparator />
+            {group.map(({ action, offered }) => (
+              <ContextMenuItem key={action.label} disabled={!offered} onSelect={() => run(action)}>
+                <UiIcon icon={action.icon} />
+                {action.label}
+              </ContextMenuItem>
+            ))}
+          </Fragment>
+        ))}
         <ContextMenuSeparator />
         <ContextMenuItem
           variant="destructive"
@@ -680,7 +737,8 @@ function Group({
   }
   return (
     <ContextMenuSub>
-      <ContextMenuSubTrigger ref={trigger}>
+      {/* Match the icon spacing below so all the labels line up. */}
+      <ContextMenuSubTrigger ref={trigger} className="gap-(--menu-row-gap)">
         <UiIcon icon={icon} />
         {label}
       </ContextMenuSubTrigger>

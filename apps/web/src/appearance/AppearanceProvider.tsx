@@ -23,6 +23,8 @@ export type NidoAppearanceSelection = {
   theme: ColorThemeChoice;
   /** Surface style's value, for floating surfaces such as Preview's controls. */
   surfaceStyle: NidoSettings["appearance.surfaceStyle"];
+  /** Transparency's value: how see-through glass is, in percent. */
+  glassTransparency: NidoSettings["appearance.glassTransparency"];
   /** Style template's value: the shapes and sizes of buttons, fields, menus and rows. */
   styleTemplate: NidoSettings["appearance.styleTemplate"];
   /** Size's value: how much room buttons, fields, menus and rows take, on any template. */
@@ -39,6 +41,7 @@ export type NidoAppearanceSelection = {
 export const defaultAppearance: NidoAppearanceSelection = {
   theme: "nido-light",
   surfaceStyle: "glass",
+  glassTransparency: 15,
   styleTemplate: defaultStyleTemplate,
   size: defaultSize,
   interfaceIconSize: "large",
@@ -71,6 +74,7 @@ export function AppearanceProvider({
   children,
   theme: choice = defaultAppearance.theme,
   surfaceStyle = defaultAppearance.surfaceStyle,
+  glassTransparency = defaultAppearance.glassTransparency,
   styleTemplate = defaultAppearance.styleTemplate,
   size = defaultAppearance.size,
   interfaceIconSize = defaultAppearance.interfaceIconSize,
@@ -89,6 +93,14 @@ export function AppearanceProvider({
     document.documentElement.dataset.surface = surfaceStyle;
     return () => document.documentElement.removeAttribute("data-surface");
   }, [surfaceStyle]);
+  // The same file works out glass's opacity and text colors from this percent.
+  useEffect(() => {
+    const root = document.documentElement;
+    root.style.setProperty("--glass-transparency", `${glassTransparency}%`);
+    return () => {
+      root.style.removeProperty("--glass-transparency");
+    };
+  }, [glassTransparency]);
   // Before the first paint, so a change draws in the new template at once and a play function
   // measures the template it asked for.
   useLayoutEffect(() => {

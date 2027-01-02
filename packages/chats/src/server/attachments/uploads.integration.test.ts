@@ -1,4 +1,5 @@
-import { afterEach, beforeEach, describe, expect, test } from "bun:test";
+import { afterEach, beforeEach, describe, expect, spyOn, test } from "bun:test";
+import { rmSync } from "node:fs";
 import {
   chmod,
   mkdir,
@@ -84,11 +85,11 @@ describe("uploads", () => {
     expect(await readdir(folder)).toEqual([]);
   });
 
-  test("removes uploads after a day, and unfinished ones at the next start", async () => {
+  test("removes uploads after 7 days, and unfinished ones at the next start", async () => {
     const old = await add("old.txt", Buffer.from("old"));
     const kept = await add("kept.txt", Buffer.from("kept"));
-    await makeOld(old.id, 25);
-    await makeOld(kept.id, 23);
+    await makeOld(old.id, 7 * 24 + 1);
+    await makeOld(kept.id, 7 * 24 - 1);
     await mkdir(path.join(folder, ".part-left"));
     await writeFile(path.join(folder, ".part-left", "file"), "half");
 
@@ -104,7 +105,7 @@ describe("uploads", () => {
 
   test("keeps old uploads until it can read waiting messages", async () => {
     const old = await add("old.txt", Buffer.from("old"));
-    await makeOld(old.id, 25);
+    await makeOld(old.id, 7 * 24 + 1);
     let readable = false;
     const next = new Uploads(folder, undefined, async () => {
       if (!readable) throw new Error("Unable to read the queue.");
@@ -121,7 +122,7 @@ describe("uploads", () => {
     "removes the rest when one can't be removed, and says so",
     async () => {
       const old = await add("old.txt", Buffer.from("old"));
-      await makeOld(old.id, 25);
+      await makeOld(old.id, 7 * 24 + 1);
       const stuck = path.join(folder, ".part-stuck");
       await mkdir(stuck);
       await writeFile(path.join(stuck, "file"), "half");
@@ -152,12 +153,93 @@ describe("uploads", () => {
       expect(both.map(({ status }) => status)).toEqual(["fulfilled", "rejected"]);
       await expect(send("no")).rejects.toMatchObject({ code: "uploads-full" });
       expect((await readdir(folder)).length).toBe(2);
-      await makeOld(old.id, 25);
+      await makeOld(old.id, 7 * 24 + 1);
       await next.removeOld();
       expect((await send("yes")).size).toBe(3);
     } finally {
       next.close();
     }
+  });
+
+  test("discards an unsent upload at once and frees its room", async () => {
+    const large = await add("large.bin", Buffer.from("x"));
+    await truncate(path.join(folder, large.id, "file"), ChatsLimits.attachmentsWaitingBytes);
+    await uploads.start();
+    await expect(add("next.txt", Buffer.from("next"))).rejects.toMatchObject({
+      code: "uploads-full",
+    });
+    expect(await uploads.discard(large.id)).toBe(true);
+    expect((await add("next.txt", Buffer.from("next"))).size).toBe(4);
+    // A second window can ask again.
+    expect(await uploads.discard(large.id)).toBe(true);
+  });
+
+  test("a message that arrives just after its file was removed still gets it", async () => {
+    const quick = new Uploads(folder, undefined, undefined, 50);
+    const sent = await add("sent.txt", Buffer.from("sent"));
+    const unsent = await add("unsent.txt", Buffer.from("unsent"));
+    expect(await quick.discard(sent.id)).toBe(true);
+    expect(await quick.discard(unsent.id)).toBe(true);
+    expect(await quick.find([sent.id])).toEqual([sent]);
+    while ((await readdir(folder)).length > 1) await Bun.sleep(10);
+    expect(await readdir(folder)).toEqual([sent.id]);
+    expect(await readFile(path.join(folder, sent.id, "file"), "utf8")).toBe("sent");
+    expect(await quick.discard(sent.id)).toBe(false);
+    await expect(quick.find([unsent.id])).rejects.toMatchObject({ code: "attachment-not-found" });
+  });
+
+  test("deletes a removed upload at the next start", async () => {
+    const file = await add("notes.txt", Buffer.from("one"));
+    await uploads.discard(file.id);
+    await uploads.start();
+    expect(await readdir(folder)).toEqual([]);
+  });
+
+  test("a refused message leaves its other files unused", async () => {
+    const file = await add("notes.txt", Buffer.from("one"));
+    await expect(uploads.find([file.id, crypto.randomUUID()])).rejects.toMatchObject({
+      code: "attachment-not-found",
+    });
+    expect(await uploads.discard(file.id)).toBe(true);
+  });
+
+  test("reports an upload that is deleted while a message takes it", async () => {
+    const file = await add("notes.txt", Buffer.from("one"));
+    const parse = JSON.parse;
+    const read = spyOn(JSON, "parse").mockImplementation((text: string) => {
+      rmSync(path.join(folder, file.id), { recursive: true });
+      return parse(text);
+    });
+    try {
+      await expect(uploads.find([file.id])).rejects.toMatchObject({
+        code: "attachment-not-found",
+        message: "File not found.",
+      });
+      expect(read).toHaveBeenCalledTimes(1);
+    } finally {
+      read.mockRestore();
+    }
+  });
+
+  test("keeps a discarded upload that a message has used, also after a restart", async () => {
+    const file = await add("notes.txt", Buffer.from("one"));
+    // The message and the removal arrive together.
+    const [found, removed] = await Promise.all([uploads.find([file.id]), uploads.discard(file.id)]);
+    expect(found).toEqual([file]);
+    expect(removed).toBe(false);
+    expect(await new Uploads(folder).discard(file.id)).toBe(false);
+    expect(await readdir(folder)).toEqual([file.id]);
+  });
+
+  test("keeps a discarded upload that a waiting message lists or might list", async () => {
+    const file = await add("notes.txt", Buffer.from("one"));
+    const listed = new Uploads(folder, undefined, async (ids) => new Set(ids));
+    expect(await listed.discard(file.id)).toBe(false);
+    const unreadable = new Uploads(folder, undefined, async () => {
+      throw new Error("Unable to read the queue.");
+    });
+    await expect(unreadable.discard(file.id)).rejects.toThrow();
+    expect(await readdir(folder)).toEqual([file.id]);
   });
 
   test("a file that doesn't arrive whole takes no room", async () => {

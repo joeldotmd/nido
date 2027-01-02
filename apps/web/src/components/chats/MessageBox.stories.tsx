@@ -743,13 +743,23 @@ export const DictationModelFactsLargeFont: Story = {
   },
   play: async ({ canvasElement }) => {
     const menu = within(document.body);
-    // The menu starts in the window’s corner, where the card would fit beside it.
-    // Focus opens the card there, before the menu moves into place.
-    const appears = new MutationObserver(() => {
+    // The menu starts invisible in the window’s corner, where the card would fit beside it.
+    // Focus opens the card there. Like a slow device, hold the menu there until its zoom has ended.
+    const held = document.createElement("style");
+    held.textContent =
+      ":has(> [role=menu]) { inset: 0 auto auto 0 !important; transform: none !important; opacity: 0 !important }";
+    const appears = new MutationObserver(async () => {
       const row = menu.queryByRole("menuitemradio", { name: "Parakeet", hidden: true });
       if (!row) return;
       appears.disconnect();
+      document.head.append(held);
       row.focus();
+      await menu.findByRole("tooltip");
+      const zooms = menu.getByRole("menu", { hidden: true }).getAnimations();
+      await Promise.allSettled(zooms.map((zoom) => zoom.finished));
+      // Give the card two frames to check its place while the menu is still in the corner.
+      await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+      held.remove();
     });
     appears.observe(document.body, { childList: true, subtree: true });
     // A card of the usual width would fit to the left of the menu here.
@@ -767,6 +777,7 @@ export const DictationModelFactsLargeFont: Story = {
       }
     });
     await waitFor(() => {
+      expect(card.dataset.side).toBe("top");
       const { left, right, bottom } = card.getBoundingClientRect();
       expect(left).toBeGreaterThanOrEqual(0);
       expect(right).toBeLessThanOrEqual(window.innerWidth);

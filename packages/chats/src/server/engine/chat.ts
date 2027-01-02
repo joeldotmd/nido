@@ -9,6 +9,7 @@ import {
   type PageSizes,
   type AgentChoice,
   type ChatsEvent,
+  type Interruption,
   type MessageFile,
   type RequestAnswer,
   type SendMessageAnswer,
@@ -61,6 +62,7 @@ import {
   AgentStartError,
   keepWarmMs,
   orphanCheckMs,
+  stopSignalMs,
   stopWaitMs,
   type EngineAgent,
   type EngineOptions,
@@ -81,6 +83,8 @@ export type ChatParts = {
   folderItemId?: string;
   /** The engine's agent processes, which chats may share. */
   processes: AgentProcesses;
+  /** Aborted once Chats is stopping, which can stop the agents too. */
+  stopping: AbortSignal;
 };
 
 /**
@@ -127,12 +131,21 @@ function endStatus(end: AgentTurnEnd): TurnStatus {
 }
 
 /**
+ * Claude Code's errors when it loses its connection to the API. Errors that say more, such as
+ * "Connection lost while your computer was asleep" or a refused certificate, keep their own text.
+ */
+const connectionLost =
+  /^(?:API Error: )?Connection lost (?:mid-response|before a response was produced)\b/;
+
+/**
  * Drop the protocol's "Internal error" prefix when a reason follows it. For sign-in,
  * use the same message as at startup so the chat never suggests a terminal command.
  */
 function failureReason(agent: EngineAgent, end: { code: number; message: string }): string {
   if (end.code === authRequiredCode) return signInRequired(agent.name);
-  return agentErrorText(end).trim() || end.message;
+  const reason = agentErrorText(end).trim();
+  if (connectionLost.test(reason)) return "Connection lost.";
+  return reason || end.message;
 }
 
 /**
@@ -297,12 +310,12 @@ export class Chat {
     const { key } = message;
     const answer = { key, turnId: message.turnId, queued: this.#queued > 0 };
     const stored = this.#updateState(async (state) => {
-      const found = uploads && (await this.options.uploads.find(uploads));
-      const files = found?.map((file) => withPageSize(file, pageSizes));
       // The first message removes the upload when it runs, so the next one can't save it.
       const taken = new Set(state.queue.flatMap((each) => (each.files ?? []).map(({ id }) => id)));
       const gone = (uploads ?? []).filter((id) => taken.has(id));
       if (gone.length > 0) throw notFound(gone);
+      const found = uploads && (await this.options.uploads.find(uploads));
+      const files = found?.map((file) => withPageSize(file, pageSizes));
       return {
         ...state,
         sent: [...state.sent, answer].slice(-sentKeys),
@@ -550,10 +563,11 @@ export class Chat {
   async #removeWaiting(message: StoredMessage): Promise<WaitingMessageAnswer> {
     const { key, turnId, files } = message;
     this.#taken.add(turnId);
-    // Once the message leaves the queue, cleanup can delete its uploads. Keep them for another 24h.
-    if (files) {
-      await this.options.uploads.find(files.map(({ id }) => id)).catch(() => undefined);
-    }
+    // Once the message leaves the queue, cleanup can delete its uploads. Keep them for another 7 days.
+    // Look for each on its own, so a missing one doesn't stop the rest.
+    await Promise.all(
+      (files ?? []).map(({ id }) => this.options.uploads.find([id]).catch(() => undefined)),
+    );
     try {
       await this.#updateState((state) => ({
         ...state,
@@ -748,6 +762,7 @@ export class Chat {
       null,
       arrivedRows(turn, saved),
       prompted,
+      "server-restarted",
       endedAt,
     );
   }
@@ -1066,6 +1081,7 @@ export class Chat {
     // A turn stopped before this point ends without its prompt.
     let status: TurnStatus = "stopped";
     let stopReason: string | null = null;
+    let restarted = false;
     let endedAt: string | undefined;
     const prompted = !running.stopped;
     if (prompted) {
@@ -1084,7 +1100,10 @@ export class Chat {
         const end = await connection.driver.prompt(connection.sessionId, prompt, key);
         status = endStatus(end);
         if (end.outcome === "ended") stopReason = end.stopReason;
-        if (end.outcome === "known") endedAt = stoppedAt;
+        if (end.outcome === "known") {
+          restarted = true;
+          endedAt = stoppedAt;
+        }
         if (end.outcome === "failed") {
           const lost = agent.sessionAfterError?.(end.message) ?? null;
           if (lost !== null) await this.#dropConnection(connection);
@@ -1120,7 +1139,25 @@ export class Chat {
     };
     const rows = timeline.finish();
     await timeline.saved();
-    return this.#end(record, status, stopReason, checkpoints, rows, prompted, endedAt);
+    // When the system stops the agent with Chats, the agent quits or, like Claude Code's adapter,
+    // ends the reply as cancelled. That can arrive before Chats' own stop signal, so wait for it.
+    const { stopping } = this.parts;
+    const cancelled = stopReason === "cancelled";
+    if ((cancelled || status === "interrupted") && !running.stopped && !restarted) {
+      await sleep(stopSignalMs, undefined, { signal: stopping }).catch(() => undefined);
+      if (cancelled && !running.stopped && stopping.aborted) status = "interrupted";
+    }
+    const interruption = restarted || stopping.aborted ? "server-restarted" : "agent-stopped";
+    return this.#end(
+      record,
+      status,
+      stopReason,
+      checkpoints,
+      rows,
+      prompted,
+      status === "interrupted" ? interruption : undefined,
+      endedAt,
+    );
   }
 
   /** Let the next turn reconnect without shutting down a process other chats share. */
@@ -1351,6 +1388,7 @@ export class Chat {
     rows: ReturnType<TurnTimeline["finish"]>,
     /** Whether the agent got the prompt, so its session has seen this turn. */
     prompted: boolean,
+    interruption?: Interruption,
     /** Recovery supplies the end time because the chat may reopen much later. */
     endedAt?: string,
   ): Promise<TurnRecord> {
@@ -1368,7 +1406,13 @@ export class Chat {
         // The turn still ends; it has no "after" checkpoint and no counted files.
       }
     }
-    record = { ...record, status, stopReason: label(stopReason), endedAt: endedAt ?? now() };
+    record = {
+      ...record,
+      status,
+      stopReason: label(stopReason),
+      interruption,
+      endedAt: endedAt ?? now(),
+    };
     await this.#written(record.id, this.parts.file.end(record.id, indexedTurn(record), rows));
     this.#index();
     if (prompted) {

@@ -22,7 +22,7 @@ import type {
   TimelineWindow,
   WaitingMessageAnswer,
 } from "./api";
-import type { Attachment, AttachmentKind, MessageFile } from "./attachments";
+import type { Attachment, AttachmentKind, MessageFile, UploadRemoved } from "./attachments";
 import type { AgentChoice, FileChange } from "./basics";
 import type { ChatsEvent } from "./events";
 import type { AgentInstallEvent, InstallEnd, InstallFailureReason, InstallStep } from "./installs";
@@ -158,6 +158,8 @@ export function isTurnRecord(value: unknown): value is TurnRecord {
     isString(value.startedAt) &&
     isStringOrNull(value.endedAt) &&
     isStringOrNull(value.stopReason) &&
+    // A newer server can name a cause this page doesn't know. The page then shows no cause.
+    (value.interruption === undefined || isString(value.interruption)) &&
     (value.context === null ||
       (isRecord(value.context) && isCount(value.context.used) && isCount(value.context.size))) &&
     (value.cost === null ||
@@ -367,6 +369,10 @@ const isAttachmentKind = isOneOf<AttachmentKind>({
 
 export function isAttachment(value: unknown): value is Attachment {
   return isRecord(value) && isString(value.id) && isCount(value.size) && isNamedFile(value);
+}
+
+export function isUploadRemoved(value: unknown): value is UploadRemoved {
+  return isRecord(value) && typeof value.removed === "boolean";
 }
 
 const isDimensions = (value: unknown) =>

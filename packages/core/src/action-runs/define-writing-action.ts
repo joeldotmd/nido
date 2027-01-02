@@ -1,7 +1,11 @@
 import type { z } from "zod";
 import type { ActionFacts } from "../actions/index.js";
-import type { ManyTurnsContext, WritingContext } from "./context.js";
+import type { ManyTurnsContext, OtherNestTurn, WritingContext } from "./context.js";
 import { defineAction, type Action } from "./define-action.js";
+
+type TurnPaths = readonly string[] | undefined;
+
+export type ReadTurn = { paths: TurnPaths; other: OtherNestTurn | null };
 
 /**
  * Define an action that changes files. Each client must supply `inTurn` to decide how the action
@@ -11,6 +15,10 @@ import { defineAction, type Action } from "./define-action.js";
  * the context's `folder`. The queue rechecks them while the action waits. Once the task starts,
  * the list stays fixed so creating a folder can't change it. If the action can't know its paths
  * beforehand, return `undefined` to wait for all uploads.
+ *
+ * Use `readTurn` instead if the action must read files to find its paths or can change a second
+ * Nest. It runs once before the action requests its turn. If it fails, the action requests a
+ * turn that waits for all uploads in its own Nest. The action itself reports any error.
  */
 export function defineWritingAction<
   Input extends z.ZodType,
@@ -20,7 +28,9 @@ export function defineWritingAction<
   facts: ActionFacts,
   schemas: { input: Input; output: Output },
   run: Action<Input, Output, Context>["run"],
-  paths?: (input: z.output<Input>, context: Context) => readonly string[] | undefined,
+  paths?:
+    | ((input: z.output<Input>, context: Context) => TurnPaths)
+    | { readTurn: (input: z.output<Input>, context: Context) => Promise<ReadTurn> },
 ): Action<Input, Output, Context> {
   if (facts.turn !== (paths ? "alone" : "together")) {
     throw new Error(
@@ -32,6 +42,16 @@ export function defineWritingAction<
       context.inTurn({ kind: "together" }, () => run(input, context)),
     );
   }
+  if (typeof paths === "object") {
+    return defineAction(facts, schemas, async (input, context: Context) => {
+      const { paths: own, other } = await paths
+        .readTurn(input, context)
+        .catch((): ReadTurn => ({ paths: undefined, other: null }));
+      return context.inTurn({ kind: "alone", paths: () => own, ...(other && { other }) }, () =>
+        run(input, context),
+      );
+    });
+  }
   return defineAction(facts, schemas, (input, context: Context) => {
     // If a path can't be resolved, let the action report the error.
     const pathsNow = () => {
@@ -41,7 +61,7 @@ export function defineWritingAction<
         return [];
       }
     };
-    let started: { paths: readonly string[] | undefined } | null = null;
+    let started: { paths: TurnPaths } | null = null;
     return context.inTurn(
       { kind: "alone", paths: () => (started ? started.paths : pathsNow()) },
       () => {

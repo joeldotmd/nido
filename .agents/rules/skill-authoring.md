@@ -46,11 +46,7 @@ Installed global Nido skills go in:
 
 `<nido-home>/.nido/agents/skills/` is the installed runtime location.
 
-Built-in/source Nido skills belong under:
-
-```text
-<source-repo>/.agents/skills/<skill-name>/
-```
+The MCP server loads skills for using Nido from `apps/mcp/skills/<skill-name>/SKILL.md`.
 
 Do not confuse source-authoring assets with installed per-Home runtime assets.
 

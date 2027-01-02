@@ -512,6 +512,68 @@ test("the events arrive numbered from 1, with no gaps, across turns", async () =
   expect(chat.events.since(3)).toEqual([{ thread: head.id, seq: last, type: "resync" }]);
 });
 
+test("an agent that the system stops with Chats leaves the turn interrupted by the restart", async () => {
+  const { chat } = await openChat("crash");
+  engine.expectStop();
+  const ended = await within((await send(chat, "Start")).ended);
+  expect(ended).toMatchObject({ status: "interrupted", interruption: "server-restarted" });
+  expect((await readNestTranscript()).turns[0]?.record.interruption).toBe("server-restarted");
+});
+
+test.each(versions)(
+  "a reply that the agent cancels while Chats stops is interrupted by the restart in %s",
+  async (_, speaks) => {
+    protocol = speaks;
+    const { chat } = await openChat("cancelled");
+    engine.expectStop();
+    const ended = await within((await send(chat, "Start")).ended);
+    expect(ended).toMatchObject({ status: "interrupted", interruption: "server-restarted" });
+    expect((await readNestTranscript()).turns[0]?.record).toMatchObject({
+      status: "interrupted",
+      interruption: "server-restarted",
+    });
+  },
+);
+
+test.each([
+  ["cancels the reply", "cancelled"],
+  ["quits", "crash"],
+] as const)(
+  "a reply is interrupted by the restart when the agent %s just before Chats is told to stop",
+  async (_, script) => {
+    const { chat } = await openChat(script);
+    const replying = nextEvent(chat, (event) => event.type === "text");
+    const { ended } = await send(chat, "Start");
+    await within(replying);
+    // The agent ends the reply right after its text.
+    await Bun.sleep(100);
+    engine.expectStop();
+    expect(await within(ended)).toMatchObject({
+      status: "interrupted",
+      interruption: "server-restarted",
+    });
+  },
+);
+
+test("a reply that the agent cancels by itself stays stopped while Chats runs", async () => {
+  const { chat } = await openChat("cancelled");
+  const ended = await within((await send(chat, "Start")).ended);
+  expect(ended.status).toBe("stopped");
+  expect(ended.interruption).toBeUndefined();
+});
+
+test("a reply that the user stopped stays stopped while Chats stops", async () => {
+  const { chat } = await openChat("slow");
+  const replying = nextEvent(chat, (event) => event.type === "text");
+  const { ended } = await send(chat, "Start");
+  await within(replying);
+  engine.expectStop();
+  chat.stop();
+  const stopped = await within(ended);
+  expect(stopped).toMatchObject({ status: "stopped", stopReason: "cancelled" });
+  expect(stopped.interruption).toBeUndefined();
+});
+
 test("live chat updates report the same transcript path across turns", async () => {
   const { chat, events } = await openChat("reply");
   await within((await send(chat, "Ping")).ended);
@@ -526,7 +588,7 @@ test("live chat updates report the same transcript path across turns", async () 
 test("an agent that dies mid-turn leaves the turn interrupted, and the next turn starts it again", async () => {
   const { chat, events } = await openChat("crash", "reply");
   const crashed = await within((await send(chat, "Start")).ended);
-  expect(crashed.status).toBe("interrupted");
+  expect(crashed).toMatchObject({ status: "interrupted", interruption: "agent-stopped" });
   expect(events.filter((event) => event.type === "thread").at(-1)).toMatchObject({
     head: { state: "interrupted" },
   });
@@ -927,7 +989,10 @@ test(
         ],
       ],
     ]);
-    expect(transcript.turns[0]?.record.endedAt).toBe(savedAt.toISOString());
+    expect(transcript.turns[0]?.record).toMatchObject({
+      endedAt: savedAt.toISOString(),
+      interruption: "server-restarted",
+    });
     expect(chatIndex.turns(head.id).map(({ status }) => status)).toEqual([
       "interrupted",
       "finished",
@@ -1128,23 +1193,40 @@ test("a stored message that never started runs when the chat opens again", async
 });
 
 test.each([
-  [null, "interrupted"],
-  ["The agent is busy.", "failed"],
+  [null, "interrupted", null],
+  ["The agent is busy.", "failed", "The agent is busy."],
+  [
+    "API Error: Connection lost mid-response. The response above may be incomplete.",
+    "failed",
+    "Connection lost.",
+  ],
+  [
+    "API Error: Connection lost while your computer was asleep",
+    "failed",
+    "API Error: Connection lost while your computer was asleep",
+  ],
+  [
+    "API Error: Unable to connect to API: SSL certificate has expired",
+    "failed",
+    "API Error: Unable to connect to API: SSL certificate has expired",
+  ],
 ] as const)(
   "losing the session with reason %p marks the reply as %s and restarts the agent on the next message",
-  async (reason, status) => {
+  async (reason, status, text) => {
     await writeNewThreadState();
     const agent: EngineAgent = {
       ...fakeAgent(["error", "reply"]),
       sessionAfterError: () => ({ reason }),
     };
     const { chat } = await startEngine(agent, { head, turns: [] });
-    expect((await within((await send(chat, "Ping")).ended)).status).toBe(status);
+    const ended = await within((await send(chat, "Ping")).ended);
+    expect(ended.status).toBe(status);
+    expect(ended.interruption).toBe(reason === null ? "agent-stopped" : undefined);
     const notices = (await readNestTranscript()).turns[0]?.rows.filter(
       ({ kind }) => kind === "notice",
     );
     expect(notices).toEqual(
-      reason === null ? [] : [expect.objectContaining({ tone: "error", text: reason })],
+      text === null ? [] : [expect.objectContaining({ tone: "error", text })],
     );
     // The fake agent switches from "error" to "reply" only when it starts again.
     expect((await within((await send(chat, "Ping again")).ended)).status).toBe("finished");
@@ -2086,6 +2168,7 @@ test(
         ],
       ],
     ]);
+    expect(transcript.turns[0]?.record.interruption).toBe("server-restarted");
     expect(transcript.turns[0]?.record.endedAt).toBe(stopped);
     const { saved } = await savedSession(sessions);
     // The agent got the first message once, and the history before the key again.
@@ -2551,15 +2634,16 @@ describe("a message with files", () => {
     expect(heads.at(-1)?.waiting).toMatchObject([
       { key, text: "", files: [{ name: "notes.txt", kind: "file" }] },
     ]);
-    const old = new Date(Date.now() - 25 * 60 * 60 * 1000);
+    const old = new Date(Date.now() - (7 * 24 + 1) * 60 * 60 * 1000);
     for (const { id } of [file, unsent]) await utimes(path.join(uploads.folder, id), old, old);
     await uploads.removeOld();
     expect(await waitingUploads()).toEqual([file.id]);
 
     expect(await chat.readWaiting(key)).toEqual({ text: "", files: [file] });
     expect(await chat.takeBack(key)).toEqual({ text: "", files: [file] });
-    // The next send has another day to take them.
+    // The next send has another 7 days to take them. Another window may have the file in its box too.
     await uploads.removeOld();
+    expect(await uploads.discard(file.id)).toBe(false);
     expect(await waitingUploads()).toEqual([file.id]);
     chat.stop();
   });
@@ -2619,10 +2703,13 @@ describe("a message with files", () => {
     await within(started);
     const file = await upload("notes.txt", "kept");
     const { key } = await sendFiles(chat, "First", [file]);
-    await expect(sendFiles(chat, "Second", [file])).rejects.toMatchObject({
+    const other = await upload("other.txt", "unsent");
+    await expect(sendFiles(chat, "Second", [file, other])).rejects.toMatchObject({
       code: "attachment-not-found",
       attachments: [file.id],
     });
+    // The refused message used neither file.
+    expect(await uploads.discard(other.id)).toBe(true);
     // Undo send frees the upload.
     await chat.takeBack(key);
     const again = await sendFiles(chat, "Again", [file]);
