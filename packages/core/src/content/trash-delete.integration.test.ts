@@ -944,6 +944,17 @@ describe("emptyTrash", () => {
     expect((await audit(file.id)).outcome).toBe("deleted");
   });
 
+  test("keeps the deletion count when only the final cleanup misses its turn", async () => {
+    await trash("inbox/budget.xlsx");
+    let turns = 0;
+    const inTurn = <T>(task: () => Promise<T>) => {
+      turns += 1;
+      return turns === 1 ? task() : Promise.reject(new Error("busy"));
+    };
+    expect(await emptyCounted({ ...yes, inTurn })).toEqual({ deleted: 1, stopped: null });
+    expect(turns).toBe(2);
+  });
+
   test("stops at the entry it can't delete, saying how far it got; a second run finishes", async () => {
     const at = (minute: number) => new Date(`2026-12-09T10:0${minute}:00Z`);
     await writeFile(join(nest, "a.txt"), "a");

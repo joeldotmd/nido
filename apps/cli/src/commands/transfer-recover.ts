@@ -18,7 +18,7 @@ import { formatHistoryTimestamp, requireNestRoot } from "./content-catalog.js";
 import { formatCliPath } from "./content-format.js";
 import { field, printExecutionResult, type TransferResultDeps } from "./content-transfer.js";
 import { recoverLine, stepLine, undoHomePath, undoLine } from "./undo.js";
-import { inTurn } from "../nest-turn.js";
+import { turnsIn } from "../nest-turn.js";
 import { getCliIcons, iconValue, type CliIconMode } from "../ui/icons.js";
 import { command, danger, heading, secondary, successStrong } from "../ui/style.js";
 
@@ -129,7 +129,15 @@ export async function runRecoverCommand(
       return canReadTransfers && canReadUndos;
     }
     if (await finishUndo(id, deps)) return true;
-    const result = await runAction(recoverAction, { id }, { ...context, recover, inTurn });
+    const result = await runAction(
+      recoverAction,
+      { id },
+      {
+        ...context,
+        recover,
+        inTurn: recoverTurns(id, deps),
+      },
+    );
     if (result.status === "interrupted" && result.recovery === "rolled-back") {
       const icons = getCliIcons(deps.iconMode);
       const removed = result.keptPaths ? "" : ", so what it copied was removed";
@@ -157,6 +165,9 @@ export async function runRecoverCommand(
   }
 }
 
+const recoverTurns = (id: string, { nestRootPath, printError }: RecoverCommandDeps) =>
+  turnsIn({ nestRoot: nestRootPath, doing: `recover "${id}"`, printError });
+
 /**
  * Finishes the undo with this ID, saying each step it ran, as `nido undo` does. False when no
  * unfinished undo has the ID; an undo that stops again throws its sentence.
@@ -172,7 +183,7 @@ async function finishUndo(id: string, deps: RecoverCommandDeps): Promise<boolean
         homePath: deps.homePath ?? undefined,
         authority: "local-cli",
         recoverUndo: deps.recoverUndo,
-        inTurn,
+        inTurn: recoverTurns(id, deps),
       },
     );
     if (!result) return false;
