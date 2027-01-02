@@ -941,17 +941,31 @@ describe("undoChange", () => {
     });
   });
 
-  test("uses the supplied undo ID and lists both paths for undo and redo after a move with Replace", async () => {
+  test("uses the supplied undo ID and requests a wait for all uploads on undo and redo after Replace", async () => {
     const moved = await transfer("move", "inbox/notes.md", "archive/notes.md", "replace");
-    const paths = ["archive/notes.md", "inbox/notes.md"];
-    expect(await readPathsUndoChanges(nest, moved.id)).toEqual({ paths, other: null });
+    // Both undo and redo take two steps, so `undefined` makes each wait for all uploads.
+    const allUploads = { paths: undefined, other: null };
+    expect(await readPathsUndoChanges(nest, moved.id)).toEqual(allUploads);
     const id = createId();
     expect(await readPathsUndoChanges(nest, id)).toBeNull();
 
     expect((await undoChange(nest, moved.id, { ...byCli, id })).id).toBe(id);
 
     // Redo sends the restored item to trash before moving the other item back to the destination.
-    expect(await readPathsUndoChanges(nest, id)).toEqual({ paths, other: null });
+    expect(await readPathsUndoChanges(nest, id)).toEqual(allUploads);
+  });
+
+  test("lists both paths for undo and redo after a move without Replace", async () => {
+    const moved = await transfer("move", "inbox/notes.md", "archive/meeting.md");
+    expect(await readPathsUndoChanges(nest, moved.id)).toEqual({
+      paths: ["archive/meeting.md", "inbox/notes.md"],
+      other: null,
+    });
+    const { id } = await undoChange(nest, moved.id, byCli);
+    expect(await readPathsUndoChanges(nest, id)).toEqual({
+      paths: ["inbox/notes.md", "archive/meeting.md"],
+      other: null,
+    });
   });
 
   test("records the move ID before execution so recovery can start a pending move", async () => {
