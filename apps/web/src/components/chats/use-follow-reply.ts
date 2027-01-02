@@ -28,6 +28,8 @@ type Sent = {
   offset: number | null;
   /** The scroll position it rests at, kept for when its element is missing. */
   place: number;
+  /** The height above the footer that `place` was worked out for. */
+  room: number;
 };
 
 /**
@@ -156,6 +158,7 @@ export function useFollowReply(
       message.element = element;
       message.place = restingPlace(scroller, element, latest.current);
       message.offset = message.place - boxInChat(scroller, element).top;
+      message.room = roomAboveFooter(scroller);
     };
     const elementOf = (key: string) => {
       const turnId = turnOfSent(key);
@@ -231,6 +234,9 @@ export function useFollowReply(
         const element = elementOf(rested.key);
         if (element) rest(rested, element);
         else forgetIfGone();
+      } else if (pinned && roomAboveFooter(scroller) > rested.room) {
+        // More of a tall message fits once the phone keyboard closes after Send.
+        rest(rested, rested.element);
       }
       rested.place = restingTop(rested);
       space.reach(rested.place);
@@ -275,7 +281,7 @@ export function useFollowReply(
         // Sending ends useTabScroll's hold, as a key press would.
         scroller.dispatchEvent(new Event("keydown"));
         known.add(key);
-        sent.set(key, { key, element: null, offset: null, place: 0 });
+        sent.set(key, { key, element: null, offset: null, place: 0, room: 0 });
         left = false;
       }
       meet(atOnce);
@@ -403,8 +409,12 @@ export function useFollowReply(
         if (touch === null) scroller.scrollTop = rested.place;
         top = scroller.scrollTop;
       } else if (following.current) toEnd();
-      // If all held text folds away, anchor the replacement text.
-      else if (!place.keep()) place.hold();
+      else {
+        // If all held text folds away, anchor the replacement text.
+        if (!place.keep()) place.hold();
+        // The scroll event for this correction, or useBottomStaysPut's, isn't the reader's.
+        top = scroller.scrollTop;
+      }
       update();
     });
     observer.observe(scroller);

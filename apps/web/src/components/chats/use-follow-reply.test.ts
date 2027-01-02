@@ -751,6 +751,73 @@ describe("a message sent from this window", () => {
     },
   );
 
+  // On a phone, the tap on Send closes the keyboard. The row can come before or after that.
+  const phoneSend = (
+    { fromEnd, follows, height }: { fromEnd: number; follows: boolean; height: number },
+    rowFirst: boolean,
+  ) => {
+    const chat = showRows({ follows });
+    chat.setView({ view: 300, footer: 150 });
+    chat.scrollTo(chat.scroller.scrollHeight - 300 - fromEnd);
+    chat.send("key-phone");
+    chat.send("key-phone", "turn-phone");
+    const early = rowFirst ? chat.addMessage("turn-phone", height) : null;
+    chat.setView({ footer: 100 });
+    chat.setView({ view: 400 });
+    chat.setView({ view: 500 });
+    const message = early ?? chat.addMessage("turn-phone", height);
+    chat.settle();
+    return { ...chat, message };
+  };
+
+  describe.each([true, false])("sent on a phone (following: %s)", (follows) => {
+    it.each([0, 30, 300])("moves up from %ipx above the end", (fromEnd) => {
+      for (const rowFirst of [false, true]) {
+        const { hook, message, below } = phoneSend({ fromEnd, follows, height: 50 }, rowFirst);
+        expect(below(message)).toBe(24);
+        hook.unmount();
+        resized = [];
+      }
+    });
+
+    it("shows all of a tall message that fits once the keyboard closes", () => {
+      const { add, message, resizeRow, setView, below } = phoneSend(
+        { fromEnd: 0, follows, height: 200 },
+        true,
+      );
+      expect(below(message)).toBe(24);
+      resizeRow(add(20), 20);
+      // Writing the next message doesn't move it again.
+      for (const size of [{ view: 300 }, { footer: 150 }, { footer: 100 }, { view: 500 }]) {
+        setView(size);
+        expect(below(message)).toBe(24);
+      }
+    });
+  });
+
+  it("without following, still moves a queued message up after the stopped reply folds", () => {
+    const { scroller, add, addMessage, layOut, resizeRow, send, settle, below } = showRows({
+      working: true,
+      follows: false,
+    });
+    const steps = add(600);
+    add(300);
+    layOut();
+    scroller.scrollTop = scroller.scrollHeight;
+    send("key-fold-queued", "turn-fold-queued");
+    const bubble = add(80, ["data-waiting-key", "key-fold-queued"]);
+    layOut();
+    settle();
+    const { scrollTop } = scroller;
+    resizeRow(add(0), 400);
+    resizeRow(steps, 100);
+    expect(scroller.scrollTop).toBeLessThan(scrollTop);
+    bubble.remove();
+    const row = addMessage("turn-fold-queued");
+    settle();
+    expect(below(row)).toBe(24);
+  });
+
   it("closes the free space when Undo send takes the message back", () => {
     const { scroller, freeSpace, add, layOut, send, settle } = showRows();
     send("key-undo");
