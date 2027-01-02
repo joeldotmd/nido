@@ -75,6 +75,7 @@ export const contentKeys = {
     { showHidden = false, pagesOnly = false }: Peek & PagesOnly = {},
   ) => ["nest", nestId, "folder", path, { showHidden, pagesOnly }] as const,
   itemByPath: (nestId: string, path: string) => ["nest", nestId, "item", path] as const,
+  itemFacts: (nestId: string, path: string) => ["nest", nestId, "facts", path] as const,
   itemText: (nestId: string, path: string, force: boolean) =>
     ["nest", nestId, "text", path, { force }] as const,
   pageDocument: (nestId: string, path: string) => ["nest", nestId, "document", path] as const,

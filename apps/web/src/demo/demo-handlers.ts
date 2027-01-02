@@ -104,6 +104,16 @@ const uploadsNotFound = (ids: readonly string[] = []) =>
     { status: 404 },
   );
 
+/** A demo item's facts. Its Collections count the Pages in their listing. */
+function demoFacts(path: string) {
+  const summary = demoAnswers.byPath[path];
+  if (!summary) return null;
+  const inside = demoAnswers.listings.shown[path]?.items ?? [];
+  return summary.collectionLayout
+    ? { summary, itemCount: inside.filter(({ kind }) => kind === "page").length }
+    : { summary };
+}
+
 const pathOf = (url: URL) => url.searchParams.get("path") ?? ".";
 
 /** The Pages sidebar's answers when the request asks for Pages only, else `all`. */
@@ -304,6 +314,16 @@ export const demoHandlers = [
         : demoAnswers.byPath[pathOf(url)],
     ),
   ),
+  // An item the demo didn't record answers as one that couldn't be read.
+  http.post("/v1/nests/:nestId/items/facts", async ({ request, params }) => {
+    if (params.nestId !== demoAnswers.nest.id) return notFound("nest-not-found");
+    const body = await bodyOf(request);
+    const paths = typeof body === "object" && body !== null ? Reflect.get(body, "paths") : null;
+    if (!Array.isArray(paths)) return invalidRequest();
+    return HttpResponse.json({
+      items: Object.fromEntries(paths.map((path) => [path, demoFacts(String(path))])),
+    });
+  }),
   http.get(
     "/v1/nests/:nestId/items/search",
     nestAnswer((url) => {
