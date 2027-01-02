@@ -46,6 +46,11 @@ export type ChatsHost = {
    * Abort `signal` to cancel the request.
    */
   pdfPicture(path: string, signal: AbortSignal): Promise<string | null>;
-  /** Opens the file at the Nest path, using `click` to decide whether to open a new tab. */
-  openFile(path: string, click: OpenClick): void;
+  /**
+   * Opens the item at the Nest path, at the heading or line `hash` names, if any. `click` decides
+   * whether it opens in a new tab.
+   */
+  openFile(path: string, click: OpenClick, hash?: string): void;
+  /** The address of the item at the Nest path, for a link's `href`. */
+  itemAddress(path: string, hash: string): string;
 };

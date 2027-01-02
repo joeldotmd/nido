@@ -11,6 +11,7 @@ export {
   takeBackMessage,
   waitingText,
 } from "./chat-actions";
+export { isPathLink, linkedItem, type LinkedItem, type LinkPlaces } from "./item-links";
 export { searchChat } from "./chat-search";
 export { rowMatches, rowWords } from "./reply-words";
 export { textMatches } from "./text-match";

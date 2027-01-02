@@ -589,6 +589,88 @@ describe("a chat in its tab", () => {
     expect(screen.queryByRole("button", { name: "Copy" })).toBeNull();
   });
 
+  describe("a link to an item in a reply", () => {
+    /** Shows the chat with one reply, `text`. The chat works in `projects/software-project`. */
+    async function showReply(text: string) {
+      server.use(
+        http.get("/v1/nests/:nestId/chats/threads/:id/timeline", () =>
+          HttpResponse.json({
+            ...recorded.timeline,
+            items: recorded.timeline.items.map((item) =>
+              item.kind === "reply-text" ? { ...item, text } : item,
+            ),
+          }),
+        ),
+      );
+      const router = renderNido(`${nest}/chats/${chatId}`);
+      await screen.findByText(/^Done:/, {}, firstPage);
+      return router;
+    }
+    const roadmapTab = () =>
+      screen.findByRole("tab", { name: /roadmap/i, selected: true }, firstPage);
+    const chatTab = () => screen.queryByRole("tab", { name: "Say pong, please" });
+
+    it("opens the item in the tab, from the chat's folder, at its heading or line", async () => {
+      const router = await showReply(
+        "Done: [the roadmap](planning/roadmap.md#later) and [script](../../resources/samples/script.ts:2).",
+      );
+      const roadmap = await screen.findByRole("link", { name: "the roadmap" });
+      expect(roadmap).not.toHaveAttribute("target");
+      expect(roadmap).toHaveAttribute(
+        "href",
+        `${nest}/open?path=projects%2Fsoftware-project%2Fplanning%2Froadmap.md#later`,
+      );
+      expect(screen.getByRole("link", { name: "script" })).toHaveAttribute(
+        "href",
+        `${nest}/open?path=resources%2Fsamples%2Fscript.ts#L2`,
+      );
+      fireEvent.click(roadmap);
+      await waitFor(() => expect(router.state.location.pathname).toMatch(/\/p\/roadmap-md-/));
+      expect(router.state.location.hash).toBe("later");
+      await roadmapTab();
+      expect(chatTab()).toBeNull();
+    });
+
+    it.each([
+      ["Ctrl+click", (link: HTMLElement) => fireEvent.click(link, { ctrlKey: true })],
+      ["⌘+click", (link: HTMLElement) => fireEvent.click(link, { metaKey: true })],
+      [
+        "a middle click",
+        (link: HTMLElement) =>
+          fireEvent(link, new MouseEvent("auxclick", { button: 1, bubbles: true })),
+      ],
+    ])("opens a new tab on %s", async (_name, press) => {
+      const router = await showReply("Done: [the roadmap](planning/roadmap.md)");
+      const link = await screen.findByRole("link", { name: "the roadmap" });
+      press(link);
+      await waitFor(() => expect(router.state.location.pathname).toMatch(/\/p\/roadmap-md-/));
+      await roadmapTab();
+      expect(chatTab()).toBeInTheDocument();
+    });
+
+    it("shows the same page for a missing item and a file elsewhere on the computer", async () => {
+      for (const path of ["planning/gone.md", "/etc/passwd"]) {
+        await showReply(`Done: [the file](${path})`);
+        fireEvent.click(await screen.findByRole("link", { name: "the file" }));
+        expect(await screen.findByText(/^Nothing in this Nest has this address/)).toBeVisible();
+        cleanup();
+        resetKeptChats();
+        localStorage.clear();
+        sessionStorage.clear();
+      }
+    });
+
+    it("says why a link that leaves the Nest doesn't open", async () => {
+      const router = await showReply("Done: [secret](../../../../secret.md)");
+      const link = await screen.findByRole("link", { name: "secret" });
+      expect(link).not.toHaveAttribute("href");
+      expect(link).toHaveAttribute("title", "This link points outside the Nest.");
+      const before = router.state.location.href;
+      fireEvent.click(link);
+      expect(router.state.location.href).toBe(before);
+    });
+  });
+
   it("copies nothing when loading fails and copies the whole reply on the next try", async () => {
     const turn = recorded.timeline.turns[0]!;
     const part = (index: number) => ({

@@ -106,6 +106,24 @@ describe("ReplyText", () => {
     expect(link.getAttribute("rel")).toContain("noreferrer");
   });
 
+  it("never makes a link of an unsafe address, and shows a path as text without a chat", () => {
+    const { container } = render(
+      <ReplyText
+        text={[
+          "[a](javascript:alert(1))",
+          "[b](JavaScript:12)",
+          "[c](data:text/html,hi)",
+          "[d](vbscript:x)",
+          "[e](file:///etc/passwd)",
+          '<a href="java&#10;script:alert(1)">f</a>',
+          "[g](notes.md)",
+        ].join("\n\n")}
+      />,
+    );
+    expect(container.querySelector("a[href]")).toBeNull();
+    expect(screen.getByText("g")).toBeVisible();
+  });
+
   it("shows an image from Nido's own address, without a Download button", () => {
     const { container } = render(
       <ReplyText

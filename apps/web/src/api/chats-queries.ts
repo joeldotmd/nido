@@ -1,6 +1,7 @@
 import type {
   AgentOptionsAnswer,
   AgentSummary,
+  FolderCheckAnswer,
   SpeechAnswer,
   SpeechModel,
 } from "@nido/chats/contract";
@@ -34,6 +35,19 @@ export function useChatThreads(nestId: string) {
     retry: (failureCount, error) => !isChatsNotRunning(error) && retryQuietly(failureCount, error),
   });
 }
+
+/** A folder of the Nest, as the server names it in a chat (`~/…`), read with `check` and kept. */
+export const chatFolderQuery = (
+  nestId: string,
+  path: string,
+  check: (path: string) => Promise<FolderCheckAnswer>,
+) =>
+  queryOptions({
+    queryKey: [...contentKeys.nest(nestId), "chats", "folder", path] as const,
+    queryFn: () => check(path),
+    retry: false,
+    staleTime: Infinity,
+  });
 
 /** The agents as the install screens show them, with each one's official logo when Nido has it. */
 export function installableAgents(agents: readonly AgentSummary[]): InstallableAgent[] {

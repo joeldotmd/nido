@@ -48,6 +48,8 @@ export type SourcePlace = {
   anchor: number;
   head: number;
   scroll: ReturnType<EditorView["scrollSnapshot"]> | null;
+  /** The line an address last went to, so returning to the tab keeps the reader's place. */
+  line?: number | null;
 };
 
 const theme = EditorView.theme({
@@ -147,16 +149,19 @@ const typesText = (target: EventTarget | null) =>
 /**
  * Read-only text fills the parent with syntax colors from `loadSourceLanguage`. Alt+Z switches
  * between wrapping and horizontal scrolling. Ctrl/Cmd+F searches the file.
- * Use `place` to save and restore the selection and scroll position.
+ * Use `place` to save and restore the selection and scroll position. `line`, from the address,
+ * is selected and scrolled to once.
  */
 export function SourceViewer({
   source,
   language = "",
   place = null,
+  line = null,
 }: {
   source: string;
   language?: string;
   place?: TabPlace<SourcePlace> | null;
+  line?: number | null;
 }) {
   const hostRef = useRef<HTMLDivElement>(null);
   const [view, setView] = useState<EditorView | null>(null);
@@ -177,13 +182,20 @@ export function SourceViewer({
 
   const recount = useEffectEvent((shown: string) => setStarts(matchStarts(query, shown)));
   const keepScroll = useRef(() => {});
+  const [keptLine] = useState(() => place?.kept()?.line ?? null);
+  const shownLine = useRef(keptLine);
   const createView = useEffectEvent((parent: HTMLElement) => {
     const kept = place?.kept() ?? null;
     const at = (position: number) => Math.min(position, text.length);
     let scroll: StateEffect<unknown> | null = kept?.scroll ?? null;
     const keep = () => {
       const { anchor, head } = created.state.selection.main;
-      place?.keep({ anchor, head, scroll: scroll as SourcePlace["scroll"] });
+      place?.keep({
+        anchor,
+        head,
+        scroll: scroll as SourcePlace["scroll"],
+        line: shownLine.current,
+      });
     };
     // Without a query, F3 and Ctrl/Cmd+G use the selection just like Ctrl/Cmd+F.
     const next = (shown: EditorView) => step(shown, findNext);
@@ -337,6 +349,20 @@ export function SourceViewer({
     view.dispatch({ changes });
     matchGone(view);
   }, [view, text]);
+
+  // After the text above is in, so the line is the new text's.
+  useEffect(() => {
+    if (!view || line === shownLine.current) return;
+    shownLine.current = line;
+    if (line === null) return;
+    const { doc } = view.state;
+    const { from, to } = doc.line(Math.min(Math.max(line, 1), doc.lines));
+    const range = EditorSelection.range(from, to);
+    view.dispatch({
+      selection: range,
+      effects: EditorView.scrollIntoView(range, { y: "center" }),
+    });
+  }, [view, line]);
 
   useEffect(() => {
     view?.dispatch({ effects: wrapping.reconfigure(wrap ? EditorView.lineWrapping : []) });

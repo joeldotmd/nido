@@ -1,12 +1,16 @@
 import { syntaxHighlighting } from "@codemirror/language";
 import { EditorView } from "@codemirror/view";
 import { syntaxHighlighter } from "@nido/ui/syntax";
+import { TooltipProvider } from "@nido/ui";
+import { cleanup, render, screen } from "@testing-library/react";
+import { createElement } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { loadSourceLanguage } from "./source-language";
-import { changedStretch, matchStarts } from "./SourceViewer";
+import { changedStretch, matchStarts, SourceViewer, type SourcePlace } from "./SourceViewer";
 
 let view: EditorView | null = null;
 afterEach(() => {
+  cleanup();
   view?.dom.remove();
   view?.destroy();
   view = null;
@@ -81,5 +85,46 @@ describe("matchStarts", () => {
     expect(matchStarts("\\d[0]/*", "7 \\d[0]/*")).toEqual([2]);
     expect(matchStarts("É", "café")).toEqual([3]);
     expect(matchStarts("", "text")).toEqual([]);
+  });
+});
+
+describe("the line in the address", () => {
+  const text = "one\ntwo\nthree";
+  /** Shows the viewer at `line`, with the place kept by its tab, and gives its editor. */
+  function open(line: number | null, tab: { kept: SourcePlace | null } = { kept: null }) {
+    const place = { kept: () => tab.kept, keep: (next: SourcePlace) => void (tab.kept = next) };
+    const tree = (at: number | null) =>
+      createElement(
+        TooltipProvider,
+        null,
+        createElement(SourceViewer, { source: text, place, line: at }),
+      );
+    const { rerender } = render(tree(line));
+    const shown = EditorView.findFromDOM(screen.getByLabelText("Source viewer"))!;
+    const selected = () => {
+      const { from, to } = shown.state.selection.main;
+      return shown.state.sliceDoc(from, to);
+    };
+    return { shown, selected, goTo: (at: number | null) => rerender(tree(at)) };
+  }
+
+  it("is selected, and so is the next one the address names", () => {
+    const { selected, goTo } = open(2);
+    expect(selected()).toBe("two");
+    goTo(1);
+    expect(selected()).toBe("one");
+    // Past the end, the last line.
+    goTo(99);
+    expect(selected()).toBe("three");
+  });
+
+  it("leaves the reader's place alone when the tab shows again", () => {
+    const tab: { kept: SourcePlace | null } = { kept: null };
+    const { shown } = open(2, tab);
+    shown.dispatch({ selection: { anchor: 9 } });
+    cleanup();
+    const again = open(2, tab);
+    expect(again.shown.state.selection.main.from).toBe(9);
+    expect(again.selected()).toBe("");
   });
 });

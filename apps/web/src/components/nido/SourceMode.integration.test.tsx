@@ -12,7 +12,9 @@ import { renderNido } from "@/test/render-nido";
 // Mock it here and test the real viewer in e2e/journeys/browse.e2e.ts.
 vi.mock("./source-viewer-loader", () => ({
   loadSourceViewer: async () => ({
-    SourceViewer: ({ source }: { source: string }) => <pre>{source}</pre>,
+    SourceViewer: ({ source, line }: { source: string; line: number | null }) => (
+      <pre data-line={line}>{source}</pre>
+    ),
   }),
 }));
 
@@ -97,6 +99,13 @@ describe("Source", () => {
     expect(await screen.findByText("export {};")).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Open anyway" })).not.toBeInTheDocument();
     expect(asked.every(({ force }) => force)).toBe(true);
+  });
+
+  it("gives the viewer the line in the address", async () => {
+    answerText(() => ({ kind: "text", text: "export {};", size: 10, revision: "r" }));
+    renderNido(`${nest}/open?path=resources%2Fsamples%2Fscript.ts#L12`);
+    const text = await screen.findByText("export {};", {}, { timeout: 10_000 });
+    expect(text).toHaveAttribute("data-line", "12");
   });
 
   it("offers only Download for a file above the download-only limit, which it names", async () => {

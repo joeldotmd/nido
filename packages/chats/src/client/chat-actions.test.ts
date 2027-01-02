@@ -25,6 +25,7 @@ function postingHost(answer: unknown) {
     fileUrl: (path) => path,
     pdfPicture: async () => null,
     openFile: () => {},
+    itemAddress: () => "",
     post: async (path, body, guard) => {
       posted.push({ path, body });
       if (!guard(answer)) throw new Error(`Unexpected answer for ${path}`);

@@ -165,6 +165,7 @@ describe("following a chat", () => {
       fileUrl: (path) => path,
       pdfPicture: async () => null,
       openFile: () => {},
+      itemAddress: () => "",
       follow(at, events) {
         path = at;
         opened.push(at());
@@ -263,6 +264,7 @@ describe("older items", () => {
     fileUrl: (path) => path,
     pdfPicture: async () => null,
     openFile: () => {},
+    itemAddress: () => "",
   });
   const { signal } = new AbortController();
 
