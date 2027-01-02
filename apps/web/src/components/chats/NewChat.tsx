@@ -26,8 +26,8 @@ import {
   useAgentOptions,
   useChatAgents,
   useChatThreads,
+  chatFolderQuery,
 } from "@/api/chats-queries";
-import { contentKeys } from "@/api/content-queries";
 import { chatLink, newChatLink } from "@/routes/chat-address";
 import { PHONE } from "../nido/new-item/NewItemButton";
 import { NidoLogo } from "../nido/NidoLogo";
@@ -124,12 +124,11 @@ export function NewChat({
   const boxRef = useRef<HTMLTextAreaElement>(null);
   // The Explorer's folder, as the server names it; a folder that's gone leaves the next choice.
   const explorer = useQuery({
-    queryKey: [...contentKeys.nest(nest.id), "chats", "folder", inFolder] as const,
-    queryFn: () => checkFolder(host, { path: inFolder ?? ".", in: "nest" }),
+    ...chatFolderQuery(nest.id, inFolder ?? ".", (path) => checkFolder(host, { path, in: "nest" })),
     enabled: inFolder !== null,
-    retry: false,
-    staleTime: Infinity,
   });
+  // Without a folder here, the query can still hold the Nest's own from an open chat.
+  const explorerFolder = inFolder === null ? undefined : explorer.data?.folder;
   const recent = recentFolders(threads);
   const goTo = (
     folderPath: string | null,
@@ -156,8 +155,7 @@ export function NewChat({
   };
   // Until the Explorer's folder is known, there's no folder yet, so a quick Send can't go elsewhere.
   const explorerPending = inFolder !== null && explorer.isPending;
-  const folder =
-    chosenFolder ?? (explorerPending ? null : (explorer.data?.folder ?? recent[0] ?? null));
+  const folder = chosenFolder ?? (explorerPending ? null : (explorerFolder ?? recent[0] ?? null));
   const agent = chosenAgent ?? firstAgent(agents, threads);
   const favorites = useFavorites();
   const saved = favorites.favorites === "failed" ? null : favorites.favorites;

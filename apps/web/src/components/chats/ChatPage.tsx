@@ -15,6 +15,7 @@ import {
 import { agentInstalled } from "@nido/chats/client";
 import {
   ChatView,
+  ItemLinks,
   AgentInstallCard,
   AgentMenu,
   JumpToLatest,
@@ -55,6 +56,7 @@ import { useDictation } from "./use-dictation";
 import { useDraft } from "./use-draft";
 import { useFindInChat } from "./use-find-in-chat";
 import { useFollowReply } from "./use-follow-reply";
+import { useItemLinks } from "./use-item-links";
 import { useNextMode } from "./use-next-mode";
 import { useOlderMessages } from "./use-older-messages";
 import { useOutbox } from "./use-outbox";
@@ -95,6 +97,7 @@ export function ChatPage({ chatId }: { chatId: string }) {
     useOlderMessages(host, chatId, scrollRef, tabKey);
   const head = timeline?.head ?? null;
   const title = head?.title ?? null;
+  const itemLinks = useItemLinks(host, nest, head?.folder ?? null);
   const working = head?.state === "running" || head?.state === "waiting";
   const phone = useMediaQuery(PHONE);
   const loadChatStep = useCallback(
@@ -372,54 +375,56 @@ export function ChatPage({ chatId }: { chatId: string }) {
           ) : null}
           <QuickSearch search={find} still />
           <div ref={find.layerRef} aria-hidden className="pointer-events-none relative h-0" />
-          <ChatView
-            ref={timelineRef}
-            items={inFrame?.items ?? null}
-            hasMore={inFrame?.hasMore}
-            agentName={turnAgentName}
-            working={working}
-            status={status}
-            replied={replied}
-            indicator={indicator}
-            phone={phone}
-            loadStep={loadChatStep}
-            stepLoadError={(stepError, retryStep) => (
-              <LoadError subject="Step" error={stepError} onRetry={retryStep} />
-            )}
-            turns={inFrame?.turns}
-            turnFooter={({ turn, text, last, complete }) => (
-              <TurnFooter
-                text={startsLoaded(turn.id) ? text : null}
-                loadText={complete ? undefined : () => wholeReply(turn.id)}
-                status={turn.status}
-                stopReason={turn.stopReason}
-                interruption={turn.interruption}
-                agentName={nameOf(turn.agent)}
-                explained={turn.status === "stopped" && denyStopped(turn.id)}
-                onRetry={
-                  missing === null && last && canRetry(turn) && filesSaved(turn.id)
-                    ? () => retryReply(turn.id)
-                    : undefined
-                }
-              />
-            )}
-            start={
-              older.error !== null ? (
-                <ChatLoadError
-                  error={older.error}
-                  message="Older messages couldn't be loaded."
-                  onRetry={() => void loadOlder()}
+          <ItemLinks value={itemLinks}>
+            <ChatView
+              ref={timelineRef}
+              items={inFrame?.items ?? null}
+              hasMore={inFrame?.hasMore}
+              agentName={turnAgentName}
+              working={working}
+              status={status}
+              replied={replied}
+              indicator={indicator}
+              phone={phone}
+              loadStep={loadChatStep}
+              stepLoadError={(stepError, retryStep) => (
+                <LoadError subject="Step" error={stepError} onRetry={retryStep} />
+              )}
+              turns={inFrame?.turns}
+              turnFooter={({ turn, text, last, complete }) => (
+                <TurnFooter
+                  text={startsLoaded(turn.id) ? text : null}
+                  loadText={complete ? undefined : () => wholeReply(turn.id)}
+                  status={turn.status}
+                  stopReason={turn.stopReason}
+                  interruption={turn.interruption}
+                  agentName={nameOf(turn.agent)}
+                  explained={turn.status === "stopped" && denyStopped(turn.id)}
+                  onRetry={
+                    missing === null && last && canRetry(turn) && filesSaved(turn.id)
+                      ? () => retryReply(turn.id)
+                      : undefined
+                  }
                 />
-              ) : timeline?.hasMore ? (
-                <OlderRows loading={older.loading} />
-              ) : null
-            }
-            fileActions={host}
-            end={<WaitingMessages {...waiting} />}
-            finishedReplies={finishedReplies}
-            todoListPlacement={todoListPlacement}
-            todoListLength={todoListLength}
-          />
+              )}
+              start={
+                older.error !== null ? (
+                  <ChatLoadError
+                    error={older.error}
+                    message="Older messages couldn't be loaded."
+                    onRetry={() => void loadOlder()}
+                  />
+                ) : timeline?.hasMore ? (
+                  <OlderRows loading={older.loading} />
+                ) : null
+              }
+              fileActions={host}
+              end={<WaitingMessages {...waiting} />}
+              finishedReplies={finishedReplies}
+              todoListPlacement={todoListPlacement}
+              todoListLength={todoListLength}
+            />
+          </ItemLinks>
         </>
       )}
     </WorkspacePage>

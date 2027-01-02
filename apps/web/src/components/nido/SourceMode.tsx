@@ -1,4 +1,5 @@
 import type { ItemSummary, TextRead } from "@nido/core/content-contract";
+import { useLocation } from "@tanstack/react-router";
 import { lazy, Suspense } from "react";
 import { useItemText } from "@/api/content-queries";
 import { Button } from "@nido/ui";
@@ -11,6 +12,7 @@ import { sourceLinesThatFit } from "./source-viewer-metrics";
 import type { SourcePlace } from "./SourceViewer";
 import type { KnownItem } from "./known-item";
 import { SourceViewerPlaceholder, sourcePlaceholderLines } from "./SourceViewerPlaceholder";
+import { useAddressSettled } from "./use-address-settled";
 import { useWrapLines } from "./use-wrap-lines";
 import { tabPart, useTabChoice, useTabPart } from "./tab-places";
 import { pageViewportClass } from "./viewport";
@@ -25,6 +27,12 @@ const openedAnyway = tabPart<string>();
 const SourceViewer = lazy(() =>
   loadSourceViewer().then((module) => ({ default: module.SourceViewer })),
 );
+
+/** The line `#L12` in the address names, or null. */
+const lineOf = (hash: string) => {
+  const line = /^L(\d+)/u.exec(hash)?.[1];
+  return line === undefined ? null : Number(line);
+};
 
 /** Look up the code block language by extension, or by filename if there is no extension. */
 function sourceLanguage(item: ItemSummary) {
@@ -95,6 +103,10 @@ export function SourceMode({
   const { nest } = useWorkspace();
   const tabPlace = useTabPart(sourcePlaces, item && (item.id ?? item.path));
   const path = item ? sourcePath(item) : "";
+  const settled = useAddressSettled();
+  const addressLine = useLocation({ select: ({ hash }) => lineOf(hash) });
+  // Until the address is this tab's own, its line may be the next file's.
+  const line = settled ? addressLine : undefined;
   // Open anyway holds for this file only, so the next large file asks again; it still holds when
   // the tab shows again.
   const [forcedPath, setForcedPath] = useTabChoice(openedAnyway, item && (item.id ?? item.path));
@@ -135,6 +147,7 @@ export function SourceMode({
               source={read.data.text}
               language={sourceLanguage(item)}
               place={tabPlace}
+              line={line}
             />
           </Suspense>
         )}

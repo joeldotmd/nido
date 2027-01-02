@@ -111,6 +111,7 @@ test("sends only the model and effort to the selected chat", async () => {
     fileUrl: (path) => path,
     pdfPicture: async () => null,
     openFile: () => {},
+    itemAddress: () => "",
   };
   // A recent choice includes an agent, but the chat already has one.
   await expect(changeChat(host, "CONV-1", choice("big", "high"))).rejects.toThrow("not available");

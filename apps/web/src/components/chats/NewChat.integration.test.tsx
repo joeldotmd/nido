@@ -5,6 +5,7 @@ import { http, HttpResponse } from "msw";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { resetInstallProgress } from "@/api/agent-installs";
 import { demoChatThreads } from "@/demo/chats-answers";
+import { chatFolderQuery } from "@/api/chats-queries";
 import { demoAnswers } from "@/demo/demo-answers";
 import { resetDemoChatReplies } from "@/demo/demo-chat-replies";
 import { FakeEventSource } from "@/test/fake-event-source";
@@ -480,7 +481,10 @@ describe("a new chat", () => {
       server.use(
         http.get("/v1/nests/:nestId/chats/threads", () => HttpResponse.json({ threads: [] })),
       );
-      renderNido(`${nest}/chats/new`);
+      const { queryClient } = renderNido(`${nest}/chats/new`);
+      // An open chat already asked for the Nest's own folder, which must not become the choice.
+      const top = chatFolderQuery(demoAnswers.nest.id, ".", async () => ({ folder: "~/top" }));
+      queryClient.setQueryData(top.queryKey, { folder: "~/top" });
       fireEvent.change(await box(), { target: { value: "Hello" } });
       expect(send()).toBeDisabled();
       fireEvent.keyDown(await box(), { key: "Enter" });

@@ -507,11 +507,11 @@
   .nido-markdown :where(.nido-link-box-text) {
     background: color-mix(in oklab, var(--color-primary) 28%, transparent);
   }
-  /* A pointer shows the reason as the link's title; keyboard focus shows it here, after the link.
+  /* A pointer shows the reason as the link's title, if it has one; keyboard focus shows it here, after the link.
      In the text, not over it: each block's `content-visibility` clips whatever overflows it. Screen
      readers already read the title, so they skip this copy. An inline block keeps the link's
      underline off it. */
-  .nido-markdown :where(.nido-link-broken:focus-visible)::after {
+  .nido-markdown :where(.nido-link-broken[title]:focus-visible)::after {
     content: "(" attr(title) ")" / "";
     display: inline-block;
     margin-inline-start: 0.25em;

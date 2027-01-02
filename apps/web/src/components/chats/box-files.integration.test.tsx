@@ -475,6 +475,7 @@ describe("files in the message box", () => {
       fileUrl: (path) => path,
       pdfPicture: async () => null,
       openFile: () => {},
+      itemAddress: () => "",
     };
     const { result } = renderHook(() => useDraft("cleared"));
     const attached = async () => {

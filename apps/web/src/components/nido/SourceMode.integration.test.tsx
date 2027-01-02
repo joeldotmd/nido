@@ -2,19 +2,27 @@ import { compactId } from "@nido/core/addresses";
 import type { TextRead } from "@nido/core/content-contract";
 import { cleanup, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { http, HttpResponse } from "msw";
+import type { ComponentProps, ComponentType } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { demoAnswers } from "@/demo/demo-answers";
 import { stubElementSize } from "@/test/element-size";
 import { server } from "@/test/msw-server";
 import { renderNido } from "@/test/render-nido";
+import type { SourceViewer } from "./SourceViewer";
+import { forgetTabPlaces } from "./tab-places";
 
 // Loading the editor after a text read can slow down later tests on busy machines.
 // Mock it here and test the real viewer in e2e/journeys/browse.e2e.ts.
+// Only the test that sets `real` draws the real one.
+const viewer = vi.hoisted(() => ({ real: null as ComponentType<SourceViewerProps> | null }));
 vi.mock("./source-viewer-loader", () => ({
   loadSourceViewer: async () => ({
-    SourceViewer: ({ source }: { source: string }) => <pre>{source}</pre>,
+    SourceViewer: (props: SourceViewerProps) =>
+      viewer.real ? <viewer.real {...props} /> : <pre data-line={props.line}>{props.source}</pre>,
   }),
 }));
+
+type SourceViewerProps = ComponentProps<typeof SourceViewer>;
 
 const nest = `/n/Personal-${compactId(demoAnswers.nest.id)}`;
 // The defaults, 5 and 50 of the settings' 1,048,576-byte MB.
@@ -37,7 +45,13 @@ function answerText(answer: (force: boolean) => TextRead) {
 const openSource = (path: string) =>
   renderNido(`${nest}/open?path=${encodeURIComponent(path)}&mode=source`);
 
-afterEach(cleanup);
+afterEach(() => {
+  cleanup();
+  viewer.real = null;
+  forgetTabPlaces();
+  localStorage.clear();
+  sessionStorage.clear();
+});
 
 describe("Source", () => {
   it("asks before opening a large file, then reads it with force", async () => {
@@ -97,6 +111,74 @@ describe("Source", () => {
     expect(await screen.findByText("export {};")).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Open anyway" })).not.toBeInTheDocument();
     expect(asked.every(({ force }) => force)).toBe(true);
+  });
+
+  it("gives the viewer the line in the address", async () => {
+    answerText(() => ({ kind: "text", text: "export {};", size: 10, revision: "r" }));
+    renderNido(`${nest}/open?path=resources%2Fsamples%2Fscript.ts#L12`);
+    const text = await screen.findByText("export {};", {}, { timeout: 10_000 });
+    expect(text).toHaveAttribute("data-line", "12");
+  });
+
+  it.each([
+    ["at another line", "#L5"],
+    ["without a line", ""],
+    ["at the same line", "#L2"],
+  ])("keeps the place in each file's tab, with the second opened %s", async (_name, hash) => {
+    const { EditorView } = await import("@codemirror/view");
+    viewer.real = (await import("./SourceViewer")).SourceViewer;
+    stubElementSize();
+    server.use(
+      http.get("/v1/nests/:nestId/items/text", ({ request }) => {
+        const name = new URL(request.url).searchParams.get("path");
+        const text = `${name}\n`.repeat(50);
+        return HttpResponse.json({ kind: "text", text, size: text.length, revision: "r" });
+      }),
+    );
+    const shown = async (name: string) => {
+      let view: InstanceType<typeof EditorView> | null = null;
+      await waitFor(
+        () => {
+          view = EditorView.findFromDOM(screen.getByLabelText("Source viewer"));
+          expect(view?.state.doc.line(1).text).toContain(name);
+        },
+        { timeout: 10_000 },
+      );
+      return view!;
+    };
+    const lineIn = async (name: string) => {
+      const { state } = await shown(name);
+      return state.doc.lineAt(state.selection.main.head).number;
+    };
+    const moveTo = async (name: string, line: number) => {
+      const view = await shown(name);
+      view.dispatch({ selection: { anchor: view.state.doc.line(line).from } });
+    };
+    // Each file opens at its line, or none, and then the reader moves on.
+    const router = renderNido(`${nest}/open?path=resources%2Fsamples%2Fscript.ts#L2`);
+    await waitFor(async () => expect(await lineIn("script.ts")).toBe(2), { timeout: 10_000 });
+    await moveTo("script.ts", 30);
+    const explorer = screen.getByRole("navigation", { name: "Explorer" });
+    fireEvent(
+      await within(explorer).findByRole("button", { name: "notes.txt" }),
+      new MouseEvent("auxclick", { bubbles: true, cancelable: true, button: 1 }),
+    );
+    await shown("notes.txt");
+    if (hash) {
+      await router.navigate({ href: router.state.location.href + hash });
+      await waitFor(async () => expect(await lineIn("notes.txt")).toBe(Number(hash.slice(2))));
+    }
+    await moveTo("notes.txt", 40);
+
+    for (const [name, line] of [
+      ["script.ts", 30],
+      ["notes.txt", 40],
+      ["script.ts", 30],
+    ] as const) {
+      fireEvent.click(screen.getByRole("tab", { name: new RegExp(name) }));
+      await screen.findByRole("tab", { name: new RegExp(name), selected: true });
+      expect(await lineIn(name)).toBe(line);
+    }
   });
 
   it("offers only Download for a file above the download-only limit, which it names", async () => {

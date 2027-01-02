@@ -3,6 +3,7 @@ import { createElement, memo, type ComponentProps } from "react";
 import { defaultRehypePlugins, Streamdown, type Components, type ControlsConfig } from "streamdown";
 import { codeBlock } from "./CodeBlock";
 import { codeColors, streamingCodeColors } from "./code-colors";
+import { pathLinks, ReplyLink, type HtmlNode } from "./ReplyLink";
 import { canKeep, keepingTrees, keptBlocks, keptRemarkPlugins } from "./kept-replies";
 
 /**
@@ -81,15 +82,6 @@ function isOwnAddress(url: URL) {
   );
 }
 
-/** The parts of an HTML tree this file reads: elements with their tag, attributes and children. */
-type HtmlNode = {
-  type: string;
-  tagName?: string;
-  properties?: Record<string, unknown>;
-  children?: HtmlNode[];
-  value?: string;
-};
-
 /**
  * A planted instruction could leak data in an image URL. Turn every image that isn't from Nido's
  * own address into a link, so nothing loads from another site until someone opens it. This runs
@@ -131,11 +123,22 @@ function externalImagesAsLinks() {
   };
 }
 
-/** streamdown's own steps, with the one above just before `rehype-harden` checks the addresses. */
-const { harden, ...beforeHarden } = defaultRehypePlugins;
+/**
+ * streamdown's own steps, with two more: path links are put aside before `rehype-sanitize`, which
+ * would drop `file.ts:12`, and images change just before `rehype-harden` checks the addresses.
+ */
+const { raw, harden, ...beforeHarden } = defaultRehypePlugins;
 // A newer streamdown that renames the step would otherwise drop the address checks unnoticed.
-if (harden === undefined) throw new Error("streamdown no longer names its rehype-harden step.");
-const rehypePlugins = [...Object.values(beforeHarden), externalImagesAsLinks, harden];
+if (raw === undefined || harden === undefined) {
+  throw new Error("streamdown no longer names its rehype-raw or rehype-harden step.");
+}
+const rehypePlugins = [
+  raw,
+  pathLinks,
+  ...Object.values(beforeHarden),
+  externalImagesAsLinks,
+  harden,
+];
 /** Reuse block boundaries and formatted HTML trees for finished replies. */
 const keeping = {
   remarkPlugins: keptRemarkPlugins,
@@ -144,7 +147,10 @@ const keeping = {
 };
 const notKeeping = { rehypePlugins };
 
-const plainComponents: Components = Object.fromEntries(plainTags.map((tag) => [tag, plain(tag)]));
+const plainComponents: Components = {
+  ...Object.fromEntries(plainTags.map((tag) => [tag, plain(tag)])),
+  a: ReplyLink,
+};
 // A long code block shows its first lines until it's opened; its Copy follows the same rule as
 // every other Copy here.
 const componentsWithCopy: Components = { ...plainComponents, code: codeBlock(true) };
@@ -162,7 +168,8 @@ const streamingPlugins = { code: streamingCodeColors };
  * block names its language and is colored as in the editor; above `LONG_CODE_LIMIT` characters it
  * shows its first 20 lines, at most 2,000 characters, until it's opened. Each paragraph, heading,
  * list item and table cell takes its direction from its own text, so Arabic and Hebrew read right
- * to left; code stays left to right. Links open in a new tab. Only images from Nido's own address
+ * to left; code stays left to right. Web links open in a browser tab, and links written as paths open
+ * their item in Nido (`ReplyLink`). Only images from Nido's own address
  * show; any other becomes a link. While the reply is still coming in (`streaming`), a growing code
  * block only has its new tail colored again; when it ends, every block is colored from scratch.
  * See `kept-replies.ts` for which finished replies can reuse their formatting.

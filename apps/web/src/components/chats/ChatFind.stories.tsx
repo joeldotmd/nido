@@ -58,6 +58,7 @@ const host: ChatsHost = {
   fileUrl: (path) => path,
   pdfPicture: async () => null,
   openFile: () => {},
+  itemAddress: () => "",
 };
 
 /** These stories start with search open on desktop. On phones, choose Search in More actions. */

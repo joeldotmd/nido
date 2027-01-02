@@ -28,6 +28,11 @@ describe("ReplyText", () => {
     errors.mockRestore();
   });
 
+  it("draws a path link that holds half an emoji", () => {
+    render(<ReplyText text={"[the file](notes-\ud83d.md)"} />);
+    expect(screen.getByText("the file")).toBeVisible();
+  });
+
   it("draws headings, lists and a quote as plain elements, for the Page's look", () => {
     const { container } = render(<ReplyText text={markdown} />);
     expect(container.firstElementChild).toHaveClass("nido-markdown");
@@ -104,6 +109,24 @@ describe("ReplyText", () => {
     expect(link).toHaveAttribute("href", "https://example.com/docs");
     expect(link).toHaveAttribute("target", "_blank");
     expect(link.getAttribute("rel")).toContain("noreferrer");
+  });
+
+  it("never makes a link of an unsafe address, and shows a path as text without a chat", () => {
+    const { container } = render(
+      <ReplyText
+        text={[
+          "[a](javascript:alert(1))",
+          "[b](JavaScript:12)",
+          "[c](data:text/html,hi)",
+          "[d](vbscript:x)",
+          "[e](file:///etc/passwd)",
+          '<a href="java&#10;script:alert(1)">f</a>',
+          "[g](notes.md)",
+        ].join("\n\n")}
+      />,
+    );
+    expect(container.querySelector("a[href]")).toBeNull();
+    expect(screen.getByText("g")).toBeVisible();
   });
 
   it("shows an image from Nido's own address, without a Download button", () => {

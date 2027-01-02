@@ -32,6 +32,7 @@ it("keeps the reader's place when a load fails and when it's tried again", async
     fileUrl: (path) => path,
     pdfPicture: async () => null,
     openFile: () => {},
+    itemAddress: () => "",
   };
   const drawOlder = vi.fn((draw: () => void) => draw());
   const { result } = renderHook(() => useChatStream(host, thread.id, { drawOlder }));
@@ -70,6 +71,7 @@ it("keeps the whole reply when an event arrives as the chat loads again", async 
     fileUrl: (path) => path,
     pdfPicture: async () => null,
     openFile: () => {},
+    itemAddress: () => "",
     follow: (path, { chats }) => {
       const stream = {
         path: path(),
