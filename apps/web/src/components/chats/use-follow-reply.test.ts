@@ -3,6 +3,8 @@ import { createElement, type KeyboardEvent } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { FOLLOW_MS, useTabScroll } from "../nido/use-tab-scroll";
 import { WorkspaceContext, type WorkspaceContextValue } from "../nido/workspace-context";
+import { rememberSent } from "./sent-messages";
+import { useBottomStaysPut } from "./use-bottom-stays-put";
 import { useFollowReply } from "./use-follow-reply";
 
 let resized: (() => void)[] = [];
@@ -340,5 +342,459 @@ describe("useFollowReply", () => {
     expect(hook.result.current.away).toBe(false);
     act(() => vi.advanceTimersByTime(FOLLOW_MS));
     expect(hook.result.current.away).toBe(true);
+  });
+});
+
+/**
+ * A view 500px high with a 100px footer over it, on a chat with 1000px of earlier messages. Rows
+ * have real positions, and the free space adds to the scroll height as in a browser.
+ */
+function showRows({
+  earlier = 1000,
+  top = Infinity,
+  ...options
+}: {
+  earlier?: number;
+  top?: number;
+  toTop?: boolean;
+  follows?: boolean;
+  working?: boolean;
+  returning?: boolean;
+  first?: string;
+} = {}) {
+  let view = 500;
+  let footer = 100;
+  let scrollTop = 0;
+  const heights = new Map<Element, number>();
+  const scroller = document.createElement("div");
+  const column = document.createElement("div");
+  const space = document.createElement("div");
+  space.dataset.footerSpace = "";
+  scroller.append(column, space);
+  document.body.append(scroller);
+  const margin = () => parseFloat(space.style.marginTop) || 0;
+  const startOf = (row: Element) => {
+    const rows = [...column.children];
+    return rows.slice(0, rows.indexOf(row)).reduce((sum, each) => sum + heights.get(each)!, 0);
+  };
+  const columnHeight = () =>
+    [...column.children].reduce((sum, each) => sum + heights.get(each)!, 0);
+  const scrollHeight = () => Math.max(view, columnHeight() + margin() + footer);
+  const clamp = (next: number) => Math.max(0, Math.min(next, scrollHeight() - view));
+  const box = (element: Element, start: () => number, height: () => number) =>
+    (element.getBoundingClientRect = () => new DOMRect(0, start() - scrollTop, 300, height()));
+  scroller.getBoundingClientRect = () => new DOMRect(0, 0, 300, view);
+  box(column, () => 0, columnHeight);
+  box(
+    space,
+    () => columnHeight() + margin(),
+    () => footer,
+  );
+  Object.defineProperty(space, "offsetHeight", { get: () => footer });
+  Object.defineProperty(scroller, "scrollHeight", { get: scrollHeight });
+  Object.defineProperty(scroller, "clientHeight", { get: () => view });
+  Object.defineProperty(scroller, "scrollTop", {
+    get: () => (scrollTop = clamp(scrollTop)),
+    set: (next: number) => (scrollTop = clamp(next)),
+  });
+  /** As in a browser, one layout runs every observer, then the scroll event follows. */
+  const layOut = () =>
+    act(() => {
+      const before = scrollTop;
+      scrollTop = clamp(scrollTop);
+      resized.forEach((callback) => callback());
+      if (scrollTop !== before) scroller.dispatchEvent(new Event("scroll"));
+    });
+  const add = (height: number, attribute?: [name: string, value: string]) => {
+    const row = document.createElement("p");
+    if (attribute) row.setAttribute(...attribute);
+    heights.set(row, height);
+    box(
+      row,
+      () => startOf(row),
+      () => heights.get(row)!,
+    );
+    column.append(row);
+    return row;
+  };
+  add(earlier);
+  scroller.scrollTop = top;
+  const scrollRef = { current: scroller };
+  const hook = renderHook(
+    (props) => {
+      useBottomStaysPut(scrollRef);
+      return useFollowReply(scrollRef, { ready: true, returning: false, ...props });
+    },
+    { initialProps: options },
+  );
+  return {
+    scroller,
+    space,
+    hook,
+    freeSpace: margin,
+    layOut,
+    add,
+    /** Adds the row of the message that started `turnId`. */
+    addMessage: (turnId: string, height = 50) => {
+      const row = add(height, ["data-row-id", `${turnId}:0`]);
+      layOut();
+      return row;
+    },
+    setHeight: (row: Element, height: number) => void heights.set(row, height),
+    resizeRow: (row: Element, height: number) => {
+      heights.set(row, height);
+      layOut();
+    },
+    setView: (next: { view?: number; footer?: number }) => {
+      view = next.view ?? view;
+      footer = next.footer ?? footer;
+      layOut();
+    },
+    send: (key: string, turnId?: string) => {
+      if (turnId !== undefined) rememberSent({ key, turnId, queued: false });
+      act(() => hook.result.current.showSent(key));
+    },
+    settle: () => act(() => vi.advanceTimersByTime(300)),
+    scrollTo: (next: number) =>
+      act(() => {
+        scroller.scrollTop = next;
+        scroller.dispatchEvent(new Event("scroll"));
+      }),
+    /** How far `row` is below the top edge. */
+    below: (row: Element) => row.getBoundingClientRect().top,
+  };
+}
+
+describe("a message sent from this window", () => {
+  afterEach(() => document.body.replaceChildren());
+
+  it("glides to just below the top, and without following stays there as its reply outgrows the view", () => {
+    const { hook, freeSpace, add, addMessage, resizeRow, send, settle, below } = showRows({
+      follows: false,
+    });
+    send("key-one", "turn-one");
+    const message = addMessage("turn-one");
+    act(() => vi.advanceTimersByTime(50));
+    expect(below(message)).toBeGreaterThan(24);
+    settle();
+    expect(below(message)).toBe(24);
+
+    const reply = add(0);
+    let space = freeSpace();
+    for (const height of [20, 100, 320]) {
+      resizeRow(reply, height);
+      expect(below(message)).toBe(24);
+      expect(freeSpace()).toBeLessThan(space);
+      space = freeSpace();
+      expect(hook.result.current.away).toBe(false);
+    }
+    resizeRow(reply, 900);
+    expect(below(message)).toBe(24);
+    expect(freeSpace()).toBe(0);
+    expect(hook.result.current.away).toBe(true);
+    // Folding the steps of a finished reply brings the space back instead of moving the view.
+    resizeRow(reply, 60);
+    expect(below(message)).toBe(24);
+    expect(hook.result.current.away).toBe(false);
+  });
+
+  it("stays there when a folding reply fires the scroll event before the resize", () => {
+    const { scroller, add, addMessage, resizeRow, setHeight, send, settle, below } = showRows({
+      follows: false,
+    });
+    send("key-fold", "turn-fold");
+    const message = addMessage("turn-fold");
+    settle();
+    const reply = add(900);
+    resizeRow(reply, 900);
+    setHeight(reply, 60);
+    act(() => void scroller.dispatchEvent(new Event("scroll")));
+    resizeRow(reply, 60);
+    expect(below(message)).toBe(24);
+  });
+
+  it("moves at once with reduced motion", () => {
+    vi.stubGlobal("matchMedia", () => ({ matches: true }));
+    const { addMessage, send, below } = showRows();
+    send("key-reduced", "turn-reduced");
+    expect(below(addMessage("turn-reduced"))).toBe(24);
+  });
+
+  it("follows the reply again after Latest message or a scroll to the end", () => {
+    const { scroller, hook, add, addMessage, resizeRow, send, settle, scrollTo } = showRows();
+    send("key-end", "turn-end");
+    addMessage("turn-end");
+    settle();
+    const reply = add(900);
+    resizeRow(reply, 900);
+    const atEnd = () => scroller.scrollTop === scroller.scrollHeight - scroller.clientHeight;
+    act(() => hook.result.current.jump());
+    resizeRow(reply, 1000);
+    expect(atEnd()).toBe(true);
+    scrollTo(1200);
+    resizeRow(reply, 1100);
+    expect(scroller.scrollTop).toBe(1200);
+    scrollTo(scroller.scrollHeight);
+    resizeRow(reply, 1200);
+    expect(atEnd()).toBe(true);
+  });
+
+  it("holds still after a tap and after scrolling back down to the message", () => {
+    const { scroller, add, addMessage, resizeRow, send, settle, scrollTo, below } = showRows();
+    send("key-tap", "turn-tap");
+    const message = addMessage("turn-tap");
+    settle();
+    const touch = (type: string) =>
+      act(() => void scroller.dispatchEvent(Object.assign(new Event(type), { touches: [] })));
+    touch("touchstart");
+    touch("touchend");
+    settle();
+    scrollTo(700);
+    scrollTo(scroller.scrollHeight);
+    resizeRow(add(200), 200);
+    expect(below(message)).toBe(24);
+  });
+
+  it("leaves the reader where they scroll while the reply grows", () => {
+    const { scroller, add, addMessage, resizeRow, send, settle, scrollTo } = showRows();
+    send("key-up", "turn-up");
+    addMessage("turn-up");
+    settle();
+    const reply = add(100);
+    resizeRow(reply, 100);
+    scrollTo(500);
+    resizeRow(reply, 900);
+    expect(scroller.scrollTop).toBe(500);
+  });
+
+  it("stops moving when the reader scrolls on the way", () => {
+    const { scroller, addMessage, send, settle } = showRows();
+    send("key-stop", "turn-stop");
+    addMessage("turn-stop");
+    act(() => vi.advanceTimersByTime(50));
+    act(() => void scroller.dispatchEvent(new WheelEvent("wheel", { deltaY: -10 })));
+    const { scrollTop } = scroller;
+    settle();
+    expect(scroller.scrollTop).toBe(scrollTop);
+  });
+
+  it("shows the end of a message taller than the view, with room for the reply", () => {
+    const { addMessage, send, settle, below } = showRows();
+    send("key-tall", "turn-tall");
+    const message = addMessage("turn-tall", 2000);
+    settle();
+    // The view shows 400px above the footer, of which 160px stay free.
+    expect(below(message) + 2000).toBe(240);
+  });
+
+  it("stays still as the phone keyboard, the window and the box change height", () => {
+    const { add, addMessage, resizeRow, setView, send, settle, below } = showRows();
+    send("key-board", "turn-board");
+    const message = addMessage("turn-board");
+    settle();
+    const reply = add(200);
+    resizeRow(reply, 200);
+    for (const size of [
+      { view: 300 },
+      { footer: 250 },
+      { view: 700, footer: 100 },
+      { view: 500 },
+    ]) {
+      setView(size);
+      expect(below(message)).toBe(24);
+    }
+  });
+
+  it("keeps the message in place when its waiting bubble becomes a row", () => {
+    const { add, addMessage, layOut, send, settle, below } = showRows();
+    send("key-bubble");
+    const bubble = add(80, ["data-waiting-key", "key-bubble"]);
+    layOut();
+    settle();
+    expect(below(bubble)).toBe(24);
+    bubble.remove();
+    layOut();
+    send("key-bubble", "turn-bubble");
+    const row = addMessage("turn-bubble");
+    expect(below(row)).toBe(24);
+    act(() => vi.advanceTimersByTime(1000));
+    expect(below(row)).toBe(24);
+  });
+
+  it("shows a queued message at the end, and moves it up when its turn starts", () => {
+    const { scroller, hook, add, addMessage, layOut, resizeRow, send, settle, below } = showRows({
+      working: true,
+    });
+    const running = add(100);
+    layOut();
+    send("key-queued", "turn-queued");
+    const bubble = add(80, ["data-waiting-key", "key-queued"]);
+    layOut();
+    settle();
+    resizeRow(running, 900);
+    expect(scroller.scrollTop).toBe(scroller.scrollHeight - scroller.clientHeight);
+    bubble.remove();
+    const row = addMessage("turn-queued");
+    settle();
+    expect(below(row)).toBe(24);
+    expect(hook.result.current.away).toBe(false);
+  });
+
+  it("leaves a queued message's turn alone once the reader scrolled up", () => {
+    const { scroller, add, addMessage, layOut, send, settle, scrollTo } = showRows({
+      working: true,
+    });
+    send("key-left", "turn-left");
+    const bubble = add(80, ["data-waiting-key", "key-left"]);
+    layOut();
+    settle();
+    scrollTo(300);
+    bubble.remove();
+    addMessage("turn-left");
+    settle();
+    expect(scroller.scrollTop).toBe(300);
+  });
+
+  it("closes the free space when Undo send takes the message back", () => {
+    const { scroller, freeSpace, add, layOut, send, settle } = showRows();
+    send("key-undo");
+    const bubble = add(80, ["data-waiting-key", "key-undo"]);
+    layOut();
+    settle();
+    const { scrollTop } = scroller;
+    bubble.remove();
+    layOut();
+    expect(scroller.scrollTop).toBe(scrollTop);
+    act(() => vi.advanceTimersByTime(1000));
+    expect(freeSpace()).toBe(0);
+    expect(scroller.scrollTop).toBe(600);
+  });
+
+  it("starts a new chat at its first message", () => {
+    rememberSent({ key: "key-first", turnId: "turn-first", queued: false });
+    const { scroller, addMessage, add, resizeRow } = showRows({
+      earlier: 0,
+      first: "key-first",
+      follows: false,
+    });
+    addMessage("turn-first");
+    resizeRow(add(900), 900);
+    expect(scroller.scrollTop).toBe(0);
+  });
+
+  it("leaves no free space in the chat after it closes", () => {
+    const { space, hook, addMessage, send, settle } = showRows();
+    send("key-close", "turn-close");
+    addMessage("turn-close");
+    settle();
+    expect(space.style.marginTop).not.toBe("");
+    hook.unmount();
+    expect(space.style.marginTop).toBe("");
+  });
+
+  it("keeps following in a window that didn't send the message", () => {
+    const { scroller, freeSpace, addMessage, add, resizeRow } = showRows();
+    addMessage("turn-elsewhere");
+    resizeRow(add(900), 900);
+    expect(freeSpace()).toBe(0);
+    expect(scroller.scrollTop).toBe(scroller.scrollHeight - scroller.clientHeight);
+  });
+
+  it("shows the message above the box and then stays still with both settings off", () => {
+    const { scroller, hook, freeSpace, add, addMessage, resizeRow, send, settle, below } = showRows(
+      { toTop: false, follows: false, top: 200 },
+    );
+    send("key-off", "turn-off");
+    const message = addMessage("turn-off");
+    settle();
+    expect(below(message) + 50).toBe(400);
+    const reply = add(900);
+    resizeRow(reply, 900);
+    expect(below(message) + 50).toBe(400);
+    expect(freeSpace()).toBe(0);
+    act(() => hook.result.current.jump());
+    const { scrollTop } = scroller;
+    resizeRow(reply, 1000);
+    expect(scroller.scrollTop).toBe(scrollTop);
+  });
+
+  it("follows the reply once it reaches the message box", () => {
+    const { scroller, hook, add, addMessage, resizeRow, send, settle, below } = showRows();
+    send("key-fill", "turn-fill");
+    const message = addMessage("turn-fill");
+    settle();
+    const reply = add(0);
+    resizeRow(reply, 320);
+    expect(below(message)).toBe(24);
+    for (const height of [340, 900, 1200]) {
+      resizeRow(reply, height);
+      expect(scroller.scrollTop).toBe(scroller.scrollHeight - scroller.clientHeight);
+      expect(hook.result.current.away).toBe(false);
+    }
+    expect(below(message)).toBeLessThan(0);
+  });
+
+  it("doesn't start following when the phone keyboard covers a finished reply", () => {
+    const { add, addMessage, resizeRow, setView, send, settle, below } = showRows();
+    send("key-cover", "turn-cover");
+    const message = addMessage("turn-cover");
+    settle();
+    resizeRow(add(200), 200);
+    setView({ view: 250 });
+    setView({ view: 250, footer: 140 });
+    expect(below(message)).toBe(24);
+  });
+
+  it("doesn't scroll past a step the reader opens", () => {
+    const { add, addMessage, resizeRow, send, settle, below } = showRows();
+    send("key-open", "turn-open");
+    const message = addMessage("turn-open");
+    settle();
+    const step = add(200);
+    resizeRow(step, 200);
+    step.setAttribute("aria-expanded", "false");
+    act(() => step.click());
+    resizeRow(step, 900);
+    expect(below(message)).toBe(24);
+    act(() => vi.advanceTimersByTime(1000));
+    resizeRow(add(100), 100);
+    expect(below(message)).toBe(24);
+  });
+
+  it("only follows, as before, with moving sent messages off", () => {
+    const { scroller, freeSpace, add, addMessage, resizeRow, send, settle, scrollTo } = showRows({
+      toTop: false,
+    });
+    send("key-plain", "turn-plain");
+    addMessage("turn-plain");
+    resizeRow(add(900), 900);
+    expect(scroller.scrollTop).toBe(scroller.scrollHeight - scroller.clientHeight);
+    scrollTo(300);
+    send("key-plain-two", "turn-plain-two");
+    addMessage("turn-plain-two");
+    settle();
+    expect(scroller.scrollTop).toBe(300);
+    expect(freeSpace()).toBe(0);
+  });
+
+  it("starts and stops following when the setting changes during a reply", () => {
+    const { scroller, hook, add, addMessage, resizeRow, send, settle, below } = showRows({
+      follows: false,
+    });
+    const atEnd = () => scroller.scrollTop === scroller.scrollHeight - scroller.clientHeight;
+    send("key-switch", "turn-switch");
+    const message = addMessage("turn-switch");
+    settle();
+    const reply = add(900);
+    resizeRow(reply, 900);
+    expect(below(message)).toBe(24);
+    hook.rerender({ follows: true });
+    expect(atEnd()).toBe(true);
+    resizeRow(reply, 1000);
+    expect(atEnd()).toBe(true);
+    hook.rerender({ follows: false });
+    const { scrollTop } = scroller;
+    resizeRow(reply, 1100);
+    expect(scroller.scrollTop).toBe(scrollTop);
   });
 });

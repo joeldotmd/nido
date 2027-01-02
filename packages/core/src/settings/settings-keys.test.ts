@@ -46,6 +46,8 @@ describe("createSettingsJsonSchema", () => {
       "appearance.toastPosition",
       "chats.conversation.activityIndicator",
       "chats.conversation.finishedReplies",
+      "chats.conversation.followReplies",
+      "chats.conversation.sentToTop",
       "chats.conversation.todoListLength",
       "chats.conversation.todoListPlacement",
       "connectedApps.removeAfter",
@@ -156,6 +158,15 @@ describe("createSettingsJsonSchema", () => {
           enum: ["morphing-mark", "dot"],
           default: "morphing-mark",
         },
+      },
+    });
+  });
+
+  test("moves sent messages up and follows replies in chats by default", () => {
+    expect(createSettingsJsonSchema()).toMatchObject({
+      properties: {
+        "chats.conversation.sentToTop": { type: "boolean", default: true },
+        "chats.conversation.followReplies": { type: "boolean", default: true },
       },
     });
   });

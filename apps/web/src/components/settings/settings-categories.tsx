@@ -493,6 +493,8 @@ export const settingsGroups: readonly SettingsGroup[] = [
             id: "chats.conversation",
             label: "Conversation",
             blocks: [
+              { kind: "switch", setting: "chats.conversation.sentToTop" },
+              { kind: "switch", setting: "chats.conversation.followReplies" },
               { kind: "setting", setting: "chats.conversation.activityIndicator" },
               { kind: "setting", setting: "chats.conversation.finishedReplies" },
               { kind: "setting", setting: "chats.conversation.todoListPlacement" },

@@ -689,6 +689,14 @@ export const SETTING_TEXT = {
     title: "Activity indicator",
     description: "Choose how agent activity is displayed.",
   },
+  "chats.conversation.sentToTop": {
+    title: "Move new messages to the top",
+    description: "Make room below your message for the reply.",
+  },
+  "chats.conversation.followReplies": {
+    title: "Scroll automatically during replies",
+    description: "Keep the newest text in view as the agent writes.",
+  },
   "chats.conversation.finishedReplies": {
     title: "Finished replies",
     description: "Choose which sections stay expanded after an agent finishes.",
@@ -953,6 +961,8 @@ export const SETTING_TEXT = {
 export type TitledSettingKey =
   | SimpleSettingKey
   | "layout.views"
+  | "chats.conversation.sentToTop"
+  | "chats.conversation.followReplies"
   | "appearance.glassTransparency"
   | "appearance.iconOverrides"
   | "files.hideDotfiles"
