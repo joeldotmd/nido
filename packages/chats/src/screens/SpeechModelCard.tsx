@@ -1,4 +1,13 @@
-import { cn, Tooltip, TooltipContent, TooltipProvider, TooltipTrigger, UiIcon } from "@nido/ui";
+import {
+  cn,
+  Tooltip,
+  TooltipContent,
+  TooltipProvider,
+  TooltipTrigger,
+  UiIcon,
+  useInvertedGlassMode,
+  useMenuSurface,
+} from "@nido/ui";
 import {
   useEffect,
   useRef,
@@ -95,6 +104,11 @@ export function SpeechModelCard({
   /** The row, or the part of it, that opens the card. */
   children: ReactElement;
 }) {
+  const glass = useMenuSurface();
+  /** With Inverted glass, match the menu beside it. Otherwise the card is solid. */
+  const surface = useInvertedGlassMode()
+    ? glass
+    : { className: "bg-popover text-popover-foreground" };
   const [open, setOpen] = useState(false);
   /** Open above the list on touch screens, in narrow windows, and in Settings. */
   const [above, setAbove] = useState(side === "top");
@@ -246,6 +260,7 @@ export function SpeechModelCard({
           {children}
         </TooltipTrigger>
         <TooltipContent
+          {...surface}
           ref={card}
           side={all?.side ?? (above ? "top" : side)}
           collisionAvoidance={{ side: all ? "none" : "flip", fallbackAxisSide: "none" }}
@@ -274,7 +289,8 @@ export function SpeechModelCard({
           onMouseUp={stop}
           onClick={stop}
           className={cn(
-            "bg-popover text-popover-foreground rounded-menu border-(length:--menu-border-width) border-(--menu-edge) shadow-(--menu-shadow)",
+            surface.className,
+            "rounded-menu border-(length:--menu-border-width) border-(--menu-edge) shadow-(--menu-shadow)",
             "flex max-h-(--available-height) w-90 max-w-[calc(100vw-1rem)] flex-col items-stretch gap-3 overflow-y-auto p-3 text-wrap",
           )}
         >
