@@ -35,7 +35,7 @@ describe("content Page CLI", () => {
 
     expect(
       await runCreatePageCommand("notes", {
-        rootPath: "/root",
+        rootPath: "/nest",
         print: (line) => createOutput.push(line),
         printError: () => {},
         iconMode: "unicode",
@@ -50,7 +50,7 @@ describe("content Page CLI", () => {
 
     expect(
       await runConvertContentCommand("project", "page", {
-        rootPath: "/root",
+        rootPath: "/nest",
         print: (line) => convertOutput.push(line),
         printError: () => {},
         platform: "linux",
@@ -74,7 +74,7 @@ describe("content Page CLI", () => {
     const output: string[] = [];
     expect(
       await runConvertContentCommand("notes.md", "page", {
-        rootPath: "/root",
+        rootPath: "/nest",
         print: (line) => output.push(line),
         printError: () => {},
         platform: "linux",
@@ -102,7 +102,7 @@ describe("content Page CLI", () => {
     };
     expect(
       await runConvertContentCommand("existing", "project", {
-        rootPath: "/root",
+        rootPath: "/nest",
         print: (line) => convertedOutput.push(line),
         printError: () => {},
         platform: "linux",
@@ -123,7 +123,7 @@ describe("content Page CLI", () => {
     const reusedOutput: string[] = [];
     expect(
       await runConvertContentCommand("existing", "project", {
-        rootPath: "/root",
+        rootPath: "/nest",
         print: (line) => reusedOutput.push(line),
         printError: () => {},
         platform: "linux",
@@ -147,7 +147,7 @@ describe("content Page CLI", () => {
     };
 
     const success = await runCreateChildPageCommand("manual.md", "child", {
-      rootPath: "/root",
+      rootPath: "/nest",
       print: (line) => output.push(line),
       printError: () => {},
       iconMode: "unicode",
