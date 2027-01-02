@@ -1594,7 +1594,7 @@ describe("writing in a chat", () => {
         act(() => source!.emit("chats", { ...started!, seq: recorded.at(-1)!.seq + 1 }));
       });
     }
-    expect(await screen.findAllByRole("button", { name: /^Stop/ })).toHaveLength(2);
+    await waitFor(() => expect(screen.getAllByRole("button", { name: /^Stop/ })).toHaveLength(2));
     vi.spyOn(HTMLElement.prototype, "scrollHeight", "get").mockReturnValue(10_000);
     const scrollerOf = (box: HTMLElement) =>
       box.closest('[role="tabpanel"]')!.querySelector("[data-footer-space]")!.parentElement!;
