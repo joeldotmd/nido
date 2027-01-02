@@ -16,6 +16,7 @@ import {
   type PageFieldSaveOutcome,
 } from "@nido/core";
 import { relative, resolve, sep } from "node:path";
+import { turnsIn } from "../nest-turn.js";
 import { resultsOutput } from "../ui/results-output.js";
 import { danger, secondary, success, warning } from "../ui/style.js";
 import { relativeNestPath, requireNestRoot } from "./content-catalog.js";
@@ -281,10 +282,8 @@ async function changeField(
   change: Change,
   deps: FieldsCommandDeps,
 ): Promise<boolean> {
-  const unable = (reason: string) =>
-    deps.printError(
-      danger(`Unable to ${change.action} \`${oneLine(name)}\` in \`${inputPath}\`: ${reason}`),
-    );
+  const doing = `${change.action} \`${oneLine(name)}\` in \`${inputPath}\``;
+  const unable = (reason: string) => deps.printError(danger(`Unable to ${doing}: ${reason}`));
   if (name.trim() === "") {
     deps.printError(
       danger(`Unable to ${change.action} a field in \`${inputPath}\`: it needs a name.`),
@@ -303,43 +302,48 @@ async function changeField(
   try {
     const nestRoot = await requireNestRoot(deps.cwd);
     const path = relativeNestPath(nestRoot, inputPath, deps.cwd);
-    const read = await readPageFieldsAt(nestRoot, path);
-    const before = read.fields.find((field) => field.name === name);
-    let value: FrontmatterValue | null = null;
-    if (change.action === "set") {
-      const made = typedValue(before?.definition?.type ?? heldType(before?.value), typed);
-      if ("problem" in made) {
-        unable(made.problem);
+    const inTurn = turnsIn({ nestRoot, doing, printError: deps.printError });
+    // Read the page once we have the turn so an edit during the wait doesn't cause the save to
+    // fail.
+    return await inTurn({ kind: "together" }, async () => {
+      const read = await readPageFieldsAt(nestRoot, path);
+      const before = read.fields.find((field) => field.name === name);
+      let value: FrontmatterValue | null = null;
+      if (change.action === "set") {
+        const made = typedValue(before?.definition?.type ?? heldType(before?.value), typed);
+        if ("problem" in made) {
+          unable(made.problem);
+          return false;
+        }
+        value = made.value;
+      }
+      const outcome = await (deps.save ?? savePageField)(nestRoot, path, {
+        revision: read.revision,
+        name,
+        value,
+      });
+      if (outcome.status !== "saved") {
+        // Paths print from the folder the command runs in, as typed.
+        const pathOf = (nestPath: string) =>
+          relative(deps.cwd, resolve(nestRoot, nestPath)).split(sep).join("/") || ".";
+        // The Collection can have the new choices already, though the page has no new value.
+        const added = "added" in outcome ? addedText(outcome.added) : "";
+        unable(`${refusalReason(outcome, name, typed, pathOf)}${added}`);
         return false;
       }
-      value = made.value;
-    }
-    const outcome = await (deps.save ?? savePageField)(nestRoot, path, {
-      revision: read.revision,
-      name,
-      value,
+      if (value !== null) {
+        deps.print(
+          success(
+            `Set \`${oneLine(name)}\` to ${savedText(value)} in \`${inputPath}\`.${addedText(outcome.added)}`,
+          ),
+        );
+      } else if (outcome.revision === read.revision) {
+        deps.print(`\`${oneLine(name)}\` has no value in \`${inputPath}\`.`);
+      } else {
+        deps.print(success(`Removed \`${oneLine(name)}\` from \`${inputPath}\`.`));
+      }
+      return true;
     });
-    if (outcome.status !== "saved") {
-      // Paths print from the folder the command runs in, as typed.
-      const pathOf = (nestPath: string) =>
-        relative(deps.cwd, resolve(nestRoot, nestPath)).split(sep).join("/") || ".";
-      // The Collection can have the new choices already, though the page has no new value.
-      const added = "added" in outcome ? addedText(outcome.added) : "";
-      unable(`${refusalReason(outcome, name, typed, pathOf)}${added}`);
-      return false;
-    }
-    if (value !== null) {
-      deps.print(
-        success(
-          `Set \`${oneLine(name)}\` to ${savedText(value)} in \`${inputPath}\`.${addedText(outcome.added)}`,
-        ),
-      );
-    } else if (outcome.revision === read.revision) {
-      deps.print(`\`${oneLine(name)}\` has no value in \`${inputPath}\`.`);
-    } else {
-      deps.print(success(`Removed \`${oneLine(name)}\` from \`${inputPath}\`.`));
-    }
-    return true;
   } catch (error) {
     const reason = readErrorReason(error);
     if (reason === null) deps.printError(danger(readErrorMessage(error, inputPath)));

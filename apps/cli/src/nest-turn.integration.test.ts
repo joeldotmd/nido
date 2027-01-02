@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, expect, test } from "bun:test";
 import { existsSync } from "node:fs";
-import { mkdir, mkdtemp, readdir, realpath, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readdir, readFile, realpath, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
@@ -11,11 +11,23 @@ import {
   type NestTurn,
 } from "@nido/core";
 import { buildSampleHome, killedUndo } from "@nido/core/testing";
+import {
+  runCreateField,
+  runCreateView,
+  runDeleteSetting,
+  runRenameSetting,
+} from "./commands/collection-setup.js";
+import { runIdentifyCommand } from "./commands/content-catalog.js";
 import { runCreateFilesystemCommand } from "./commands/content-filesystem.js";
-import { runCreateChildPageCommand, runCreatePageCommand } from "./commands/content-page.js";
+import {
+  runConvertContentCommand,
+  runCreateChildPageCommand,
+  runCreatePageCommand,
+} from "./commands/content-page.js";
 import { runCreateProjectCommand } from "./commands/content-project.js";
 import { runContentTransferCommand } from "./commands/content-transfer.js";
 import { runDelete } from "./commands/delete.js";
+import { runSetCommand, runUnsetCommand } from "./commands/fields.js";
 import { runRenameCommand } from "./commands/rename.js";
 import { runRecoverCommand } from "./commands/transfer-recover.js";
 import { runTrashAdd, runTrashEmpty, runTrashRestore } from "./commands/trash.js";
@@ -117,6 +129,53 @@ test("every command that runs an action waits for its turn in the Nest", async (
     expect([name, waited, await command, err]).toEqual([name, true, true, []]);
   }
 }, 60_000);
+
+test("identify, convert, set, unset, and the field and view commands wait for their turn in the Nest", async () => {
+  const deps = { print, printError, cwd: nest, rootPath: nest };
+  const yes = { yes: true };
+  await mkdir(join(nest, "turns/plain"));
+  await mkdir(join(nest, "turns/work"));
+  const place = "turns/note";
+  const commands: [string, () => Promise<boolean>][] = [
+    ["identify", () => runIdentifyCommand("turns/a.txt", deps)],
+    ["convert to page", () => runConvertContentCommand("turns/plain", "page", deps)],
+    ["convert to project", () => runConvertContentCommand("turns/work", "project", deps)],
+    ["convert a page", () => runConvertContentCommand("turns/plain", "project", deps)],
+    ["create field", () => runCreateField(place, "Stage", "text", [], {}, deps)],
+    ["rename field", () => runRenameSetting("field", place, "Stage", "Step", yes, deps)],
+    ["delete field", () => runDeleteSetting("field", place, "Step", yes, deps)],
+    ["create view", () => runCreateView(place, "Board", "table", {}, deps)],
+    ["rename view", () => runRenameSetting("view", place, "Board", "Plan", yes, deps)],
+    ["delete view", () => runDeleteSetting("view", place, "Plan", yes, deps)],
+    ["set", () => runSetCommand(`${place}/page.md`, "Owner", ["Ada"], deps)],
+    ["unset", () => runUnsetCommand(`${place}/page.md`, "Owner", deps)],
+  ];
+  await mkdir(join(nest, place, "inside"));
+  await writeFile(
+    join(nest, place, "inside/page.md"),
+    createNidoPageDocument(createId(), "# Inside\n"),
+  );
+  for (const [name, run] of commands) {
+    err = [];
+    const held = await hold(nest);
+    const command = run();
+    const waited = await waits(nest, command).finally(() => held.release());
+    expect([name, waited, await command, err]).toEqual([name, true, true, []]);
+  }
+}, 60_000);
+
+test("set keeps edits made while the command waits for its turn", async () => {
+  const page = join(nest, "turns/note/page.md");
+  const held = await hold(nest);
+  const command = runSetCommand("turns/note", "Owner", ["Ada"], { cwd: nest, print, printError });
+  const waited = await waits(nest, command);
+  await writeFile(page, `${await readFile(page, "utf8")}Added meanwhile\n`);
+  await held.release();
+  expect([waited, await command, err]).toEqual([true, true, []]);
+  const text = await readFile(page, "utf8");
+  expect(text).toContain("Owner: Ada");
+  expect(text).toContain("Added meanwhile");
+});
 
 test("reports the wait once and times out before the action starts", async () => {
   const limits = { maxWaitMs: 300, quietWaitMs: 0, printError };

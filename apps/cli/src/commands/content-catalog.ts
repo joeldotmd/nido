@@ -25,6 +25,7 @@ import { posix, relative, resolve, sep } from "node:path";
 import { getCliIcons, type CliIconMode } from "../ui/icons.js";
 import { daemonErrorLine, daemonStatusLines, type DaemonCliAction } from "./daemon-status.js";
 import { requireNamedNest } from "./nest-target.js";
+import { NestBusyError, turnsIn } from "../nest-turn.js";
 import { displayPagedOutput } from "../ui/pager.js";
 import { resultsOutput } from "../ui/results-output.js";
 import {
@@ -373,17 +374,29 @@ export async function runIdentifyCommand(
   try {
     const nestRoot = await requireNestRoot(deps.cwd);
     const path = relativeNestPath(nestRoot, inputPath, deps.cwd);
-    // A fresh walk, so a copy made since the last catalog refresh still gets its own ID.
-    const idMap = await buildIdMap(nestRoot, { fresh: true });
-    const result = await ensureItemId(nestRoot, path, { idMap });
-    await refreshNestCatalog(nestRoot, { source: "nido-operation" });
+    const inTurn = turnsIn({
+      nestRoot,
+      doing: `identify \`${inputPath}\``,
+      printError: deps.printError,
+    });
+    const result = await inTurn({ kind: "together" }, async () => {
+      // A fresh walk, so a copy made since the last catalog refresh still gets its own ID.
+      const idMap = await buildIdMap(nestRoot, { fresh: true });
+      const ensured = await ensureItemId(nestRoot, path, { idMap });
+      await refreshNestCatalog(nestRoot, { source: "nido-operation" });
+      return ensured;
+    });
     deps.print(`${result.created ? "Identified" : "Already identified"}: ${pathStyle(path)}`);
     deps.print(`ID: ${result.id}`);
     deps.print(`Kept in: ${result.store}`);
     return true;
   } catch (error) {
     deps.printError(
-      danger(`Identify failed: ${error instanceof Error ? error.message : String(error)}`),
+      danger(
+        error instanceof NestBusyError
+          ? error.message
+          : `Identify failed: ${error instanceof Error ? error.message : String(error)}`,
+      ),
     );
     return false;
   }
