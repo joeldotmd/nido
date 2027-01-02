@@ -217,6 +217,10 @@ describe("createItem", () => {
       code: "not-permitted",
       message: "Unable to create in `docs`: you don't have the necessary permissions",
     });
+    const busy = { fs: failingFs({ mkdir: "EBUSY" }) };
+    expect(
+      await refusal(createItem(nest, { kind: "folder", folder: "docs", name: "sub" }, busy)),
+    ).toMatchObject({ code: "not-permitted", cause: { code: "EBUSY" } });
     expect(
       await refusedWith(
         createItem(

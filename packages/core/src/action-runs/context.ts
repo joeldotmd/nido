@@ -25,6 +25,12 @@ export type ActionContext = {
   homePath?: string;
   /** The Nest's top folder. Omit it outside a Nest. */
   nestRoot?: string;
+  /**
+   * The top folder of a Git repository outside a Nest. Set it instead of `nestRoot` to create or
+   * edit files there. Actions then refuse files that Git ignores and don't check page IDs. New
+   * items get the owner of the folder they're in.
+   */
+  repositoryRoot?: string;
   nestName?: string;
   hidden?: HiddenRules;
   sortOrder?: SortOrder;
@@ -41,6 +47,11 @@ export type ActionContext = {
 };
 
 export type NestActionContext = ActionContext & { nestRoot: string };
+
+export type RepositoryActionContext = ActionContext & {
+  nestRoot?: undefined;
+  repositoryRoot: string;
+};
 
 /**
  * Paths can change while a turn waits. Call `paths()` or `folder()` on every queue scan.

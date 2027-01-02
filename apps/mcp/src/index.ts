@@ -1,11 +1,20 @@
 import { join } from "node:path";
-import { McpServer, type CallToolResult } from "@modelcontextprotocol/server";
+import {
+  McpServer,
+  type CallToolResult,
+  type InputRequiredResult,
+} from "@modelcontextprotocol/server";
 import { loadSkills } from "@modelcontextprotocol/server/ext/skills/node";
 import { serveStdio } from "@modelcontextprotocol/server/stdio";
 import type { z } from "zod";
+import { askForChanges } from "./ask-for-changes.js";
 import { saveAppUse } from "./connected-app.js";
 import { INSTRUCTIONS } from "./instructions.js";
 import {
+  createFileTool,
+  createFolderTool,
+  createPageTool,
+  editFileTool,
   fetchTool,
   globTool,
   grepTool,
@@ -19,10 +28,15 @@ import type { Tool, ToolContext } from "./tools/tool.js";
 
 const SKILLS_FOLDER = join(import.meta.dir, "..", "skills");
 
+type ServerSetup = ToolContext & {
+  /** Reads the hostnames trusted for this copy's permission links. */
+  trustedHosts: () => Promise<string[]>;
+};
+
 function register<Input extends z.ZodObject, Output extends z.ZodObject>(
   server: McpServer,
   tool: Tool<Input, Output>,
-  context: ToolContext,
+  { trustedHosts, ...context }: ServerSetup,
 ): void {
   // The package can't type a callback for schemas that are still generic.
   const inputSchema: z.ZodObject = tool.input;
@@ -33,11 +47,27 @@ function register<Input extends z.ZodObject, Output extends z.ZodObject>(
       description: tool.description,
       inputSchema,
       outputSchema,
-      annotations: { readOnlyHint: true, openWorldHint: false },
+      annotations: {
+        readOnlyHint: !tool.changes,
+        destructiveHint: tool.changes?.destructive ?? false,
+        openWorldHint: false,
+      },
     },
-    async (input, call): Promise<CallToolResult> => {
-      await saveAppUse(server, call, context);
-      const { answer, images = [] } = await tool.run(tool.input.parse(input), {
+    async (sent, call): Promise<CallToolResult | InputRequiredResult> => {
+      const access = await saveAppUse(server, call, context);
+      const input = tool.input.parse(sent);
+      if (tool.changes) {
+        const { action, operation, itemName } = tool.changes;
+        const question = await askForChanges(server, call, {
+          access,
+          trustedHosts,
+          action,
+          operation,
+          itemName: itemName(input),
+        });
+        if (question) return question;
+      }
+      const { answer, images = [] } = await tool.run(input, {
         ...context,
         signal: call.mcpReq.signal,
       });
@@ -58,8 +88,8 @@ function register<Input extends z.ZodObject, Output extends z.ZodObject>(
 export async function serveMcp({
   version,
   ...started
-}: Pick<ToolContext, "folder" | "findHome"> & { version: string }): Promise<void> {
-  const context: ToolContext = { ...started, idMaps: new Map(), foundPages: new Map() };
+}: Pick<ServerSetup, "folder" | "findHome" | "trustedHosts"> & { version: string }): Promise<void> {
+  const context: ServerSetup = { ...started, idMaps: new Map(), foundPages: new Map() };
   // Any other text on stdout breaks the connection.
   console.log = console.info = console.debug = console.error;
   const skills = await loadSkills(SKILLS_FOLDER);
@@ -77,6 +107,10 @@ export async function serveMcp({
       register(server, grepTool, context);
       register(server, searchTool, context);
       register(server, fetchTool, context);
+      register(server, createPageTool, context);
+      register(server, createFileTool, context);
+      register(server, createFolderTool, context);
+      register(server, editFileTool, context);
       return server;
     },
     { onerror: (error) => console.error(error.message) },

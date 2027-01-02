@@ -118,7 +118,11 @@ test("returns the same results for two MCP versions and exits when stdin closes"
     call("read_file", { path: join(shop, "missing.ts"), endLine: 0 }),
     call("grep", { root: "shop", pattern: "[" }),
   ];
-  const readOnly = expect.objectContaining({ readOnlyHint: true });
+  const hints = (readOnlyHint: boolean, destructiveHint = false) => ({
+    readOnlyHint,
+    destructiveHint,
+    openWorldHint: false,
+  });
   const [older, newest] = await Promise.all([ask(false, requests), ask(true, requests)]);
   for (const { code, answers } of [older, newest]) {
     expect(code).toBe(0);
@@ -127,8 +131,8 @@ test("returns the same results for two MCP versions and exits when stdin closes"
     const opening = connected?.instructions?.slice(0, 512);
     expect(opening).toContain("call `search` first");
     expect(opening).toContain("Open the best few results before you answer.");
-    expect(tools?.tools).toEqual(
-      [
+    expect(tools?.tools).toEqual([
+      ...[
         "list_roots",
         "list_directory",
         "read_file",
@@ -137,11 +141,12 @@ test("returns the same results for two MCP versions and exits when stdin closes"
         "grep",
         "search",
         "fetch",
-      ].map((name) => ({
-        name,
-        annotations: readOnly,
-      })),
-    );
+      ].map((name) => ({ name, annotations: hints(true) })),
+      { name: "create_page", annotations: hints(false) },
+      { name: "create_file", annotations: hints(false) },
+      { name: "create_folder", annotations: hints(false) },
+      { name: "edit_file", annotations: hints(false, true) },
+    ]);
     expect(skills?.skills).toEqual([{ uri: "skill://read-nido/SKILL.md" }]);
     expect(roots?.structuredContent).toEqual({
       roots: [

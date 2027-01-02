@@ -179,12 +179,15 @@ describe("replaceTextInFile", () => {
     expect(await run("title: Beans", "title: Runner beans")).toContain("title: Runner beans");
     expect(await run("March", "April")).toBe(`${head}Sow in April.\n`);
     expect(await run(id, other)).toEqual(refused("changed"));
+    expect(await run(id, "new")).toEqual(refused("changed"));
     expect(await run(head, "")).toEqual(refused("removed"));
     expect(await run("---\ntitle", "Hi\n---\ntitle")).toEqual(refused("removed"));
     expect(await run("title: Beans", "---")).toEqual(refused("removed"));
     expect(await run("title: Beans", "title: a: b")).toEqual(refused("unreadable"));
     expect(await run("nido.page.v1", "mine")).toEqual(refused("unreadable"));
     expect(await run("Sow", `${head}Sow`, "Sow\n")).toEqual(refused("added"));
+    const broken = `${head.replace("Beans", "a: b")}Sow`;
+    expect(await run("Sow", broken, "Sow\n")).toEqual(refused("unreadable"));
     expect(await run("Sow", "---\ntags: [a]\n---\nSow", "Sow\n")).toContain("tags");
     expect(await edited("beans.txt", text, { oldText: id, newText: other })).toContain(other);
   });

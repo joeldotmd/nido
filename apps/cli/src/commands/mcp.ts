@@ -1,4 +1,5 @@
 import { resolveHomePath } from "@nido/core";
+import { trustedHostsHere } from "./web.js";
 
 const NOTHING_STARTED =
   "Nothing started. An app starts this command for you. Run `nido mcp --help` to see how to connect one.";
@@ -15,5 +16,6 @@ export async function runMcp(version: string): Promise<void> {
     version,
     folder: process.cwd(),
     findHome: () => resolveHomePath({ env: process.env }),
+    trustedHosts: () => trustedHostsHere(process.env),
   });
 }

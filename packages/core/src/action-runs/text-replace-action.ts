@@ -1,10 +1,17 @@
+import { join } from "node:path";
 import { z } from "zod";
+import { refuseGitIgnored } from "../content/git-ignored-path.js";
 import {
   replaceTextInFile,
   type TextReplacement,
   type TextReplaceOutcome,
 } from "../content/page-edit/text-replace.js";
-import { currentPath, type NestActionContext, type WritingContext } from "./context.js";
+import {
+  currentPath,
+  type NestActionContext,
+  type RepositoryActionContext,
+  type WritingContext,
+} from "./context.js";
 import { actionFacts } from "./define-action.js";
 import { defineWritingAction } from "./define-writing-action.js";
 import { FileTextSchema } from "./text-schemas.js";
@@ -50,8 +57,8 @@ type TextReplaced = z.output<typeof TextReplacedSchema>;
 
 /**
  * Replace or append text in a page or any other text file. The editor uses `text edit`, which
- * takes blocks and a revision. Paths start at the Nest root even when the context's `folder`
- * is a subfolder.
+ * takes blocks and a revision. Paths start at the root of the Nest or repository even when the
+ * context's `folder` is a subfolder.
  */
 export const textReplaceAction = defineWritingAction(
   actionFacts("text replace"),
@@ -64,10 +71,13 @@ export const textReplaceAction = defineWritingAction(
   },
   async (
     { path, edits },
-    context: NestActionContext & WritingContext<TextReplaced>,
+    context: WritingContext<TextReplaced> & (NestActionContext | RepositoryActionContext),
   ): Promise<TextReplaced> => {
     const at = currentPath(context, path);
-    const outcome: TextReplaceOutcome = await replaceTextInFile(context.nestRoot, at, edits);
+    const keepPageId = context.nestRoot !== undefined;
+    const root = context.nestRoot ?? context.repositoryRoot;
+    if (!keepPageId) await refuseGitIgnored(root, join(root, at), "file");
+    const outcome: TextReplaceOutcome = await replaceTextInFile(root, at, edits, { keepPageId });
     return outcome.status === "replaced" ? { ...outcome, path: at } : outcome;
   },
 );

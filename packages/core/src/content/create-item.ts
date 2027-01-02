@@ -12,6 +12,7 @@ import type {
 } from "./content-contract.js";
 import { recordCreatedPaths, removeCreatedPaths } from "./created-paths.js";
 import { createContainer, createFile } from "./filesystem-creation.js";
+import { takeOwnerFromFolder } from "./folder-owner.js";
 import { ProtectedContentPathError, resolveSafeContentMutationTarget } from "./mutation-safety.js";
 import { readPageHead } from "./page-head-cache.js";
 import { createTitledPage, PageNameError, type PageCreationResult } from "./page-lifecycle.js";
@@ -39,7 +40,7 @@ export class CreateItemError extends Error {
     message: string,
     /** For `name-taken`: what has the name, when it could be told. */
     readonly existing?: CreateItemExisting,
-    /** The original file system error when the code is `failed`. */
+    /** The original file system error when the code is `failed` or `not-permitted`. */
     cause?: unknown,
   ) {
     super(message, { cause });
@@ -99,21 +100,16 @@ function systemCode(error: unknown): string | undefined {
 function fileFailure(what: string, error: unknown): unknown {
   const code = systemCode(error);
   if (code === undefined) return error;
-  const cannot = (reason: string) => `Unable to create ${what}: ${reason}`;
+  const refused = (errorCode: CreateItemErrorCode, reason: string) =>
+    new CreateItemError(errorCode, `Unable to create ${what}: ${reason}`, undefined, error);
   // Something holds the folder open, such as another app on Windows: not a permission the user lacks.
-  if (code === "EBUSY")
-    return new CreateItemError("not-permitted", cannot("it is being used by another app"));
-  if (code === "EACCES" || code === "EPERM") {
-    return new CreateItemError("not-permitted", cannot("you don't have the necessary permissions"));
-  }
+  if (code === "EBUSY") return refused("not-permitted", "it is being used by another app");
+  if (code === "EACCES" || code === "EPERM")
+    return refused("not-permitted", "you don't have the necessary permissions");
   const reason = plainFileErrorReason(error);
-  return new CreateItemError(
+  return refused(
     "failed",
-    cannot(
-      reason.startsWith("an unexpected error") ? `the file system returned \`${code}\`` : reason,
-    ),
-    undefined,
-    error,
+    reason.startsWith("an unexpected error") ? `the file system returned \`${code}\`` : reason,
   );
 }
 
@@ -181,6 +177,8 @@ export type CreateItemOptions = {
   body?: string;
   /** Allow any file, folder, or project name the file system accepts, such as `a\\b` on Linux. */
   anyName?: boolean;
+  /** Try to give a new file or folder the containing folder's owner and group. */
+  ownerFromFolder?: boolean;
 };
 
 export type NewPageItem = NewItem & { kind: "page" | "collection" | "project" };
@@ -326,5 +324,6 @@ export async function createItem(
     if (fileErrorCode(error) === "EEXIST") throw await taken();
     throw fileFailure(`\`${name}\``, error);
   }
+  if (options.ownerFromFolder) await takeOwnerFromFolder(posix.join(folder.absolutePath, name));
   return { path };
 }
