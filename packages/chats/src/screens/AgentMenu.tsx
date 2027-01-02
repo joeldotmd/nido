@@ -132,10 +132,12 @@ const takesFocus =
  * The agent chip and the model button open the same menu. The model button appears
  * once the agent lists models. The star beside the current model saves or removes
  * the agent, model, and effort level together, even in an existing chat.
- * Only new chats show the agent row. Its star opens Favorites in place of Recent,
- * Model, and Effort. Choosing a favorite or recent choice closes the menu unless
- * the agent needs installation. Choosing an installed agent with models, picking
- * a model, or changing effort keeps the menu open.
+ * The star in the agent row opens Favorites in place of Recent, Model, and Effort.
+ * An existing chat shows only its own agent and that agent's favorites, and the menu
+ * always opens on the models. In a new chat it opens on Favorites when the current
+ * choice is a favorite or nothing was chosen yet. Choosing a favorite or recent choice
+ * closes the menu unless the agent needs installation. Choosing an installed agent with
+ * models, picking a model, or changing effort keeps the menu open.
  */
 export function AgentMenu({
   agents,
@@ -148,7 +150,8 @@ export function AgentMenu({
   onInstall,
   onCancel,
   button = "agent",
-  agentRow = true,
+  fixedAgent = false,
+  nothingChosen = false,
   phone = false,
   afterClose,
 }: {
@@ -165,8 +168,10 @@ export function AgentMenu({
   onInstall(agentId: string): void;
   onCancel(agentId: string): void;
   button?: "agent" | "model";
-  /** Show the agent row only before the first message. */
-  agentRow?: boolean;
+  /** After the first message, the chat keeps its agent and the menu offers no other. */
+  fixedAgent?: boolean;
+  /** Whether a new chat still has the agent and model it started with. */
+  nothingChosen?: boolean;
   /** Whether the screen is a phone's, where the menu is a sheet from the bottom. */
   phone?: boolean;
   /**
@@ -212,7 +217,7 @@ export function AgentMenu({
   };
   const pick = (each: InstallableAgent) => {
     setShowsFavorites(false);
-    if (!agentInstalled(each)) {
+    if (!fixedAgent && !agentInstalled(each)) {
       setInstalling(each.id);
       return;
     }
@@ -241,18 +246,20 @@ export function AgentMenu({
   };
   const pickFavorite = (favorite: RecentChoice) => {
     const agent = agents.find(({ id }) => id === favorite.agent);
-    if (agent && agentInstalled(agent)) return choose(favorite);
+    // An existing chat already shows its agent's install row above the message box.
+    if (fixedAgent || (agent && agentInstalled(agent))) return choose(favorite);
     // The install row replaces the focused favorite, so move focus to the menu first.
     menuRef.current?.focus();
     setShowsFavorites(false);
     setInstalling(favorite.agent);
   };
   const saves = choice && options && favoriteChoice(choice, options);
-  const favorited = favoriteRows(
-    favorites === "failed" ? [] : (favorites ?? []),
-    choice,
-    optionsOf,
-  );
+  const logos = fixedAgent ? agents.filter(({ id }) => id === choice?.agent) : agents;
+  const offered =
+    favorites === "failed"
+      ? []
+      : (favorites ?? []).filter(({ agent }) => !fixedAgent || agent === choice?.agent);
+  const favorited = favoriteRows(offered, choice, optionsOf);
   const savedAs = favorited.filter(({ current }) => current).map((row) => row.choice);
   const changeFavorite = (save: boolean) => {
     if (save && saves) onFavorite(saves, true);
@@ -326,7 +333,7 @@ export function AgentMenu({
         )}
       </MenuSection>
     ) : null;
-  // Only show “No favorites yet” when the saved list is empty.
+  // Only show “No favorites yet” when nothing is saved for the agents in this menu.
   const noFavorites =
     favorites === "failed"
       ? "Favorites not loaded."
@@ -334,7 +341,7 @@ export function AgentMenu({
         ? "No favorites available."
         : null;
   const favoritesSection =
-    favorites === "failed" || favorites?.length ? (
+    favorites === "failed" || offered.length > 0 ? (
       <MenuSection title="Favorites">
         {noFavorites !== null ? <p className="text-menu px-2 py-1">{noFavorites}</p> : null}
         {favorited.map((row) => (
@@ -358,7 +365,7 @@ export function AgentMenu({
     );
   const menu = (
     <div ref={menuRef} tabIndex={-1} className="flex flex-col outline-none">
-      {agentRow ? (
+      {logos.length > 0 ? (
         <div className="flex flex-wrap gap-2 p-3">
           {favorites !== null ? (
             <FavoritesButton
@@ -369,7 +376,7 @@ export function AgentMenu({
               }}
             />
           ) : null}
-          {agents.map((each) => (
+          {logos.map((each) => (
             <AgentLogo
               key={each.id}
               agent={each}
@@ -393,7 +400,7 @@ export function AgentMenu({
       {showsFavorites ? (
         <div className="border-t p-2">{favoritesSection}</div>
       ) : recentSection || modelSection ? (
-        <div className={cn("flex flex-col gap-2 p-2", agentRow && "border-t")}>
+        <div className={cn("flex flex-col gap-2 p-2", logos.length > 0 && "border-t")}>
           {recentSection}
           {modelSection}
           {effortSection}
@@ -401,11 +408,15 @@ export function AgentMenu({
       ) : null}
     </div>
   );
+  const show = () => {
+    setShowsFavorites(!fixedAgent && favorited.length > 0 && (nothingChosen || savedAs.length > 0));
+    setOpen(true);
+  };
   const buttonProps = {
     ref: buttonRef,
     "aria-haspopup": "dialog",
     "aria-expanded": open,
-    onClick: () => (open ? close() : setOpen(true)),
+    onClick: () => (open ? close() : show()),
   } as const;
   return (
     <>
@@ -434,7 +445,7 @@ export function AgentMenu({
       {phone ? (
         <MenuSheet
           open={open}
-          onOpenChange={(next) => (next ? setOpen(true) : close())}
+          onOpenChange={(next) => (next ? show() : close())}
           onCloseAutoFocus={focusButton}
           title="Agent and model"
         >

@@ -404,6 +404,33 @@ describe("a new chat", () => {
     );
   });
 
+  it.each([
+    { from: "a new chat", search: "", view: "Favorites" },
+    // Choosing a mode also puts the starting agent in the address.
+    { from: "only a mode chosen", search: "?agent=fake&mode=plan", view: "Favorites" },
+    { from: "a favorite chosen", search: "?agent=fake&model=haiku", view: "Favorites" },
+    { from: "another model chosen", search: "?agent=fake&model=sonnet", view: "Model" },
+  ])("opens the menu on $view with $from", firstPageTest, async ({ search, view }) => {
+    server.use(
+      http.get("/v1/chats/favorites", () =>
+        HttpResponse.json({ favorites: [{ agent: "fake", model: "haiku", effort: null }] }),
+      ),
+    );
+    renderNido(`${nest}/chats/new${search}`);
+    await box();
+    const chip = screen.getByRole("button", { name: "Agent and model" });
+    // The menu picks its view as it opens, so reopen it until the favorites have loaded.
+    await waitFor(async () => {
+      fireEvent.click(chip);
+      const menu = within(await screen.findByRole("dialog", { name: "Agent and model" }));
+      const star = menu.queryByRole("button", { name: "Favorites" });
+      const shown = menu.queryByRole("group", { name: view });
+      if (star === null || shown === null) fireEvent.click(chip);
+      expect(star).toHaveAttribute("aria-pressed", String(view === "Favorites"));
+      expect(shown).toBeInTheDocument();
+    }, firstPage);
+  });
+
   it("sends a risky mode only after approval", firstPageTest, async () => {
     const started: unknown[] = [];
     server.use(
