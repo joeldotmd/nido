@@ -114,7 +114,7 @@ export type NidoPart = keyof typeof nidoParts;
 
 /** A property the style test compares, as shadcn's style files write it. */
 export type MeasuredProperty =
-  "border-radius" | "height" | "width" | "padding" | "padding-inline" | "font-size";
+  "border-radius" | "height" | "width" | "padding" | "padding-inline" | "gap" | "font-size";
 
 /**
  * Nido's own parts, which aren't shadcn components, and the shadcn part each follows: it takes that
@@ -153,11 +153,14 @@ export type FollowedPart = keyof typeof followedParts;
 
 /**
  * Expected values for intentional differences from shadcn, grouped by style, part, and property. In
- * Sharp, radio buttons and switches have square corners like checkboxes.
+ * Sharp, radio buttons and switches have square corners like checkboxes. In Luma and Maia, a submenu
+ * row has the same icon gap as the other rows, so their labels line up.
  */
 export const agreedValues: Partial<
   Record<ShadcnStyle, Partial<Record<NidoPart, Partial<Record<MeasuredProperty, string>>>>>
 > = {
+  luma: { "dropdown-menu-sub-trigger": { gap: "calc(var(--spacing) * 2.5)" } },
+  maia: { "dropdown-menu-sub-trigger": { gap: "calc(var(--spacing) * 2.5)" } },
   lyra: {
     "radio-group-item": { "border-radius": "0" },
     switch: { "border-radius": "0" },
