@@ -375,11 +375,13 @@ export async function findTrashedForId(
 ): Promise<(TrashedFor & { nestId: string }) | null> {
   const found = await index.find(homePath, id, { nestId });
   if (!found) return null;
-  const { nest, entry, own } = found;
+  return { nestId: found.nest.id, ...trashedForEntry(found) };
+}
+
+/** What an entry found by ID says: the item itself, or the folder it was in. */
+export function trashedForEntry({ entry, own }: Pick<TrashedById, "entry" | "own">): TrashedFor {
+  const { id: entryId, path, trashedAt } = entry;
   return own
-    ? {
-        nestId: nest.id,
-        trash: { entryId: entry.id, path: entry.path, trashedAt: entry.trashedAt, expiresAt: null },
-      }
-    : { nestId: nest.id, insideTrashed: { entryId: entry.id, path: entry.path } };
+    ? { trash: { entryId, path, trashedAt, expiresAt: null } }
+    : { insideTrashed: { entryId, path } };
 }

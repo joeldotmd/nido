@@ -8,6 +8,7 @@ import {
   createPageHeadCache,
   moveToTrash,
   refreshNestCatalog,
+  updateSettings,
   type ApiErrorBody,
   type EnsuredItemId,
   type ItemDetails,
@@ -107,6 +108,22 @@ describe("POST /v1/nests/:nestId/items/facts", () => {
       "../elsewhere": { missing: true },
     });
     expect(await readFile(join(nest.path, "areas/health/page.md"), "utf8")).toBe(before);
+  });
+
+  test("counts a Collection's Pages by the settings for hidden files", async () => {
+    await mkdir(join(nest.path, "Tasks"));
+    await writeFile(
+      join(nest.path, "Tasks/page.md"),
+      "---\nnido:\n  schema: nido.page.v1\n  collection:\n    views: [{name: All, layout: board}]\n---\n",
+    );
+    for (const name of ["one.md", "two.draft.md"]) {
+      await writeFile(join(nest.path, "Tasks", name), "Task\n");
+    }
+    const count = async () =>
+      (await facts({ paths: ["Tasks"] })).json<ItemFactsByPath>().items["Tasks"];
+    expect(await count()).toMatchObject({ itemCount: 2 });
+    await updateSettings(homePath, { client: "web", set: { "files.hide": ["**/*.draft.md"] } });
+    expect(await count()).toMatchObject({ itemCount: 1 });
   });
 
   test("takes 1 to 100 paths, in a Nest it knows", async () => {

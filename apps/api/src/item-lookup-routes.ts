@@ -2,6 +2,7 @@ import { posix } from "node:path";
 import {
   buildIdMap,
   ContentInspectError,
+  createLastItemIndex,
   createTrashedIdIndex,
   ensureItemId,
   findItemById,
@@ -165,6 +166,8 @@ export async function registerItemLookupRoutes(
   // Each Nest's trashed IDs, read again only once its trash changes: every missing item open in a
   // window asks again after each change to a trash.
   const trashedIds = createTrashedIdIndex();
+  // The item last at each path, for cards of gone items, which also ask again after each change.
+  const lastItems = createLastItemIndex();
 
   /** Each ID looked up in every Nest at once, with ID maps of its own. */
   async function lookUp(ids: readonly string[]): Promise<Found[]> {
@@ -313,6 +316,8 @@ export async function registerItemLookupRoutes(
           idMap,
           hidden,
           headCache,
+          lastItems,
+          trashedIds,
         });
         return { items: Object.fromEntries(facts) } satisfies ItemFactsByPath;
       }),

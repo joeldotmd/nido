@@ -321,6 +321,7 @@ export {
   type TrashedFor,
   type TrashedMark,
 } from "./trash-read.js";
+export { createLastItemIndex, type LastItemIndex } from "./last-items.js";
 export { createTrashedIdIndex, type TrashedIdIndex } from "./trash-id-index.js";
 export {
   findTrashedItemByPath,

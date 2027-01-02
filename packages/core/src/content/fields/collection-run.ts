@@ -7,11 +7,13 @@ import { join, posix, relative, resolve, sep } from "node:path";
 import { nodeFileSystem } from "../../filesystem/filesystem.js";
 import { parseFrontmatter } from "../../utils/frontmatter.js";
 import type { ItemSummary } from "../content-contract.js";
+import { hasGitMarker } from "../git-repository.js";
 import type { HiddenRules } from "../hidden-rules.js";
 import type { IdMap } from "../id-map.js";
 import { listItems, type ListItemsFileSystem } from "../listing.js";
 import { readPageCard, type PageCard } from "../page-card.js";
 import { readStart } from "../page-head-cache.js";
+import { readFolder } from "../traversal.js";
 import { ContentInspectError } from "../types.js";
 import { readCollection, type Collection } from "./collection.js";
 import type { CollectionView, ViewLayout } from "./collection-views.js";
@@ -129,15 +131,23 @@ function tableView(
 }
 
 /** Whether an entry in a Collection's listing is one of its items: the Pages in its folder. */
-export function isCollectionItem(
-  summary: ItemSummary,
-): summary is ItemSummary & Required<Pick<ItemSummary, "pageRepresentation">> {
+function isItem(kind: string, hidden: ItemSummary["hidden"]): boolean {
   // With `showHidden`, the listing has the Collection's own `page.md` too, which isn't an item.
-  return (
-    summary.kind === "page" &&
-    summary.pageRepresentation !== undefined &&
-    summary.hidden.revealedBy !== "implementation"
+  return kind === "page" && hidden.revealedBy !== "implementation";
+}
+
+/** How many items the view of the Collection at `path` starts from, counted without reading them. */
+export async function countCollectionItems(
+  nestRoot: string,
+  path: string,
+  { hidden, fs = nodeFileSystem }: Pick<RunCollectionViewOptions, "hidden" | "fs"> = {},
+): Promise<number> {
+  const isRepositoryRoot = (folder: string) => hasGitMarker(folder, fs);
+  const options = { fs, isRepositoryRoot, hidden };
+  const { entries } = await readFolder(resolve(nestRoot), path, options, async (listed) =>
+    "kind" in listed.entry && isItem(listed.entry.kind, listed.hidden) ? true : null,
   );
+  return entries.length;
 }
 
 /**
@@ -195,8 +205,8 @@ export async function runCollectionView(
 
   const items: CollectionItem[] = [];
   for (const summary of listing.items) {
-    if (!isCollectionItem(summary)) continue;
     const representation = summary.pageRepresentation;
+    if (!representation || !isItem(summary.kind, summary.hidden)) continue;
     const pagePath =
       representation === "page-container" ? posix.join(summary.path, "page.md") : summary.path;
     const page = await readFrontmatter(join(root, pagePath), fs);
