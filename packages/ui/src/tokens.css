@@ -2436,6 +2436,13 @@ html[data-surface="dark-glass"]:not(.dark) .nido-floating-surface {
   --accent: var(--glass-accent);
 }
 
+/* Lines in a dark menu. A fixed gray would match the glass over a white page. */
+.dark .nido-menu-surface,
+.dark.nido-menu-surface {
+  --border: rgb(255 255 255 / 0.15);
+  --divider: var(--border);
+}
+
 .nido-menu-surface
   :is(
     [role^="menuitem"]:is(:focus, [data-popup-open]),

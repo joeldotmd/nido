@@ -1,5 +1,11 @@
 import type { ItemSummary } from "@nido/core/content-contract";
-import { cn, useOnScreenKeyboard, useOnScreenKeyboardBottom, usePortalContainer } from "@nido/ui";
+import {
+  cn,
+  useMenuSurface,
+  useOnScreenKeyboard,
+  useOnScreenKeyboardBottom,
+  usePortalContainer,
+} from "@nido/ui";
 import type { Editor } from "@tiptap/react";
 import { useEffect, useId, useLayoutEffect, useRef, useSyncExternalStore } from "react";
 import { createPortal } from "react-dom";
@@ -69,6 +75,7 @@ function OpenSearch({
   const phone = useOnScreenKeyboard();
   const bottom = useOnScreenKeyboardBottom();
   const container = usePortalContainer() ?? document.body;
+  const surface = useMenuSurface();
   const baseId = useId();
   const rowId = (index: number) => `${baseId}-${index}`;
   const query = state.query.trim();
@@ -167,16 +174,18 @@ function OpenSearch({
   const keepFocus = (event: { preventDefault(): void }) => event.preventDefault();
   return createPortal(
     <div
+      {...(phone ? null : surface)}
       ref={menuRef}
       role="listbox"
       aria-label="Pages"
       data-slot="page-search"
       data-shape={phone ? "phone" : "desktop"}
       className={cn(
-        "bg-popover text-popover-foreground z-50 flex flex-col overflow-y-auto overscroll-contain",
+        "z-50 flex flex-col overflow-y-auto overscroll-contain",
         phone
-          ? "shadow-nido-floating fixed inset-x-0 max-h-[236px] -translate-y-full border-t border-(--floating-edge) p-1"
+          ? "bg-popover text-popover-foreground shadow-nido-floating fixed inset-x-0 max-h-[236px] -translate-y-full border-t border-(--floating-edge) p-1"
           : "rounded-menu max-h-[320px] w-[236px] border-(length:--menu-border-width) border-(--menu-edge) p-(--menu-padding) shadow-(--menu-shadow)",
+        !phone && surface.className,
       )}
       // On a phone, above the phone bar, which stays.
       style={

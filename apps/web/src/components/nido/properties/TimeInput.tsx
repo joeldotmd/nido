@@ -1,4 +1,4 @@
-import { Input } from "@nido/ui";
+import { Input, useMenuSurface } from "@nido/ui";
 import {
   useId,
   useLayoutEffect,
@@ -9,6 +9,7 @@ import {
 } from "react";
 import { cn } from "@/lib/utils";
 import { dateText } from "../collection/field-text";
+import { ListAtField } from "../ListAtField";
 import { timeInProgress } from "./typed-day";
 
 const STEP = 30;
@@ -36,6 +37,8 @@ export function TimeInput({
   onChange(value: string): void;
 }) {
   const listId = useId();
+  const surface = useMenuSurface();
+  const [field, setField] = useState<HTMLElement | null>(null);
   const list = useRef<HTMLDivElement>(null);
   const [open, setOpen] = useState(false);
   // The row the arrow keys are at, until something is typed.
@@ -78,8 +81,42 @@ export function TimeInput({
       onKeyDown?.(event);
     }
   };
+  const times = open ? (
+    <div
+      {...surface}
+      ref={list}
+      id={listId}
+      role="listbox"
+      aria-label="Times"
+      className={cn(
+        "rounded-menu absolute top-full right-0 z-10 mt-1 max-h-49 w-full min-w-30 overflow-y-auto border-(length:--menu-border-width) border-(--menu-edge) p-(--menu-padding) shadow-(--menu-shadow)",
+        surface.className,
+      )}
+      // The field keeps the focus.
+      onMouseDown={(event) => event.preventDefault()}
+    >
+      {TIMES.map((time, index) => (
+        <div
+          key={time}
+          id={`${listId}-${index}`}
+          role="option"
+          aria-selected={time === value}
+          className={cn(
+            "text-menu rounded-menu-item hover:bg-accent flex min-h-9 cursor-default items-center px-3 whitespace-nowrap select-none max-sm:min-h-11",
+            index === active && "bg-accent",
+            time === value && "font-semibold",
+          )}
+          onClick={() => pick(time)}
+        >
+          {time}
+        </div>
+      ))}
+    </div>
+  ) : null;
+  // A date's popover is glass. On a phone, the date opens in a solid panel instead.
+  const area = field?.closest('[data-slot="popover"]')?.parentElement;
   return (
-    <div className="relative">
+    <div ref={setField} className="relative">
       <Input
         {...props}
         role="combobox"
@@ -102,34 +139,13 @@ export function TimeInput({
         onBlur={close}
         onKeyDown={keyDown}
       />
-      {open ? (
-        <div
-          ref={list}
-          id={listId}
-          role="listbox"
-          aria-label="Times"
-          className="bg-popover text-popover-foreground rounded-menu absolute top-full right-0 z-10 mt-1 max-h-49 w-full min-w-30 overflow-y-auto border-(length:--menu-border-width) border-(--menu-edge) p-(--menu-padding) shadow-(--menu-shadow)"
-          // The field keeps the focus.
-          onMouseDown={(event) => event.preventDefault()}
-        >
-          {TIMES.map((time, index) => (
-            <div
-              key={time}
-              id={`${listId}-${index}`}
-              role="option"
-              aria-selected={time === value}
-              className={cn(
-                "text-menu rounded-menu-item hover:bg-accent flex min-h-9 cursor-default items-center px-3 whitespace-nowrap select-none max-sm:min-h-11",
-                index === active && "bg-accent",
-                time === value && "font-semibold",
-              )}
-              onClick={() => pick(time)}
-            >
-              {time}
-            </div>
-          ))}
-        </div>
-      ) : null}
+      {field && area ? (
+        <ListAtField field={field} area={area}>
+          {times}
+        </ListAtField>
+      ) : (
+        times
+      )}
     </div>
   );
 }

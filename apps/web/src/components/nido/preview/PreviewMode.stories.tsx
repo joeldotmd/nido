@@ -494,6 +494,51 @@ export const OverVideoDark: Story = {
   globals: { theme: "dark" },
 };
 
+/** An open zoom list stays at its field as the bar moves along with a zoomed video. */
+export const OverVideoZoomList: Story = {
+  args: clip,
+  tags: ["!autodocs"],
+  decorators: [
+    (Story) => (
+      <div className="h-[900px] w-[700px]">
+        <Story />
+      </div>
+    ),
+    withPreviewSettings({ "preview.controlsLayout": "over-video" }),
+  ],
+  play: async ({ canvasElement, canvas }) => {
+    await drawn(canvasElement);
+    const surface = canvasElement.querySelector("[data-zoom-surface]")!;
+    const toolbar = toolbarOf(canvasElement);
+    const field = within(toolbar).getByRole("combobox", { name: "Zoom level" });
+    await userEvent.click(field);
+    const list = canvas.getByRole("listbox", { name: "Zoom presets" });
+    const gap = () =>
+      Math.round(field.getBoundingClientRect().top - list.getBoundingClientRect().bottom);
+    await waitFor(() => expect(list).toBeVisible());
+    const start = gap();
+    const { left, top, width, height } = surface.getBoundingClientRect();
+    const bottom = toolbar.getBoundingClientRect().bottom;
+    for (let turn = 0; turn < 4; turn++) {
+      const before = zoomOf(canvasElement);
+      surface.dispatchEvent(
+        new WheelEvent("wheel", {
+          deltaY: -100,
+          ctrlKey: true,
+          clientX: left + width / 2,
+          clientY: top + height / 2,
+          bubbles: true,
+          cancelable: true,
+        }),
+      );
+      await waitFor(() => expect(zoomOf(canvasElement)).toBeGreaterThan(before));
+      await waitFor(() => expect(gap()).toBe(start));
+    }
+    await expect(list).toBeVisible();
+    await expect(toolbar.getBoundingClientRect().bottom).toBeGreaterThan(bottom + 20);
+  },
+};
+
 /**
  * With every control shown, picking a Playback speed plays at that speed, and Loop turns looping on
  * for this video.

@@ -126,6 +126,9 @@ const darkSurface = declarations(`.dark,\n${darkControls}`);
 const dark = new Map([...declarations(".dark"), ...darkSurface]);
 const darkGlass = new Map([...darkSurface, ...declarations(darkControls)]);
 
+/** What only menus and popovers with the dark theme's colors set. */
+const darkMenu = declarations(".dark .nido-menu-surface,\n.dark.nido-menu-surface");
+
 const themes = { light: [root], dark: [dark, root] };
 const backdrops = {
   black: parseColor("rgb(0 0 0 / 1)"),
@@ -219,6 +222,22 @@ describe("glass", () => {
       const row = over(token("--glass-accent", rules), solid);
       expect(contrast(row, solid)).toBeGreaterThanOrEqual(1.2);
     });
+
+    // Light menus keep a fixed line color, which stays visible over a light page.
+    if (rules.length > 1) {
+      it(`keeps a menu's divider lines apart from the menu over any gray in ${look}`, () => {
+        const line = token("--border", [darkMenu, ...rules]);
+        const apart = (surface: Rgba) =>
+          expect(contrast(over(line, surface), surface)).toBeGreaterThanOrEqual(1.3);
+        for (const opacity of opacities) {
+          for (let gray = 0; gray <= 255; gray += 5) {
+            const backdrop = parseColor(`rgb(${gray} ${gray} ${gray} / 1)`);
+            apart(over(token("--glass-fill", rules, opacity), backdrop));
+          }
+        }
+        apart(token("--popover", rules));
+      });
+    }
 
     // Inline code in a menu: a solid patch, tinted with the text's own color.
     it(`keeps gray inline code at 4.5:1 in ${look}`, () => {

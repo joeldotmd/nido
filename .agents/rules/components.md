@@ -111,7 +111,7 @@ Use `--floating-edge` for the single line around a floating panel, except on Pre
 
 Controls that float over content, such as Preview controls, use `nido-floating-surface` (`styles/globals.css`), never a background or blur of their own; Appearance → Surface style picks its look. All glass takes its color, opacity, blur and text colors from the `--glass-*` tokens in `packages/ui/src/tokens.css`. Never lower their contrast; `surface-contrast.test.ts` checks it. An icon-only button in such a bar is a ghost `Button` with `size="icon-control"`. Check floating controls with each Surface style, which Storybook's toolbar switches.
 
-Menus, submenus, popovers and selects get their fill and blur from `useMenuSurface` in `packages/ui`. Never set their own fill or blur. This includes menus in Preview controls. Keep `nido-floating-surface` on the bar only. The block menu, the page search and the zoom list still have their own code and will move to the same surface next.
+Menus, submenus, popovers and selects get their fill and blur from `useMenuSurface` in `packages/ui`. Never set their own fill or blur. This includes menus in Preview controls, the zoom list, the block menu, the page search and the list of times in a date. A list that opens from a field on glass goes in `ListAtField`, so it can blur the page. Keep `nido-floating-surface` on the bar only.
 
 In popovers, use `FIELD_ON_GLASS` for tinted text fields and `bg-popover` for clear ones so the page never shows through. Keep colored fills behind text in menus and popovers opaque so the page underneath can’t reduce contrast. For destructive actions, use `--destructive-tint` and `--destructive-tint-hover`.
 
