@@ -25,7 +25,7 @@ const message = (text: SaveText) => buildSaveMessage(text, { id, device, left: [
 describe("buildSaveMessage", () => {
   test("gives the reason, the save and the device when nothing else is known", () => {
     expect(message({ reason: "delay" })).toBe(
-      `Save changes\n\nNido-Reason: delay\nNido-Save: ${id}\nNido-Device: ${device.id}\nNido-Device-Name: studio\n`,
+      `Saved changes\n\nNido-Reason: delay\nNido-Save: ${id}\nNido-Device: ${device.id}\nNido-Device-Name: studio\n`,
     );
   });
 

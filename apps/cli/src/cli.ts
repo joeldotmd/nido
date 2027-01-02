@@ -23,6 +23,7 @@ import {
   type VersionsAction,
   type VersionsOptions,
 } from "./commands/versions.js";
+import { type LookBack, LOOK_BACK_ACTIONS } from "./commands/versions-look-back.js";
 import type { SetupOutcome } from "./commands/setup.js";
 import type { SetupOptions } from "./prompts/setup-prompts.js";
 import { MCP_ACTIONS } from "./commands/connected-apps.js";
@@ -225,6 +226,8 @@ export type CliDeps = {
   ): void | Promise<void>;
   trashEmpty(show: TrashShow): void | Promise<void>;
   versions(action: VersionsAction, options: VersionsOptions): void | Promise<void>;
+  /** `nest` is the name typed with `--nest`, or null. */
+  lookBack(request: LookBack, nest: string | null): void | Promise<void>;
   delete(path: string, options: { trashed: boolean }): void | Promise<void>;
   linksBroken(): void | boolean | Promise<void | boolean>;
   refreshCatalog(options: CatalogRefreshOptions): void | Promise<void>;
@@ -1146,39 +1149,84 @@ export function createCli(deps: CliDeps) {
 
   cli
     .command(
-      "versions [action]",
-      "Turn the current Nest's version history on or off, or see its status",
+      "versions [action] [target] [path]",
+      "See saved versions, or turn the current Nest's version history on or off",
     )
     .option("-n, --nest <name>", NEST_OPTION_DESCRIPTION)
+    .option("--deleted", "For list: list the deleted items")
+    .option("--limit <n>", "For list: maximum versions or items to show (default: 100)")
+    .option(
+      "--against <version>",
+      "For diff: compare with current, previous, or another version (default: current)",
+    )
     .option("--yes", "For on: save a large first version without asking")
     .option("--excluded", "For status: list the pages a `.gitignore` file excludes")
+    .example("nido versions list notes/plan.md")
+    .example("nido versions list --deleted")
+    .example("nido versions show a1b2c3d4 notes/plan.md > old-plan.md")
+    .example("nido versions diff a1b2c3d4 notes/plan.md")
+    .example("nido versions diff a1b2c3d4 --against previous")
     .example("nido versions on")
-    .example("nido versions status")
     .example("nido versions status --excluded")
     .action(
-      async (typedAction: unknown, options: { nest?: unknown; yes?: true; excluded?: true }) => {
-        const action = actionFor("versions", VERSIONS_ACTIONS, typedAction);
+      async (
+        typedAction: unknown,
+        target: string | undefined,
+        path: string | undefined,
+        options: {
+          nest?: unknown;
+          deleted?: true;
+          limit?: unknown;
+          against?: unknown;
+          yes?: true;
+          excluded?: true;
+        },
+      ) => {
+        const action = actionFor(
+          "versions",
+          [...LOOK_BACK_ACTIONS, ...VERSIONS_ACTIONS],
+          typedAction,
+        );
         if (!action) return;
-        const wrongFlag =
-          options.yes && action !== "on"
-            ? (["--yes", "on"] as const)
-            : options.excluded && action !== "status"
-              ? (["--excluded", "status"] as const)
-              : null;
-        if (wrongFlag) {
-          const [flag, owner] = wrongFlag;
-          deps.printError(
-            danger(
-              `Unable to run \`nido versions ${action}\`: \`${flag}\` is only for \`nido versions ${owner}\`.`,
-            ),
-          );
+        const refuse = (line: string) => {
+          deps.printError(danger(line));
           deps.setExitCode(1);
+        };
+        const owners = {
+          deleted: "list",
+          limit: "list",
+          against: "diff",
+          yes: "on",
+          excluded: "status",
+        } as const;
+        for (const flag of ["deleted", "limit", "against", "yes", "excluded"] as const) {
+          if (options[flag] === undefined || owners[flag] === action) continue;
+          refuse(
+            `Unable to run \`nido versions ${action}\`: \`--${flag}\` is only for \`nido versions ${owners[flag]}\`.`,
+          );
           return;
         }
+        const nest = options.nest === undefined ? null : String(options.nest);
+        if (action === "list") {
+          if (path !== undefined) return refuse("Usage: `nido versions list [path]`");
+          const limit = parseIntegerOption("--limit", options.limit ?? 100, 1);
+          if (limit === undefined || Number.isNaN(limit)) return;
+          const deleted = options.deleted === true;
+          return deps.lookBack({ action, path: target, deleted, limit }, nest);
+        }
+        if (action === "show" || action === "diff") {
+          if (target === undefined) {
+            return refuse(`Usage: \`nido versions ${action} <version> [path]\``);
+          }
+          if (action === "show") return deps.lookBack({ action, version: target, path }, nest);
+          const against = String(options.against ?? "current");
+          return deps.lookBack({ action, version: target, path, against }, nest);
+        }
+        if (target !== undefined) return refuse(`Usage: \`nido versions ${action}\``);
         await deps.versions(action, {
           yes: options.yes === true,
           excluded: options.excluded === true,
-          nest: options.nest === undefined ? null : String(options.nest),
+          nest,
         });
       },
     );

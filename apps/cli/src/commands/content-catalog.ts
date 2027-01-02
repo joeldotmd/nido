@@ -169,7 +169,7 @@ function historyEventName(event: CatalogEvent, iconMode: CliIconMode): string {
   return iconName(historyIcon(event, iconMode), name);
 }
 
-function styledHistoryPath(path: string): string {
+export function styledHistoryPath(path: string): string {
   if (path === "?") return path;
   const directory = posix.dirname(path);
   const name = posix.basename(path);

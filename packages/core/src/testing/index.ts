@@ -20,3 +20,5 @@ export {
 } from "./sample-home.js";
 export { canLockFolders } from "./unreadable-folder.js";
 export { largePageBody } from "./sample-home-content.js";
+// Saves a version of a test Nest, for tests of what reads them.
+export { saveTestVersion } from "../versioning/test-save.js";

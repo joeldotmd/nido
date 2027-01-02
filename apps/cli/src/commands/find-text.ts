@@ -107,7 +107,7 @@ function fileLines({ path: filePath, lines }: FoundFile): string[] {
 }
 
 // Keep tabs to preserve indentation.
-const CONTROL = /[\u0000-\u0008\u000a-\u001f\u007f-\u009f]/g;
+export const CONTROL = /[\u0000-\u0008\u000a-\u001f\u007f-\u009f]/g;
 
 function marked(line: FoundLine): string {
   // One space per character preserves match offsets.

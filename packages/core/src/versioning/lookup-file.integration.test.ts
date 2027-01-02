@@ -146,7 +146,7 @@ test("a file built again equals the one that saves wrote line by line", async ()
   await save({ note: "Cleaned up", client: "cli" });
   const { main } = await versions();
   expect(main.at(-1)).toMatchObject({
-    name: "Save changes",
+    name: "Saved changes",
     reason: "manual",
     client: "cli",
     note: "Cleaned up",

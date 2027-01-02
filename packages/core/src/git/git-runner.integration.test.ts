@@ -131,7 +131,7 @@ describe("the isolated Git runner", () => {
     const version = gitText(
       await git.run(["commit-tree", tree], {
         gitDir: history,
-        input: "Save changes\n",
+        input: "Saved changes\n",
         env: AUTHOR,
       }),
     );
@@ -175,7 +175,7 @@ describe("the isolated Git runner", () => {
     const at = { gitDir: history, workTree: join(root, "work"), env: AUTHOR };
 
     await git.run(["add", "notes.txt"], at);
-    await git.run(["commit", "-q", "-m", "Save changes"], at);
+    await git.run(["commit", "-q", "-m", "Saved changes"], at);
     await git.run(["status", "--porcelain"], at);
 
     expect(gitText(await git.run(["rev-list", "--count", "HEAD"], at))).toBe("1");
@@ -190,7 +190,7 @@ describe("the isolated Git runner", () => {
     await git.run(["init", "-q", "--bare"], { gitDir: target });
     const from = { gitDir: source, workTree: join(root, "work"), env: AUTHOR };
     await git.run(["add", "notes.txt"], from);
-    await git.run(["commit", "-q", "-m", "Save changes"], from);
+    await git.run(["commit", "-q", "-m", "Saved changes"], from);
     // A repository's own config can't allow the copy.
     await appendFile(join(target, "config"), "[protocol]\n\tallow = always\n");
     const copy = ["fetch", "-q", source, "refs/heads/main:refs/heads/copied"];

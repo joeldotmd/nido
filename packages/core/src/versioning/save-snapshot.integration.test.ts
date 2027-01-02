@@ -50,7 +50,7 @@ describe("saveSnapshot", () => {
       wanted: list,
       keep: () => false,
       describe: describeFile,
-      message: "Save changes\n\nNido-Reason: manual\n",
+      message: "Saved changes\n\nNido-Reason: manual\n",
       now: new Date("2026-11-10T09:30:00.000Z"),
       ...extra,
     };
@@ -412,7 +412,7 @@ describe("saveSnapshot", () => {
     expect(await prepared.removedPaths()).toEqual(["plans/a.md"]);
     await prepared.putBack((path) => /^(plans|new)(\/|$)/.test(path));
     expect(await prepared.removedPaths()).toEqual([]);
-    await prepared.write({ message: "Save changes\n" });
+    await prepared.write({ message: "Saved changes\n" });
     await prepared.discard();
 
     const names = await git.run(["ls-tree", "-r", "--name-only", HISTORY_BRANCH], {

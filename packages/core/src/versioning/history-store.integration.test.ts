@@ -191,7 +191,7 @@ describe("the newest version", () => {
       GIT_COMMITTER_EMAIL: "sample@nido.invalid",
     };
     const commit = gitText(
-      await git.run(["commit-tree", tree], { gitDir, input: "Save changes\n", env }),
+      await git.run(["commit-tree", tree], { gitDir, input: "Saved changes\n", env }),
     );
     await git.run(["update-ref", HISTORY_BRANCH, commit], { gitDir });
     ids = { commit, tree, folder };

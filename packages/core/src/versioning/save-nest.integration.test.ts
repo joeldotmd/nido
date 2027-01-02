@@ -203,7 +203,7 @@ describe("a whole save", () => {
       "absent",
     ]);
     const message = await newestMessage(main);
-    expect(message).toStartWith("Save changes\n\nNido-Reason: manual\nNido-Save: ");
+    expect(message).toStartWith("Saved changes\n\nNido-Reason: manual\nNido-Save: ");
     expect(message).toEndWith("Nido-Client: cli\nNido-Note: Before the trip");
   });
 
@@ -531,7 +531,7 @@ describe("device-only files", () => {
     ]);
     expect(await savedNotes(main)).toEqual({});
     const message = await newestMessage(main);
-    expect(message).toStartWith("Save changes\n");
+    expect(message).toStartWith("Saved changes\n");
     expect(message).toContain('Nido-Left: {"rule":"moved-to-device-only","count":2}');
     expect(message).not.toMatch(/Journal|today|later/);
     expect(await newestMessage(deviceOnly)).toStartWith("Moved `today.md`\n");

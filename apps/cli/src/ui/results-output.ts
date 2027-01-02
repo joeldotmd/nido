@@ -4,7 +4,7 @@ import { danger } from "./style.js";
 
 export type ResultsOutput = {
   print: (line: string) => void;
-  write: (text: string) => void;
+  write: (content: string | Uint8Array) => void;
   /** Aborts on the first write error. */
   closed: AbortSignal;
 };
@@ -42,8 +42,8 @@ export function resultsOutput(
     printError(danger(iconValue(getCliIcons(iconMode).warning, writeProblem(error))));
     setExitCode(1);
   });
-  const write = (text: string) => {
-    if (!closed.signal.aborted) output.write(text);
+  const write = (content: string | Uint8Array) => {
+    if (!closed.signal.aborted) output.write(content);
   };
   return { print: (line) => write(`${line}\n`), write, closed: closed.signal };
 }

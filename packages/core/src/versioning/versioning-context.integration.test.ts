@@ -61,7 +61,7 @@ async function saveSecret(options: Partial<OpenVersioningOptions> = {}) {
         wanted: await listTestFiles(nest, "secret.md"),
         keep: () => false,
         describe: (path) => describeTestFile(nest, path),
-        message: "Save changes\n",
+        message: "Saved changes\n",
         now: now(),
         evenIfUnchanged: true,
       });

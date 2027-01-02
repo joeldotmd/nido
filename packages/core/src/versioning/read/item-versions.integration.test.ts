@@ -180,6 +180,8 @@ test("reads and compares files as they were", async () => {
     kind: "text",
     lines: [{ text: "one\ntwo\n", change: "removed" }],
   });
+  // A folder of the path is a file by now.
+  expect(await currentFileToCompare(nest.root, "photo.bin/a.txt")).toBeNull();
   await expect(currentFileToCompare(nest.root, "../outside.txt")).rejects.toThrow();
 });
 

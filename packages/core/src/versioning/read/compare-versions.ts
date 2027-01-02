@@ -3,7 +3,10 @@ import { createHash } from "node:crypto";
 import { readlink } from "node:fs/promises";
 import { diffLines } from "diff";
 import { openNestFile } from "../../content/file-bytes.js";
-import { resolveSafeContentPath } from "../../content/mutation-safety.js";
+import {
+  NonDirectoryAncestorError,
+  resolveSafeContentPath,
+} from "../../content/mutation-safety.js";
 import { decodeText } from "../../content/read.js";
 import { nodeFileSystem } from "../../filesystem/filesystem.js";
 import type { HistoryKind } from "../save-rules.js";
@@ -58,7 +61,15 @@ export async function currentFileToCompare(
   nestRoot: string,
   path: string,
 ): Promise<ComparedFile | null> {
-  const { absolutePath } = await resolveSafeContentPath(nodeFileSystem, nestRoot, path);
+  const resolved = await resolveSafeContentPath(nodeFileSystem, nestRoot, path).catch(
+    (error: unknown) => {
+      // One of its folders is a file by now.
+      if (error instanceof NonDirectoryAncestorError) return null;
+      throw error;
+    },
+  );
+  if (!resolved) return null;
+  const { absolutePath } = resolved;
   const found = await nodeFileSystem.stat(absolutePath);
   if (found?.kind === "symlink") {
     return contentToCompare(Buffer.from((await readlink(absolutePath)).replaceAll("\\", "/")));

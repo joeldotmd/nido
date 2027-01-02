@@ -110,12 +110,12 @@ const MONITOR_START_MS = 2 * 60_000;
 const SETTINGS_NOTICED_MS = 10_000;
 
 /** A refusal that's already worded for people. */
-class Refusal extends Error {}
+export class Refusal extends Error {}
 
-type HistoryNest = { homePath: string; nestRoot: string; facts: NestHistoryFacts };
+export type HistoryNest = { homePath: string; nestRoot: string; facts: NestHistoryFacts };
 
 /** The Nest around `cwd`, or a refusal. `what` is what didn't work, such as "read versions". */
-async function requireHistoryNest(
+export async function requireHistoryNest(
   what: string,
   command: string,
   { cwd, env }: Pick<VersionsCommandDeps, "cwd" | "env">,
@@ -178,7 +178,8 @@ async function turn(to: "on" | "off", nestRoot: string): Promise<void> {
   }
 }
 
-const commandFor = (command: string, { nest }: VersionsOptions) =>
+/** Adds the `--nest` that was typed, so the command works from the same folder. */
+export const commandFor = (command: string, { nest }: Pick<VersionsOptions, "nest">) =>
   nest === null ? command : `${command} --nest ${nest}`;
 
 async function turnOn(
@@ -370,7 +371,7 @@ async function noAccess(
 }
 
 /** As one word in a terminal. Quotes it only if it needs that. */
-const shellWord = (text: string) =>
+export const shellWord = (text: string) =>
   /^[\w./-]+$/u.test(text) ? text : `'${text.replaceAll("'", `'\\''`)}'`;
 
 /** What `nido versions status` prints for a Nest that has version history on. */

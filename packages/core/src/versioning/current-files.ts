@@ -44,6 +44,17 @@ export function measureFirstVersion(
   return withCurrentFiles(nestRoot, settings, ({ list }) => countFiles(list.main, list.deviceOnly));
 }
 
+/** The Nest paths of the files that a save would take now, also those in private folders. */
+export function listCurrentFiles(
+  nestRoot: string,
+  settings: VersionHistorySettings,
+): Promise<string[]> {
+  return withCurrentFiles(nestRoot, settings, ({ list }) => [
+    ...list.main.keys(),
+    ...list.deviceOnly.keys(),
+  ]);
+}
+
 /** The Pages that a `.gitignore` leaves out, by that file. Both are Nest paths, in path order. */
 export function listExcludedPages(
   nestRoot: string,
