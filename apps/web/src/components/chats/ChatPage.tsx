@@ -198,7 +198,7 @@ export function ChatPage({ chatId }: { chatId: string }) {
   useEffect(() => forgetFirst(chatId), [chatId]);
   const followSetting = useFollowSetting();
   // After `useBottomStaysPut`, so its observer has the last word while it follows.
-  const { away, jump, stay, showSent, onBoxKeyDown } = useFollowReply(scrollRef, {
+  const { away, jump, stay, showSent, forgetSent, onBoxKeyDown } = useFollowReply(scrollRef, {
     ready: boxShows,
     returning,
     toTop: settings?.["chats.conversation.sentToTop"] ?? true,
@@ -365,7 +365,7 @@ export function ChatPage({ chatId }: { chatId: string }) {
                           showSent(message.key);
                           return answer;
                         } catch (error) {
-                          showSent(null);
+                          forgetSent(message.key);
                           throw error;
                         }
                       }),

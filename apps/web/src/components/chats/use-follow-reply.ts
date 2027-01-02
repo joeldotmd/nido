@@ -61,8 +61,9 @@ export function useFollowReply(
   const [away, setAway] = useState(false);
   const following = useRef(!returning);
   const stayHere = useRef(() => {});
-  const release = useRef(() => {});
-  const showMessage = useRef((_key: string | null, _atOnce?: boolean) => {});
+  const goToEnd = useRef(() => {});
+  const showMessage = useRef((_key: string, _atOnce?: boolean) => {});
+  const forgetMessage = useRef((_key: string) => {});
   const followsChanged = useRef(() => {});
   const latest = useRef({ toTop, follows, working });
   useEffect(() => {
@@ -96,13 +97,16 @@ export function useFollowReply(
     let catchingUp: ReturnType<typeof setTimeout> | null = null;
     const space = createFreeSpace(scroller);
     const glide = createGlide(scroller);
-    /** Sent, but not at rest yet. */
-    let next: Sent | null = null;
+    /** Every message sent from here, so the server's answer can't move the chat a second time. */
+    const known = new Set<string>();
+    /** Sent, but not at rest yet, oldest first. */
+    const sent = new Map<string, Sent>();
     /** At rest, or the reader scrolled away from it while its reply still needs free space. */
     let rested: Sent | null = null;
     /** The view holds still with `rested` in its place. */
     let pinned = false;
-    let wanted = false;
+    /** The reader scrolled up or to a match, and isn't back at the end yet. */
+    let left = false;
     let rowsEnd = space.rowsEnd();
     let gone: ReturnType<typeof setTimeout> | null = null;
     const fromEnd = () => scroller.scrollHeight - scroller.clientHeight - scroller.scrollTop;
@@ -116,9 +120,12 @@ export function useFollowReply(
     };
     const stop = () => {
       following.current = false;
-      wanted = false;
       if (catchingUp !== null) clearTimeout(catchingUp);
       catchingUp = null;
+    };
+    const leave = () => {
+      stop();
+      left = true;
     };
 
     /** The reader took over. */
@@ -129,7 +136,6 @@ export function useFollowReply(
       if (rested === null) space.clear();
       top = scroller.scrollTop;
     };
-    release.current = unpin;
     const glideTo = (to: () => number, atOnce = false, done = () => {}) => {
       glide.start(to, {
         atOnce,
@@ -146,20 +152,26 @@ export function useFollowReply(
       element?.isConnected && offset !== null
         ? Math.max(0, Math.round(boxInChat(scroller, element).top + offset))
         : last;
-    const rest = (sent: Sent, element: Element) => {
-      sent.element = element;
-      sent.place = restingPlace(scroller, element, latest.current);
-      sent.offset = sent.place - boxInChat(scroller, element).top;
+    const rest = (message: Sent, element: Element) => {
+      message.element = element;
+      message.place = restingPlace(scroller, element, latest.current);
+      message.offset = message.place - boxInChat(scroller, element).top;
     };
     const elementOf = (key: string) => {
       const turnId = turnOfSent(key);
       const row = turnId && scroller.querySelector(`[data-row-id="${turnId}:0"]`);
       return row || scroller.querySelector(`[data-waiting-key="${key}"]`);
     };
+    /** Whether `element` is a waiting bubble behind a running reply or another bubble. */
+    const isQueued = (element: Element) =>
+      !element.hasAttribute("data-row-id") &&
+      (latest.current.working || scroller.querySelector("[data-waiting-key]") !== element);
     const forgetIfGone = () => {
       gone ??= setTimeout(() => {
         gone = null;
-        if (next?.element && !next.element.isConnected && !elementOf(next.key)) next = null;
+        for (const { key, element } of sent.values()) {
+          if (element && !element.isConnected && !elementOf(key)) sent.delete(key);
+        }
         if (!rested || rested.element?.isConnected || elementOf(rested.key)) return;
         // Undo send took the message back. Close the space it left.
         [rested, pinned] = [null, false];
@@ -172,48 +184,45 @@ export function useFollowReply(
         glideTo(() => Math.max(0, end()), false, space.clear);
       }, GONE_MS);
     };
-    /** Moves the chat once the message sent last is in it. */
+    /** Moves the chat as each sent message shows up in it, and again when a queued one's turn starts. */
     const meet = (atOnce = false) => {
-      if (next === null || next.element?.isConnected) return;
-      const element = elementOf(next.key);
-      if (element === null) {
-        if (next.element !== null) forgetIfGone();
-        return;
-      }
-      const isNew = next.element === null;
-      next.element = element;
-      if (!wanted && !following.current) {
-        next = null;
-        return;
-      }
-      if (!latest.current.toTop) {
-        const to = restingPlace(scroller, element, latest.current);
-        next = null;
+      for (const message of sent.values()) {
+        if (message.element?.isConnected) continue;
+        const element = elementOf(message.key);
+        if (element === null) {
+          if (message.element !== null) forgetIfGone();
+          continue;
+        }
+        const isNew = message.element === null;
+        message.element = element;
+        if (latest.current.toTop && isQueued(element)) {
+          if (!isNew || left) continue;
+          pinned = false;
+          follow();
+          glideTo(() => scroller.scrollHeight - scroller.clientHeight, atOnce, arrive);
+          continue;
+        }
+        sent.delete(message.key);
+        if (left) continue;
         stop();
-        glideTo(() => to, atOnce);
-        return;
+        if (!latest.current.toTop) {
+          const to = restingPlace(scroller, element, latest.current);
+          glideTo(() => to, atOnce);
+          continue;
+        }
+        [rested, pinned, openedAt] = [message, true, -Infinity];
+        rest(message, element);
+        space.reach(message.place);
+        glideTo(
+          () => restingTop(message),
+          atOnce,
+          () => {
+            keepSpace();
+            followOn();
+            if (following.current) toEnd();
+          },
+        );
       }
-      if (latest.current.working && !element.hasAttribute("data-row-id")) {
-        if (!isNew) return;
-        pinned = false;
-        follow();
-        glideTo(() => scroller.scrollHeight - scroller.clientHeight, atOnce);
-        return;
-      }
-      stop();
-      const sent = next;
-      [rested, next, pinned] = [sent, null, true];
-      rest(sent, element);
-      space.reach(sent.place);
-      glideTo(
-        () => restingTop(sent),
-        atOnce,
-        () => {
-          keepSpace();
-          followOn();
-          if (following.current) toEnd();
-        },
-      );
     };
     /** Keeps the free space right as the reply grows, folds, or replaces the waiting bubble. */
     const keepSpace = () => {
@@ -231,15 +240,27 @@ export function useFollowReply(
     const followOn = () => {
       if (!pinned || touch !== null || space.size() > 0 || !latest.current.follows) return;
       pinned = false;
-      // Don't scroll past a row the reader just opened.
-      if (performance.now() - openedAt < OPENED_MS) return;
+      // Don't scroll past a row the reader opened since the message came to rest.
+      if (openedAt > -Infinity) return;
       follow();
       rested = null;
     };
     /** The reader came to the end. With free space left, that's where the message rests. */
     const arrive = () => {
+      left = false;
       if (space.size() === 0) follow();
-      else if (rested !== null && fromEnd() <= 1) pinned = true;
+      else if (rested !== null && fromEnd() <= 1) {
+        [pinned, openedAt] = [true, -Infinity];
+        following.current = false;
+      }
+    };
+    goToEnd.current = () => {
+      // Ends useTabScroll's hold, which would bring a chat that just opened back to its saved place.
+      scroller.dispatchEvent(new Event("keydown"));
+      unpin();
+      toEnd();
+      arrive();
+      update();
     };
     // Turning `follows` on moves nothing by itself: the observer follows from the next new text.
     followsChanged.current = () => {
@@ -250,17 +271,18 @@ export function useFollowReply(
     showMessage.current = (key, atOnce) => {
       // With only `follows`, a chat at its end shows the message, and elsewhere the reader stays.
       if (!latest.current.toTop && latest.current.follows) return;
-      if (key === null) {
-        next = null;
-        return;
-      }
-      if (next?.key !== key && rested?.key !== key) {
+      if (!known.has(key)) {
         // Sending ends useTabScroll's hold, as a key press would.
         scroller.dispatchEvent(new Event("keydown"));
-        next = { key, element: null, offset: null, place: 0 };
-        wanted = true;
+        known.add(key);
+        sent.set(key, { key, element: null, offset: null, place: 0 });
+        left = false;
       }
       meet(atOnce);
+    };
+    forgetMessage.current = (key) => {
+      known.delete(key);
+      sent.delete(key);
     };
 
     stayHere.current = () => {
@@ -269,7 +291,7 @@ export function useFollowReply(
       scroller.dispatchEvent(new Event("keydown"));
       settle();
       unpin();
-      stop();
+      leave();
       // Ignore the pending scroll event so it doesn’t restart following.
       top = scroller.scrollTop;
       update();
@@ -310,7 +332,7 @@ export function useFollowReply(
       }
       place.hold();
       // scrollTop can be fractional even at the end. Allow 1px for rounding.
-      if (moved < 0 && fromEnd() > 1) stop();
+      if (moved < 0 && fromEnd() > 1) leave();
       else if (moved > 0 && fromEnd() <= NEAR_END && touch === null) arrive();
       update();
     };
@@ -319,7 +341,7 @@ export function useFollowReply(
       // Stop before the scroll event so a fast reply can't pull the reader back.
       if (event.deltaY < 0 && !event.ctrlKey && scroller.scrollTop > 0) {
         unpin();
-        stop();
+        leave();
       }
     };
     const onTouchStart = () => {
@@ -399,8 +421,8 @@ export function useFollowReply(
     scroller.addEventListener("keydown", takeOver);
     if (first !== null) showMessage.current(first, true);
     return () => {
-      stayHere.current = release.current = showMessage.current = () => {};
-      followsChanged.current = () => {};
+      stayHere.current = goToEnd.current = followsChanged.current = () => {};
+      showMessage.current = forgetMessage.current = () => {};
       glide.cancel();
       space.clear();
       if (gone !== null) clearTimeout(gone);
@@ -419,25 +441,19 @@ export function useFollowReply(
     };
   }, [ready, returning, scrollRef, first, follow]);
 
-  const jump = useCallback(() => {
-    const scroller = scrollRef.current;
-    if (!scroller) return;
-    // Ends useTabScroll's hold, which would bring a chat that just opened back to its saved place.
-    scroller.dispatchEvent(new Event("keydown"));
-    release.current();
-    follow();
-    scroller.scrollTop = scroller.scrollHeight;
-    setAway(false);
-  }, [follow, scrollRef]);
+  const jump = useCallback(() => goToEnd.current(), []);
 
   /** Hold the scroll position even at the end of a growing reply until the reader scrolls down. */
   const stay = useCallback(() => stayHere.current(), []);
 
   /**
    * Call this when this window sends a message, and again once the server answers: the row can come
-   * before the answer that names its turn. Pass null if the message wasn't sent.
+   * before the answer that names its turn.
    */
-  const showSent = useCallback((key: string | null) => showMessage.current(key), []);
+  const showSent = useCallback((key: string) => showMessage.current(key), []);
+
+  /** Call this when sending failed. */
+  const forgetSent = useCallback((key: string) => forgetMessage.current(key), []);
 
   const onBoxKeyDown = useCallback(
     (event: KeyboardEvent) => {
@@ -460,5 +476,5 @@ export function useFollowReply(
     [jump, scrollRef],
   );
 
-  return { away, jump, stay, showSent, onBoxKeyDown };
+  return { away, jump, stay, showSent, forgetSent, onBoxKeyDown };
 }

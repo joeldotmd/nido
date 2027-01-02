@@ -655,6 +655,102 @@ describe("a message sent from this window", () => {
     expect(scroller.scrollTop).toBe(300);
   });
 
+  it("moves up each of several queued messages when its turn starts", () => {
+    const { add, addMessage, layOut, resizeRow, send, settle, below } = showRows({ working: true });
+    add(100);
+    layOut();
+    const queue = (key: string, turnId: string) => {
+      send(key, turnId);
+      const bubble = add(80, ["data-waiting-key", key]);
+      layOut();
+      settle();
+      return bubble;
+    };
+    const bubbles = [queue("key-a", "turn-a"), queue("key-b", "turn-b")];
+    bubbles[0]!.remove();
+    bubbles[1]!.before(addMessage("turn-a"));
+    layOut();
+    const first = document.querySelector('[data-row-id="turn-a:0"]')!;
+    settle();
+    expect(below(first)).toBe(24);
+    const reply = add(0);
+    bubbles[1]!.before(reply);
+    resizeRow(reply, 100);
+    expect(below(first)).toBe(24);
+    bubbles[1]!.remove();
+    const second = addMessage("turn-b");
+    settle();
+    expect(below(second)).toBe(24);
+  });
+
+  it.each([true, false])(
+    "keeps the first of two quickly sent messages at the top (following: %s)",
+    (follows) => {
+      const { hook, add, addMessage, layOut, resizeRow, send, settle, below } = showRows({
+        follows,
+      });
+      send("key-quick", "turn-quick");
+      send("key-next", "turn-next");
+      const first = addMessage("turn-quick");
+      hook.rerender({ follows, working: true });
+      const bubble = add(80, ["data-waiting-key", "key-next"]);
+      layOut();
+      settle();
+      expect(below(first)).toBe(24);
+      const reply = add(0);
+      bubble.before(reply);
+      resizeRow(reply, 200);
+      expect(below(first)).toBe(24);
+      bubble.remove();
+      const second = addMessage("turn-next");
+      settle();
+      expect(below(second)).toBe(24);
+    },
+  );
+
+  it("keeps an earlier message moving up when sending a later one fails", () => {
+    const { hook, add, addMessage, layOut, send, settle, below } = showRows({ working: true });
+    send("key-kept", "turn-kept");
+    const bubble = add(80, ["data-waiting-key", "key-kept"]);
+    layOut();
+    send("key-failed");
+    act(() => hook.result.current.forgetSent("key-failed"));
+    settle();
+    bubble.remove();
+    const row = addMessage("turn-kept");
+    settle();
+    expect(below(row)).toBe(24);
+  });
+
+  it.each(["tap", "scroll down", "back to the end"])(
+    "without following, still moves a queued message up after this touch: %s",
+    (gesture) => {
+      const { scroller, add, addMessage, layOut, resizeRow, send, settle, scrollTo, below } =
+        showRows({ working: true, follows: false });
+      const running = add(100);
+      layOut();
+      send("key-touch", "turn-touch");
+      const bubble = add(80, ["data-waiting-key", "key-touch"]);
+      layOut();
+      settle();
+      resizeRow(running, 900);
+      const touch = (type: string) =>
+        act(() => void scroller.dispatchEvent(Object.assign(new Event(type), { touches: [] })));
+      touch("touchstart");
+      if (gesture === "scroll down") scrollTo(scroller.scrollTop + 100);
+      if (gesture === "back to the end") {
+        scrollTo(300);
+        scrollTo(scroller.scrollHeight);
+      }
+      touch("touchend");
+      settle();
+      bubble.remove();
+      const row = addMessage("turn-touch");
+      settle();
+      expect(below(row)).toBe(24);
+    },
+  );
+
   it("closes the free space when Undo send takes the message back", () => {
     const { scroller, freeSpace, add, layOut, send, settle } = showRows();
     send("key-undo");
@@ -701,9 +797,8 @@ describe("a message sent from this window", () => {
   });
 
   it("shows the message above the box and then stays still with both settings off", () => {
-    const { scroller, hook, freeSpace, add, addMessage, resizeRow, send, settle, below } = showRows(
-      { toTop: false, follows: false, top: 200 },
-    );
+    const { scroller, hook, freeSpace, add, addMessage, resizeRow, send, settle, scrollTo, below } =
+      showRows({ toTop: false, follows: false, top: 200 });
     send("key-off", "turn-off");
     const message = addMessage("turn-off");
     settle();
@@ -716,6 +811,11 @@ describe("a message sent from this window", () => {
     const { scrollTop } = scroller;
     resizeRow(reply, 1000);
     expect(scroller.scrollTop).toBe(scrollTop);
+    // The server's answer can come after the reader scrolled on.
+    scrollTo(300);
+    send("key-off", "turn-off");
+    settle();
+    expect(scroller.scrollTop).toBe(300);
   });
 
   it("follows the reply once it reaches the message box", () => {
@@ -759,6 +859,28 @@ describe("a message sent from this window", () => {
     act(() => vi.advanceTimersByTime(1000));
     resizeRow(add(100), 100);
     expect(below(message)).toBe(24);
+  });
+
+  it("keeps an opened step in view when the reply uses up the free space later", () => {
+    const { scroller, hook, add, addMessage, resizeRow, send, settle, below } = showRows();
+    send("key-read", "turn-read");
+    addMessage("turn-read");
+    settle();
+    const step = add(20);
+    resizeRow(step, 20);
+    step.setAttribute("aria-expanded", "false");
+    act(() => step.click());
+    resizeRow(step, 200);
+    act(() => vi.advanceTimersByTime(5000));
+    const place = below(step);
+    const reply = add(0);
+    for (const height of [200, 600]) {
+      resizeRow(reply, height);
+      expect(below(step)).toBe(place);
+    }
+    act(() => hook.result.current.jump());
+    resizeRow(reply, 700);
+    expect(scroller.scrollTop).toBe(scroller.scrollHeight - scroller.clientHeight);
   });
 
   it("only follows, as before, with moving sent messages off", () => {
