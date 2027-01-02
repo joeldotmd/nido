@@ -150,13 +150,13 @@ const typesText = (target: EventTarget | null) =>
  * Read-only text fills the parent with syntax colors from `loadSourceLanguage`. Alt+Z switches
  * between wrapping and horizontal scrolling. Ctrl/Cmd+F searches the file.
  * Use `place` to save and restore the selection and scroll position. `line`, from the address,
- * is selected and scrolled to once.
+ * is selected and scrolled to once; leave it undefined while the address may be another file's.
  */
 export function SourceViewer({
   source,
   language = "",
   place = null,
-  line = null,
+  line,
 }: {
   source: string;
   language?: string;
@@ -352,7 +352,7 @@ export function SourceViewer({
 
   // After the text above is in, so the line is the new text's.
   useEffect(() => {
-    if (!view || line === shownLine.current) return;
+    if (!view || line === undefined || line === shownLine.current) return;
     shownLine.current = line;
     if (line === null) return;
     const { doc } = view.state;

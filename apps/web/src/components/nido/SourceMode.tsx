@@ -12,6 +12,7 @@ import { sourceLinesThatFit } from "./source-viewer-metrics";
 import type { SourcePlace } from "./SourceViewer";
 import type { KnownItem } from "./known-item";
 import { SourceViewerPlaceholder, sourcePlaceholderLines } from "./SourceViewerPlaceholder";
+import { useAddressSettled } from "./use-address-settled";
 import { useWrapLines } from "./use-wrap-lines";
 import { tabPart, useTabChoice, useTabPart } from "./tab-places";
 import { pageViewportClass } from "./viewport";
@@ -102,7 +103,10 @@ export function SourceMode({
   const { nest } = useWorkspace();
   const tabPlace = useTabPart(sourcePlaces, item && (item.id ?? item.path));
   const path = item ? sourcePath(item) : "";
-  const line = useLocation({ select: ({ hash }) => lineOf(hash) });
+  const settled = useAddressSettled();
+  const addressLine = useLocation({ select: ({ hash }) => lineOf(hash) });
+  // Until the address is this tab's own, its line may be the next file's.
+  const line = settled ? addressLine : undefined;
   // Open anyway holds for this file only, so the next large file asks again; it still holds when
   // the tab shows again.
   const [forcedPath, setForcedPath] = useTabChoice(openedAnyway, item && (item.id ?? item.path));

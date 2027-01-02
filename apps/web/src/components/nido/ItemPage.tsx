@@ -1,5 +1,5 @@
 import type { ItemSummary, ItemMode } from "@nido/core/content-contract";
-import { useLocation, useRouterState } from "@tanstack/react-router";
+import { useLocation } from "@tanstack/react-router";
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import type { Breadcrumb } from "./Breadcrumbs";
 import { itemCrumbs } from "./item-crumbs";
@@ -18,6 +18,7 @@ import { KeptPageContext } from "./page/kept-page";
 import { usePageSaveStatus } from "./page/use-page-saving";
 import { TrashedActions } from "./trash/TrashedActions";
 import { TrashedPlaceContext, type TrashedPlace } from "./trash/trashed-place";
+import { useAddressSettled } from "./use-address-settled";
 
 /** A trashed item's page: where it was, its tab, and the red bar over its contents. */
 export type TrashedPage = {
@@ -102,10 +103,7 @@ export function ItemPage({
   const { nest, showTab, revealFolders, showDetails } = useWorkspace();
   const publicLink = useItemPublicLink();
   const { href } = useLocation();
-  // While the next address loads, this page still shows; its tab mustn't take that address.
-  const settled = useRouterState({
-    select: (state) => state.resolvedLocation?.href === state.location.href,
-  });
+  const settled = useAddressSettled();
   const scrollRef = useRef<HTMLDivElement>(null);
   const known = useKnownItem(address, pending);
   // The parts still loading: the modes count themselves (`usePlaceholders`).
