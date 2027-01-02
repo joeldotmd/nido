@@ -226,7 +226,7 @@ nido monitor <install|status|stop|restart|uninstall>
 - `versions list` uses the timeline, order, limit and pager of `history`. When the limit leaves some out, the line below the heading says so.
 - Show 8 characters of a version's ID. Accept any beginning of at least 4 that fits one version.
 - A path means the item. If a version has no file at that path, follow the item to where it was. The path of a page's folder means its `page.md`.
-- `versions show <version> <path>` writes the exact bytes when the output isn't a terminal. In a terminal, a file that isn't text gets one line with its size.
+- `versions show <version> <path>` writes the exact bytes when the output isn't a terminal. In a terminal, a file that isn't text, or is too large, gets an error with the command that saves a copy.
 - `versions diff` puts the older side first. Lines start with `+` or `-`, and color only adds to these signs. It shows three unchanged lines around each change.
 - Without a path, `versions diff --against <version>` compares every file that differs between the two versions. Against the current files, it compares the files that the version changed, and the first line says so.
 - Leave the files in `.nido` out. Lists give their number, and `diff` says when nothing else differs.
