@@ -3,7 +3,12 @@ import { join } from "node:path";
 import { createInterface } from "node:readline";
 import { ignoreFolderFlags, type ChangeWord } from "@nido/core";
 import type { z } from "zod";
-import { ChangeReportSchema, type ChangeReport, type ChangeWork } from "./change-work.js";
+import {
+  ChangeReportSchema,
+  ChangeWorkSchema,
+  type ChangeReport,
+  type ChangeWork,
+} from "./change-work.js";
 import { timeLeft } from "./tools/tool.js";
 
 const PROGRAM = join(import.meta.dir, "change-program.ts");
@@ -55,6 +60,9 @@ export function startChange<Output extends z.ZodType>(
   let calledOff = false;
   let end: End | undefined;
   let waiting = 0;
+
+  // Validate here so the server never reports that an invalid change may have taken effect.
+  ChangeWorkSchema.parse(work);
 
   // Start in the server's folder and ignore local Bun settings. The app's folder may contain
   // a `bunfig.toml` that runs code.

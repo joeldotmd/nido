@@ -1,4 +1,5 @@
 import {
+  CHANGE_WORDS,
   moveAction,
   pageFromFileAction,
   recoverAction,
@@ -82,7 +83,7 @@ export const ChangeReportSchema = z.discriminatedUnion("kind", [
   /** Another change kept the Nest busy until `startBy`. Nothing was changed. */
   z.strictObject({
     kind: z.literal("busy"),
-    running: z.enum(["change", "save", "upload"]).nullable(),
+    running: z.enum(CHANGE_WORDS).nullable(),
   }),
   /** The message is complete and ready to show. */
   z.strictObject({ kind: z.literal("failed"), message: z.string() }),

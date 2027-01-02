@@ -1,4 +1,6 @@
 import { expect, test } from "bun:test";
+import { recoverAction } from "@nido/core";
+import { startChange } from "./change-process.js";
 import { ChangeWorkSchema } from "./change-work.js";
 
 const move = {
@@ -38,4 +40,18 @@ test("rejects changes with an invalid move plan, sender, or action", () => {
     { action: "delete" },
   ])
     expect(ChangeWorkSchema.safeParse({ ...move, ...change }).success).toBe(false);
+});
+
+test("rejects an invalid change before starting the child process", () => {
+  let hasEnded = false;
+  const start = () =>
+    startChange(
+      { action: "recover", nestRoot: "/nest", startBy: NaN, input: { id: "1" }, sourceNest: null },
+      recoverAction.output,
+      async () => {
+        hasEnded = true;
+      },
+    );
+  expect(start).toThrow();
+  expect(hasEnded).toBe(false);
 });
