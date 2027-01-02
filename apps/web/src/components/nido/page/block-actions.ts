@@ -125,6 +125,35 @@ function selectAt(
 }
 
 /**
+ * Whether `blocks` can move to `target`. It can't if that changes nothing, if `target` isn't a place
+ * between two blocks of the same parent, before its first or after its last, if it's between the
+ * versions of an unresolved edit, or if `blocks` overlap one. A drag asks this in every frame, so it
+ * doesn't build the move.
+ */
+export function canMoveBlocksTo(state: EditorState, { from, to }: Blocks, target: number): boolean {
+  const { doc } = state;
+  const $from = doc.resolve(from);
+  if (target >= from && target <= to) return false;
+  if (!doc.resolve(target).sameParent($from) || target < firstPlace($from)) return false;
+  return !pairSpans(state).some(
+    (pair) => (pair.from < to && pair.to > from) || (pair.from < target && target < pair.to),
+  );
+}
+
+/** Move `blocks` to `target`, or return null where `canMoveBlocksTo` says they can't go. */
+export function moveBlocksTo(
+  state: EditorState,
+  { from, to }: Blocks,
+  target: number,
+): Transaction | null {
+  if (!canMoveBlocksTo(state, { from, to }, target)) return null;
+  const moved = state.doc.slice(from, to).content;
+  const place = target < from ? target : target - (to - from);
+  const transaction = change(state).delete(from, to).insert(place, moved);
+  return selectAt(transaction, state, { from, to }, place - from);
+}
+
+/**
  * Move `blocks` past the adjacent block or both versions of an unresolved edit. Return null at the
  * parent's boundary or if `blocks` overlap an unresolved edit.
  */
@@ -133,20 +162,14 @@ export function moveBlocks(
   { from, to }: Blocks,
   way: "up" | "down",
 ): Transaction | null {
-  const { doc } = state;
-  const $from = doc.resolve(from);
-  const $to = doc.resolve(to);
-  const beside = way === "up" ? $from.nodeBefore : $to.nodeAfter;
+  const $from = state.doc.resolve(from);
+  const beside = way === "up" ? $from.nodeBefore : state.doc.resolve(to).nodeAfter;
   if (beside === null || (way === "up" && from <= firstPlace($from))) return null;
   let target = way === "up" ? from - beside.nodeSize : to + beside.nodeSize;
   for (const pair of pairSpans(state)) {
-    if (pair.from < to && pair.to > from) return null;
     if (pair.from < target && target < pair.to) target = way === "up" ? pair.from : pair.to;
   }
-  const moved = doc.slice(from, to).content;
-  const place = way === "up" ? target : target - (to - from);
-  const transaction = change(state).delete(from, to).insert(place, moved);
-  return selectAt(transaction, state, { from, to }, place - from);
+  return moveBlocksTo(state, { from, to }, target);
 }
 
 /**

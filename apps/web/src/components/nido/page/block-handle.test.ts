@@ -43,6 +43,8 @@ function picked(words: string, ...content: JSONContent[]) {
     if (node.isTextblock && (node.textContent === words || source === words)) place = position;
   });
   shown.view.dispatch(pickBlocks(shown.state, blocksAt(shown.state, place)));
+  const having = (name: string) =>
+    [...shown.view.dom.querySelectorAll(`.${name}`)].map((block) => block.textContent);
   return {
     /** The page as it is on disk now. */
     changed(...next: JSONContent[]) {
@@ -57,8 +59,9 @@ function picked(words: string, ...content: JSONContent[]) {
       const source = (leaf: ProseMirrorNode) => String(leaf.attrs.source ?? "");
       return blocks && shown.state.doc.textBetween(blocks.from, blocks.to, "|", source);
     },
-    tinted: () =>
-      [...shown.view.dom.querySelectorAll(".nido-picked-block")].map((block) => block.textContent),
+    tinted: () => having("nido-picked-block"),
+    faded: () => having("nido-dragged-block"),
+    drag: () => shown.view.dispatch(pickBlocks(shown.state, pickedBlocks(shown.state), true)),
     close: () => shown.view.dispatch(pickBlocks(shown.state, null)),
   };
 }
@@ -69,6 +72,17 @@ describe("the block whose menu is open", () => {
     expect(page.tinted()).toEqual(["two"]);
     page.close();
     expect(page.tinted()).toEqual([]);
+  });
+
+  it("is faded instead while it's dragged, and followed the same way", () => {
+    const page = picked("two", p("one"), p("two"));
+    page.drag();
+    expect(page.tinted()).toEqual([]);
+    page.changed(p("zero"), p("one"), p("two"));
+    expect(page.faded()).toEqual(["two"]);
+    page.changed(p("zero"), p("one"));
+    expect(page.faded()).toEqual([]);
+    expect(page.text()).toBeNull();
   });
 
   it("is followed when blocks come in above it", () => {

@@ -1,13 +1,15 @@
-import { TextSelection } from "@tiptap/pm/state";
+import { EditorState, TextSelection } from "@tiptap/pm/state";
 import { Editor, type JSONContent } from "@tiptap/react";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   blocksAt,
   blocksAtCursor,
+  canMoveBlocksTo,
   changeBlocks,
   deleteBlocks,
   duplicateBlocks,
   moveBlocks,
+  moveBlocksTo,
   type Blocks,
 } from "./block-actions";
 import { keptPairs, markPairs } from "./kept-pairs";
@@ -162,6 +164,45 @@ describe("moving blocks", () => {
     expect(page.editor.state.doc.eq(before)).toBe(true);
   });
 
+  it("moves to any place between the page's blocks, and nowhere else", () => {
+    const start = ["a", "b", { bulletList: [{ listItem: ["x"] }] }, "c"];
+    const places = [0, 3, 6, 13, 16];
+    const pages = [
+      ["b", "a", ...start.slice(2)],
+      null,
+      null,
+      ["a", start[2], "b", "c"],
+      ["a", start[2], "c", "b"],
+    ];
+    places.forEach((place, index) => {
+      const page = editing(p("a"), p("b"), ul(li("x")), p("c"));
+      const { state } = page.editor;
+      const to = (at: number) => (now: typeof state, blocks: Blocks) =>
+        moveBlocksTo(now, blocks, at);
+      const b = blocksAt(state, 3)!;
+      expect(changeBlocks(page.editor, to(place), b)).toBe(pages[index] !== null);
+      expect(page.page()).toEqual(pages[index] ?? start);
+      if (pages[index] !== null)
+        expect(page.editor.state.selection.$head.parent.textContent).toBe("b");
+      page.editor.commands.undo();
+      expect(page.page()).toEqual(start);
+      // In the list, and in its item.
+      for (const inside of [7, 8]) expect(moveBlocksTo(page.editor.state, b, inside)).toBeNull();
+      editor?.destroy();
+    });
+  });
+
+  it("says where a block can go without building the move", () => {
+    const { state } = editing(p("a"), p("b"), ul(li("x")), p("c")).editor;
+    const b = blocksAt(state, 3)!;
+    const build = vi.spyOn(EditorState.prototype, "tr", "get");
+    const places = Array.from({ length: state.doc.content.size + 1 }, (_, place) => place);
+    const open = places.filter((place) => canMoveBlocksTo(state, b, place));
+    expect(build).not.toHaveBeenCalled();
+    build.mockRestore();
+    expect(open).toEqual([0, 13, 16]);
+  });
+
   it("moves an item in its own list only", () => {
     const page = editing(p("above"), ul(li("x", ul(li("in"))), li("y")), p("below"));
     page.cursor("in");
@@ -230,6 +271,8 @@ describe("moving blocks", () => {
     expect([page.up(), page.down(), page.duplicate()]).toEqual([false, false, false]);
     expect(changeBlocks(page.editor, deleteBlocks)).toBe(false);
     page.cursor("z");
+    const z = blocksAtCursor(page.editor.state)!;
+    expect(moveBlocksTo(page.editor.state, z, 11)).toBeNull();
     page.up();
     expect(page.page()).toEqual(["a", "z", "theirs", "mine"]);
     page.down();

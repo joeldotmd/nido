@@ -227,3 +227,108 @@ test("an open menu follows its block when the file changes, and closes when it's
   await expect(picked).toHaveCount(0);
   expect(await saved(page, file)).toBe(without);
 });
+
+/** Takes the handle of the block with `words` and moves the mouse to `x`, `y`, still pressed. */
+async function takeBlock(page: Page, words: string, to: { x: number; y: number }) {
+  await openMenu(page, words);
+  await page.keyboard.press("Escape");
+  await expect(menu(page)).toHaveCount(0);
+  await expect(page.locator(".nido-picked-block")).toHaveCount(0);
+  await page.mouse.down();
+  await page.mouse.move(to.x, to.y, { steps: 8 });
+  await expect(page.locator("[data-nido-dragged-copy]")).toBeVisible();
+}
+const dropLine = (page: Page) => page.locator("[data-nido-drop-line]");
+const draggedCopy = (page: Page) => page.locator("[data-nido-dragged-copy]");
+/** Just inside the top or bottom of the block with `words`. */
+async function edgeOf(page: Page, words: string, edge: "top" | "bottom") {
+  const text = page.locator(".nido-page-content").first().getByText(words, { exact: true });
+  const { x, y, height } = (await text.boundingBox())!;
+  return { x: x + 40, y: edge === "top" ? y + 3 : y + height - 3 };
+}
+
+test("moves a block by dragging its handle, and Escape leaves it where it was", async ({
+  page,
+  nido,
+}) => {
+  const { file, opened } = await openPage(
+    page,
+    nido,
+    "block-drag",
+    `Packing.\n\n${list}\n\n${callout}\n\n${table}\n\nAfter.\n`,
+  );
+  const reads = (...blocks: string[]) =>
+    expect.poll(() => body(page, file)).toBe(`${blocks.join("\n\n")}\n`);
+
+  await endOf(page, "Packing.");
+  await takeBlock(page, "Tent", await edgeOf(page, "Packing.", "top"));
+  await expect(dropLine(page)).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(draggedCopy(page)).toHaveCount(0);
+  await page.mouse.up();
+  await expect(menu(page)).toHaveCount(0);
+  expect(await saved(page, file)).toBe(opened);
+
+  await takeBlock(page, "Tent", await edgeOf(page, "Packing.", "top"));
+  await page.mouse.up();
+  await reads(table, "Packing.", list, callout, "After.");
+  await expect(draggedCopy(page)).toHaveCount(0);
+  await expect(menu(page)).toHaveCount(0);
+
+  // The callout goes last, then a click on its handle still opens the menu.
+  await takeBlock(page, "Before you go", await edgeOf(page, "After.", "bottom"));
+  await page.mouse.up();
+  await reads(table, "Packing.", list, "After.", callout);
+  await openMenu(page, "Before you go");
+  await page.keyboard.press("Escape");
+
+  // Each drop is one undo step.
+  await page.keyboard.press(`${mod}+z`);
+  await reads(table, "Packing.", list, callout, "After.");
+  await page.keyboard.press(`${mod}+z`);
+  await expect.poll(() => saved(page, file)).toBe(opened);
+});
+
+test("scrolls the page while a block is dragged at its edge", async ({ page, nido }) => {
+  const lines = Array.from({ length: 60 }, (_, index) => `Line ${index + 1}.`);
+  const { file } = await openPage(page, nido, "block-drag-far", `${lines.join("\n\n")}\n`);
+  await takeBlock(page, "Line 1.", { x: 600, y: page.viewportSize()!.height - 4 });
+  await expect(page.getByText("Line 60.", { exact: true })).toBeInViewport();
+  const end = await edgeOf(page, "Line 60.", "bottom");
+  await page.mouse.move(end.x, end.y, { steps: 4 });
+  await expect(dropLine(page)).toBeVisible();
+  await page.mouse.up();
+  await expect
+    .poll(() => body(page, file))
+    .toBe(`${[...lines.slice(1), "Line 1."].join("\n\n")}\n`);
+});
+
+test("a dragged block is followed when the file changes, and let go when it's gone", async ({
+  page,
+  nido,
+}) => {
+  const { file, opened } = await openPage(
+    page,
+    nido,
+    "block-drag-disk",
+    "First.\n\nSecond.\n\nThird.\n\nFourth.\n",
+  );
+  await takeBlock(page, "Second.", await edgeOf(page, "Fourth.", "bottom"));
+  const changed = opened.replace("First.", "New.\n\nFirst.").replace("Second.", "Second, changed.");
+  await writeFile(file, changed);
+  await expect(page.locator(".nido-dragged-block")).toHaveText("Second, changed.");
+  await expect(draggedCopy(page)).toHaveText("Second, changed.");
+  const end = await edgeOf(page, "Fourth.", "bottom");
+  await page.mouse.move(end.x, end.y, { steps: 4 });
+  await page.mouse.up();
+  const moved = "New.\n\nFirst.\n\nThird.\n\nFourth.\n\nSecond, changed.\n";
+  await expect.poll(() => body(page, file)).toBe(moved);
+
+  await takeBlock(page, "Third.", await edgeOf(page, "First.", "top"));
+  const without = (await saved(page, file)).replace("Third.\n\n", "");
+  await writeFile(file, without);
+  await expect(draggedCopy(page)).toHaveCount(0);
+  await page.mouse.up();
+  await expect(menu(page)).toHaveCount(0);
+  expect(await saved(page, file)).toBe(without);
+});
