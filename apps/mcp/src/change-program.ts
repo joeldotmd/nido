@@ -9,7 +9,7 @@ import {
   renameAction,
   runAction,
 } from "@nido/core";
-import { nestsOf, type ChangeReport, type ChangeWork } from "./change-work.js";
+import { ChangeWorkSchema, nestsOf, type ChangeReport, type ChangeWork } from "./change-work.js";
 import { NestBusyError, turnsIn } from "./nest-turn.js";
 import { changeError } from "./tools/change-error.js";
 import { moveError } from "./tools/move-conflicts.js";
@@ -89,7 +89,7 @@ async function failure(work: ChangeWork, error: unknown): Promise<string> {
 
 const line = await received;
 if (line !== null) {
-  const work: ChangeWork = JSON.parse(line);
+  const work = ChangeWorkSchema.parse(JSON.parse(line));
   let started = false;
   const ended = await run(work, () => {
     started = true;

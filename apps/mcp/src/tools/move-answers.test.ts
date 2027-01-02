@@ -1,4 +1,5 @@
 import { expect, test } from "bun:test";
+import { join } from "node:path";
 import { rolledBackAnswer, runningAnswer } from "./move-answers.js";
 
 const place = { id: "1", from: "/nest/seeds", to: "/nest/done/seeds", nestRoot: "/nest" };
@@ -42,8 +43,8 @@ test("reports kept files and trashed items after rollback", () => {
     message: `${start} The copied files were removed. Preview the move again.\n${again}`,
   });
   expect(rolledBackAnswer(place, ["done/seeds/a.txt"], replaced)).toMatchObject({
-    replaced: { path: "/nest/done/seeds" },
-    kept: ["Kept `/nest/done/seeds/a.txt` because its original was changed or moved."],
+    replaced: { path: join("/nest/done/seeds") },
+    kept: [`Kept \`${join("/nest/done/seeds/a.txt")}\` because its original was changed or moved.`],
     message: `${start} One copied file was kept at the destination. The item listed in \`replaced\` is in the trash. Check the listed file before previewing the move again.\n${again}`,
   });
 });

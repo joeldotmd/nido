@@ -3,7 +3,7 @@ import { join } from "node:path";
 import { createInterface } from "node:readline";
 import { ignoreFolderFlags, type ChangeWord } from "@nido/core";
 import type { z } from "zod";
-import type { ChangeReport, ChangeWork } from "./change-work.js";
+import { ChangeReportSchema, type ChangeReport, type ChangeWork } from "./change-work.js";
 import { timeLeft } from "./tools/tool.js";
 
 const PROGRAM = join(import.meta.dir, "change-program.ts");
@@ -32,6 +32,15 @@ export type RunningChange<Answer> = {
     signal?: AbortSignal;
   }) => Promise<ChangeEnd<Answer> | { kind: "running" }>;
 };
+
+/** Return null so the server can skip stray output and keep waiting for a report. */
+function reportFrom(line: string): ChangeReport | null {
+  try {
+    return ChangeReportSchema.parse(JSON.parse(line));
+  } catch {
+    return null;
+  }
+}
 
 /** The child can outlive the server. `onEnd` runs before callers receive the result. */
 export function startChange<Output extends z.ZodType>(
@@ -70,7 +79,8 @@ export function startChange<Output extends z.ZodType>(
   };
   const lines = createInterface({ input: child.stdout });
   lines.on("line", (line) => {
-    const sent: ChangeReport = JSON.parse(line);
+    const sent = reportFrom(line);
+    if (!sent) return;
     if (sent.kind === "started") {
       hasStarted = true;
       started.resolve(true);

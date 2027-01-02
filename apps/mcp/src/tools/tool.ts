@@ -58,5 +58,7 @@ export function defineTool<Input extends z.ZodType, Output extends z.ZodType>(
 export const timeLeft = (until: number) => Math.max(1, Math.floor(until - performance.now()));
 
 /** Identify the requesting app in the change record. */
-export const senderOf = ({ app }: ToolContext): ChangeSender | undefined =>
+export const senderOf = ({
+  app,
+}: ToolContext): Extract<ChangeSender, { kind: "connection" }> | undefined =>
   app && { kind: "connection", id: app.id, name: app.name };

@@ -1,57 +1,93 @@
-import type {
-  ChangeSender,
-  ChangeWord,
-  ContentTransferPlan,
+import {
   moveAction,
   pageFromFileAction,
-  PageNaming,
   recoverAction,
   renameAction,
+  type ContentTransferPlan,
 } from "@nido/core";
-import type { z } from "zod";
+import { z } from "zod";
 
-/** `change-program.ts` receives JSON. Omit functions and Date objects. */
-export type ChangeWork = {
-  /** Absolute path to the Nest. For transfers, use the destination Nest. */
-  nestRoot: string;
-  /** Deadline to start the change, in milliseconds since the Unix epoch. */
-  startBy: number;
-} & (
-  | {
-      action: "move";
-      input: z.input<typeof moveAction.input>;
-      plan: ContentTransferPlan;
-      sender?: ChangeSender;
-    }
-  | {
-      action: "recover";
-      input: z.input<typeof recoverAction.input>;
-      /** Null when the item comes from outside every Nest. */
-      sourceNest: string | null;
-    }
-  | {
-      action: "rename";
-      input: z.input<typeof renameAction.input>;
-      /** The path the agent gave, for errors. */
-      givenPath: string;
-      naming?: PageNaming;
-      sender?: ChangeSender;
-    }
-  | {
-      action: "page from file";
-      input: z.input<typeof pageFromFileAction.input>;
-      naming?: PageNaming;
-    }
+const PlanFieldsSchema = z.looseObject({
+  schema: z.literal("nido.transfer-plan.v1"),
+  id: z.string(),
+  operation: z.literal("move"),
+  status: z.enum(["ready", "conflict"]),
+  sourceRootPath: z.string(),
+  sourcePath: z.string(),
+  targetRootPath: z.string(),
+  targetPath: z.string(),
+  nestRootPath: z.string().nullable(),
+  conflicts: z.array(z.looseObject({ code: z.string(), path: z.string() })),
+  requiresConfirmation: z.literal(true),
+});
+/** Check the move details here. Core needs the full plan to check each file. */
+const PlanSchema = z.custom<ContentTransferPlan>(
+  (plan) => PlanFieldsSchema.safeParse(plan).success,
 );
 
+const SenderSchema = z.strictObject({
+  kind: z.literal("connection"),
+  id: z.string(),
+  name: z.string(),
+});
+const NamingSchema = z.strictObject({
+  separator: z.enum(["-", "_", ".", " "]),
+  lowercase: z.boolean(),
+});
+
+const everyChange = {
+  /** Absolute path to the Nest. For transfers, use the destination Nest. */
+  nestRoot: z.string(),
+  /** Deadline to start the change, in milliseconds since the Unix epoch. */
+  startBy: z.number(),
+};
+/** `change-program.ts` receives JSON. Omit functions and Date objects. */
+export const ChangeWorkSchema = z.discriminatedUnion("action", [
+  z.strictObject({
+    ...everyChange,
+    action: z.literal("move"),
+    input: moveAction.input,
+    plan: PlanSchema,
+    sender: SenderSchema.optional(),
+  }),
+  z.strictObject({
+    ...everyChange,
+    action: z.literal("recover"),
+    input: recoverAction.input,
+    /** Null when the item comes from outside every Nest. */
+    sourceNest: z.string().nullable(),
+  }),
+  z.strictObject({
+    ...everyChange,
+    action: z.literal("rename"),
+    input: renameAction.input,
+    /** The path the agent gave, for errors. */
+    givenPath: z.string(),
+    naming: NamingSchema.optional(),
+    sender: SenderSchema.optional(),
+  }),
+  z.strictObject({
+    ...everyChange,
+    action: z.literal("page from file"),
+    input: pageFromFileAction.input,
+    naming: NamingSchema.optional(),
+  }),
+]);
+export type ChangeWork = z.input<typeof ChangeWorkSchema>;
+
 /** One JSON object per line. Only changes that start send `started` before the final report. */
-export type ChangeReport =
-  | { kind: "started" }
-  | { kind: "answer"; answer: unknown }
+export const ChangeReportSchema = z.discriminatedUnion("kind", [
+  z.strictObject({ kind: z.literal("started") }),
+  z.strictObject({ kind: z.literal("answer"), answer: z.unknown() }),
   /** Another change kept the Nest busy until `startBy`. Nothing was changed. */
-  | { kind: "busy"; running: ChangeWord | null }
+  z.strictObject({
+    kind: z.literal("busy"),
+    running: z.enum(["change", "save", "upload"]).nullable(),
+  }),
   /** The message is complete and ready to show. */
-  | { kind: "failed"; message: string };
+  z.strictObject({ kind: z.literal("failed"), message: z.string() }),
+]);
+export type ChangeReport = z.input<typeof ChangeReportSchema>;
 
 /** The child process already formatted the error. Pass it through unchanged. */
 export class ChangeFailedError extends Error {}
