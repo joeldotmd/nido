@@ -1,7 +1,7 @@
 import type { EditorView } from "@tiptap/pm/view";
 import type { Editor } from "@tiptap/react";
 import { useCallback, useEffect, useRef, useState, type PointerEvent as Press } from "react";
-import { changeBlocks, moveBlocksTo, type Blocks } from "./block-actions";
+import { canMoveBlocksTo, changeBlocks, moveBlocksTo, type Blocks } from "./block-actions";
 import { boxAt, childNear, paneOf, pickBlocks, pickedBlocks } from "./block-handle";
 import { scrollerOf } from "./typed-menu-place";
 
@@ -44,7 +44,7 @@ function dropPlace(
   if (near === null || box === null) return null;
   const isBelow = height > (box.top + box.bottom) / 2;
   const target = near + (isBelow ? (state.doc.nodeAt(near)?.nodeSize ?? 0) : 0);
-  if (moveBlocksTo(state, blocks, target) === null) return null;
+  if (!canMoveBlocksTo(state, blocks, target)) return null;
   const { nodeBefore, nodeAfter } = state.doc.resolve(target);
   const above = nodeBefore && boxAt(view, target - nodeBefore.nodeSize);
   const below = nodeAfter && boxAt(view, target);

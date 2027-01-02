@@ -1,9 +1,10 @@
-import { TextSelection } from "@tiptap/pm/state";
+import { EditorState, TextSelection } from "@tiptap/pm/state";
 import { Editor, type JSONContent } from "@tiptap/react";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   blocksAt,
   blocksAtCursor,
+  canMoveBlocksTo,
   changeBlocks,
   deleteBlocks,
   duplicateBlocks,
@@ -189,6 +190,17 @@ describe("moving blocks", () => {
       for (const inside of [7, 8]) expect(moveBlocksTo(page.editor.state, b, inside)).toBeNull();
       editor?.destroy();
     });
+  });
+
+  it("says where a block can go without building the move", () => {
+    const { state } = editing(p("a"), p("b"), ul(li("x")), p("c")).editor;
+    const b = blocksAt(state, 3)!;
+    const build = vi.spyOn(EditorState.prototype, "tr", "get");
+    const places = Array.from({ length: state.doc.content.size + 1 }, (_, place) => place);
+    const open = places.filter((place) => canMoveBlocksTo(state, b, place));
+    expect(build).not.toHaveBeenCalled();
+    build.mockRestore();
+    expect(open).toEqual([0, 13, 16]);
   });
 
   it("moves an item in its own list only", () => {

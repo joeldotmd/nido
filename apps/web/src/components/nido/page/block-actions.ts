@@ -125,24 +125,29 @@ function selectAt(
 }
 
 /**
- * Move `blocks` to `target`, a place between two blocks of the same parent, or before its first or
- * after its last. Return null if that changes nothing, if `target` isn't such a place or is between
- * the versions of an unresolved edit, or if `blocks` overlap one.
+ * Whether `blocks` can move to `target`. It can't if that changes nothing, if `target` isn't a place
+ * between two blocks of the same parent, before its first or after its last, if it's between the
+ * versions of an unresolved edit, or if `blocks` overlap one. A drag asks this in every frame, so it
+ * doesn't build the move.
  */
+export function canMoveBlocksTo(state: EditorState, { from, to }: Blocks, target: number): boolean {
+  const { doc } = state;
+  const $from = doc.resolve(from);
+  if (target >= from && target <= to) return false;
+  if (!doc.resolve(target).sameParent($from) || target < firstPlace($from)) return false;
+  return !pairSpans(state).some(
+    (pair) => (pair.from < to && pair.to > from) || (pair.from < target && target < pair.to),
+  );
+}
+
+/** Move `blocks` to `target`, or return null where `canMoveBlocksTo` says they can't go. */
 export function moveBlocksTo(
   state: EditorState,
   { from, to }: Blocks,
   target: number,
 ): Transaction | null {
-  const { doc } = state;
-  const $from = doc.resolve(from);
-  if (target >= from && target <= to) return null;
-  if (!doc.resolve(target).sameParent($from) || target < firstPlace($from)) return null;
-  for (const pair of pairSpans(state)) {
-    if (pair.from < to && pair.to > from) return null;
-    if (pair.from < target && target < pair.to) return null;
-  }
-  const moved = doc.slice(from, to).content;
+  if (!canMoveBlocksTo(state, { from, to }, target)) return null;
+  const moved = state.doc.slice(from, to).content;
   const place = target < from ? target : target - (to - from);
   const transaction = change(state).delete(from, to).insert(place, moved);
   return selectAt(transaction, state, { from, to }, place - from);
