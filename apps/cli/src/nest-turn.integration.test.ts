@@ -7,6 +7,7 @@ import {
   createId,
   createNidoPageDocument,
   nestChangesPath,
+  promoteProjectRoot,
   takeNestTurn,
   type NestTurn,
 } from "@nido/core";
@@ -175,6 +176,38 @@ test("set keeps edits made while the command waits for its turn", async () => {
   const text = await readFile(page, "utf8");
   expect(text).toContain("Owner: Ada");
   expect(text).toContain("Added meanwhile");
+});
+
+test("convert blocks saves until it finishes, but not uploads", async () => {
+  const page = join(nest, "turns/note/page.md");
+  const converting = Promise.withResolvers<void>();
+  const save = async () => {
+    const turn = await takeNestTurn(nest, { kind: "together" }, { what: "save" });
+    await writeFile(page, `${await readFile(page, "utf8")}Saved meanwhile\n`);
+    await turn.release();
+  };
+  let saving: Promise<void> | undefined;
+  const saveWaited = converting.promise.then(async () => {
+    const upload = await hold(nest, { kind: "receive", folder: "turns/note" });
+    await upload.release();
+    saving = save();
+    return waits(nest, saving);
+  });
+  const converted = await runConvertContentCommand("turns/note", "project", {
+    rootPath: nest,
+    print,
+    printError,
+    convertProject: async (...args) => {
+      converting.resolve();
+      await saveWaited;
+      return promoteProjectRoot(...args);
+    },
+  });
+  expect([converted, await saveWaited, err]).toEqual([true, true, []]);
+  await saving;
+  const text = await readFile(page, "utf8");
+  expect(text).toContain("role: project");
+  expect(text).toContain("Saved meanwhile");
 });
 
 test("reports the wait once and times out before the action starts", async () => {
