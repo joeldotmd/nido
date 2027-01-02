@@ -29,6 +29,8 @@ export const NO_HARD_LINKS: ReadonlySet<string | undefined> = new Set([
   "ENOTSUP",
   "EOPNOTSUPP",
   "ENOSYS",
+  // Windows says "invalid function" there, which Bun and Node report as EISDIR.
+  "EISDIR",
 ]);
 
 const FILE_ERROR_REASONS: Readonly<Record<string, string>> = {

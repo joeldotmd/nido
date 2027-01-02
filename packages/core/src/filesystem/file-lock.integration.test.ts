@@ -198,14 +198,14 @@ describe("the lock around a file's swap", () => {
     let first: Promise<string> | undefined;
     const late: ReplaceFileSystem = {
       ...nodeFileSystem,
-      writeTextExclusive: async (target, content, mode) => {
+      linkExclusive: async (source, target) => {
         // This writer has found the old lock. Before it can clear it, the first writer, which
         // spells the folder another way, clears it, takes its own lock and starts its swap.
         if (target === fileLockTakeoverPath(path) && !first) {
           first = outcome(replaceFileText(slow, join(dir, "linked", "plan.md"), "first\n", read));
           await Promise.race([inRename, first]);
         }
-        return nodeFileSystem.writeTextExclusive(target, content, mode);
+        return nodeFileSystem.linkExclusive(source, target);
       },
     };
     const second = await outcome(
@@ -267,6 +267,37 @@ describe("the lock around a file's swap", () => {
     await replaceFileText(nodeFileSystem, path, "new\n", read, noWait);
     expect(await readFile(path, "utf8")).toBe("new\n");
     expect(await readdir(dir)).toEqual(["plan.md"]);
+  });
+
+  test("a process stopped while writing its lock doesn't hold up the next write", async () => {
+    await mkdir(join(dir, "real"));
+    await symlink(join(dir, "real"), join(dir, "linked"), "junction");
+    const { path, read } = await file(join("real", "plan.md"), "old\n");
+    let stop!: () => void;
+    const stopped = new Promise<void>((resolve) => (stop = resolve));
+    const stopping: ReplaceFileSystem = {
+      ...nodeFileSystem,
+      writeTextExclusive: async (target, content, mode) => {
+        if (!content.startsWith('{"pid"')) {
+          return nodeFileSystem.writeTextExclusive(target, content, mode);
+        }
+        // The file is made, then the process stops before any text is in it.
+        await nodeFileSystem.writeTextExclusive(target, "", mode);
+        stop();
+        return new Promise<void>(() => undefined);
+      },
+    };
+    // Its turn comes from another spelling, as another process's would.
+    void replaceFileText(stopping, join(dir, "linked", "plan.md"), "lost\n", read);
+    await stopped;
+    let waits = 0;
+    await replaceFileText(nodeFileSystem, path, "new\n", read, {
+      wait: async () => {
+        waits += 1;
+      },
+    });
+    expect(waits).toBe(0);
+    expect(await readFile(path, "utf8")).toBe("new\n");
   });
 
   test("this process left behind, as when its removal failed, doesn't block its next write", async () => {
@@ -348,6 +379,7 @@ describe("the lock around a file's swap", () => {
     let refusals = 0;
     const pending: ReplaceFileSystem = {
       ...nodeFileSystem,
+      linkExclusive: () => Promise.reject(Object.assign(new Error("EPERM"), { code: "EPERM" })),
       writeTextExclusive: async (target, content, mode) => {
         // A lock whose delete is still pending refuses a new one with EPERM, a few times.
         if (target === fileLockPath(path) && refusals++ < 3) {
@@ -372,6 +404,26 @@ describe("the lock around a file's swap", () => {
       "Error: EPERM",
     );
   });
+
+  // In order: the code from Linux, macOS and Windows.
+  test.each(["EPERM", "ENOTSUP", "EISDIR"])(
+    "a drive that refuses hard links with %s still saves",
+    async (code) => {
+      const { path, read } = await file("plan.md", "old\n");
+      let refused = 0;
+      const noLinks: ReplaceFileSystem = {
+        ...nodeFileSystem,
+        linkExclusive: () => {
+          refused += 1;
+          return Promise.reject(Object.assign(new Error(code), { code }));
+        },
+      };
+      expect(await outcome(replaceFileText(noLinks, path, "new\n", read))).toBe("written");
+      expect(refused).toBe(1);
+      expect(await readFile(path, "utf8")).toBe("new\n");
+      expect(await readdir(dir)).toEqual(["plan.md"]);
+    },
+  );
 
   test("names that differ only in case or Unicode form share one lock", () => {
     /** The part of the lock's name after the file's own name: the same for one lock. */

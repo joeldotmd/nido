@@ -13,11 +13,12 @@ import {
   isProcessRunning,
   type ProcessIdentity,
 } from "./process-liveness.js";
+import { placeLock } from "./process-lock.js";
 import { createId } from "../utils/id.js";
 
 export type FileLockSystem = Pick<FileSystem, "remove"> &
   Required<Pick<FileSystem, "describe" | "writeTextExclusive">> &
-  Pick<FileSystem, "readBytes">;
+  Pick<FileSystem, "readBytes" | "linkExclusive">;
 
 /**
  * The lock for the file at `path`: beside it, named as Nido's temp files are so listings, the
@@ -83,7 +84,10 @@ async function turnFor(lock: string): Promise<() => void> {
 /** Windows refuses to create a file whose delete is still pending with these, as in use. */
 const IN_USE_CODES: ReadonlySet<string | undefined> = new Set(["EPERM", "EACCES", "EBUSY"]);
 
-/** A lock that can't be read is still being written for this long; then it's taken over. */
+/**
+ * A lock that can't be read is still being written for this long; then it's taken over. Only a
+ * drive without hard links, or an older Nido, leaves one (`createLock`).
+ */
 const LOCK_WRITE_MS = 10_000;
 
 /** How many times a held lock is tried, LOCK_RETRY_MS apart: a swap takes milliseconds. */
@@ -209,7 +213,7 @@ async function takeInTurn(
 ): Promise<boolean> {
   const lock = fileLockPath(path);
   for (let tried = 0; tried < LOCK_TRIES; tried++) {
-    if (await createLock(fs, lock, text, platform)) return true;
+    if (await createLock(fs, path, lock, text, platform)) return true;
     const found = await readLock(fs, lock);
     if (found === null) {
       // Let go since, so try again at once; on Windows its delete may still be pending.
@@ -224,16 +228,22 @@ async function takeInTurn(
   return false;
 }
 
-/** Creates a lock file; false when there's one already, or Windows still has one in use. */
+/**
+ * Creates a lock file for the file at `path`; false when there's one already, or Windows still has
+ * one in use. It appears with its text in it, so a process stopped here leaves no empty lock for
+ * the next writer to wait out. The temp file is named as the file's own, so an interrupted
+ * transfer's cleanup finds it.
+ */
 async function createLock(
   fs: FileLockSystem,
+  path: string,
   lock: string,
   text: string,
   platform: NodeJS.Platform,
 ): Promise<boolean> {
   try {
-    await fs.writeTextExclusive(lock, text);
-    return true;
+    const temp = nidoTempName(path, createId());
+    return await placeLock(fs, lock, text, platform, undefined, false, temp);
   } catch (error) {
     const code = fileErrorCode(error);
     if (code === "EEXIST" || (platform === "win32" && IN_USE_CODES.has(code))) return false;
@@ -254,7 +264,7 @@ async function removeStaleLock(
 ): Promise<boolean> {
   const lock = fileLockPath(path);
   const takeover = fileLockTakeoverPath(path);
-  if (!(await createLock(fs, takeover, text, platform))) {
+  if (!(await createLock(fs, path, takeover, text, platform))) {
     // Left behind too, by a writer that stopped right here.
     const found = await readLock(fs, takeover);
     if (found && (await isStale(fs, takeover, found))) {
