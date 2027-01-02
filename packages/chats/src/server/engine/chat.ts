@@ -1414,14 +1414,16 @@ export class Chat {
       endedAt: endedAt ?? now(),
     };
     await this.#written(record.id, this.parts.file.end(record.id, indexedTurn(record), rows));
-    this.#index();
+    await this.#savedAtEnd(record.id, "index", async () => this.#index());
     if (prompted) {
-      await this.#updateState((state) => ({
-        ...state,
-        sessions: state.sessions.map((session) =>
-          session.agent === record.agent ? { ...session, syncedThrough: record.id } : session,
-        ),
-      }));
+      await this.#savedAtEnd(record.id, "state", () =>
+        this.#updateState((state) => ({
+          ...state,
+          sessions: state.sessions.map((session) =>
+            session.agent === record.agent ? { ...session, syncedThrough: record.id } : session,
+          ),
+        })),
+      );
     }
     this.events.publish({ type: "turn", turn: record });
     this.#publishHead(
@@ -1445,6 +1447,24 @@ export class Chat {
         event: "chats.engine.transcript_not_written",
         thread: this.id,
         turn: turnId,
+      });
+    }
+  }
+
+  /** Logs a failed save at a turn's end: the turn has ended, so it can't keep showing as running. */
+  async #savedAtEnd(
+    turnId: string,
+    what: "index" | "state",
+    save: () => Promise<void>,
+  ): Promise<void> {
+    try {
+      await save();
+    } catch {
+      this.options.log({
+        event: "chats.engine.turn_end_not_saved",
+        thread: this.id,
+        turn: turnId,
+        what,
       });
     }
   }
