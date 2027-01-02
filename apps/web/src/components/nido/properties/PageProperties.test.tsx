@@ -890,7 +890,7 @@ describe("PageProperties", () => {
   it("asks before it deletes a Collection's property from every page", async () => {
     const sent = await show([BUDGET], { shared: ["Budget"] });
     const menu = within(await openMenu("Budget"));
-    await userEvent.click(menu.getByRole("menuitem", { name: "Delete property" }));
+    await userEvent.click(menu.getByRole("menuitem", { name: "Delete" }));
     const dialog = within(await screen.findByRole("dialog", { name: "Delete property" }));
     expect(
       dialog.getByText("Deleting “Budget” will also delete its values from all pages in “Tasks”."),
@@ -905,7 +905,7 @@ describe("PageProperties", () => {
     await show([BUDGET], { shared: ["Budget"] });
     const ask = async () => {
       const menu = within(await openMenu("Budget"));
-      await userEvent.click(menu.getByRole("menuitem", { name: "Delete property" }));
+      await userEvent.click(menu.getByRole("menuitem", { name: "Delete" }));
       return within(await screen.findByRole("dialog", { name: "Delete property" }));
     };
     await userEvent.click((await ask()).getByRole("button", { name: "Cancel" }));
@@ -934,12 +934,12 @@ describe("PageProperties", () => {
       { name: "mood", definition: null, value: { kind: "written", written: "good" } },
     ]);
     await userEvent.click(
-      within(await openMenu("Budget")).getByRole("menuitem", { name: "Delete property" }),
+      within(await openMenu("Budget")).getByRole("menuitem", { name: "Delete" }),
     );
     await waitFor(() => expect(labels()).toEqual(["mood"]));
     const menu = within(await openMenu("mood"));
     expect(menu.queryByRole("menuitem", { name: "Rename" })).toBeNull();
-    await userEvent.click(menu.getByRole("menuitem", { name: "Delete property" }));
+    await userEvent.click(menu.getByRole("menuitem", { name: "Delete" }));
     await waitFor(() => expect(labels()).toEqual([]));
     expect(sent).toMatchObject([
       { route: "page", body: { change: { kind: "remove", name: "Budget" } } },
@@ -991,7 +991,7 @@ describe("PageProperties", () => {
       ),
     );
     await userEvent.click(
-      within(await openMenu("Budget")).getByRole("menuitem", { name: "Delete property" }),
+      within(await openMenu("Budget")).getByRole("menuitem", { name: "Delete" }),
     );
     await userEvent.click(
       within(await screen.findByRole("dialog", { name: "Delete property" })).getByRole("button", {
@@ -1010,7 +1010,7 @@ describe("PageProperties", () => {
       ),
     );
     await userEvent.click(
-      within(await openMenu("Budget")).getByRole("menuitem", { name: "Delete property" }),
+      within(await openMenu("Budget")).getByRole("menuitem", { name: "Delete" }),
     );
     await userEvent.click(
       within(await screen.findByRole("dialog", { name: "Delete property" })).getByRole("button", {
@@ -1063,7 +1063,7 @@ describe("PageProperties", () => {
       ),
     );
     await userEvent.click(
-      within(await openMenu("Budget")).getByRole("menuitem", { name: "Delete property" }),
+      within(await openMenu("Budget")).getByRole("menuitem", { name: "Delete" }),
     );
     const dialog = within(await screen.findByRole("dialog", { name: "Delete property" }));
     await userEvent.click(dialog.getByRole("button", { name: "Delete property" }));
@@ -1086,7 +1086,7 @@ describe("PageProperties", () => {
       ),
     );
     await userEvent.click(
-      within(await openMenu("Budget")).getByRole("menuitem", { name: "Delete property" }),
+      within(await openMenu("Budget")).getByRole("menuitem", { name: "Delete" }),
     );
     await waitFor(() => expect(labels()).toEqual([]));
     expect(refused).toBe(1);

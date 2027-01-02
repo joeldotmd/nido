@@ -852,7 +852,7 @@ describe("A choice cell", () => {
     show(AREA, one("Admin"));
     const panel = await openPicker("Area: Admin");
     await userEvent.click(
-      (await openChoice(panel, "Home")).getByRole("button", { name: "Delete choice" }),
+      (await openChoice(panel, "Home")).getByRole("button", { name: "Delete" }),
     );
     await waitFor(() => expect(within(panel).queryByRole("option", { name: "Home" })).toBeNull());
     expect(sent).toMatchObject([
@@ -870,7 +870,7 @@ describe("A choice cell", () => {
     show(AREA, one("Home"));
     const askToDelete = async () => {
       const menu = await openChoice(await openPicker("Area: Home"), "Home");
-      await userEvent.click(menu.getByRole("button", { name: "Delete choice" }));
+      await userEvent.click(menu.getByRole("button", { name: "Delete" }));
       return within(await screen.findByRole("dialog", { name: "Delete choice" }));
     };
     const question = await askToDelete();
@@ -888,7 +888,7 @@ describe("A choice cell", () => {
     answerChoices(() => ({ ...CHANGED, skipped: [{ path: "tasks/a.md", reason: "unreadable" }] }));
     show(AREA, one("Admin"));
     const menu = await openChoice(await openPicker("Area: Admin"), "Home");
-    await userEvent.click(menu.getByRole("button", { name: "Delete choice" }));
+    await userEvent.click(menu.getByRole("button", { name: "Delete" }));
     expect(await screen.findByText("The choice “Home” was deleted.")).toBeVisible();
     expect(screen.getByText("One page skipped.")).toBeVisible();
     expect(screen.queryByText(/was saved/u)).toBeNull();
@@ -900,7 +900,7 @@ describe("A choice cell", () => {
     const menu = await openChoice(await openPicker("Area: Admin"), "Home");
     await userEvent.type(menu.getByRole("textbox", { name: "Choice name" }), "s{Enter}");
     expect(await menu.findByText("“Home” couldn't be renamed.")).toBeVisible();
-    await userEvent.click(menu.getByRole("button", { name: "Delete choice" }));
+    await userEvent.click(menu.getByRole("button", { name: "Delete" }));
     await waitFor(() => expect(screen.queryByRole("textbox", { name: "Choice name" })).toBeNull());
     expect(await screen.findByText("“Home” couldn't be deleted.")).toBeVisible();
     expect(screen.getByText("Try again.")).toBeVisible();
@@ -919,7 +919,7 @@ describe("A choice cell", () => {
       if (change === "rename") {
         await userEvent.type(menu.getByRole("textbox", { name: "Choice name" }), "s{Enter}");
       } else {
-        await userEvent.click(menu.getByRole("button", { name: "Delete choice" }));
+        await userEvent.click(menu.getByRole("button", { name: "Delete" }));
       }
       expect(await screen.findByText(`“Home” may not have been ${change}d.`)).toBeVisible();
       expect(screen.getByText("The server didn't confirm the save.")).toBeVisible();
@@ -931,7 +931,7 @@ describe("A choice cell", () => {
     answerChoices(() => ({ status: "refused", reason: "choices" }));
     show({ ...STATUS, choices: STATUS.choices.slice(0, 1) }, one("To do"));
     const menu = await openChoice(await openPicker("Status: To do"), "To do");
-    await userEvent.click(menu.getByRole("button", { name: "Delete choice" }));
+    await userEvent.click(menu.getByRole("button", { name: "Delete" }));
     expect(await screen.findByText("“To do” couldn't be deleted.")).toBeVisible();
     expect(screen.getByText("Keep at least one choice for “Status”.")).toBeVisible();
   });

@@ -174,7 +174,7 @@ export function CompactValue({
 /** A value that doesn't fit its property. */
 function Misfit({ children }: { children: ReactNode }) {
   return (
-    <span className="bg-status-warning text-status-warning-foreground rounded-chip inline-flex min-w-0 items-center gap-1 pr-2.5 pl-1.5">
+    <span className="text-destructive-text inline-flex min-w-0 items-center gap-1">
       <UiIcon icon="ui.status.error" size={14} />
       {children}
     </span>

@@ -121,7 +121,7 @@ function CellProblem({
   id: string;
   anchor: RefObject<HTMLElement | null>;
   message: string;
-  /** In a column's header: as a property's own problem looks, from the column's right edge. */
+  /** In a column header, show the icon and align the hint with the right edge of the column. */
   header: boolean;
 }) {
   const focused = useRef(
@@ -140,7 +140,7 @@ function CellProblem({
       align={header ? "end" : undefined}
       className={
         header
-          ? "rounded-chip max-w-72 border-0 bg-transparent p-0 shadow-none"
+          ? "border-destructive rounded-notice max-w-72 border p-0"
           : "text-destructive-text border-destructive text-ui-sm rounded-notice max-w-72 border px-2.5 py-1.5"
       }
     >

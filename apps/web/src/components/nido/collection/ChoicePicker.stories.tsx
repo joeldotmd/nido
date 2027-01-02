@@ -148,7 +148,7 @@ export const Adding: Story = {
   },
 };
 
-/** The status menu shows the name, group, color and Delete choice. */
+/** The status menu shows the name, group, color and Delete button. */
 export const StatusMenu: Story = {
   args: { definition: demoField("Status"), picked: ["To do"] },
   play: async () => {

@@ -33,8 +33,8 @@ const LABEL =
   "text-muted-foreground rounded-choice-preview -ml-2 flex min-h-8.5 w-[calc(100%+0.5rem)] min-w-0 items-center gap-2 px-2 py-1.5 text-left leading-5 font-medium max-sm:min-h-10 sm:w-full";
 
 /**
- * A property's name and its type's icon. A click, a right-click, a long press, or Enter opens its
- * menu: Rename, Type, and Delete property. On a phone the menu is a panel.
+ * The label shows the property name and type icon. Click, right-click, long-press or press Enter to
+ * open the menu with Rename, Type and Delete. On a phone, the menu opens in a panel.
  */
 export function PropertyLabel({
   field: { name, definition },
@@ -95,7 +95,7 @@ export function PropertyLabel({
     {
       rows: [
         {
-          label: "Delete property",
+          label: "Delete",
           icon: "ui.action.move-to-trash",
           destructive: true,
           onPick: () => onRemove(label.current),

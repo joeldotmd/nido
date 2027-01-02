@@ -26,6 +26,7 @@ export function PropertyInput({
   inputMode,
   focus = true,
   className,
+  errorClassName,
   inputRef,
   onChange,
   onSend,
@@ -39,6 +40,7 @@ export function PropertyInput({
   /** Focus the input when it opens unless a failed save reopened it. */
   focus?: boolean;
   className?: string;
+  errorClassName?: string;
   inputRef?: RefObject<HTMLTextAreaElement | null>;
   onChange(value: string): void;
   /** Set `left` when focus leaves the field, and clear it when Enter submits the edit. */
@@ -107,7 +109,7 @@ export function PropertyInput({
         }}
       />
       {error === null ? null : (
-        <div className="pt-1.5 pb-1">
+        <div className={cn("pt-1.5 pb-1", errorClassName)}>
           <Problem id={errorId} message={error} />
         </div>
       )}
