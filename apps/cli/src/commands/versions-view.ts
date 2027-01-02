@@ -1,5 +1,6 @@
 /** How `nido versions list`, `show` and `diff` look in the terminal. */
 import { posix } from "node:path";
+import { replaceControlCharacters as safe } from "@nido/core";
 import {
   type Comparison,
   type DeletedItem,
@@ -54,8 +55,8 @@ export function timeline(newestFirst: readonly Entry[], timeZone?: string): stri
 
 const movedPath = ({ path, from }: { path: string; from?: string }) =>
   from === undefined
-    ? styledHistoryPath(path)
-    : `${styledHistoryPath(from)} ${accent("→")} ${styledHistoryPath(path)}`;
+    ? styledHistoryPath(safe(path))
+    : `${styledHistoryPath(safe(from))} ${accent("→")} ${styledHistoryPath(safe(path))}`;
 
 function whatHappened({ what, from, left }: SavedFile): string {
   if (what === "deleted") return left === undefined ? "Deleted" : "No longer saved";
@@ -89,12 +90,12 @@ function details({ version, history }: FoundVersion): string[] {
     history === "device-only" ? lookBackText.onlyOnThisDevice : undefined,
   ].filter((part) => part !== undefined);
   return [
-    ...(version.note === undefined ? [] : [version.note]),
-    ...(source.length === 0 ? [] : [secondary(source.join(" · "))]),
+    ...(version.note === undefined ? [] : [safe(version.note)]),
+    ...(source.length === 0 ? [] : [secondary(safe(source.join(" · ")))]),
   ];
 }
 
-const titleLine = ({ name, id }: SavedVersion) => `${heading(name)}  ${shortId(id)}`;
+const titleLine = ({ name, id }: SavedVersion) => `${heading(safe(name))}  ${shortId(id)}`;
 
 export function nestEntry(found: FoundVersion): Entry {
   const { version } = found;
@@ -113,14 +114,18 @@ export function fileEntry(one: FileVersion): Entry {
   const { version, file, hasNewContent } = one;
   const label = whatHappened(file);
   const both = file.from !== undefined && hasNewContent ? `${label} and changed` : label;
-  const name = posix.basename(file.path);
+  const name = safe(posix.basename(file.path));
   const lines = [`${styledLabel(both)} ${name}  ${shortId(version.id)}`, movedPath(file)];
   return { time: version.time, lines: [...lines, ...details(one)] };
 }
 
 export function deletedEntry({ path, time, lastVersion, probablyMovedTo }: DeletedItem): Entry {
-  const lines = [`${heading("Deleted")} ${posix.basename(path)}`, styledHistoryPath(path)];
-  if (probablyMovedTo !== undefined) lines.push(lookBackText.probablyMovedTo(probablyMovedTo));
+  const lines = [
+    `${heading("Deleted")} ${safe(posix.basename(path))}`,
+    styledHistoryPath(safe(path)),
+  ];
+  if (probablyMovedTo !== undefined)
+    lines.push(lookBackText.probablyMovedTo(safe(probablyMovedTo)));
   lines.push(lookBackText.lastVersion(shortId(lastVersion)));
   return { time, lines };
 }
@@ -138,10 +143,10 @@ export function versionLines({ version, history }: FoundVersion, timeZone?: stri
   const width = Math.max(0, ...files.map((file) => whatHappened(file).length));
   const nidoFiles = version.files.length - files.length;
   return [
-    heading(version.name),
+    heading(safe(version.name)),
     "",
     ...fields.flatMap(([label, value]) =>
-      value === undefined ? [] : [`${secondary(label.padEnd(8))} ${value}`],
+      value === undefined ? [] : [`${secondary(label.padEnd(8))} ${safe(value)}`],
     ),
     ...(history === "device-only" ? [secondary(lookBackText.onlyOnThisDevice)] : []),
     "",
@@ -206,7 +211,9 @@ export function differenceLines({ before, after, comparison }: FileDifference): 
   const path = after ?? before ?? "";
   const moved = before !== null && after !== null && before !== after;
   const label = before === null ? "Added" : after === null ? "Deleted" : moved ? "Moved" : null;
-  const place = moved ? `${pathStyle(before)} ${accent("→")} ${pathStyle(after)}` : pathStyle(path);
+  const place = moved
+    ? `${pathStyle(safe(before))} ${accent("→")} ${pathStyle(safe(after))}`
+    : pathStyle(safe(path));
   const title = label === null ? place : `${place} ${secondary(`(${label})`)}`;
   if (comparison.kind === "same") return [title];
   if (comparison.kind === "sizes") {

@@ -1,7 +1,13 @@
 import { afterAll, beforeAll, expect, test } from "bun:test";
 import type { LineChange } from "@nido/core/versioning";
 import { configureCliColor } from "../ui/style.js";
-import { differenceLines, distinctIds, textLines } from "./versions-view.js";
+import {
+  differenceLines,
+  distinctIds,
+  fileEntry,
+  textLines,
+  versionLines,
+} from "./versions-view.js";
 
 beforeAll(() => void configureCliColor("never"));
 afterAll(() => void configureCliColor("never"));
@@ -58,6 +64,31 @@ test("a file can't send commands to the terminal, and color only adds to the sig
   configureCliColor("never");
   expect(colored[1]).toBe(`\u001b[31m${plain[1]}\u001b[39m`);
   expect(colored[2]).toBe(`\u001b[32m${plain[2]}\u001b[39m`);
+});
+
+test("names can't send commands to the terminal either", () => {
+  const bad = "\u001b[2J";
+  const file = {
+    path: `${bad}b`,
+    from: `a/${bad}a`,
+    object: "",
+    size: 0,
+    what: "changed",
+  } as const;
+  const version = {
+    ...{ v: 1, id: "a1b2c3d4", parents: [], time: "2026-11-10T09:00:00.000Z", files: [file] },
+    ...{ name: bad, note: bad, deviceName: bad, client: bad },
+  } as const;
+  const found = { version: { ...version, parents: [], files: [file] }, history: "main" } as const;
+  const comparison = { kind: "same" } as const;
+  const lines = [
+    ...fileEntry({ ...found, file, hasNewContent: true }).lines,
+    ...versionLines(found),
+    ...differenceLines({ before: file.from, after: file.path, comparison }),
+    ...differenceLines({ before: null, after: file.path, comparison }),
+  ];
+  expect(lines.join("\n").match(/\[2J/g)?.length).toBeGreaterThan(10);
+  expect(lines.join("\n")).not.toContain("\u001b");
 });
 
 test("IDs that begin alike get longer until they differ", () => {

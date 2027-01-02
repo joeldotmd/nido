@@ -1,6 +1,11 @@
 /** `nido versions list`, `show` and `diff`. They only read. */
 import { posix } from "node:path";
-import { decodeText, fileErrorCode, plainFileErrorReason } from "@nido/core";
+import {
+  decodeText,
+  fileErrorCode,
+  plainFileErrorReason,
+  replaceControlCharacters,
+} from "@nido/core";
 import {
   compareFiles,
   type ComparedFile,
@@ -164,7 +169,7 @@ async function list(
       [...timeline(shown.map(entry), deps.timeZone), ...last.flatMap((note) => ["", note])],
       {
         headerLines: [
-          path === undefined ? title : `${title}  ${pathStyle(path)}`,
+          path === undefined ? title : `${title}  ${pathStyle(replaceControlCharacters(path))}`,
           secondary(count(shown.length, all.length)),
           "",
         ],
@@ -235,7 +240,12 @@ async function show(
   const { nestId } = nest.facts;
   if (at.kind !== "file") {
     const files = await listFolderFiles(nest.reader, nestId, nest.versions, found, path);
-    if (files.size > 0) return void (await deps.page([...files.keys()].sort(), { startAt: "top" }));
+    if (files.size > 0) {
+      const paths = [...files.keys()].sort();
+      // Another program gets the exact paths.
+      const shown = deps.isTerminal ? paths.map(replaceControlCharacters) : paths;
+      return void (await deps.page(shown, { startAt: "top" }));
+    }
   }
   if (at.kind === "folder") throw notInVersion(what, found, null);
   if (at.kind === "none") {
@@ -245,7 +255,7 @@ async function show(
   }
   const { file, history } = at;
   if (file.path !== path && file.path !== `${path}/page.md`) {
-    deps.printError(secondary(lookBackText.wasAt(typed, file.path)));
+    deps.printError(secondary(lookBackText.wasAt(typed, replaceControlCharacters(file.path))));
   }
   const maxBytes = deps.isTerminal ? TERMINAL_MAX_BYTES : Infinity;
   const content = await readSavedContent(nest.reader, nestId, history, file, maxBytes);

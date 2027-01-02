@@ -51,7 +51,7 @@ async function addVersions(gitDir: string): Promise<void> {
     return [
       `commit ${HISTORY_BRANCH}`,
       `committer Sample <sample@nido.invalid> ${1_790_000_000 + index} +0000`,
-      "data 12\nSaved changes",
+      "data 13\nSaved changes",
       "M 100644 inline log.txt",
       `data ${log.length}\n${log}\n`,
     ].join("\n");
