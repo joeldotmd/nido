@@ -405,6 +405,26 @@ describe("the lock around a file's swap", () => {
     );
   });
 
+  // In order: the code from Linux, macOS and Windows.
+  test.each(["EPERM", "ENOTSUP", "EISDIR"])(
+    "a drive that refuses hard links with %s still saves",
+    async (code) => {
+      const { path, read } = await file("plan.md", "old\n");
+      let refused = 0;
+      const noLinks: ReplaceFileSystem = {
+        ...nodeFileSystem,
+        linkExclusive: () => {
+          refused += 1;
+          return Promise.reject(Object.assign(new Error(code), { code }));
+        },
+      };
+      expect(await outcome(replaceFileText(noLinks, path, "new\n", read))).toBe("written");
+      expect(refused).toBe(1);
+      expect(await readFile(path, "utf8")).toBe("new\n");
+      expect(await readdir(dir)).toEqual(["plan.md"]);
+    },
+  );
+
   test("names that differ only in case or Unicode form share one lock", () => {
     /** The part of the lock's name after the file's own name: the same for one lock. */
     const lockOf = (name: string) => fileLockPath(name).slice(name.length);
