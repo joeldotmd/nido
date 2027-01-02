@@ -24,6 +24,7 @@ import {
   type PageFieldChangeOutcome,
   type SkippedItem,
 } from "@nido/core";
+import { turnsIn } from "../nest-turn.js";
 import { command, danger, secondary, successStrong, warning } from "../ui/style.js";
 import { relativeNestPath, requireNestRoot } from "./content-catalog.js";
 import { contentView, warnOnStderr } from "./content-view.js";
@@ -85,13 +86,12 @@ type Setting = {
 };
 
 /** Resolve the path and read the current page revision before making changes. */
-async function target(inputPath: string, deps: SetupCommandDeps) {
-  const nestRoot = await requireNestRoot(deps.cwd);
+async function target(nestRoot: string, inputPath: string, deps: SetupCommandDeps) {
   const path = relativeNestPath(nestRoot, inputPath, deps.cwd);
   const read = await readPageFieldsAt(nestRoot, path);
   const isFolder = (await stat(resolve(nestRoot, path))).isDirectory();
   const hidden = deps.hidden ? { hidden: await deps.hidden(nestRoot) } : {};
-  return { nestRoot, path, revision: read.revision, fields: read.fields, isFolder, hidden };
+  return { path, revision: read.revision, fields: read.fields, isFolder, hidden };
 }
 
 const collectionFieldReason = (name: string) =>
@@ -237,111 +237,120 @@ async function changeSetting(
   const unable = (reason: string) =>
     deps.printError(danger(`Unable to ${setting.unable}: ${reason}`));
   try {
-    const { nestRoot, path, revision, fields, isFolder, hidden } = await target(
-      setting.inputPath,
-      deps,
-    );
-    // Paths print from the folder the command runs in, so they can be typed back.
-    const pathOf = (nestPath: string) =>
-      relative(deps.cwd, resolve(nestRoot, nestPath)).split(sep).join("/") || ".";
-    let outcome: Outcome;
-    let changed: string[] = [];
-    if (change.kind === "field" && !isFolder) {
-      outcome = await changePageField(nestRoot, path, { revision, change: change.change });
-    } else {
-      if (change.kind === "field") {
-        // Skip confirmation if Core rejects the change. The save below reports the reason.
-        const affected = await itemsChangedBy(nestRoot, path, change.change, hidden);
-        if (affected.status === "items") changed = affected.paths;
-        if (changed.length > 0 && !options.yes) {
-          unable(
-            `this change affects ${items(changed.length)}. Run the command again with \`${command("--yes")}\` to confirm.`,
-          );
-          return false;
-        }
-      }
-      outcome = await changeFolder(nestRoot, path, { revision, change }, hidden);
-    }
-    if (outcome.status === "items-read-only") {
-      unable("these items are read-only:");
-      for (const item of outcome.paths) deps.printError(danger(`  ${listedPath(pathOf(item))}`));
-      return false;
-    }
-    if (outcome.status !== "saved") {
-      // A field inherited from the Collection can appear on the page without a local definition.
-      const fromCollection =
-        outcome.status === "refused" &&
-        outcome.reason === "no-such-field" &&
-        fields.some((field) => field.name === setting.name && field.definition !== null);
-      unable(
-        fromCollection
-          ? collectionFieldReason(setting.name)
-          : unsavedReason(setting, outcome, to, isFolder),
+    const nestRoot = await requireNestRoot(deps.cwd);
+    const inTurn = turnsIn({ nestRoot, doing: setting.unable, printError: deps.printError });
+    // Keep the Collection, its items, and the blocks that list its views in one turn so nothing
+    // moves between updates.
+    return await inTurn({ kind: "together" }, async () => {
+      const { path, revision, fields, isFolder, hidden } = await target(
+        nestRoot,
+        setting.inputPath,
+        deps,
       );
-      return false;
-    }
-    const skipped = "skipped" in outcome ? outcome.skipped : [];
-    const rewritten = changed.filter((item) => !skipped.some((skip) => skip.path === item)).length;
-    const view = "view" in outcome ? outcome.view : null;
-    const andItems = rewritten > 0 ? ` and ${items(rewritten)}` : "";
-    // Update references on other pages only after the Collection has saved.
-    const viewChange = "blocks" in outcome ? outcome.blocks : null;
-    const blocks =
-      viewChange === null
-        ? null
-        : await (deps.updateBlocks ?? updateCollectionBlocks)(nestRoot, path, viewChange);
-    const andBlocks = andPages(blocks?.updated.length ?? 0, to === null ? "from" : "in");
-    deps.print(`${options.said({ view })}${andItems}${andBlocks}.`);
-    for (const issue of outcome.issues) deps.printError(warning(oneLine(issue.message)));
-    const field = oneLine(setting.name);
-    for (const item of skipped) {
-      const path = pathOf(item.path);
-      // The item may not have the field at all, so this isn't a failure.
-      if (item.reason === "unreadable") {
-        const then =
+      // Paths print from the folder the command runs in, so they can be typed back.
+      const pathOf = (nestPath: string) =>
+        relative(deps.cwd, resolve(nestRoot, nestPath)).split(sep).join("/") || ".";
+      let outcome: Outcome;
+      let changed: string[] = [];
+      if (change.kind === "field" && !isFolder) {
+        outcome = await changePageField(nestRoot, path, { revision, change: change.change });
+      } else {
+        if (change.kind === "field") {
+          // Skip confirmation if Core rejects the change. The save below reports the reason.
+          const affected = await itemsChangedBy(nestRoot, path, change.change, hidden);
+          if (affected.status === "items") changed = affected.paths;
+          if (changed.length > 0 && !options.yes) {
+            unable(
+              `this change affects ${items(changed.length)}. Run the command again with \`${command("--yes")}\` to confirm.`,
+            );
+            return false;
+          }
+        }
+        outcome = await changeFolder(nestRoot, path, { revision, change }, hidden);
+      }
+      if (outcome.status === "items-read-only") {
+        unable("these items are read-only:");
+        for (const item of outcome.paths) deps.printError(danger(`  ${listedPath(pathOf(item))}`));
+        return false;
+      }
+      if (outcome.status !== "saved") {
+        // A field inherited from the Collection can appear on the page without a local definition.
+        const fromCollection =
+          outcome.status === "refused" &&
+          outcome.reason === "no-such-field" &&
+          fields.some((field) => field.name === setting.name && field.definition !== null);
+        unable(
+          fromCollection
+            ? collectionFieldReason(setting.name)
+            : unsavedReason(setting, outcome, to, isFolder),
+        );
+        return false;
+      }
+      const skipped = "skipped" in outcome ? outcome.skipped : [];
+      const rewritten = changed.filter(
+        (item) => !skipped.some((skip) => skip.path === item),
+      ).length;
+      const view = "view" in outcome ? outcome.view : null;
+      const andItems = rewritten > 0 ? ` and ${items(rewritten)}` : "";
+      // Update references on other pages only after the Collection has saved.
+      const viewChange = "blocks" in outcome ? outcome.blocks : null;
+      const blocks =
+        viewChange === null
+          ? null
+          : await (deps.updateBlocks ?? updateCollectionBlocks)(nestRoot, path, viewChange);
+      const andBlocks = andPages(blocks?.updated.length ?? 0, to === null ? "from" : "in");
+      deps.print(`${options.said({ view })}${andItems}${andBlocks}.`);
+      for (const issue of outcome.issues) deps.printError(warning(oneLine(issue.message)));
+      const field = oneLine(setting.name);
+      for (const item of skipped) {
+        const path = pathOf(item.path);
+        // The item may not have the field at all, so this isn't a failure.
+        if (item.reason === "unreadable") {
+          const then =
+            to === null
+              ? `run ${unsetCommand(path, field)} if it has \`${field}\`.`
+              : "run the same command again.";
+          deps.printError(
+            warning(
+              `The frontmatter in ${messagePath(path)} couldn't be read. Fix the frontmatter, then ${then}`,
+            ),
+          );
+          continue;
+        }
+        const finish =
           to === null
-            ? `run ${unsetCommand(path, field)} if it has \`${field}\`.`
-            : "run the same command again.";
+            ? `Run ${unsetCommand(path, field)} to clear it.`
+            : "Run the same command again to finish.";
         deps.printError(
           warning(
-            `The frontmatter in ${messagePath(path)} couldn't be read. Fix the frontmatter, then ${then}`,
+            `${messagePath(path)} still has \`${field}\`: ${skippedReason(item.reason)} ${finish}`,
           ),
         );
-        continue;
       }
-      const finish =
-        to === null
-          ? `Run ${unsetCommand(path, field)} to clear it.`
-          : "Run the same command again to finish.";
-      deps.printError(
-        warning(
-          `${messagePath(path)} still has \`${field}\`: ${skippedReason(item.reason)} ${finish}`,
-        ),
+      if (blocks !== null && !blocks.checked) {
+        deps.printError(
+          warning(
+            `Unable to check other pages for Collection blocks that list \`${field}\`. Those blocks may show \`${field}\` as a missing view.`,
+          ),
+        );
+      }
+      for (const page of blocks?.skipped ?? []) {
+        const finish =
+          to === null
+            ? `Remove \`${field}\` from the Collection block.`
+            : `Replace \`${field}\` with \`${oneLine(to)}\` in the Collection block.`;
+        deps.printError(
+          warning(
+            `${messagePath(pathOf(page.path))} still lists the view \`${field}\`: ${skippedReason(page.reason)} ${finish}`,
+          ),
+        );
+      }
+      // An unchecked item triggers a warning. Fail only if a field or view reference is known to be
+      // out of date.
+      return (
+        skipped.every((item) => item.reason === "unreadable") && (blocks?.skipped.length ?? 0) === 0
       );
-    }
-    if (blocks !== null && !blocks.checked) {
-      deps.printError(
-        warning(
-          `Unable to check other pages for Collection blocks that list \`${field}\`. Those blocks may show \`${field}\` as a missing view.`,
-        ),
-      );
-    }
-    for (const page of blocks?.skipped ?? []) {
-      const finish =
-        to === null
-          ? `Remove \`${field}\` from the Collection block.`
-          : `Replace \`${field}\` with \`${oneLine(to)}\` in the Collection block.`;
-      deps.printError(
-        warning(
-          `${messagePath(pathOf(page.path))} still lists the view \`${field}\`: ${skippedReason(page.reason)} ${finish}`,
-        ),
-      );
-    }
-    // An unchecked item triggers a warning. Fail only if a field or view reference is known to be
-    // out of date.
-    return (
-      skipped.every((item) => item.reason === "unreadable") && (blocks?.skipped.length ?? 0) === 0
-    );
+    });
   } catch (error) {
     const reason = readErrorReason(error);
     if (reason === null) deps.printError(danger(readErrorMessage(error, setting.inputPath)));

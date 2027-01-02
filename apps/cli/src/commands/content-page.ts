@@ -18,7 +18,7 @@ import {
   type PageNode,
   type TitledPageOptions,
 } from "@nido/core";
-import { turnsIn } from "../nest-turn.js";
+import { NestBusyError, turnsIn } from "../nest-turn.js";
 import { createFailure } from "./create-failure.js";
 import { cliSettings } from "./content-view.js";
 import { dirname, posix, resolve } from "node:path";
@@ -170,92 +170,104 @@ export async function runConvertContentCommand(
       );
     }
 
-    const inspect = deps.inspect ?? ((rootPath, inputPath) => inspectContent(rootPath, inputPath));
-    const source = await inspect(deps.rootPath, targetPath);
-    if (normalizedType === "page" && "kind" in source && source.kind === "page") {
-      deps.print(
-        `${success("Already a page")}: ${formatDiscoveryEntryInline(
-          source,
-          deps.platform ?? process.platform,
-          deps.iconMode,
-        )}`,
-      );
-      deps.print(`${secondary("Changes:")} ${secondary("None")}`);
-      return true;
-    }
+    const inTurn = turnsIn({
+      nestRoot: await findNidoNestRoot(resolve(deps.rootPath, targetPath)),
+      doing: `convert \`${targetPath}\``,
+      printError: deps.printError,
+    });
+    // Converting to a Project rewrites `page.md` without checking for edits since the read, so
+    // block saves until it finishes. Uploads can continue because conversion moves nothing.
+    return await inTurn({ kind: "alone", paths: () => [] }, async () => {
+      const inspect =
+        deps.inspect ?? ((rootPath, inputPath) => inspectContent(rootPath, inputPath));
+      const source = await inspect(deps.rootPath, targetPath);
+      if (normalizedType === "page" && "kind" in source && source.kind === "page") {
+        deps.print(
+          `${success("Already a page")}: ${formatDiscoveryEntryInline(
+            source,
+            deps.platform ?? process.platform,
+            deps.iconMode,
+          )}`,
+        );
+        deps.print(`${secondary("Changes:")} ${secondary("None")}`);
+        return true;
+      }
 
-    if (normalizedType === "project") {
-      if (!("kind" in source) || (source.kind !== "container" && source.kind !== "page")) {
+      if (normalizedType === "project") {
+        if (!("kind" in source) || (source.kind !== "container" && source.kind !== "page")) {
+          throw new Error(
+            `Unable to convert ${formatDiscoveryEntryInline(
+              source,
+              deps.platform ?? process.platform,
+              deps.iconMode,
+            )} to Project`,
+          );
+        }
+        const convertProject = deps.convertProject ?? promoteProjectRoot;
+        const result = await convertProject(deps.rootPath, targetPath);
+        if (result.reused) {
+          deps.print(
+            `${success("Already a Project")}: ${iconValue(
+              getCliIcons(deps.iconMode).project,
+              formatCliPath(result.page.path, deps.rootPath),
+            )} ${formatTypeAnnotation("Project")}`,
+          );
+          deps.print(`${secondary("Changes:")} ${secondary("None")}`);
+          return true;
+        }
+        deps.print(
+          `${successStrong("Converted")}: ${formatDiscoveryEntryInline(
+            source,
+            deps.platform ?? process.platform,
+            deps.iconMode,
+          )} -> ${iconValue(getCliIcons(deps.iconMode).project, formatCliPath(result.page.path, deps.rootPath))} ${formatTypeAnnotation(
+            "Project",
+          )}`,
+        );
+        deps.print(`${secondary("ID:")} ${secondary(result.id)}`);
+        return true;
+      }
+
+      if (!("kind" in source) || source.kind !== "container") {
         throw new Error(
           `Unable to convert ${formatDiscoveryEntryInline(
             source,
             deps.platform ?? process.platform,
             deps.iconMode,
-          )} to Project`,
+          )} to a page`,
         );
       }
-      const convertProject = deps.convertProject ?? promoteProjectRoot;
-      const result = await convertProject(deps.rootPath, targetPath);
-      if (result.reused) {
-        deps.print(
-          `${success("Already a Project")}: ${iconValue(
-            getCliIcons(deps.iconMode).project,
-            formatCliPath(result.page.path, deps.rootPath),
-          )} ${formatTypeAnnotation("Project")}`,
-        );
-        deps.print(`${secondary("Changes:")} ${secondary("None")}`);
-        return true;
-      }
+
+      const convertPage = deps.convertPage ?? materializePage;
+      const result = await convertPage(deps.rootPath, targetPath);
       deps.print(
         `${successStrong("Converted")}: ${formatDiscoveryEntryInline(
           source,
           deps.platform ?? process.platform,
           deps.iconMode,
-        )} -> ${iconValue(getCliIcons(deps.iconMode).project, formatCliPath(result.page.path, deps.rootPath))} ${formatTypeAnnotation(
-          "Project",
+        )} -> ${formatDiscoveryEntryInline(
+          result.page,
+          deps.platform ?? process.platform,
+          deps.iconMode,
+        )}`,
+      );
+      deps.print(
+        `${secondary("Page path:")} ${iconValue(
+          getCliIcons(deps.iconMode).page,
+          formatCliPath(result.page.pagePath, deps.rootPath),
         )}`,
       );
       deps.print(`${secondary("ID:")} ${secondary(result.id)}`);
       return true;
-    }
-
-    if (!("kind" in source) || source.kind !== "container") {
-      throw new Error(
-        `Unable to convert ${formatDiscoveryEntryInline(
-          source,
-          deps.platform ?? process.platform,
-          deps.iconMode,
-        )} to a page`,
-      );
-    }
-
-    const convertPage = deps.convertPage ?? materializePage;
-    const result = await convertPage(deps.rootPath, targetPath);
-    deps.print(
-      `${successStrong("Converted")}: ${formatDiscoveryEntryInline(
-        source,
-        deps.platform ?? process.platform,
-        deps.iconMode,
-      )} -> ${formatDiscoveryEntryInline(
-        result.page,
-        deps.platform ?? process.platform,
-        deps.iconMode,
-      )}`,
-    );
-    deps.print(
-      `${secondary("Page path:")} ${iconValue(
-        getCliIcons(deps.iconMode).page,
-        formatCliPath(result.page.pagePath, deps.rootPath),
-      )}`,
-    );
-    deps.print(`${secondary("ID:")} ${secondary(result.id)}`);
-    return true;
+    });
   } catch (error) {
     deps.printError(
       danger(
         iconValue(
           getCliIcons(deps.iconMode).warning,
-          `Convert failed: ${error instanceof Error ? error.message : String(error)}`,
+          error instanceof NestBusyError
+            ? error.message
+            : `Convert failed: ${error instanceof Error ? error.message : String(error)}`,
         ),
       ),
     );
