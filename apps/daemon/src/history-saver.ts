@@ -412,6 +412,7 @@ export function createHistorySaver(options: HistorySaverOptions): HistorySaver {
 
     nest.isSaving = true;
     publish(nest);
+    const isFirst = nest.state === null && nest.lastSavedAt === null;
     const result = await save(context, {
       nestRoot: rootPath,
       reason,
@@ -421,9 +422,11 @@ export function createHistorySaver(options: HistorySaverOptions): HistorySaver {
       overdueChanges: overdue,
       signal,
       // The next check publishes it, so the file isn't written after every batch.
-      onProgress: (progress) => {
-        if (nest.state === null && nest.lastSavedAt === null) nest.firstVersion = progress;
-      },
+      onProgress: isFirst
+        ? (progress) => {
+            nest.firstVersion = progress;
+          }
+        : undefined,
       // The history's lock is held, so this only starts writing the status.
       onSetAside: (path) => {
         try {
