@@ -617,7 +617,8 @@
    * style. When it has to be solid, --glass-fill is `initial`, and each surface falls back to its
    * own solid color.
    */
-  --glass-opacity: 85%;
+  /* Appearance → Transparency sets --glass-transparency on <html>. */
+  --glass-opacity: calc(100% - var(--glass-transparency, 15%));
   /* Slightly gray, so a surface still shows on a white page. */
   --glass-fill: rgb(247 247 247 / var(--glass-opacity));
   --glass-blur: 12px;

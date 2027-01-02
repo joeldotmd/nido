@@ -162,7 +162,7 @@ export function PageMode({
         <PageProperties
           // Each page has its own, with what was opened or typed there.
           key={item.id ?? item.path}
-          page={{ ...placeOf(item), title: item.title }}
+          page={placeOf(item)}
           read={properties.data}
           editable={read.data?.writable !== false}
           layout={layout}

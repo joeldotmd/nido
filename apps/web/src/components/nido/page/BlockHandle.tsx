@@ -59,7 +59,8 @@ function TurnInto({ types, onPick }: { types: BlockTypes; onPick: (row: SlashBlo
   );
   return (
     <DropdownMenuSub>
-      <DropdownMenuSubTrigger disabled={!types.offered}>
+      {/* Match the icon spacing below so all the labels line up. */}
+      <DropdownMenuSubTrigger disabled={!types.offered} className="gap-(--menu-row-gap)">
         <UiIcon icon="ui.block.turn-into" />
         Turn into
       </DropdownMenuSubTrigger>
@@ -73,7 +74,7 @@ function TurnInto({ types, onPick }: { types: BlockTypes; onPick: (row: SlashBlo
                   option(row)
                 ) : (
                   <DropdownMenuSub key={row.id}>
-                    <DropdownMenuSubTrigger>
+                    <DropdownMenuSubTrigger className="gap-(--menu-row-gap)">
                       <UiIcon icon={row.icon} />
                       {row.name}
                     </DropdownMenuSubTrigger>

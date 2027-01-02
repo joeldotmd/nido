@@ -125,36 +125,6 @@ const staysRound: Allowed[] = [
   { file: globals, found: "border-radius: 9999px", why: "Keep the 8 px status dot circular." },
 ];
 
-/** Remove each exception when the component starts using the selected style. */
-const notFixedYet: Allowed[] = [
-  {
-    file: "apps/web/src/index.css",
-    found: "border-radius: 3px",
-    why: "Highlights for text matched by Find in a chat.",
-  },
-  {
-    file: `${chats}/AgentInstall.tsx`,
-    found: "rounded-full",
-    why: "Cancel button during agent installation.",
-  },
-  {
-    file: `${chats}/AgentInstall.tsx`,
-    found: "ring-3",
-    times: 2,
-    why: "Rings for focused and selected agent tiles.",
-  },
-  {
-    file: `${chats}/WaitingMessages.tsx`,
-    found: "ring-2",
-    why: "Focus ring around a waiting message in Chats.",
-  },
-  {
-    file: `${chats}/MessageBox.tsx`,
-    found: "ring-4",
-    why: "Ring around the message box while files are dragged over it.",
-  },
-];
-
 /** Count each distinct match per file and sort the results as `<file>: <match> × <count>`. */
 function counted(entries: { file: string; found: string; times?: number }[]): string[] {
   const counts = new Map<string, number>();
@@ -241,7 +211,7 @@ describe("plain radius classes", () => {
       ].map((match) => ({ file, found: match }));
     });
     // Compare exact counts so both new matches and obsolete exceptions fail the test.
-    expect(counted(found)).toEqual(counted([...staysRound, ...notFixedYet]));
+    expect(counted(found)).toEqual(counted(staysRound));
   });
 });
 

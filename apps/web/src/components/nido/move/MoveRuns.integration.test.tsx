@@ -288,7 +288,7 @@ describe("Moving items by dragging them", () => {
     const { finish } = serveMoves();
     openApp();
     const onDone = vi.fn();
-    const stop = followRuns(nestId, { onDone, onReplaced: vi.fn() });
+    const stop = followRuns(nestId, { onDone, onDropped: vi.fn(), onReplaced: vi.fn() });
     await move("a.txt", { dropped: dropped(vi.fn()) });
     finish("a.txt");
     expect((await says("Moved in/a.txt to out/a.txt")).textContent).toContain("Undo");
@@ -301,7 +301,7 @@ describe("Moving items by dragging them", () => {
     openApp();
     const added = vi.spyOn(toast, "add");
     const onDone = vi.fn();
-    const stop = followRuns(nestId, { onDone, onReplaced: vi.fn() });
+    const stop = followRuns(nestId, { onDone, onDropped: vi.fn(), onReplaced: vi.fn() });
     await move("a.txt", { to: { folder: NEST_TOP, name: "a.txt" }, dropped: dropped(vi.fn()) });
     finish("a.txt");
     await waitFor(() => expect(onDone).toHaveBeenCalled(), long);

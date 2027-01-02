@@ -332,9 +332,14 @@ describe.each([
     );
   });
 
+  test("the cancelled script ends as cancelled without a cancel from the client", async () => {
+    expect((await run("cancelled", yes)).end).toBe("cancelled");
+  });
+
   test("every script but crash, stuck and silent is played here", () => {
     expect(Object.keys(fakeAgentScripts).sort()).toEqual(
       [
+        "cancelled",
         "crash",
         "error",
         "folder-edit",

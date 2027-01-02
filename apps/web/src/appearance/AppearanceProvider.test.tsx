@@ -40,6 +40,7 @@ describe("Nido built-in appearance", () => {
     expect(defaultAppearance).toEqual({
       theme: "nido-light",
       surfaceStyle: "glass",
+      glassTransparency: 15,
       styleTemplate: "luma",
       size: "normal",
       interfaceIconSize: "large",
@@ -95,6 +96,25 @@ describe("Nido built-in appearance", () => {
     expect(document.documentElement).toHaveAttribute("data-surface", "dark-glass");
     unmount();
     expect(document.documentElement).not.toHaveAttribute("data-surface");
+  });
+
+  it("tells the page how see-through glass is", () => {
+    const { rerender, unmount } = render(
+      <AppearanceProvider>
+        <div>Workspace</div>
+      </AppearanceProvider>,
+    );
+    const percent = () => document.documentElement.style.getPropertyValue("--glass-transparency");
+    expect(percent()).toBe("15%");
+
+    rerender(
+      <AppearanceProvider glassTransparency={30}>
+        <div>Workspace</div>
+      </AppearanceProvider>,
+    );
+    expect(percent()).toBe("30%");
+    unmount();
+    expect(percent()).toBe("");
   });
 
   it("draws the page in the chosen Style template, and in Luma without one", () => {

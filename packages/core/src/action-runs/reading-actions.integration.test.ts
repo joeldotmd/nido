@@ -17,6 +17,7 @@ import { findFilesAction } from "./find-files-action.js";
 import { inspectAction } from "./inspect-action.js";
 import { listAction } from "./list-action.js";
 import { findAction, pagesAction, projectsAction } from "./nest-actions.js";
+import { previewImageAction } from "./preview-image-action.js";
 import { readAction } from "./read-action.js";
 import { searchAction } from "./search-action.js";
 import { searchTextAction, TextQueryError } from "./search-text-action.js";
@@ -61,6 +62,25 @@ describe("action answers match their schemas", () => {
     await answer(listAction, { path: ".", pagesOnly: true });
     await answer(treeAction, { path: ".", depth: 5, includeInternal: true });
     await answer(treeAction, { path: ".", types: ["project"] });
+  });
+
+  test("preview an image by its content, up to a size", async () => {
+    const path = "resources/samples/sample.png";
+    const image = await answer(previewImageAction, { path, maxBytes: 1_000_000 });
+    if (image.kind !== "image") throw new Error(`Got ${image.kind}`);
+    expect(image).toMatchObject({ path, mediaType: "image/png", size: image.data.length });
+    expect(await answer(previewImageAction, { path, maxBytes: image.size - 1 })).toEqual({
+      kind: "too-large",
+      path,
+      mediaType: "image/png",
+      size: image.size,
+    });
+    await writeFile(join(context.nestRoot, "inbox/broken.png"), "not a picture");
+    await writeFile(join(context.nestRoot, "inbox/empty.png"), "");
+    for (const name of ["inbox/broken.png", "inbox/empty.png"]) {
+      const broken = await answer(previewImageAction, { path: name, maxBytes: 1_000_000 });
+      expect(broken).toEqual({ kind: "not-image", path: name });
+    }
   });
 
   test.each([
@@ -179,6 +199,21 @@ describe("find", () => {
 });
 
 describe("read", () => {
+  test("applies byte limits and accepts empty files without a line range", async () => {
+    await writeFile(join(context.nestRoot, "limits.txt"), "one\ntwo\nthree\n");
+    await writeFile(join(context.nestRoot, "empty.txt"), "");
+    const limits = { maxBytes: 8, maxLineBytes: 2 };
+    expect(await answer(readAction, { path: "limits.txt", ...limits })).toMatchObject({
+      text: "on\ntw\n",
+      nextStartLine: 3,
+      cutLines: [1, 2],
+    });
+    expect(await answer(readAction, { path: "empty.txt", ...limits })).toMatchObject({
+      text: "",
+      totalLines: 0,
+    });
+  });
+
   test("reads lines from pages and trashed files and rejects reversed ranges", async () => {
     expect(await answer(readAction, { path: "resources/samples/sample.png", endLine: 2 })).toEqual(
       expect.objectContaining({ kind: "binary" }),

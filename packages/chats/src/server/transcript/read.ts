@@ -1,5 +1,6 @@
 import path from "node:path";
 import { setImmediate } from "node:timers/promises";
+import { InterruptionSchema } from "../../contract";
 import {
   IndexedTranscriptSchema,
   IndexedTurnSchema,
@@ -306,6 +307,8 @@ function closeTurn({ start, reply = {}, end, agentName, rows }: OpenTurn): Trans
     startedAt: start.at,
     endedAt: end?.at ?? null,
     stopReason: end?.stop ?? null,
+    // A newer version can name a cause this one doesn't know. The chat must still open.
+    interruption: InterruptionSchema.safeParse(end?.interruption).data,
     context: end?.context ?? null,
     cost: end?.cost ?? null,
     files: end?.files ?? [],

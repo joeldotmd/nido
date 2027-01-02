@@ -3,14 +3,17 @@ import {
   EarlierUndoInterrupted,
   journalRelativePath,
   resolveHomePath,
-  undoChange,
+  runAction,
+  undoAction,
   UndoError,
   undoText,
+  type undoChange,
   type UndoStep,
 } from "@nido/core";
 import { requireNestRoot } from "./content-catalog.js";
 import { hasEnteredNest } from "./nest-target.js";
 import { recoverCommand, type NestNameDeps } from "./recover-command.js";
+import { inTurn } from "../nest-turn.js";
 import { command, danger, secondary } from "../ui/style.js";
 
 export type UndoCommandDeps = {
@@ -83,16 +86,24 @@ export function undoHomePath(): Promise<string | null> {
 }
 
 /**
- * `nido undo <id>`: undoes the change in the current Nest with this ID, through Core's
- * `undoChange`, and says what it did and how to redo it. Refused, it says why and changes nothing.
+ * `nido undo <id>` runs the shared `undo` action for that change in the current Nest.
+ * It says what changed and how to redo it. If refused, it explains why and changes nothing.
  * Stopped after some steps, it says what it did and how to finish it: `nido recover <id>`.
  */
 export async function runUndoCommand(id: string, deps: UndoCommandDeps): Promise<boolean> {
   try {
-    const result = await (deps.undo ?? undoChange)(deps.nestRootPath, id, {
-      authority: "local-cli",
-      homePath: deps.homePath ?? null,
-    });
+    const result = await runAction(
+      undoAction,
+      { changeId: id },
+      {
+        folder: deps.nestRootPath,
+        nestRoot: deps.nestRootPath,
+        homePath: deps.homePath ?? undefined,
+        authority: "local-cli",
+        undo: deps.undo,
+        inTurn,
+      },
+    );
     result.steps.forEach((step) => deps.print(stepLine(step)));
     deps.print(undoLine(result.id, "redo it"));
     return true;

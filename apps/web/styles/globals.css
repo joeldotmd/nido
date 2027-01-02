@@ -1135,8 +1135,8 @@
     content-visibility: visible;
   }
 
-  /* On a touch screen, a tap near a divider selects it: its line is too thin for a finger. The
-     area ends 4px before the blocks around it. */
+  /* On touch screens, extend the divider's tap area above and below the line.
+     Leave at least 4px between the tap area and nearby text or blocks. */
   @media (pointer: coarse) {
     .nido-page-content > .ProseMirror hr {
       position: relative;
@@ -1264,21 +1264,13 @@
     box-shadow: inset 0 0 0 1.5px color-mix(in oklch, var(--ring) 85%, transparent);
   }
 
-  /* A row just uploaded into: the drop target's tint without its outline, a moment, fading out. */
+  /* After an upload or drop, briefly highlight the row with the drop target’s background color and no
+     outline. Override the hover and open styles so the highlight stays visible. */
   .nido-just-uploaded {
-    background-color: color-mix(in oklch, var(--primary) 11%, transparent);
-  }
-
-  .dark .nido-just-uploaded {
-    background-color: color-mix(in oklch, var(--primary) 26%, transparent);
-  }
-
-  /* Show the drop highlight over the open row’s usual background. */
-  .nido-just-moved-open {
     background-color: color-mix(in oklch, var(--primary) 11%, transparent) !important;
   }
 
-  .dark .nido-just-moved-open {
+  .dark .nido-just-uploaded {
     background-color: color-mix(in oklch, var(--primary) 26%, transparent) !important;
   }
 

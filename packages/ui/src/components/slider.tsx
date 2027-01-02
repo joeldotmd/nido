@@ -5,25 +5,98 @@ import * as React from "react";
 
 import { cn } from "../cn";
 
+/** How far a finger moves, in pixels, before it counts as a drag or a scroll. */
+const TOUCH_SLOP = 6;
+
+type SliderProps = SliderPrimitive.Root.Props<number>;
+type Change = Parameters<NonNullable<SliderProps["onValueChange"]>>;
+type Touch = {
+  x: number;
+  y: number;
+  /** The value before the touch, which a scroll brings back. */
+  before: number;
+  /** Only a sideways touch drags. An upright one scrolls the page and never changes the value. */
+  kind: "undecided" | "sideways" | "upright";
+  /** The newest change the touch asked for. A tap makes it when the finger lifts. */
+  last: Change | null;
+};
+
+/** Holds back a touch's changes until it's a sideways drag or a tap, so a swipe can scroll. */
+function useTouchIntent({
+  disabled,
+  onValueChange,
+  onValueCommitted,
+  value: before,
+}: Pick<SliderProps, "disabled" | "onValueChange" | "onValueCommitted"> & { value: number }) {
+  const touch = React.useRef<Touch | null>(null);
+  /** The touch behind a change. The keyboard and screen readers change the value without one. */
+  const touchFor = (reason: Change[1]["reason"]) =>
+    reason === "track-press" || reason === "drag" ? touch.current : null;
+  const root: Pick<SliderProps, "onValueChange" | "onValueCommitted"> = {
+    onValueChange(value, details) {
+      const current = touchFor(details.reason);
+      if (current) current.last = [value, details];
+      if (current === null || current.kind === "sideways") onValueChange?.(value, details);
+      else details.cancel();
+    },
+    onValueCommitted(value, details) {
+      if (touchFor(details.reason)?.kind !== "upright") onValueCommitted?.(value, details);
+    },
+  };
+  const control: React.ComponentProps<typeof SliderPrimitive.Control> = {
+    onPointerDownCapture({ clientX: x, clientY: y, pointerType }) {
+      touch.current =
+        pointerType === "mouse" ? null : { x, y, before, kind: "undecided", last: null };
+    },
+    onPointerMove({ clientX, clientY }) {
+      if (touch.current?.kind !== "undecided") return;
+      const across = Math.abs(clientX - touch.current.x);
+      const along = Math.abs(clientY - touch.current.y);
+      if (Math.max(across, along) < TOUCH_SLOP) return;
+      touch.current.kind = across > along ? "sideways" : "upright";
+    },
+    // The browser cancels the pointer when it starts to scroll, even after a sideways start.
+    onPointerCancel() {
+      const current = touch.current;
+      if (current === null) return;
+      const dragged = current.kind === "sideways" && current.last;
+      current.kind = "upright";
+      if (disabled || !dragged) return;
+      onValueChange?.(current.before, dragged[1]);
+      onValueCommitted?.(current.before, dragged[1]);
+    },
+    onPointerUp() {
+      const current = touch.current;
+      if (disabled || current?.kind !== "undecided" || current.last === null) return;
+      onValueChange?.(...current.last);
+      onValueCommitted?.(...current.last);
+    },
+  };
+  return { root, control };
+}
+
 /**
  * The slider marks each whole number from 0 to `max` with a dot. Set `max` to at least 1.
  * Name the slider with `aria-label` or `aria-labelledby`. Use `valueText` to supply the
  * label screen readers announce for each step.
  */
 function Slider({
+  "aria-describedby": describedBy,
   "aria-label": label,
   "aria-labelledby": labelledBy,
   className,
   max,
+  onValueChange,
   value,
   valueText,
   ...props
-}: Omit<SliderPrimitive.Root.Props<number>, "className" | "min" | "step" | "value"> & {
+}: Omit<SliderProps, "className" | "min" | "step" | "value"> & {
   className?: string;
   max: number;
   value: number;
   valueText(value: number): string;
 }) {
+  const { root, control } = useTouchIntent({ ...props, onValueChange, value });
   return (
     <SliderPrimitive.Root
       data-slot="slider"
@@ -37,8 +110,12 @@ function Slider({
         className,
       )}
       {...props}
+      {...root}
     >
-      <SliderPrimitive.Control className="has-focus-visible:ring-ring rounded-round flex h-(--slider-height) w-full cursor-pointer touch-none items-center select-none has-focus-visible:ring-(length:--focus-ring-width) data-disabled:cursor-not-allowed data-disabled:opacity-50">
+      <SliderPrimitive.Control
+        {...control}
+        className="has-focus-visible:ring-ring rounded-round flex h-(--slider-height) w-full cursor-pointer touch-pan-y items-center select-none has-focus-visible:ring-(length:--focus-ring-width) data-disabled:cursor-not-allowed data-disabled:opacity-50"
+      >
         <SliderPrimitive.Track className="bg-muted rounded-round relative size-full">
           <SliderPrimitive.Indicator className="bg-primary rounded-l-round" />
           {Array.from({ length: max + 1 }, (_, step) => (
@@ -59,6 +136,7 @@ function Slider({
           {/* The thumb forms the end of the filled track. It's square in Sharp and round in the other styles. */}
           <SliderPrimitive.Thumb
             data-slot="slider-thumb"
+            aria-describedby={describedBy}
             aria-label={label}
             aria-labelledby={labelledBy}
             getAriaValueText={(_, step) => valueText(step)}

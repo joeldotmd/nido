@@ -154,6 +154,15 @@ const names = async (offered = true) =>
     .filter((item) => offered || item.getAttribute("aria-disabled") === "true")
     .map((item) => item.textContent);
 
+/** Where each row's label starts, to the nearest pixel. */
+const labelStarts = (items: HTMLElement[]) =>
+  items.map((item) => {
+    const words = document.createTreeWalker(item, NodeFilter.SHOW_TEXT).nextNode()!;
+    const label = document.createRange();
+    label.selectNodeContents(words);
+    return Math.round(label.getBoundingClientRect().left);
+  });
+
 /** The handle beside each kind of block: one column in the margin, at each block's first line. */
 export const Hovered: Story = {
   play: async ({ canvasElement }) => {
@@ -225,6 +234,8 @@ export const Menu: Story = {
       "Delete",
     ]);
     await expect(await names(false)).toEqual(["Move up"]);
+    const starts = labelStarts(await rows());
+    await expect(starts).toEqual(starts.map(() => starts[1]));
     await expect(first).toHaveClass("nido-picked-block");
   },
 };
@@ -270,7 +281,10 @@ export const TurnInto: Story = {
     await expect(types.getByRole("menuitemradio", { checked: true })).toHaveTextContent(
       "Bulleted list",
     );
-    await waitFor(() => expect(types.getByRole("menuitem", { name: "Headings" })).toBeVisible());
+    const headings = types.getByRole("menuitem", { name: "Headings" });
+    await waitFor(() => expect(headings).toBeVisible());
+    const starts = labelStarts([headings, ...types.getAllByRole("menuitemradio")]);
+    await expect(starts).toEqual(starts.map(() => starts[1]));
   },
 };
 export const TurnIntoDark: Story = { ...TurnInto, ...dark };

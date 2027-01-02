@@ -70,6 +70,8 @@ function PlaceholderCard({ placeholder }: { placeholder: ContentsPlaceholder }) 
   );
 }
 
+const NO_PATHS: readonly string[] = [];
+
 /**
  * Items as cards, in Core's order. Only the rows of cards on screen are drawn. While the items
  * load, `placeholders` take their place: cards of the same size, not usable yet.
@@ -80,7 +82,7 @@ export function ContentsGrid({
   scrollRef,
   onShowDetails,
   dropPath = null,
-  draggedPath = null,
+  draggedPaths = NO_PATHS,
 }: {
   items?: ItemSummary[];
   placeholders?: ContentsPlaceholder[];
@@ -88,8 +90,8 @@ export function ContentsGrid({
   onShowDetails(item: ItemSummary): void;
   /** Highlight the folder’s card if a drop would move or upload items into it. */
   dropPath?: string | null;
-  /** Fade the card for the item being dragged. */
-  draggedPath?: string | null;
+  /** Fade the cards for the items being dragged. */
+  draggedPaths?: readonly string[];
 }) {
   const columns = useGridColumns();
   const rowHeight = useContentsGridRowHeight();
@@ -128,7 +130,7 @@ export function ContentsGrid({
                       : selection?.has(item.path)
                         ? "nido-selected nido-selected-card"
                         : "bg-subtle hover:bg-accent",
-                    item.path === draggedPath && "opacity-50",
+                    draggedPaths.includes(item.path) && "opacity-50",
                   )}
                 >
                   <div className="text-ui-base flex h-(--contents-card-head-height) items-center gap-(--contents-card-gap) px-(--contents-card-text-inset)">

@@ -25,13 +25,15 @@ export const applyToAllText = (others: number) =>
 /** Show the number of items being checked before the Delete dialog opens. */
 export const checkingText = (count: number) => `Checking ${itemsText(count)}`;
 
-export type SeveralKind = "move" | "trash" | "delete";
+export type SeveralKind = "move" | "copy" | "trash" | "delete";
 
 /** Show progress if the action is still running after 1s. */
 export function runningText(kind: SeveralKind, count: number): string {
   switch (kind) {
     case "move":
       return `Moving ${itemsText(count)}`;
+    case "copy":
+      return `Copying ${itemsText(count)}`;
     case "trash":
       return `Moving ${itemsText(count)} to trash`;
     case "delete":
@@ -46,11 +48,15 @@ function sharedFolder(paths: readonly string[]): string | null {
   return folders.size === 1 && folder !== undefined ? folder : null;
 }
 
-/**
- * Build the messages for moving several items to a folder or to trash and for undoing the action.
- */
+/** Build the result and Undo messages for a group of moves, copies, or moves to trash. */
 export function severalTexts(changes: readonly OriginalChange[]): { done: string; undone: string } {
   const count = itemsText(changes.length);
+  const copies = changes.flatMap((change) => (change.kind === "copy" ? [change] : []));
+  if (copies.length > 0) {
+    const folder = sharedFolder(copies.map(({ path }) => path));
+    const to = folder === null ? "" : ` to ${folderText(folder, copies[0]?.nestName ?? "")}`;
+    return { done: `Copied ${count}${to}`, undone: `Moved ${copies.length} copies to trash` };
+  }
   const moves = changes.flatMap((change) => ("path" in change ? [] : [change]));
   if (moves.length === 0) {
     return { done: `Moved ${count} to trash`, undone: `Restored ${count}` };
@@ -74,6 +80,11 @@ function leftText(kind: SeveralKind, left: number): string {
       ? " The last item wasn’t deleted either."
       : ` The remaining ${left} items weren’t deleted.`;
   }
+  if (kind === "copy") {
+    return left === 1
+      ? " The last item wasn’t copied."
+      : ` The remaining ${left} items weren’t copied.`;
+  }
   return left === 1
     ? " The last item stayed where it was."
     : ` The remaining ${left} items stayed where they were.`;
@@ -92,6 +103,7 @@ export function undoLeftText(change: OriginalChange, label: UndoLabel, left: num
 
 const NOT_DONE = {
   move: "moved",
+  copy: "copied",
   trash: "moved to trash",
   delete: "deleted",
 } as const satisfies Record<SeveralKind, string>;
@@ -112,6 +124,7 @@ export function stoppedText(
 
 const CHECK = {
   move: (name) => `Check whether “${name}” moved.`,
+  copy: (name) => `Check whether “${name}” was copied.`,
   trash: (name) => `Check the trash for “${name}”.`,
   delete: (name) => `Check whether “${name}” was deleted.`,
 } as const satisfies Record<SeveralKind, (name: string) => string>;

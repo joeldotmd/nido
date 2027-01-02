@@ -7,17 +7,19 @@ import { isTrashed } from "@/api/api-guards";
 import { folderQuery, nestPath } from "@/api/content-queries";
 import type { MoveIfTaken } from "@/api/move-queries";
 import { readAgain } from "@/api/read-again";
-import { seenField, seenPath, withFreshPaths, type SeenPath } from "@/api/readings";
+import { besideItem, seenField, seenPath, withFreshPaths, type SeenPath } from "@/api/readings";
 import { moveToEnd } from "@/api/run-move";
 import { unreachable } from "@/api/undo-queries";
 import { refreshAfterMove } from "@/api/title-queries";
+import { parentPath } from "@/lib/nest-path";
 import { MessageLines } from "../MessageLines";
 import { inLine } from "../move/change-line";
 import { nameTaken, runEnds } from "../move/move-runs";
-import { moved, previewError, requestError } from "../move/move-sentences";
+import { copied, moved, previewError, requestError } from "../move/move-sentences";
 import { noteMove } from "../move/moves-here";
 import { saveOpenPages } from "../page/save-open-pages";
 import { trashError } from "../trash/trash-sentences";
+import { trashedText } from "../trash/trash-toasts";
 import { trashedChange } from "../trash/use-restore";
 import { joinChanges, severalToastId } from "../undo/join-changes";
 import { followShownNest } from "../undo/shown-nest";
@@ -155,29 +157,41 @@ function countTaken(rest: readonly ItemSummary[], names: Set<string>): number {
 }
 
 /**
- * Move items in order using their current names. If a name is taken, offer to reuse the choice for
- * later conflicts. Cancel skips this item and all remaining items.
+ * Move or copy items in order using their current names. If a name is taken, offer to reuse the
+ * choice for later conflicts. Cancel skips this item and all remaining items. When copying into the
+ * same folder, always give the copy a new name, even if the user chose Replace for all conflicts.
+ * Return a map from each successfully moved or copied item’s original path to its new path.
  */
-export function moveSeveral(
+export async function moveSeveral(
   client: QueryClient,
   nest: SeveralNest,
   items: readonly ItemSummary[],
   folder: SeenPath,
   returnFocus: HTMLElement | null,
-): Promise<void> {
-  // Reuse this choice for later name conflicts in the same move.
+  copy = false,
+): Promise<ReadonlyMap<string, string>> {
+  const action = copy ? "copy" : "move";
+  const landed = new Map<string, string>();
+  // Reuse this choice for later name conflicts in the same action.
   let forAll: MoveIfTaken | undefined;
-  return runInTurn(client, nest, "move", items, async (item, rest, progress) => {
+  await runInTurn(client, nest, action, items, async (item, rest, progress) => {
     // Save edits first because the move can update links in any open page.
     await saveOpenPages();
     const notes: (() => void)[] = [];
+    const isBeside = parentPath(item.path) === folder.path;
     const move = (ifTaken: MoveIfTaken | undefined) =>
       moveToEnd(
         nest.id,
-        { from: seenPath(item), to: { folder, name: item.name }, ifTaken },
-        (to) => {
-          notes.push(noteMove(nest.id, { from: item.path, to }));
+        {
+          from: seenPath(item),
+          to: { folder: besideItem(item, folder), name: item.name },
+          ifTaken: isBeside ? undefined : ifTaken,
         },
+        (to) => {
+          // Skip move tracking for copies so open tabs stay on the original.
+          if (!copy) notes.push(noteMove(nest.id, { from: item.path, to }));
+        },
+        copy,
       );
     let end = await move(forAll);
     if (
@@ -187,7 +201,8 @@ export function moveSeveral(
       nameTaken(end.answer)
     ) {
       progress.pause();
-      const others = countTaken(rest, await namesIn(client, nest.id, folder.path));
+      const asking = rest.filter(({ path }) => parentPath(path) !== folder.path);
+      const others = countTaken(asking, await namesIn(client, nest.id, folder.path));
       const answer = await askSeveral(nest.id, { item, to: end.answer.to, others, returnFocus });
       if (answer === null) return { state: "canceled" };
       if (answer.forOthers) forAll = answer.choice;
@@ -196,7 +211,7 @@ export function moveSeveral(
     }
     if (end.state === "error") {
       for (const forget of notes) forget();
-      return { state: "stopped", reason: requestError(end.error, "move")?.message ?? null };
+      return { state: "stopped", reason: requestError(end.error, action)?.message ?? null };
     }
     // Keep tracking the destination so an open page can follow the item if the move succeeded.
     if (end.state === "unknown") return end;
@@ -206,7 +221,7 @@ export function moveSeveral(
       for (const forget of notes) forget();
       return {
         state: "stopped",
-        reason: previewError(answer, "move", nest.displayName)?.message ?? null,
+        reason: previewError(answer, action, nest.displayName)?.message ?? null,
         // The move stopped after Replace, so offer to restore the item it left in the trash.
         after: () => {
           if (replaced) runEnds(nest.id)?.onReplaced(replaced, true);
@@ -214,20 +229,33 @@ export function moveSeveral(
       };
     }
     const { id, from, to } = answer;
+    landed.set(item.path, to);
     if (from === to) return { state: "done", change: null };
+    const undo = { nestId: nest.id, changeId: id, replaced: replaced !== undefined };
+    if (copy) {
+      return {
+        state: "done",
+        change: {
+          ...undo,
+          toastId: `copied-${id}`,
+          text: copied(from, to),
+          undoneText: trashedText(to),
+          original: { kind: "copy", path: to, nestName: nest.displayName },
+        },
+      };
+    }
     return {
       state: "done",
       change: {
-        nestId: nest.id,
-        changeId: id,
+        ...undo,
         toastId: `moved-${item.id ?? item.path}`,
         text: moved(from, to),
         undoneText: moved(to, from),
         original: { kind: "move", from, to, nestName: nest.displayName },
-        replaced: replaced !== undefined,
       },
     };
   });
+  return landed;
 }
 
 /** Move `items` to trash one after another. */

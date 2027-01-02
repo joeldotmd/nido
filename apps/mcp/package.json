@@ -12,6 +12,8 @@
     "test": "bun test"
   },
   "dependencies": {
-    "@nido/core": "workspace:*"
+    "@modelcontextprotocol/server": "2.6.0",
+    "@nido/core": "workspace:*",
+    "zod": "4.6.7"
   }
 }

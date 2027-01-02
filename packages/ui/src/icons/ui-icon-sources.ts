@@ -137,6 +137,7 @@ import {
   Maximize,
   Minimize,
   MonitorSmartphone,
+  Plug,
   Plus,
 } from "lucide-react";
 
@@ -273,6 +274,7 @@ export const bundledLucideIcons = {
   Maximize,
   Minimize,
   MonitorSmartphone,
+  Plug,
   Plus,
 };
 

@@ -70,3 +70,12 @@ export function attachmentKind(start: Uint8Array): AttachmentKind {
   if (text.startsWith("%PDF-")) return "pdf";
   return "file";
 }
+
+export const UploadParamsSchema = z.strictObject({
+  nestId: z.string().min(1).max(200),
+  uploadId: AttachmentSchema.shape.id,
+});
+
+/** `removed` is false if Chats keeps the upload, because a message has used it or removing it failed. */
+export const UploadRemovedSchema = z.strictObject({ removed: z.boolean() });
+export type UploadRemoved = z.infer<typeof UploadRemovedSchema>;

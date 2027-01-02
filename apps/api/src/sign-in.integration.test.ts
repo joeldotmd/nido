@@ -3,8 +3,14 @@ import { createHash } from "node:crypto";
 import { mkdir, mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { createPairing, proveProgramKey, readProgramKey, type Access } from "@nido/core";
-import type { Device, NewDeviceCode } from "@nido/core/content-contract";
+import {
+  createPairing,
+  openConnectedApps,
+  proveProgramKey,
+  readProgramKey,
+  type Access,
+} from "@nido/core";
+import type { ConnectedApp, Device, NewDeviceCode } from "@nido/core/content-contract";
 import { buildSampleHome, type SampleHome } from "@nido/core/testing";
 import Fastify, { type FastifyInstance } from "fastify";
 import { createApiApp } from "./app.js";
@@ -557,5 +563,52 @@ describe("Devices", () => {
     expect(state.unusedLimitMs).toBe(7 * 24 * 60 * 60_000);
     expect(state.sessions.map(({ id }: Device) => id)).toContain(oldId);
     expect((await ask(cookie, "GET", "/v1/devices")).statusCode).toBe(200);
+  });
+});
+
+describe("Connected apps", () => {
+  const programHeaders = async () => ({
+    host: LOCAL,
+    authorization: `Bearer ${await readProgramKey(accessFolder)}`,
+  });
+  const apps = async (headers: Record<string, string>): Promise<ConnectedApp[]> =>
+    (await app.inject({ url: "/v1/apps", headers })).json().apps;
+
+  it("lists an app once it has called Nido, and removes it", async () => {
+    const own = { host: LOCAL, origin: LOCAL_ORIGIN, cookie: await cookieAt(LOCAL_ORIGIN) };
+    expect(await apps(own)).toEqual([]);
+    await openConnectedApps(accessFolder).useLocalApp("claude-code");
+    const [listed] = await apps(own);
+    expect(listed).toEqual({
+      id: expect.any(String),
+      name: "Claude Code",
+      runsIn: "local",
+      connectedAt: expect.any(Number),
+      lastUsedAt: expect.any(Number),
+    });
+    for (let time = 0; time < 2; time += 1) {
+      const removed = await app.inject({
+        method: "DELETE",
+        url: `/v1/apps/${listed!.id}`,
+        headers: own,
+      });
+      expect(removed.statusCode).toBe(200);
+      expect(await apps(own)).toEqual([]);
+    }
+  });
+
+  it("applies Automatic removal before the save is answered", async () => {
+    const headers = await programHeaders();
+    const eightDaysAgo = Date.now() - 8 * 24 * 60 * 60_000;
+    await openConnectedApps(accessFolder, { now: () => eightDaysAgo }).useLocalApp("claude-code");
+    expect(await apps(headers)).toHaveLength(1);
+    const saved = await app.inject({
+      method: "PATCH",
+      url: "/v1/settings",
+      headers,
+      payload: { set: { "connectedApps.removeAfter": "7-days" } },
+    });
+    expect(saved.statusCode).toBe(200);
+    expect(await apps(headers)).toEqual([]);
   });
 });

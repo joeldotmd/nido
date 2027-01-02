@@ -199,12 +199,19 @@ export const HighlightedRow: Story = {
   globals: { theme: "dark" },
   play: async ({ canvasElement }) => {
     const { menu } = await openMenu(canvasElement);
-    const row = within(menu).getAllByRole("menuitem")[0]!;
-    const gray = getComputedStyle(within(menu).getByText("⌘O"));
-    row.blur();
+    const row = within(menu).getByRole("menuitem", { name: /Open/ });
+    const shortcut = within(menu).getByText("⌘O");
+    const gray = getComputedStyle(shortcut);
+    const colorIsFinal = () => waitFor(() => expect(shortcut.getAnimations()).toHaveLength(0));
+    // The row can be highlighted as soon as the menu opens, and only focus on another row clears it.
+    within(menu).getByRole("menuitem", { name: "Duplicate" }).focus();
+    await waitFor(() => expect(row).not.toHaveAttribute("data-highlighted"));
+    await colorIsFinal();
     const plain = gray.color;
     row.focus();
-    await waitFor(() => expect(gray.color).not.toBe(plain));
+    await waitFor(() => expect(row).toHaveAttribute("data-highlighted"));
+    await colorIsFinal();
+    await expect(gray.color).not.toBe(plain);
     // Nothing shows through a solid menu, so the theme's gray is enough.
     const root = document.documentElement;
     const before = root.dataset.surface;

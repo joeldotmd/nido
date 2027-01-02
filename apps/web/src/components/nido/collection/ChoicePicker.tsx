@@ -220,9 +220,8 @@ function Choices({
             <>
               <UiIcon icon="ui.action.add" size={18} />
               <span className="text-menu flex min-w-0 items-center gap-1.5">
-                Add
-                <ChoiceChip name={name} definition={definition} asNew />
-                {row.picked ? <span className="shrink-0">to the choices</span> : null}
+                Create
+                <ChoiceChip name={name} definition={definition} />
               </span>
             </>
           ) : (
@@ -288,12 +287,12 @@ function Choices({
         <input
           ref={field}
           role="combobox"
-          aria-label={`Find or add a choice for ${definition.name}`}
+          aria-label={`Find or create a choice for ${definition.name}`}
           aria-expanded
           aria-controls={`${ids}-list`}
           aria-autocomplete="list"
           aria-activedescendant={activeId}
-          placeholder={picked.length === 0 ? "Find or add a choice" : undefined}
+          placeholder={picked.length === 0 ? "Find or create a choice" : undefined}
           autoComplete="off"
           autoCapitalize="off"
           spellCheck={false}
@@ -327,7 +326,7 @@ function Choices({
       {definition.type === "status" && rows.some((row) => row.kind === "add" && !row.picked) ? (
         <Note>New statuses go in To do.</Note>
       ) : null}
-      {rows.length === 0 ? <Note>No choices yet. Type a name to add a choice.</Note> : null}
+      {rows.length === 0 ? <Note>Type a name to create a choice.</Note> : null}
       {menu && menuChoice && onChangeChoice ? (
         <Popover
           anchor={menu.button}

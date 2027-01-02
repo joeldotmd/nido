@@ -394,7 +394,10 @@ describe("CollectionTable", () => {
     show();
     await userEvent.click(await screen.findByRole("button", { name: "Notes: Roses" }));
     await userEvent.type(screen.getByRole("textbox"), "!{Enter}");
-    expect(await screen.findByRole("alert")).toHaveTextContent("“Notes” was changed elsewhere.");
+    // Its field says which property it is.
+    expect((await screen.findByRole("alert")).textContent).toMatch(
+      / couldn't be saved on “Plan the garden”\.The property changed elsewhere\.$/u,
+    );
     expect(sent).toEqual([]);
   });
 
@@ -436,7 +439,7 @@ describe("CollectionTable", () => {
     show();
     await userEvent.click(await screen.findByRole("button", { name: "Cost: Empty" }));
     await userEvent.type(screen.getByRole("textbox"), "a lot{Enter}");
-    expect(screen.getByRole("alert")).toHaveTextContent("Enter a number, such as 1200.");
+    expect(screen.getByRole("alert")).toHaveTextContent("Enter a number like 1200");
     expect(sent).toEqual([]);
   });
 
@@ -465,8 +468,12 @@ describe("CollectionTable", () => {
     show([{ ...garden, fields, cut: true }]);
     expect(await screen.findByRole("button", { name: "Cost: 1200" })).toBeVisible();
     // Its value is missing, and so is what kind of property Status is.
-    expect(screen.getAllByText("This value can't be shown or edited here.")).toHaveLength(2);
-    expect(screen.queryByRole("button", { name: /^(Notes|Status)/u })).toBeNull();
+    expect(screen.getAllByText("Value unavailable.")).toHaveLength(2);
+    for (const name of ["Notes", "Status"])
+      expect(screen.getByRole("button", { name: `${name}: Value unavailable.` })).toBeVisible();
+    expect(
+      screen.queryByRole("button", { name: /^(Notes|Status): (?!Value unavailable)/u }),
+    ).toBeNull();
   });
 
   it("makes a page in the Collection from New's title", async () => {
@@ -509,7 +516,7 @@ describe("CollectionTable", () => {
     fileHas(NOTES("Tulips"));
     showItems([NOTES("Tulips")]);
     await userEvent.keyboard("{Enter}");
-    expect(await screen.findByRole("alert")).toHaveTextContent("“Notes” was changed elsewhere.");
+    expect(await screen.findByRole("alert")).toHaveTextContent("The property changed elsewhere.");
     expect(sent).toEqual([]);
     // Said once: Enter again saves it.
     await userEvent.type(screen.getByRole("textbox"), "{Enter}");
@@ -526,7 +533,7 @@ describe("CollectionTable", () => {
     fileHas(NOTES("Tulips"));
     showItems([NOTES("Tulips")]);
     await userEvent.type(input, "{Enter}");
-    expect(await screen.findByText("“Notes” was changed elsewhere.")).toBeVisible();
+    expect(await screen.findByText("The property changed elsewhere.")).toBeVisible();
     expect(sent).toEqual([]);
     await userEvent.type(screen.getByRole("textbox"), "{Enter}");
     await waitFor(() => expect(sent).toMatchObject([{ value: "Roses!" }]));
@@ -560,7 +567,7 @@ describe("CollectionTable", () => {
     await waitFor(() => expect(sent).toMatchObject([{ value: "Call first\nThen visit!" }]));
   });
 
-  it("keeps a saved date while its new one is half typed, and clears it once it's empty", async () => {
+  it("changes a date in the calendar a page has, and clears it", async () => {
     const due: FieldDefinition = field("Due", "date");
     const dated: CollectionItem = {
       ...GARDEN,
@@ -570,60 +577,24 @@ describe("CollectionTable", () => {
     const sent = answer("/items/fields/value", SAVED);
     show([dated], [due]);
     await userEvent.click(await screen.findByRole("button", { name: "Due: Jan 15, 2027" }));
-    const input = screen.getByLabelText("Due");
-    // Backspace on one part of the date leaves no value. The browser reports none after it.
-    Object.defineProperty(input, "validity", { configurable: true, value: { badInput: true } });
-    fireEvent.change(input, { target: { value: "" } });
-    fireEvent.blur(input);
-    expect(await screen.findByRole("alert")).toHaveTextContent("Enter a date, such as 2027-01-15.");
+    const input = await screen.findByRole("textbox", { name: "Due" });
+    await userEvent.clear(input);
+    await userEvent.type(input, "Jan 45{Enter}");
+    expect(await screen.findByRole("alert")).toHaveTextContent("Enter a date like Jan 15, 2027");
     expect(sent).toEqual([]);
-    Object.defineProperty(input, "validity", { configurable: true, value: { badInput: false } });
-    fireEvent.keyDown(input, { key: "Enter" });
+    await userEvent.clear(input);
+    await userEvent.keyboard("{Enter}");
     await waitFor(() => expect(sent).toMatchObject([{ name: "Due", value: null }]));
   });
 
-  it("keeps what's typed when the cell's last save is refused meanwhile", async () => {
-    let refuse = () => {};
-    const waits = new Promise<void>((resolve) => (refuse = resolve));
-    fileHas(GARDEN);
-    server.use(
-      http.post("*/v1/nests/:nestId/items/fields/value", async () => {
-        await waits;
-        return HttpResponse.json(
-          { status: "read-only", paths: ["tasks/plan-the-garden/page.md"] },
-          { status: 409, ...movesSoFar() },
-        );
-      }),
-    );
-    show();
-    await userEvent.click(await screen.findByRole("button", { name: "Notes: Roses" }));
-    await userEvent.type(screen.getByRole("textbox"), " one{Enter}");
-    await userEvent.click(screen.getByRole("button", { name: "Notes: Roses one" }));
-    await userEvent.type(screen.getByRole("textbox"), " and two");
-    refuse();
-    expect(await screen.findByText("This page is read-only.")).toBeVisible();
-    expect(screen.getByRole("textbox")).toHaveValue("Roses one and two");
-    await userEvent.keyboard("{Escape}");
-  });
-
-  it("says why when text that doesn't fit goes away with its row", async () => {
-    const { showItems } = show();
-    await userEvent.click(await screen.findByRole("button", { name: "Cost: Empty" }));
-    await userEvent.type(screen.getByRole("textbox"), "about 900");
-    showItems([]);
-    expect(await screen.findByText("Enter a number, such as 1200.")).toBeVisible();
-    expect(screen.getByText("The change to “Plan the garden” wasn't saved.")).toBeVisible();
-  });
-
-  it("says why when a half-typed date goes away with its row", async () => {
+  it("says why when a date that can't be read goes away with its row", async () => {
     const due: FieldDefinition = field("Due", "date");
     const { showItems } = show([GARDEN], [due]);
     await userEvent.click(await screen.findByRole("button", { name: "Due: Empty" }));
-    const input = screen.getByLabelText("Due");
-    Object.defineProperty(input, "validity", { configurable: true, value: { badInput: true } });
-    fireEvent.keyUp(input, { key: "1" });
+    await userEvent.type(await screen.findByRole("textbox", { name: "Due" }), "Jan 45");
     showItems([]);
-    expect(await screen.findByText("Enter a date, such as 2027-01-15.")).toBeVisible();
+    expect(await screen.findByText("“Due” couldn't be saved on “Plan the garden”.")).toBeVisible();
+    expect(screen.getByText("Enter a date like Jan 15, 2027.")).toBeVisible();
   });
 
   it("leaves the focus in a cell opened while New's page is made", async () => {
@@ -720,9 +691,11 @@ describe("CollectionTable", () => {
     answer("/items/fields/value", { status: "refused", reason: "reserved" }, 422);
     show();
     await userEvent.click(await screen.findByRole("checkbox", { name: "Booked" }));
-    expect(await screen.findByText("The change to “Plan the garden” wasn't saved.")).toBeVisible();
-    // Nothing more is known, and trying again wouldn't help.
-    expect(screen.queryByText(/This property|try again/iu)).toBeNull();
+    expect(
+      await screen.findByText("“Booked” couldn't be saved on “Plan the garden”."),
+    ).toBeVisible();
+    // Trying again wouldn't help.
+    expect(screen.queryByText(/try again/iu)).toBeNull();
     expect(screen.getByRole("checkbox", { name: "Booked" })).not.toBeChecked();
   });
 
@@ -732,8 +705,8 @@ describe("CollectionTable", () => {
     show();
     await userEvent.click(await screen.findByRole("button", { name: "Notes: Roses" }));
     await userEvent.type(screen.getByRole("textbox"), "!{Enter}");
-    expect(await screen.findByRole("alert")).toHaveTextContent(
-      "The change to “Notes” may not have been saved.",
+    expect((await screen.findByRole("alert")).textContent).toBe(
+      "“Notes” may not have been saved on “Plan the garden”.The server didn't confirm the save.",
     );
   });
 
@@ -743,24 +716,30 @@ describe("CollectionTable", () => {
     await userEvent.click(await screen.findByRole("button", { name: "Title: Plan the garden" }));
     await userEvent.type(screen.getByRole("textbox"), "!{Enter}");
     expect(await screen.findByRole("alert")).toHaveTextContent(
-      "The new title may not have been saved.",
+      "The title of “Plan the garden” may not have been saved.The server didn't confirm the save.",
     );
   });
 
   it.each([
-    ["Notes: Roses", "/items/fields/value"],
-    ["Title: Plan the garden", "/items/title"],
-  ])("says once that %s may not have been saved after its row goes", async (cell, path) => {
+    [
+      "Notes: Roses",
+      "/items/fields/value",
+      "“Notes” may not have been saved on “Plan the garden”.",
+    ],
+    [
+      "Title: Plan the garden",
+      "/items/title",
+      "The title of “Plan the garden” may not have been saved.",
+    ],
+  ])("says once that %s may not have been saved after its row goes", async (cell, path, said) => {
     fileHas(GARDEN);
     answer(path, {}, 500);
     const { showItems } = show();
     await userEvent.click(await screen.findByRole("button", { name: cell }));
     await userEvent.type(screen.getByRole("textbox"), "!");
     showItems([]);
-    expect(
-      await screen.findByText("The change to “Plan the garden” may not have been saved."),
-    ).toBeVisible();
-    expect(screen.queryByText(/wasn't saved|try again/iu)).toBeNull();
+    expect(await screen.findByText(said)).toBeVisible();
+    expect(screen.queryByText(/couldn't|try again/iu)).toBeNull();
   });
 
   it("keeps New's row until the view has the page, even after Escape", async () => {

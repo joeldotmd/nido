@@ -7,11 +7,12 @@ import type { SaveResult } from "../collection/use-item-saves";
  * refusal shows in a toast.
  */
 export function useValueMenu<Picked, Saved>({
-  itemTitle,
+  failed,
   value,
   startOpen = false,
 }: {
-  itemTitle: string;
+  /** What a notice says when it wasn't saved. */
+  failed: string;
   value: Saved;
   startOpen?: boolean;
 }) {
@@ -43,12 +44,12 @@ export function useValueMenu<Picked, Saved>({
       setOpen(false);
       if (!away) button.current?.focus();
     },
-    send: (picked: Picked, saving: Promise<SaveResult>) => {
+    send: (picked: Picked, sent: Promise<SaveResult>) => {
       const sending = { value: picked };
       setSent(sending);
-      void saving.then((result) => {
+      void sent.then((result) => {
         setSent((now) => (now === sending ? null : now));
-        sayNotSaved(itemTitle, result);
+        sayNotSaved(failed, result);
       });
     },
   };

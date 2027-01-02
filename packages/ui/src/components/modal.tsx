@@ -142,6 +142,10 @@ type PopupProps = Omit<DialogPrimitive.Popup.Props, "initialFocus" | "finalFocus
   onOpenAutoFocus?: (event: Event) => void;
   /** Runs once the popup is gone; cancel it to choose where focus goes back to. */
   onCloseAutoFocus?: (event: Event) => void;
+  /**
+   * Override the default close action. The focused control gets the first chance to handle Escape.
+   */
+  onEscape?: () => void;
 };
 
 /**
@@ -155,7 +159,14 @@ type PopupProps = Omit<DialogPrimitive.Popup.Props, "initialFocus" | "finalFocus
  * While it's on top, focus that lands on the page behind it comes back. A menu or list opened over
  * it keeps focus, because Base UI marks only what was there before the popup.
  */
-function ModalPopup({ onOpenAutoFocus, onCloseAutoFocus, ref, ...props }: PopupProps) {
+function ModalPopup({
+  onOpenAutoFocus,
+  onCloseAutoFocus,
+  onEscape,
+  onKeyDown,
+  ref,
+  ...props
+}: PopupProps) {
   const { actionsRef, triggerRef } = useModal();
   const popupRef = React.useRef<HTMLElement | null>(null);
   const setPopup = React.useCallback(
@@ -179,6 +190,14 @@ function ModalPopup({ onOpenAutoFocus, onCloseAutoFocus, ref, ...props }: PopupP
   const onClose = React.useEffectEvent((popup: HTMLElement) => {
     if (cancelableAt(popup, "modal.focusOnClose", onCloseAutoFocus).defaultPrevented) return;
     triggerRef.current?.focus();
+  });
+
+  /** Return false to let the focused control handle Escape before the popup's handler runs. */
+  const escape = React.useEffectEvent((inside: boolean) => {
+    if (onEscape && inside) return false;
+    if (onEscape) onEscape();
+    else actionsRef.current?.close();
+    return true;
   });
 
   React.useEffect(() => {
@@ -209,8 +228,7 @@ function ModalPopup({ onOpenAutoFocus, onCloseAutoFocus, ref, ...props }: PopupP
       const onTop = event.target === document.body && openPopups.at(-1) === popup;
       if (!inside && !onTop) return;
       // Handled here: what listens for Escape on the page, such as Restore, leaves it alone.
-      event.preventDefault();
-      actionsRef.current?.close();
+      if (escape(inside)) event.preventDefault();
     };
     const onFocusIn = (event: FocusEvent) => {
       const target = event.target;
@@ -231,10 +249,23 @@ function ModalPopup({ onOpenAutoFocus, onCloseAutoFocus, ref, ...props }: PopupP
       openPopups.splice(openPopups.indexOf(popup), 1);
       openChanged();
     };
-  }, [actionsRef]);
+  }, []);
 
   return (
-    <DialogPrimitive.Popup ref={setPopup} initialFocus={false} finalFocus={false} {...props} />
+    <DialogPrimitive.Popup
+      ref={setPopup}
+      initialFocus={false}
+      finalFocus={false}
+      onKeyDown={(event) => {
+        onKeyDown?.(event);
+        if (!onEscape || event.key !== "Escape" || event.nativeEvent.isComposing) return;
+        // Ignore Escape from a nested dialog. React can send its key events to this popup too.
+        if (!(event.target instanceof Node) || !event.currentTarget.contains(event.target)) return;
+        event.preventDefault();
+        onEscape();
+      }}
+      {...props}
+    />
   );
 }
 

@@ -22,18 +22,24 @@ import { recordTitle } from "../undo/record-title";
 import { useWorkspace } from "../workspace-context";
 import { typedText } from "./field-text";
 import { usePageTurns, type PagePlace } from "./use-page-turns";
-import { failedSave, fieldAnswerProblem } from "./field-sentences";
+import type { PropertyOwner } from "./use-property-changes";
+import {
+  failedSave,
+  fieldAnswerProblem,
+  quoted,
+  saving,
+  unanswered,
+  type Attempt,
+} from "./field-sentences";
 
 /**
- * On failure, `problem` is the message to show, or null if another notice reports the error. Set
- * `changedElsewhere` only when the saved value differs from the one the edit started with, and
- * `mayBeSaved` when the change was sent but its result is unknown.
+ * On failure, `problem` is the message to show, a line for each `\n`, or null if another notice
+ * reports the error. Set `changedElsewhere` only when the saved value differs from the one the edit
+ * started with, and `mayBeSaved` when the change was sent but its result is unknown.
  */
 export type SaveResult =
   | { saved: true }
   | { saved: false; problem: string | null; changedElsewhere?: boolean; mayBeSaved?: boolean };
-
-const TITLE_MAYBE_NOT_SAVED = "The new title may not have been saved.";
 
 /** Format the value as `typedText` will when the page is read again. */
 function savedText(type: FieldType | null, value: FrontmatterValue | null): string {
@@ -45,14 +51,19 @@ function savedText(type: FieldType | null, value: FrontmatterValue | null): stri
 
 /**
  * Save titles, property values, and page text one at a time. They share a file, and a title change
- * can move it.
+ * can move it. `owner` is the page whose file defines the property whose value is saved, and
+ * `title` the page's, for a notice shown away from it, as in a table.
  */
-export function useItemSaves(page: PagePlace) {
+export function useItemSaves(
+  page: PagePlace,
+  { owner, title = null }: { owner?: PropertyOwner; title?: string | null } = {},
+) {
   const { nest } = useWorkspace();
   const client = useQueryClient();
   const { mutateAsync: sendTitle } = useSavePageTitle(nest.id);
   const { mutateAsync: sendValue } = useSavePageField(nest.id);
   const inTurn = usePageTurns(page);
+  const collection = owner?.kind === "collection" ? owner.title : null;
 
   // The last text saved here for each property, which the view may not show yet.
   const savedHere = useRef(new Map<string, string>());
@@ -62,13 +73,13 @@ export function useItemSaves(page: PagePlace) {
   const titleHere = useRef<{ before: string; now: string } | null>(null);
 
   /** `shown` is the title in the view. `onUndone` runs after each Undo or Redo of this save. */
-  const saveTitle = (title: string, shown: string, onUndone: () => void): Promise<SaveResult> => {
-    const saving = inTurn(({ path, seen }) => sendTitle({ path, seen, title })).then(
+  const saveTitle = (typed: string, shown: string, onUndone: () => void): Promise<SaveResult> => {
+    const saving = inTurn(({ path, seen }) => sendTitle({ path, seen, title: typed })).then(
       ({ changeId }): SaveResult => {
         const from = titleHere.current?.before === shown ? titleHere.current.now : shown;
-        titleHere.current = { before: from, now: title };
-        if (title !== from) {
-          recordTitle(nest, { changeId, from, to: title }, (now, before) => {
+        titleHere.current = { before: from, now: typed };
+        if (typed !== from) {
+          recordTitle(nest, { changeId, from, to: typed }, (now, before) => {
             titleHere.current = { before, now };
             onUndone();
           });
@@ -77,7 +88,12 @@ export function useItemSaves(page: PagePlace) {
       },
       (error: unknown) => ({
         saved: false,
-        problem: isUnexplained(error) ? TITLE_MAYBE_NOT_SAVED : titleError(error, "cell"),
+        problem: isUnexplained(error)
+          ? unanswered({
+              what: title === null ? "The title" : `The title of ${quoted(title)}`,
+              done: "saved",
+            })
+          : titleError(error, "cell"),
         mayBeSaved: isUnexplained(error),
       }),
     );
@@ -89,7 +105,20 @@ export function useItemSaves(page: PagePlace) {
    * differs from both the displayed value and our last save.
    */
   const saveValue = async (
-    { name, type, shown }: { name: string; type: FieldType | null; shown: FieldValue },
+    {
+      name,
+      type,
+      shown,
+      added,
+      attempt = saving(name, title),
+    }: {
+      name: string;
+      type: FieldType | null;
+      shown: FieldValue;
+      /** The one new choice in `value`. */
+      added?: string;
+      attempt?: Attempt;
+    },
     value: FrontmatterValue | null,
   ): Promise<SaveResult> => {
     const write = async ({ path, seen }: SeenPath): Promise<PageFieldSaveOutcome> => {
@@ -111,14 +140,22 @@ export function useItemSaves(page: PagePlace) {
         const now = await whereNow(nest.id, at);
         return { path: now.path, answer: await write(now) };
       });
-      const problem = fieldAnswerProblem(answer, name, type, path);
+      const problem = fieldAnswerProblem(answer, {
+        name,
+        type,
+        path,
+        page: { kind: "page", title },
+        collection,
+        added,
+        attempt,
+      });
       if (problem !== null) {
         return { saved: false, problem, changedElsewhere: answer.status === "field-changed" };
       }
       savedHere.current.set(name, savedText(type, value));
       return { saved: true };
     } catch (error) {
-      return failedSave(error, name);
+      return failedSave(error, attempt, { kind: "page", title });
     }
   };
 

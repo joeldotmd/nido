@@ -20,6 +20,7 @@ import type { WebServiceAction } from "./commands/web-service.js";
 import { TRASH_ACTIONS } from "./commands/trash.js";
 import type { SetupOutcome } from "./commands/setup.js";
 import type { SetupOptions } from "./prompts/setup-prompts.js";
+import { MCP_ACTIONS } from "./commands/connected-apps.js";
 import { SETTINGS_ACTION_NAMES, type SettingsAction } from "./commands/settings.js";
 import { COMMAND_NAMES, renderHelp } from "./help.js";
 import {
@@ -263,6 +264,9 @@ export type CliDeps = {
   web(options: WebCliOptions): void | Promise<void>;
   webService(action: WebServiceAction): void | Promise<void>;
   webPair(options: WebPairOptions): void | Promise<void>;
+  mcp(): void | Promise<void>;
+  listApps(): void | Promise<void>;
+  removeApp(word: string): void | Promise<void>;
   settings(action: SettingsAction, args: string[]): void | Promise<void>;
   finishHumanOutput(): void;
   printError(message: string): void;
@@ -626,6 +630,25 @@ export function createCli(deps: CliDeps) {
         return;
       }
       return deps.webService(service);
+    });
+
+  cli
+    .command("mcp [action] [app]", "Allow connected apps to use your files")
+    .example("nido mcp list")
+    .example("nido mcp remove chatgpt")
+    .example("claude mcp add --scope user nido -- nido mcp")
+    .example("codex mcp add nido -- nido mcp")
+    .action((action: string | undefined, app: unknown) => {
+      if (action === undefined) return deps.mcp();
+      const mcpAction = actionFor("mcp", MCP_ACTIONS, action);
+      if (!mcpAction) return;
+      if (mcpAction === "list") return deps.listApps();
+      if (app === undefined) {
+        deps.printError(danger("Usage: `nido mcp remove <app>`"));
+        deps.setExitCode(1);
+        return;
+      }
+      return deps.removeApp(String(app));
     });
 
   cli

@@ -35,6 +35,7 @@ describe("createSettingsJsonSchema", () => {
       "activityBar.order",
       "appearance.fileIconSize",
       "appearance.fileIconTheme",
+      "appearance.glassTransparency",
       "appearance.iconOverrides",
       "appearance.interfaceIconSize",
       "appearance.interfaceIconTheme",
@@ -47,6 +48,7 @@ describe("createSettingsJsonSchema", () => {
       "chats.conversation.finishedReplies",
       "chats.conversation.todoListLength",
       "chats.conversation.todoListPlacement",
+      "connectedApps.removeAfter",
       "contents.folderLayouts",
       "contents.layout",
       "devices.signOutAfter",
@@ -337,6 +339,15 @@ test("defaults to Large for interface icons and Medium for file icons", () => {
 
 test("styles floating surfaces as glass by default", () => {
   expect(defaultSettings()["appearance.surfaceStyle"]).toBe("glass");
+});
+
+test("makes glass 15% see-through by default, and takes 0 to 30 in steps of 5", () => {
+  expect(defaultSettings()["appearance.glassTransparency"]).toBe(15);
+  expect(createSettingsJsonSchema()).toMatchObject({
+    properties: {
+      "appearance.glassTransparency": { type: "integer", minimum: 0, maximum: 30, multipleOf: 5 },
+    },
+  });
 });
 
 test("opens Preview's controls and zoom with the owner's defaults", () => {
