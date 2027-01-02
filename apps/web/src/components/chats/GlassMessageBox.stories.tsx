@@ -148,7 +148,7 @@ export const InvertedGlass: Story = {
     const { box, field } = parts(canvasElement);
     await expect(getComputedStyle(box).colorScheme).toBe("dark");
     await expect(getComputedStyle(box).backdropFilter).toBe("blur(12px)");
-    await expect(getComputedStyle(field).color).toBe("oklch(0.95514 0 0)");
+    await expect(getComputedStyle(field).color).toMatch(/^color\(srgb 0\.94/);
   },
 };
 

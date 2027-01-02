@@ -130,6 +130,11 @@ const root = new Map([...shared, ...light]);
 const menu = declarations(".nido-menu-surface");
 const darkMenu = declarations(".dark .nido-menu-surface:not(.light),\n.dark.nido-menu-surface");
 
+/** The text colors a dark message box sets for itself. */
+const darkMessage = declarations(
+  ".dark .nido-message-glass:not(.light),\n.dark.nido-message-glass",
+);
+
 const themes = { light: [root], dark: [dark, root] };
 const backdrops = {
   black: parseColor("rgb(0 0 0 / 1)"),
@@ -201,6 +206,19 @@ describe("glass", () => {
         const row = over(token("--glass-accent", rules, opacity), surface);
         for (const text of ["--glass-accent-foreground", "--glass-accent-muted-foreground"]) {
           expect(contrast(token(text, rules, opacity), row)).toBeGreaterThanOrEqual(4.5);
+        }
+      });
+
+      // Their fill is 8% of the text color, and 12% when hovered or open.
+      it(`keeps the model and mode names at 4.5:1 in the message box on ${on} in ${look}`, () => {
+        const box = isDark ? [darkMessage, ...rules] : rules;
+        for (const [name, tint] of [
+          ["--foreground", 0.08],
+          ["--foreground", 0.12],
+          ["--accent-foreground", 0.12],
+        ] as const) {
+          const fill = over({ ...token("--foreground", box, opacity), a: tint }, surface);
+          expect(contrast(token(name, box, opacity), fill)).toBeGreaterThanOrEqual(4.5);
         }
       });
 
@@ -280,6 +298,13 @@ describe("glass", () => {
       }
     });
   }
+
+  it("a dark message box's text starts from --foreground", () => {
+    // The page's --accent-foreground doesn't follow, so the box sets both.
+    for (const text of ["--foreground", "--accent-foreground"]) {
+      expect(token(text, [darkMessage], 200)).toEqual(token("--foreground", [dark]));
+    }
+  });
 
   // The formulas repeat the theme's colors, since a color can't be mixed from itself.
   for (const [theme, rules] of Object.entries(themes)) {

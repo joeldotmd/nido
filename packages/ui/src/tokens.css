@@ -2439,6 +2439,18 @@
   --link: var(--glass-link);
 }
 
+/* The model and mode buttons tint a dark message box with the text color, so their names need more
+   white. A hovered button uses --accent-foreground. */
+.dark .nido-message-glass:not(.light),
+.dark.nido-message-glass {
+  --foreground: color-mix(
+    in srgb,
+    oklch(0.95514 0 0),
+    white clamp(0%, (75% - var(--glass-opacity)) * 20, 100%)
+  );
+  --accent-foreground: var(--foreground);
+}
+
 /* Divider lines are see-through, since a fixed gray would match the glass over some pages: black in
    a light menu, white in a dark one. */
 .nido-menu-surface {
