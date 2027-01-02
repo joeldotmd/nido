@@ -39,7 +39,7 @@ function requireAbsolute(path: string): void {
     );
 }
 
-async function placeOf(real: string, context: ToolContext): Promise<PlaceOfPath> {
+export async function placeOf(real: string, context: ToolContext): Promise<PlaceOfPath> {
   const place = await placeOfPath(real, await rootsIn(context));
   if (!place) throw new OutsideRootsError();
   return place;
@@ -68,6 +68,21 @@ export async function placeInFolder(
   return { place, folder: end === -1 ? "." : place.path.slice(0, end) };
 }
 
+/** Resolve symlinks in the existing part of the path and append any missing components. */
+export async function followFolder(
+  wanted: string,
+): Promise<{ existing: string; real: string; folder: string }> {
+  let existing = wanted;
+  for (;;) {
+    const real = await realpath(existing).catch((error: unknown) => {
+      if (isMissingPathError(error) && existing !== dirname(existing)) return null;
+      throw error;
+    });
+    if (real !== null) return { existing, real, folder: join(real, relative(existing, wanted)) };
+    existing = dirname(existing);
+  }
+}
+
 /** Checks the nearest existing folder first, so a path outside the roots says so. */
 export async function placeOfNewItem(
   path: string,
@@ -77,17 +92,8 @@ export async function placeOfNewItem(
   const wanted = resolve(path);
   const name = basename(wanted);
   const parent = dirname(wanted);
-  let existing = parent;
-  let real: string | null = null;
-  while (real === null) {
-    real = await realpath(existing).catch((error: unknown) => {
-      if (isMissingPathError(error) && existing !== dirname(existing)) return null;
-      throw error;
-    });
-    if (real === null) existing = dirname(existing);
-  }
   // Keep the missing folders in the path, or it could look like a root itself.
-  const folder = join(real, relative(existing, parent));
+  const { existing, real, folder } = await followFolder(parent);
   const found = await placeInFolder(folder, name, context);
   if (!(await stat(real)).isDirectory()) throw new NotAFolderError(existing);
   if (existing !== parent) throw new NoFolderError(parent);
@@ -121,13 +127,21 @@ export async function changeContext(
  * Refreshes the Nest catalog and clears its cached ID map after a saved change.
  * A refresh failure must not make the tool report that the change failed.
  */
-export async function afterChange(
-  { nestRoot }: PlaceOfPath,
-  { findHome, idMaps }: ToolContext,
-): Promise<void> {
+export async function afterChange({ nestRoot }: PlaceOfPath, context: ToolContext): Promise<void> {
   if (nestRoot === null) return;
   await refreshNestCatalog(nestRoot, { source: "nido-operation" }).catch(() => null);
+  await dropIdMaps([nestRoot], context);
+}
+
+/** The child process refreshes the catalogs, so the server only needs to clear its ID maps. */
+export async function dropIdMaps(
+  nestRoots: string[],
+  { findHome, idMaps }: Pick<ToolContext, "findHome" | "idMaps">,
+): Promise<void> {
   const homePath = await findHome().catch(() => null);
-  const nest = homePath && (await findRegisteredNestAt(homePath, nestRoot).catch(() => null));
-  if (nest) idMaps.delete(nest.id);
+  if (homePath === null) return;
+  for (const nestRoot of nestRoots) {
+    const nest = await findRegisteredNestAt(homePath, nestRoot).catch(() => null);
+    if (nest) idMaps.delete(nest.id);
+  }
 }

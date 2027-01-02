@@ -623,6 +623,8 @@ export {
   refreshRegisteredNestCatalogs,
   type RegisteredNest,
 } from "./catalog-home.js";
+export { findTransfer, type FoundTransfer } from "./transfer-lookup.js";
+export type { TransferAuditRecord } from "./transfer-types.js";
 export {
   findNidoNestRoot,
   isNidoHome,

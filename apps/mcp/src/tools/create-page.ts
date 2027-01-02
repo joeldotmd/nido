@@ -7,10 +7,14 @@ import {
   runAction,
 } from "@nido/core";
 import { z } from "zod";
+import { startChange } from "../change-process.js";
+import { ChangeFailedError, type ChangeWork } from "../change-work.js";
+import { MAX_WAIT_MS, NestBusyError } from "../nest-turn.js";
 import { changeError } from "./change-error.js";
 import {
   afterChange,
   changeContext,
+  dropIdMaps,
   NoFolderError,
   placeInFolder,
   placeOfFile,
@@ -72,6 +76,26 @@ export const createPageTool = defineTool({
         },
       };
 
+      /** Convert the single-file page in a separate process so it can finish if the app closes. */
+      async function ranByProgram(
+        work: Pick<
+          Extract<ChangeWork, { action: "page from file" }>,
+          "action" | "input" | "naming"
+        >,
+      ) {
+        const { signal, maxWaitMs = MAX_WAIT_MS } = context;
+        const change = startChange(
+          { ...work, nestRoot: place.root, startBy: Date.now() + maxWaitMs },
+          pageFromFileAction.output,
+          () => dropIdMaps([place.root], context),
+        );
+        const end = await change.wait({ signal });
+        if (end.kind === "answer") return end.answer;
+        if (end.kind === "busy") throw new NestBusyError(end.running);
+        if (end.kind === "failed") throw new ChangeFailedError(end.message);
+        throw new Error("The server couldn't confirm whether the page was created.");
+      }
+
       async function create() {
         if (parent.file === null) {
           const { folder } = parent;
@@ -89,7 +113,11 @@ export const createPageTool = defineTool({
           throw new PlaceError(
             "`folder` points to a page that is a single file, so it can't contain a project. Give a folder instead",
           );
-        return runAction(pageFromFileAction, { path: parent.file, title, text }, actionContext);
+        return ranByProgram({
+          action: "page from file",
+          input: { path: parent.file, title, text },
+          naming: actionContext.naming,
+        });
       }
     } catch (error) {
       throw changeError({ operation: "create", item: "page", name: title }, error);

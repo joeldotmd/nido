@@ -2,8 +2,7 @@ import { execFile } from "node:child_process";
 import { mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import { dirname } from "node:path";
 import { promisify } from "node:util";
-import { daemonServicePath } from "@nido/core";
-import { ignoreFolderFlags } from "./bun-flags.js";
+import { daemonServicePath, ignoreFolderFlags } from "@nido/core";
 import { planUserService, runServiceCommands, type ServicePlan } from "./user-service.js";
 
 const execFileAsync = promisify(execFile);

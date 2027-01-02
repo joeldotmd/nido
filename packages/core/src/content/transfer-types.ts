@@ -298,6 +298,16 @@ const LinkFilePlacesSchema = LinkFileKeySchema.extend({
   editPath: z.string(),
 });
 
+const SkippedReasonSchema = z.enum([
+  "git-repository",
+  "syncthing",
+  "unwritable",
+  "not-utf8",
+  "unreadable",
+  "check-failed",
+  "changed",
+]);
+
 /** What the link step did with one file. */
 export const LinkFileOutcomeSchema = z.discriminatedUnion("outcome", [
   LinkFilePlacesSchema.extend({
@@ -306,15 +316,7 @@ export const LinkFileOutcomeSchema = z.discriminatedUnion("outcome", [
   }),
   LinkFilePlacesSchema.extend({
     outcome: z.literal("skipped"),
-    reason: z.enum([
-      "git-repository",
-      "syncthing",
-      "unwritable",
-      "not-utf8",
-      "unreadable",
-      "check-failed",
-      "changed",
-    ]),
+    reason: SkippedReasonSchema,
     links: z.number().int().nonnegative().nullable(),
   }),
 ]);
@@ -442,6 +444,20 @@ export const TransferAuditRecordSchema = z.object({
   retitleId: z.string().nullable().default(null),
   /** For `rolled-back`: copied files that recovery left at the target, as Nest-relative paths. */
   keptPaths: z.array(z.string()).default([]),
+  /** Keep link counts and skipped paths so later calls can report the transfer result. */
+  links: z
+    .object({
+      edited: z.array(z.object({ links: z.number() })),
+      skipped: z.array(
+        z.object({
+          nest: z.enum(["same", "other"]),
+          path: z.string(),
+          reason: SkippedReasonSchema,
+        }),
+      ),
+    })
+    .nullable()
+    .catch(null),
 });
 export type TransferAuditRecord = z.infer<typeof TransferAuditRecordSchema>;
 

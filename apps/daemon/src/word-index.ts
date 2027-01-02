@@ -1,6 +1,6 @@
 import { spawn, type ChildProcess } from "node:child_process";
 import { resolve } from "node:path";
-import { ignoreFolderFlags } from "./bun-flags.js";
+import { ignoreFolderFlags } from "@nido/core";
 
 const UPDATE_ENTRY = resolve(import.meta.dir, "word-index-process.ts");
 

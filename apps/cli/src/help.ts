@@ -306,7 +306,7 @@ const COMMAND_HELP: Record<
       ["<app>", "The name shown by `nido mcp list`, such as `chatgpt`"],
       [
         "<read|write>",
-        "`read` lets the app search and read your Nests and repositories. `write` also lets it create and edit files.",
+        "`read` lets the app search and read your Nests and repositories. `write` also lets it create, edit, move, and rename files.",
       ],
     ],
   },

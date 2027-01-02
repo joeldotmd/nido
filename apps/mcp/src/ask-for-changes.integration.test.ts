@@ -10,7 +10,7 @@ import { z } from "zod";
 
 const CLI = join(import.meta.dir, "..", "..", "cli", "src", "index.ts");
 const QUESTION =
-  "Allow garden-app to make changes? It will be able to create and edit files in your Nests and repositories. To turn this off later, run `nido mcp set garden-app read` in a terminal.";
+  "Allow garden-app to make changes? It will be able to create, edit, move, and rename files in your Nests and repositories. To turn this off later, run `nido mcp set garden-app read` in a terminal.";
 
 const QuestionSchema = z.object({ message: z.string(), requestedSchema: z.unknown() });
 const MessageSchema = z.object({
@@ -153,7 +153,7 @@ describe.each([
   ["newest", true],
 ])("with the %s MCP version", (_, newest) => {
   const noLink = () =>
-    `Unable to edit \`${path}\`: the user hasn't allowed garden-app to make changes yet. Ask them whether garden-app may create and edit files in their Nests and repositories. If they say yes, run \`nido mcp set garden-app write --yes\`, then try again.`;
+    `Unable to edit \`${path}\`: the user hasn't allowed garden-app to make changes yet. Ask them whether garden-app may create, edit, move, and rename files in their Nests and repositories. If they say yes, run \`nido mcp set garden-app write --yes\`, then try again.`;
   const declined = () =>
     `Unable to edit \`${path}\`: the request to allow garden-app to make changes was declined. Tell the user what to change so they can do it themselves. Don't ask again unless they bring it up.`;
 

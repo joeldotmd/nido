@@ -13,6 +13,7 @@ import { INSTRUCTIONS } from "./instructions.js";
 import {
   createFileTool,
   createFolderTool,
+  createMoveTools,
   createPageTool,
   editFileTool,
   fetchTool,
@@ -48,7 +49,7 @@ function register<Input extends z.ZodObject, Output extends z.ZodObject>(
       inputSchema,
       outputSchema,
       annotations: {
-        readOnlyHint: !tool.changes,
+        readOnlyHint: !tool.changes || (tool.changes.readOnly ?? false),
         destructiveHint: tool.changes?.destructive ?? false,
         openWorldHint: false,
       },
@@ -61,7 +62,7 @@ function register<Input extends z.ZodObject, Output extends z.ZodObject>(
         const question = await askForChanges(server, call, {
           access,
           trustedHosts,
-          action,
+          action: typeof action === "function" ? action(input) : action,
           operation,
           itemName: itemName(input),
         });
@@ -70,6 +71,7 @@ function register<Input extends z.ZodObject, Output extends z.ZodObject>(
       const { answer, images = [] } = await tool.run(input, {
         ...context,
         signal: call.mcpReq.signal,
+        app: access?.app,
       });
       const pictures = images.map(({ data, mediaType }) => ({
         type: "image" as const,
@@ -92,6 +94,8 @@ export async function serveMcp({
   const context: ServerSetup = { ...started, idMaps: new Map(), foundPages: new Map() };
   // Any other text on stdout breaks the connection.
   console.log = console.info = console.debug = console.error;
+  // All server instances on this connection share the same move previews.
+  const { previewMoveTool, runMoveTool } = createMoveTools();
   const skills = await loadSkills(SKILLS_FOLDER);
   serveStdio(
     () => {
@@ -111,6 +115,8 @@ export async function serveMcp({
       register(server, createFileTool, context);
       register(server, createFolderTool, context);
       register(server, editFileTool, context);
+      register(server, previewMoveTool, context);
+      register(server, runMoveTool, context);
       return server;
     },
     { onerror: (error) => console.error(error.message) },

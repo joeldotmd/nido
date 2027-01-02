@@ -146,6 +146,8 @@ test("returns the same results for two MCP versions and exits when stdin closes"
       { name: "create_file", annotations: hints(false) },
       { name: "create_folder", annotations: hints(false) },
       { name: "edit_file", annotations: hints(false, true) },
+      { name: "preview_move", annotations: hints(true) },
+      { name: "run_move", annotations: hints(false, true) },
     ]);
     expect(skills?.skills).toEqual([{ uri: "skill://read-nido/SKILL.md" }]);
     expect(roots?.structuredContent).toEqual({

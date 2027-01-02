@@ -10,6 +10,7 @@ import type { Connection } from "@nido/core";
 import type { ActionFacts } from "@nido/core/actions";
 import { z } from "zod";
 import type { AppAccess } from "./connected-app.js";
+import type { ToolOperation } from "./tools/tool.js";
 
 const QUESTION = "allow-changes";
 const QUESTION_LIMIT_MS = 5 * 60_000;
@@ -71,8 +72,16 @@ async function waitForAnswer(
   if (isStillOpen && question.mayStayOpen) closeQuestion(id);
 }
 
+/** Each phrase completes “Tell the user …” when the app can’t make the change. */
+const BY_HAND: Record<ToolOperation, string> = {
+  create: "what to create so they can do it themselves.",
+  edit: "what to change so they can do it themselves.",
+  move: "what to move and where so they can do it themselves.",
+  "run move": "what to move and where so they can do it themselves.",
+};
+
 const questionFor = ({ name, word }: Connection) => ({
-  message: `Allow ${name} to make changes? It will be able to create and edit files in your Nests and repositories. To turn this off later, run \`nido mcp set ${word} read\` in a terminal.`,
+  message: `Allow ${name} to make changes? It will be able to create, edit, move, and rename files in your Nests and repositories. To turn this off later, run \`nido mcp set ${word} read\` in a terminal.`,
   // This confirmation has no form fields; the app can return Accept, Decline, or Cancel.
   requestedSchema: { type: "object" as const, properties: {} },
 });
@@ -94,18 +103,17 @@ export async function askForChanges(
     access: AppAccess | null;
     trustedHosts: () => Promise<string[]>;
     action: ActionFacts;
-    operation: "create" | "edit";
+    operation: ToolOperation;
     itemName: string;
   },
 ): Promise<InputRequiredResult | null> {
   const { signal } = call.mcpReq;
   const sent = sentApp(server, call);
   const refuse = (reason: string) => new Error(`Unable to ${operation} \`${itemName}\`: ${reason}`);
-  const editing = operation === "edit";
-  const tellUser = `the user what to ${editing ? "change" : "create"} so they can do it themselves.`;
+  const tellUser = `the user ${BY_HAND[operation]}`;
   const notChecked = () =>
     refuse(
-      `this app's access couldn't be checked or saved. ${editing ? "Nothing was changed. " : ""}Try again.\nIf it fails again, tell ${tellUser}`,
+      `this app's access couldn't be checked or saved. ${operation === "edit" ? "Nothing was changed. " : ""}Try again.\nIf it fails again, tell ${tellUser}`,
     );
   if (!access) throw notChecked();
   const { app, apps } = access;
@@ -131,7 +139,7 @@ export async function askForChanges(
     return refuse(
       asked.status === "asked"
         ? `${notYet} Ask them to open \`${asked.link}\` and choose Allow. When they tell you to continue, try again.`
-        : `${notYet} Ask them whether ${name} may create and edit files in their Nests and repositories. If they say yes, run \`nido mcp set ${word} write --yes\`, then try again.`,
+        : `${notYet} Ask them whether ${name} may create, edit, move, and rename files in their Nests and repositories. If they say yes, run \`nido mcp set ${word} write --yes\`, then try again.`,
     );
   }
 

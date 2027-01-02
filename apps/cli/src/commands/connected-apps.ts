@@ -123,7 +123,7 @@ export async function runSetApp(
     if (!listed) throw new Error(NOT_LISTED);
     if (allowed && !canMakeChanges(listed) && !deps.interactive && !yes) {
       throw new Error(
-        `a human must confirm this first. Ask the user whether ${listed.name} may create and edit files in their Nests and repositories. If they say yes, run \`nido mcp set ${word} write --yes\`.`,
+        `a human must confirm this first. Ask the user whether ${listed.name} may create, edit, move, and rename files in their Nests and repositories. If they say yes, run \`nido mcp set ${word} write --yes\`.`,
       );
     }
     const app = await apps.setChanges(listed.id, allowed, "terminal");

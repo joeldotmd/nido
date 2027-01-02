@@ -5,6 +5,7 @@ import {
   chatsServicePlaces,
   chatsStateFolder,
   chatsStatePlaces,
+  ignoreFolderFlags,
   isProcessRunning,
   isRecordedProcess,
   readChatsServiceLock,
@@ -13,7 +14,6 @@ import {
   type ProcessIdentity,
   type RecordedProcess,
 } from "@nido/core";
-import { ignoreFolderFlags } from "./bun-flags.js";
 import { isRecordedProcessRunning } from "./handover-records.js";
 import { CHATS_TURNS_WAIT_MS, endProcess } from "./stop.js";
 

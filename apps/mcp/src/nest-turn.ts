@@ -1,6 +1,13 @@
-import { NestTurnError, withNestTurn, type ActionTurn, type ChangeWord } from "@nido/core";
+import {
+  NestTurnError,
+  withNestTurn,
+  withNestTurns,
+  type ActionTurn,
+  type ChangeWord,
+} from "@nido/core";
 
-const MAX_WAIT_MS = 30_000;
+/** Default wait for a Nest turn or a progress update. */
+export const MAX_WAIT_MS = 30_000;
 
 /** The change never started because another change in the Nest kept running. */
 export class NestBusyError extends Error {
@@ -33,20 +40,27 @@ export function turnsIn({ nestRoot, signal, maxWaitMs = MAX_WAIT_MS }: TurnOptio
     const limit = AbortSignal.timeout(maxWaitMs);
     let running: ChangeWord | null = null;
     let started = false;
+    const options = {
+      what: turn.kind === "alone" ? ("change" as const) : ("save" as const),
+      signal: signal ? AbortSignal.any([signal, limit]) : limit,
+      onWait: ({ what }: { what: ChangeWord | null }) => {
+        running = what;
+      },
+    };
+    const start = () => {
+      started = true;
+      return task();
+    };
+    const own = () =>
+      turn.kind === "alone" ? { kind: turn.kind, paths: turn.paths() } : { kind: turn.kind };
+    const other = turn.kind === "alone" ? turn.other : undefined;
     try {
-      return await withNestTurn(
-        nestRoot,
-        () => (turn.kind === "alone" ? { kind: "alone", paths: turn.paths() } : turn),
-        {
-          what: turn.kind === "alone" ? "change" : "save",
-          signal: signal ? AbortSignal.any([signal, limit]) : limit,
-          onWait: ({ what }) => (running = what),
-        },
-        () => {
-          started = true;
-          return task();
-        },
-      );
+      if (!other) return await withNestTurn(nestRoot, own, options, start);
+      const both = [
+        { nestRoot, turn: own() },
+        { nestRoot: other.nestRoot, turn: { kind: "alone" as const, paths: other.paths() } },
+      ];
+      return await withNestTurns(both, options, start);
     } catch (error) {
       // The task can throw these errors too. Running it again could repeat a write.
       if (started) throw error;

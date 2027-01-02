@@ -22,7 +22,7 @@ function requestText(request: AppRequest): { title: string; text: string } {
     case "waiting":
       return {
         title: `Allow ${app} to make changes?`,
-        text: `${app} will be able to create and edit files in your Nests and repositories. You can turn this off at any time in Settings › Connected apps.`,
+        text: `${app} will be able to create, edit, move, and rename files in your Nests and repositories. You can turn this off at any time in Settings › Connected apps.`,
       };
     case "allowed":
       return {
