@@ -13,7 +13,6 @@ import {
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { nodeFileSystem } from "../filesystem/filesystem.js";
-import { fileLockPath } from "../filesystem/file-lock.js";
 import { createId } from "../utils/id.js";
 import { writeMarkdownId } from "./markdown-id-write.js";
 import { readNidoPageMetadata } from "./page-metadata.js";
@@ -126,8 +125,8 @@ describe("writing a Markdown ID into its frontmatter", () => {
       ...nodeFileSystem,
       async writeTextExclusive(tempPath: string, content: string) {
         await nodeFileSystem.writeTextExclusive(tempPath, content);
-        // The temp file, not the lock taken around the swap.
-        if (tempPath !== fileLockPath(path)) await appendFile(path, "Edited elsewhere.\n");
+        // The page's new text, not the lock taken around the swap.
+        if (content.includes("Body")) await appendFile(path, "Edited elsewhere.\n");
       },
     };
     const error = await writeMarkdownId(changing, path, createId()).catch((caught) => caught);

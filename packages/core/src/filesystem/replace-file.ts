@@ -9,7 +9,7 @@ import type { FileSystem } from "./filesystem.js";
 
 export type ReplaceFileSystem = AtomicWriteFileSystem &
   Required<Pick<FileSystem, "describe" | "chmod" | "chown" | "syncFile" | "writeTextExclusive">> &
-  Pick<FileSystem, "readBytes" | "readByteChunks">;
+  Pick<FileSystem, "readBytes" | "readByteChunks" | "linkExclusive">;
 
 export type ReplaceFileErrorCode =
   /** Something other than a regular file is at the path: a folder, a symlink or a device. */
