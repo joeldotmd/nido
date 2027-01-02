@@ -194,7 +194,7 @@ export function pickSlashRow(editor: Editor, range: Range, row: SlashBlockRow): 
   // Any edit closes the menu, so the last undo step is still the empty block.
   if (open?.oneStep && undo(editor.state, editor.view.dispatch)) return addRowBelow(editor, row);
   const clear = editor.chain().focus().deleteRange(range);
-  if (["text", "heading", "code"].includes(row.look) && row.command !== null) {
+  if (["text", "heading", "code", "quote"].includes(row.look) && row.command !== null) {
     clear.command(moveBelowHeldList).command(keepKeys(range.from, range.from));
   }
   return clear.run() && makeRow(editor, row);

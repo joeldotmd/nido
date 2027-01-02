@@ -4,7 +4,7 @@ import type { Node } from "@tiptap/pm/model";
 import { NodeSelection, TextSelection, type Transaction } from "@tiptap/pm/state";
 import { Editor, type JSONContent } from "@tiptap/react";
 import { afterEach, describe, expect, it } from "vitest";
-import { blocksAt } from "./block-actions";
+import { blocksAt, blocksAtCursor } from "./block-actions";
 import { pageEditsSince } from "./page-edits";
 import { pageExtensions } from "./page-schema";
 import { PageKeys } from "./page-keys";
@@ -565,6 +565,11 @@ describe('the "+" beside a block', () => {
       list(item("1", {}, list(item("2"), item("3"))), item("4")),
       "bulletList(listItem(1, bulletList(listItem(2), listItem(3))), listItem(4)), *",
     ],
+    [
+      "a number between others",
+      { type: "orderedList", content: [item("2"), item("3")] },
+      "orderedList(listItem(2), listItem(3)), *",
+    ],
   ])("picking a type in %s", (_name, inner, body) => {
     const inCallout = (inside: JSONContent) => ({
       ...callout,
@@ -592,8 +597,11 @@ describe('the "+" beside a block', () => {
       ["Text", "|"],
       ["Heading 2", "heading(|)"],
       ["Code block", "nidoCode(|)"],
-    ])("adds %s below the whole list, inside its callout or quote", (name, made) => {
+      ["Quote", "blockquote(|)"],
+    ])("adds %s below the whole list, inside its callout or quote", (name, block) => {
       for (const [around, outside] of places) {
+        // In a quote, Quote adds a line of that quote.
+        const made = name === "Quote" && outside.includes("blockquote(*") ? "|" : block;
         const shown = editing([around(inner), words("After.")]);
         cursorIn(shown, "2");
         press(shown, "Enter");
@@ -606,12 +614,60 @@ describe('the "+" beside a block', () => {
         expect(shown.state.doc.toJSON()).toEqual(before.toJSON());
       }
     });
+
+    it.each([
+      ["Text", "|"],
+      ["Heading 2", "heading(|)"],
+      ["Code block", "nidoCode(|)"],
+      ["Quote", "blockquote(|)"],
+    ])('adds %s below the whole list with the "+"', (name, made) => {
+      for (const [around, outside] of places) {
+        // In a quote, the "+" adds below the whole quote.
+        if (outside.includes("blockquote")) continue;
+        const shown = editing([around(inner), words("After.")]);
+        cursorIn(shown, "2");
+        press(shown, "Enter");
+        const before = shown.state.doc;
+        // The "+" beside an empty bullet uses that bullet.
+        addBlockBeside(shown, blocksAtCursor(shown.state)!);
+        expect(shown.state.doc.eq(before)).toBe(true);
+        pickSlashRow(shown, slashMenuOf(shown).state!.range, row(name));
+        expect(outline(shown)).toEqual([outside.replace("*", body.replace("*", made)), "After."]);
+      }
+    });
   });
 
   it.each([
     ["Text", "|"],
     ["Heading 2", "heading(|)"],
     ["Code block", "nidoCode(|)"],
+    ["Quote", "blockquote(|)"],
+  ])("moves %s from a bullet's second line below the whole list", (name, block) => {
+    const inner = list(item("1", {}, paragraph()), item("2"));
+    const body = "bulletList(listItem(1), listItem(2))";
+    for (const inQuote of [true, false]) {
+      const around = inQuote
+        ? quote(inner)
+        : { ...callout, content: [callout.content![0]!, inner] };
+      const made = name === "Quote" && inQuote ? "|" : block;
+      const shown = editing([around]);
+      cursorIn(shown, "");
+      const before = shown.state.doc;
+      type(shown, "/");
+      pickSlashRow(shown, slashMenuOf(shown).state!.range, row(name));
+      expect(outline(shown)).toEqual([
+        inQuote ? `blockquote(${body}, ${made})` : `callout(calloutTitle(Title), ${body}, ${made})`,
+      ]);
+      undo(shown.state, shown.view.dispatch);
+      expect(shown.state.doc.toJSON()).toEqual(before.toJSON());
+    }
+  });
+
+  it.each([
+    ["Text", "|"],
+    ["Heading 2", "heading(|)"],
+    ["Code block", "nidoCode(|)"],
+    ["Quote", "|"],
   ])("replaces a quote's only bullet with %s, and keeps its ID", (name, made) => {
     const shown = editing([quote(list(item("", { key: "k", blockId: "one" })))]);
     cursorIn(shown, "");
