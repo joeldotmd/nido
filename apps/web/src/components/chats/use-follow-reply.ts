@@ -241,11 +241,10 @@ export function useFollowReply(
       if (space.size() === 0) follow();
       else if (rested !== null && fromEnd() <= 1) pinned = true;
     };
+    // Turning `follows` on moves nothing by itself: the observer follows from the next new text.
     followsChanged.current = () => {
       if (!settled || glide.running()) return;
       if (!pinned && touch === null && fromEnd() <= NEAR_END) arrive();
-      followOn();
-      if (following.current) toEnd();
       update();
     };
     showMessage.current = (key, atOnce) => {
@@ -423,6 +422,8 @@ export function useFollowReply(
   const jump = useCallback(() => {
     const scroller = scrollRef.current;
     if (!scroller) return;
+    // Ends useTabScroll's hold, which would bring a chat that just opened back to its saved place.
+    scroller.dispatchEvent(new Event("keydown"));
     release.current();
     follow();
     scroller.scrollTop = scroller.scrollHeight;

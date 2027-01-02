@@ -777,7 +777,7 @@ describe("a message sent from this window", () => {
     expect(freeSpace()).toBe(0);
   });
 
-  it("starts and stops following when the setting changes during a reply", () => {
+  it("follows from the next new text once the setting is on, and stops once it's off", () => {
     const { scroller, hook, add, addMessage, resizeRow, send, settle, below } = showRows({
       follows: false,
     });
@@ -789,12 +789,27 @@ describe("a message sent from this window", () => {
     resizeRow(reply, 900);
     expect(below(message)).toBe(24);
     hook.rerender({ follows: true });
-    expect(atEnd()).toBe(true);
+    expect(below(message)).toBe(24);
     resizeRow(reply, 1000);
     expect(atEnd()).toBe(true);
     hook.rerender({ follows: false });
     const { scrollTop } = scroller;
     resizeRow(reply, 1100);
     expect(scroller.scrollTop).toBe(scrollTop);
+  });
+
+  it("leaves a reader who scrolled up in place when the setting turns on, until they jump", () => {
+    const { scroller, hook, add, resizeRow, scrollTo } = showRows({ follows: false });
+    const atEnd = () => scroller.scrollTop === scroller.scrollHeight - scroller.clientHeight;
+    const reply = add(900);
+    resizeRow(reply, 900);
+    scrollTo(300);
+    hook.rerender({ follows: true });
+    resizeRow(reply, 1000);
+    expect(scroller.scrollTop).toBe(300);
+    act(() => hook.result.current.jump());
+    expect(atEnd()).toBe(true);
+    resizeRow(reply, 1100);
+    expect(atEnd()).toBe(true);
   });
 });

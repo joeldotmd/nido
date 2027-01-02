@@ -1505,19 +1505,49 @@ describe("writing in a chat", () => {
       }),
     );
     const { setSettings } = renderNido(`${nest}/chats/${chatId}`, following(true));
+    const stream = await chatStream();
+    for (const event of events) act(() => stream.emit("chats", event));
+    const scroller = (await screen.findByText("pong", {}, firstPage)).closest(".overflow-y-auto")!;
     const box = await screen.findByRole("textbox", { name: /^Message / }, firstPage);
-    fireEvent.keyDown(box, { code: "KeyS", key: "S", altKey: true, shiftKey: true });
+    const press = () =>
+      fireEvent.keyDown(box, { code: "KeyS", key: "S", altKey: true, shiftKey: true });
+    press();
     await waitFor(() =>
       expect(saved).toEqual([
         { set: { "chats.conversation.followReplies": false }, client: "web" },
       ]),
     );
     expect(await screen.findByText("Automatic scrolling off")).toBeVisible();
-    setSettings(following(false));
-    fireEvent.keyDown(box, { code: "KeyS", key: "S", altKey: true, shiftKey: true });
+    vi.spyOn(HTMLElement.prototype, "scrollHeight", "get").mockReturnValue(10_000);
+    const scrollUp = () => {
+      fireEvent.wheel(scroller, { deltaY: -100 });
+      scroller.scrollTop = 1_234;
+      fireEvent.scroll(scroller);
+    };
+    scrollUp();
+    // The settings stream hasn't brought the first choice back yet.
+    press();
     expect(await screen.findByText("Automatic scrolling on")).toBeVisible();
     // The second notice replaces the first.
     expect(screen.queryByText("Automatic scrolling off")).not.toBeInTheDocument();
+    expect(saved.at(-1)).toEqual({
+      set: { "chats.conversation.followReplies": true },
+      client: "web",
+    });
+    // No reply is running, so the chat stays where it is.
+    expect(scroller.scrollTop).toBe(1_234);
+
+    act(() => stream.emit("chats", { ...running, seq: last + 1 }));
+    await screen.findByRole("button", { name: /^Stop/ });
+    setSettings(following(false));
+    scrollUp();
+    // Turned on in Settings, it stays too.
+    setSettings(following(true));
+    expect(scroller.scrollTop).toBe(1_234);
+    press();
+    expect(scroller.scrollTop).toBe(1_234);
+    press();
+    expect(scroller.scrollTop).toBe(10_000);
   });
 
   it("keeps the Bypass permissions warning until the new mode is saved", async () => {

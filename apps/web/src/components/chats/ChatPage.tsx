@@ -56,7 +56,7 @@ import { useDictation } from "./use-dictation";
 import { useDraft } from "./use-draft";
 import { useFindInChat } from "./use-find-in-chat";
 import { useFollowReply } from "./use-follow-reply";
-import { useFollowSetting } from "./use-follow-setting";
+import { useFollowSetting, useFollowShortcut } from "./use-follow-setting";
 import { useNextMode } from "./use-next-mode";
 import { useOlderMessages } from "./use-older-messages";
 import { useOutbox } from "./use-outbox";
@@ -196,16 +196,21 @@ export function ChatPage({ chatId }: { chatId: string }) {
   useBottomStaysPut(scrollRef, boxShows || !returning);
   const [first] = useState(() => firstSent(chatId));
   useEffect(() => forgetFirst(chatId), [chatId]);
-  const follows = useFollowSetting();
+  const followSetting = useFollowSetting();
   // After `useBottomStaysPut`, so its observer has the last word while it follows.
   const { away, jump, stay, showSent, onBoxKeyDown } = useFollowReply(scrollRef, {
     ready: boxShows,
     returning,
     toTop: settings?.["chats.conversation.sentToTop"] ?? true,
-    follows,
+    follows: followSetting.follows,
     working,
     first,
   });
+  // After `useFollowReply`, so its jump already follows.
+  const showNewest = useCallback(() => {
+    if (working) jump();
+  }, [working, jump]);
+  useFollowShortcut(followSetting, showNewest);
 
   const inPanel = useInPanel();
   const find = useFindInChat({
