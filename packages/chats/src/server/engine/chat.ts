@@ -636,6 +636,12 @@ export class Chat {
     if (turn.prompted) this.#cancel(turn, turn.prompted.connection);
   }
 
+  /** What the chat is doing now. The index can be behind when a save failed. */
+  get state(): ThreadState {
+    const last = this.parts.file.transcript.turns.at(-1);
+    return this.#headState ?? stateOf(last?.record.status ?? null);
+  }
+
   /** The agent and settings selected for the next turn. */
   get next(): AgentChoice {
     return this.#state.next;
@@ -1004,7 +1010,7 @@ export class Chat {
     // Keep uploads until the saved queue no longer includes the message. It may run again after a restart.
     const inNest = (message.files ?? []).filter((_, at) => files[at]?.path != null);
     if (left && inNest.length > 0) await this.options.uploads.remove(inNest.map(({ id }) => id));
-    this.#index();
+    await this.#saved(turnId, "index", async () => this.#index());
     running.unseen = false;
     this.events.publish({ type: "turn", turn: record });
     if (retryOf === undefined) {
@@ -1414,14 +1420,16 @@ export class Chat {
       endedAt: endedAt ?? now(),
     };
     await this.#written(record.id, this.parts.file.end(record.id, indexedTurn(record), rows));
-    this.#index();
+    await this.#saved(record.id, "index", async () => this.#index());
     if (prompted) {
-      await this.#updateState((state) => ({
-        ...state,
-        sessions: state.sessions.map((session) =>
-          session.agent === record.agent ? { ...session, syncedThrough: record.id } : session,
-        ),
-      }));
+      await this.#saved(record.id, "state", () =>
+        this.#updateState((state) => ({
+          ...state,
+          sessions: state.sessions.map((session) =>
+            session.agent === record.agent ? { ...session, syncedThrough: record.id } : session,
+          ),
+        })),
+      );
     }
     this.events.publish({ type: "turn", turn: record });
     this.#publishHead(
@@ -1445,6 +1453,23 @@ export class Chat {
         event: "chats.engine.transcript_not_written",
         thread: this.id,
         turn: turnId,
+      });
+    }
+  }
+
+  /**
+   * Logs a failed save and goes on. The transcript has the turn already, so stopping here would
+   * leave the turn open and block the chat's next messages.
+   */
+  async #saved(turnId: string, what: "index" | "state", save: () => Promise<void>): Promise<void> {
+    try {
+      await save();
+    } catch {
+      this.options.log({
+        event: "chats.engine.turn_not_saved",
+        thread: this.id,
+        turn: turnId,
+        what,
       });
     }
   }

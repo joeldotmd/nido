@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
+import { mkdirSync, rmSync } from "node:fs";
 import {
   chmod,
   mkdir,
@@ -210,6 +211,13 @@ async function crashMidTurn(silent?: {
   }
   service.kill("SIGKILL");
   await within(service.exited);
+}
+
+/** From now on, saving to the chat index fails, as when another program locks it. */
+function failIndex(): void {
+  chatIndex.indexTranscript = () => {
+    throw new Error("database is locked");
+  };
 }
 
 async function readNestTranscript() {
@@ -784,6 +792,61 @@ describe("a reply that can't start says why in the chat once, keeps the message,
     };
     await expectNotStarted(agent, "Claude Code failed to start.");
   });
+});
+
+test.each(["index", "state"] as const)(
+  "a turn whose %s can't be saved at its end still ends, and that's logged",
+  async (what) => {
+    const { chat, events } = await openChat("reply");
+    let broken = false;
+    chat.events.subscribe((event) => {
+      if (event.type !== "text" || broken) return;
+      broken = true;
+      if (what === "index") failIndex();
+      else {
+        // A folder in the file's place refuses the write on every system, and for root.
+        rmSync(places().state);
+        mkdirSync(places().state);
+      }
+    });
+    const { turnId, ended } = await send(chat, "Ping");
+    expect((await within(ended)).status).toBe("finished");
+    expect(broken).toBe(true);
+    expect(events.findLast((event) => event.type === "turn")).toMatchObject({
+      turn: { id: turnId, status: "finished" },
+    });
+    expect(logged).toEqual([
+      { event: "chats.engine.turn_not_saved", thread: head.id, turn: turnId, what },
+    ]);
+  },
+);
+
+test("a reply whose index save fails at its start still runs, and so does the next one", async () => {
+  const { chat, events } = await openChat("reply");
+  const save = chatIndex.indexTranscript.bind(chatIndex);
+  chatIndex.indexTranscript = () => {
+    chatIndex.indexTranscript = save;
+    throw new Error("database is locked");
+  };
+  const first = await send(chat, "Ping");
+  expect((await within(first.ended)).status).toBe("finished");
+  expect(logged).toEqual([
+    {
+      event: "chats.engine.turn_not_saved",
+      thread: head.id,
+      turn: first.turnId,
+      what: "index",
+    },
+  ]);
+  const second = await send(chat, "Ping again");
+  expect((await within(second.ended)).status).toBe("finished");
+  for (const { turnId } of [first, second]) {
+    expect(
+      events.flatMap((event) =>
+        event.type === "turn" && event.turn.id === turnId ? [event.turn.status] : [],
+      ),
+    ).toEqual(["running", "finished"]);
+  }
 });
 
 test("a failed transcript write is logged, and the chat still takes the next messages", async () => {
@@ -2362,6 +2425,32 @@ test(
     const sent = (await savedSession(sessions)).saved?.messages.map(({ text }) => text) ?? [];
     expect(sent).toHaveLength(1);
     expect(sent[0]).toEndWith("Take your time");
+  },
+  crashTestMs,
+);
+
+test(
+  "a turn recovered after a restart still ends when the index can't be saved",
+  async () => {
+    protocol = { sessions: { folder: await sessionsFolder() } };
+    await crashMidTurn({ protocol });
+    const { chat } = await startEngine(fakeAgent(["reply"]), await readNestTranscript());
+    failIndex();
+    const ended = await within(
+      nextEvent(
+        chat,
+        (event) =>
+          event.type === "turn" &&
+          event.turn.status !== "running" &&
+          event.turn.status !== "waiting",
+      ),
+    );
+    expect(ended).toMatchObject({
+      turn: { status: "interrupted" },
+    });
+    expect(logged).toContainEqual(
+      expect.objectContaining({ event: "chats.engine.turn_not_saved", what: "index" }),
+    );
   },
   crashTestMs,
 );

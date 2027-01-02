@@ -612,12 +612,11 @@ export class ChatThreads {
   async #head(nestId: string, entry: ChatListEntry, chat?: Chat): Promise<ThreadHead> {
     const { lastStatus, ...head } = entry;
     const saved = await readThreadState(this.#places.thread(nestId, entry.id));
-    const live = chat?.live().events.findLast((event) => event.type === "thread");
     const waiting = chat?.waiting() ?? (saved ? waitingMessages(saved) : []);
     return {
       ...head,
       path: entry.turns > 0 ? transcriptPath(entry.id, entry.createdAt) : null,
-      state: live?.head.state ?? stateOf(lastStatus),
+      state: chat?.state ?? stateOf(lastStatus),
       next: saved?.next ?? {
         agent: entry.agents.at(-1) ?? "claude-code",
         model: null,

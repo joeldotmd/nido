@@ -11,6 +11,12 @@ import type { ChatsHost } from "../host";
 export type EngineLogEvent =
   | { event: "chats.engine.events_not_saved"; thread: string; count: number }
   | { event: "chats.engine.transcript_not_written"; thread: string; turn: string }
+  | {
+      event: "chats.engine.turn_not_saved";
+      thread: string;
+      turn: string;
+      what: "index" | "state";
+    }
   | { event: "chats.engine.files_not_saved"; thread: string; turn: string; count: number }
   | { event: "chats.engine.step_not_saved"; thread: string; turn: string }
   | { event: "chats.steps.line_skipped"; thread: string; line: number }
