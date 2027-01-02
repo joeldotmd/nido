@@ -42,6 +42,8 @@ export class PageRenameError extends Error {
     message: string,
     /** The folder name derived from the title for `reserved-name` errors. */
     readonly folderName?: string,
+    /** The move to finish with `nido recover`, for an interrupted `move-failed` error. */
+    readonly transferId?: string,
   ) {
     super(message);
     this.name = "PageRenameError";
@@ -235,7 +237,12 @@ async function renameKeeping(
       if (result.status === "blocked") {
         throw new PageRenameError("move-failed", moveMessage(path, result.conflicts[0]));
       }
-      throw new PageRenameError("move-failed", `Unable to rename \`${path}\`: ${result.message}`);
+      throw new PageRenameError(
+        "move-failed",
+        `Unable to rename \`${path}\`: ${result.message}`,
+        undefined,
+        keepTitle ? result.id : undefined,
+      );
     } catch (error) {
       if (keepTitle) throw error;
       const restored = await retitleAsStep(before).then(
