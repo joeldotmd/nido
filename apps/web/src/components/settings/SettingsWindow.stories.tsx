@@ -494,8 +494,9 @@ export const Features: Story = {
 };
 
 /**
- * In Chats → Conversation, both scrolling switches are on, and the defaults are “Morphing mark” for Activity indicator, “Answer only”
- * for Finished replies, “In the reply” for To-do list placement and 5 steps for To-do list length.
+ * In Chats → Conversation, both scrolling switches are on, and the defaults are “Morphing mark” for
+ * Activity indicator, “Answer only” for Finished replies, “In the reply” for To-do list placement
+ * and 5 steps for To-do list length.
  */
 export const Chats: Story = {
   decorators: Features.decorators,

@@ -954,6 +954,12 @@ export const SETTING_TEXT = {
   },
 } as const satisfies Record<TitledSettingKey, SettingText>;
 
+/** What a notice says when the shortcut turns `chats.conversation.followReplies` on or off. */
+export const FOLLOW_REPLIES_NOTICE = {
+  on: "Automatic scrolling on",
+  off: "Automatic scrolling off",
+} as const;
+
 /**
  * The settings the Settings window shows by name. It lists only those in its categories, so it
  * doesn't show `versionHistory.readableByOtherAccounts` yet.

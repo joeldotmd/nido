@@ -1,3 +1,4 @@
+import { FOLLOW_REPLIES_NOTICE } from "@nido/core/setting-choices";
 import { toast } from "@nido/ui";
 import { useEffect, useRef } from "react";
 import { useSettings } from "@/settings/settings-context";
@@ -34,7 +35,7 @@ export function useFollowShortcut(
       pressed.current = on;
       void choose(on).then((done) => {
         // One id, so pressing again replaces the notice.
-        if (done) toast.add({ id: KEY, title: `Automatic scrolling ${on ? "on" : "off"}` });
+        if (done) toast.add({ id: KEY, title: FOLLOW_REPLIES_NOTICE[on ? "on" : "off"] });
       });
     },
   });
