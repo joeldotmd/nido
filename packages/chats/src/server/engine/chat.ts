@@ -738,12 +738,16 @@ export class Chat {
       return;
     }
     if (end === interrupt) {
+      console.error("RECOVERY inside open", Boolean(agent), Boolean(key), session);
       await interrupt(stopped);
       return;
     }
     this.#index();
     this.#publishHead("running");
-    void this.#append(() => end(stopped)).catch(() => undefined);
+    void this.#append(() => end(stopped)).then(
+      (record) => console.error("RECOVERY ended", record.status),
+      (error: unknown) => console.error("RECOVERY failed", error),
+    );
   }
 
   /** Ends the open `turn` as interrupted with what arrived. `prompted` says the agent had it. */

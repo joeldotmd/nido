@@ -87,6 +87,7 @@ beforeEach(async () => {
 });
 
 afterEach(async () => {
+  console.error("RECOVERY logged", JSON.stringify(logged));
   await engine?.close();
   closeIndex();
   await rm(root, { recursive: true, force: true });
@@ -209,7 +210,10 @@ async function crashMidTurn(silent?: {
     if (said.includes("replying")) break;
   }
   service.kill("SIGKILL");
-  await within(service.exited);
+  await within(service.exited).catch((error: unknown) => {
+    console.error("RECOVERY helper exit not seen", service.exitCode, service.signalCode);
+    throw error;
+  });
 }
 
 async function readNestTranscript() {
@@ -2228,57 +2232,59 @@ test(
   crashTestMs,
 );
 
-test(
-  "a chat written under the agent's old name still recovers, and its old turns keep their heading",
-  async () => {
-    const sessions = await sessionsFolder();
-    protocol = { sessions: { folder: sessions } };
-    const first = await openChat("reply");
-    await within((await send(first.chat, "Ping")).ended);
-    await engine.close();
-    closeIndex();
-    // Killed mid-turn under the old name, once the agent had the hand-off.
-    await crashMidTurn({ protocol, earlier: true });
-    const transcript = await readNestTranscript();
-    const turnId = transcript.turns[1]?.record.id;
-    if (!turnId) throw new Error("The killed engine saved no second turn.");
-    expect(transcript.turns.map(({ agentName }) => agentName)).toEqual([
-      "Claude Code",
-      "Claude Code",
-    ]);
-    const { sessionId, saved } = await savedSession(sessions);
-    await writeFile(
-      path.join(sessions, `${sessionId}.json`),
-      JSON.stringify({ ...saved, messages: [] }),
-    );
+for (let round = 0; round < 60; round += 1) {
+  test(
+    "a chat written under the agent's old name still recovers, and its old turns keep their heading",
+    async () => {
+      const sessions = await sessionsFolder();
+      protocol = { sessions: { folder: sessions } };
+      const first = await openChat("reply");
+      await within((await send(first.chat, "Ping")).ended);
+      await engine.close();
+      closeIndex();
+      // Killed mid-turn under the old name, once the agent had the hand-off.
+      await crashMidTurn({ protocol, earlier: true });
+      const transcript = await readNestTranscript();
+      const turnId = transcript.turns[1]?.record.id;
+      if (!turnId) throw new Error("The killed engine saved no second turn.");
+      expect(transcript.turns.map(({ agentName }) => agentName)).toEqual([
+        "Claude Code",
+        "Claude Code",
+      ]);
+      const { sessionId, saved } = await savedSession(sessions);
+      await writeFile(
+        path.join(sessions, `${sessionId}.json`),
+        JSON.stringify({ ...saved, messages: [] }),
+      );
 
-    // The same agent, now named as the ACP Registry names it.
-    const renamed = { ...fakeAgent(["reply"]), name: "Claude Agent" };
-    const { chat } = await startEngine(renamed, transcript);
-    const ended = nextEvent(
-      chat,
-      (event) =>
-        event.type === "turn" &&
-        event.turn.id === turnId &&
-        event.turn.status !== "running" &&
-        event.turn.status !== "waiting",
-    );
-    await within(ended);
+      // The same agent, now named as the ACP Registry names it.
+      const renamed = { ...fakeAgent(["reply"]), name: "Claude Agent" };
+      const { chat } = await startEngine(renamed, transcript);
+      const ended = nextEvent(
+        chat,
+        (event) =>
+          event.type === "turn" &&
+          event.turn.id === turnId &&
+          event.turn.status !== "running" &&
+          event.turn.status !== "waiting",
+      );
+      await within(ended);
 
-    // Its own hand-off line under the old name isn't a reply, so the turn runs, not interrupted.
-    const after = await readNestTranscript();
-    expect(after.turns[1]?.record.status).toBe("finished");
-    expect(after.turns.map(({ agentName }) => agentName)).toEqual(["Claude Code", "Claude Code"]);
-    expect(after.turns[0]?.rows).toEqual(transcript.turns[0]?.rows);
-    await within((await send(chat, "Again")).ended);
-    expect((await readNestTranscript()).turns.map(({ agentName }) => agentName)).toEqual([
-      "Claude Code",
-      "Claude Code",
-      "Claude Agent",
-    ]);
-  },
-  crashTestMs,
-);
+      // Its own hand-off line under the old name isn't a reply, so the turn runs, not interrupted.
+      const after = await readNestTranscript();
+      expect(after.turns[1]?.record.status).toBe("finished");
+      expect(after.turns.map(({ agentName }) => agentName)).toEqual(["Claude Code", "Claude Code"]);
+      expect(after.turns[0]?.rows).toEqual(transcript.turns[0]?.rows);
+      await within((await send(chat, "Again")).ended);
+      expect((await readNestTranscript()).turns.map(({ agentName }) => agentName)).toEqual([
+        "Claude Code",
+        "Claude Code",
+        "Claude Agent",
+      ]);
+    },
+    crashTestMs,
+  );
+}
 
 test(
   "an old-name turn whose hand-off line is written again keeps that name, so a second cut-off still recovers",
@@ -2366,7 +2372,7 @@ test(
   crashTestMs,
 );
 
-for (const lost of [false, true]) {
+for (const lost of [false, ...Array.from({ length: 120 }, () => true)]) {
   test(
     `a restart in version 2 sends a hand-off again, link and all, when the agent never got it${lost ? ", though the stop lost its event line" : ""}`,
     async () => {
