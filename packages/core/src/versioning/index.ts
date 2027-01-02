@@ -48,6 +48,7 @@ export {
   SAVE_FAILED_TEXT,
   SAVING_NOW_TEXT,
   startingText,
+  statusFolderText,
   turnedOffText,
   unsavedText,
 } from "./history-texts.js";

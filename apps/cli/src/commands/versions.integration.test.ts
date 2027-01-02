@@ -504,8 +504,15 @@ describe("nido versions status", () => {
   test("a replaced status folder is named, because the monitor can't tell about it", async () => {
     const folder = join(home, ".nido", "versioning", "status");
     await writeFile(folder, "");
-    expect(await status()).toEqual([
-      `Version history paused: \`${folder}\` has to be a regular folder, but it's a file. Replace the file with the real folder to continue.`,
+    expect(await run("status")).toEqual(
+      refused(
+        `Unable to check version history: \`${folder}\` has to be a regular folder, but it's a file. Replace the file with the real folder, then run the command again.`,
+      ),
+    );
+    // Versions are still saved, so turning it on says what it saves.
+    await useHistory({ enabled: false });
+    expect((await run("on", { yes: true })).out).toEqual([
+      "Version history is on for `Personal`. Saving the first version: 11,544 files (1.4 GB).",
     ]);
   });
 

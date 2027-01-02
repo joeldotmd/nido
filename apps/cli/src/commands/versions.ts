@@ -61,6 +61,7 @@ import {
   savePauseText,
   SAVING_NOW_TEXT,
   startingText,
+  statusFolderText,
   turnedOffText,
   turnNestHistory,
   unsavedText,
@@ -290,7 +291,6 @@ async function saverProblem(
     return (
       (await readOnlyDisk(homePath)) ??
       (await fullDisk(homePath, deps)) ??
-      replacedText(await findReplacedStatusFolder(homePath)) ??
       (await otherOwner(homePath, writer.pid, monitor, deps))
     );
   }
@@ -390,6 +390,9 @@ async function statusLines(
       ? replacedText(await findReplacedFolder(homePath, facts.nestId))
       : null);
   if (problem) return problem.map(warning);
+  const replaced =
+    writer.status === "this-computer" ? await findReplacedStatusFolder(homePath) : null;
+  if (replaced) throw new Refusal(statusFolderText(replaced.path, replaced.found));
   // Until the monitor has the lock and has seen the settings, the status is an old one.
   const isOutdated =
     status !== null &&

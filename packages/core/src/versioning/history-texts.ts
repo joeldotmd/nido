@@ -40,6 +40,11 @@ export function notAFolderText(path: string, found: "link" | "file"): string {
   return `Version history paused: \`${path}\` has to be a regular folder, but it's a ${found}. Replace the ${found} with the real folder to continue.`;
 }
 
+/** Versions are still saved then, but nothing tells how that goes. */
+export function statusFolderText(path: string, found: "link" | "file"): string {
+  return `Unable to check version history: \`${path}\` has to be a regular folder, but it's a ${found}. Replace the ${found} with the real folder, then run the command again.`;
+}
+
 /** For a system that can't tell which account to give the folder to. */
 export function noAccessToFolderText(folder: string): string {
   return `Version history paused: the background monitor doesn't have permission to save versions. Check the permissions of \`${folder}\`.`;
