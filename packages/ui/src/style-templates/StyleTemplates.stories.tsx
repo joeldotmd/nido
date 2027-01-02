@@ -95,46 +95,8 @@ import {
   type StyleTemplate,
 } from "./templates";
 
-// “Select list, Vega” sometimes measures a focus ring after expectTemplate clears focus.
-// Keep the last 25 entries so the next failure shows what called focus() after blur().
-const focusMoves: string[] = [];
-
-function recordFocusMoves() {
-  focusMoves.length = 0;
-  const start = performance.now();
-  const note = (line: string) => {
-    focusMoves.push(`${Math.round(performance.now() - start)} ms ${line}`);
-    if (focusMoves.length > 25) focusMoves.shift();
-  };
-  const nameOf = (target: EventTarget | null) =>
-    target instanceof Element
-      ? `${target.localName}${target.getAttribute("data-slot") ? `[${target.getAttribute("data-slot")}]` : ""}`
-      : "nothing";
-  const { focus, blur } = HTMLElement.prototype;
-  HTMLElement.prototype.focus = function (this: HTMLElement, options?: FocusOptions) {
-    const callers = (new Error().stack ?? "").split("\n").slice(2, 8).join("\n");
-    note(`focus() ${nameOf(this)}\n${callers}`);
-    focus.call(this, options);
-  };
-  HTMLElement.prototype.blur = function (this: HTMLElement) {
-    note(`blur() ${nameOf(this)}`);
-    blur.call(this);
-  };
-  const onFocusChange = (event: FocusEvent) =>
-    note(`${event.type} ${nameOf(event.target)}, other side ${nameOf(event.relatedTarget)}`);
-  document.addEventListener("focusin", onFocusChange, true);
-  document.addEventListener("focusout", onFocusChange, true);
-  return () => {
-    HTMLElement.prototype.focus = focus;
-    HTMLElement.prototype.blur = blur;
-    document.removeEventListener("focusin", onFocusChange, true);
-    document.removeEventListener("focusout", onFocusChange, true);
-  };
-}
-
 const meta = {
   title: "UI/Style templates",
-  beforeEach: recordFocusMoves,
   parameters: {
     layout: "padded",
     docs: {
@@ -182,11 +144,11 @@ async function expectTemplate(parts: readonly string[], globals: Record<string, 
       .filter((animation) => animation.effect?.getTiming().iterations !== Infinity)
       .map((animation) => animation.finished.catch(() => undefined)),
   );
+  // Chromium can still report the old shadow when the transition has finished, until the next frame.
+  await new Promise(requestAnimationFrame);
   const { parts: found, differences } = measureParts(document.body, template);
   expect(parts.filter((part) => !found.has(part as never))).toEqual([]);
-  expect(differences, `The last focus moves before measuring:\n${focusMoves.join("\n")}`).toEqual(
-    [],
-  );
+  expect(differences).toEqual([]);
 }
 
 /** Buttons, fields, choices, a card, notices, a table and a placeholder. */
