@@ -11,6 +11,7 @@ import {
   type FileSide,
   NO_CONTENT,
 } from "./changed-files.js";
+import { isBelow } from "./folder-versions.js";
 import { backFrom, type FoundVersion } from "./saved-content.js";
 import { assertCanOpen, readTwice, type NestVersions } from "./version-lookup.js";
 import { listFiles, type RawSide, withItemIds } from "./versions-from-git.js";
@@ -74,6 +75,38 @@ async function addItemIds(
   return found;
 }
 
+function storedAt(
+  homePath: string,
+  nestId: string,
+  versions: NestVersions,
+  found: FoundVersion,
+): Record<HistoryKind, Stored> {
+  const paths = nestHistoryPaths(homePath, nestId);
+  return {
+    main: { gitDir: paths.main.gitDir, version: versionThen(versions, found, "main") },
+    "device-only": {
+      gitDir: paths.deviceOnly.gitDir,
+      version: versionThen(versions, found, "device-only"),
+    },
+  };
+}
+
+/** The files that a folder had then, in both histories, with Git's ID for their content by path. */
+export async function listFolderFiles(
+  { homePath, git }: VersioningReader,
+  nestId: string,
+  versions: NestVersions,
+  found: FoundVersion,
+  folder: string,
+): Promise<Map<string, string>> {
+  await assertCanOpen(homePath);
+  return readTwice(dirname(nestHistoryPaths(homePath, nestId).main.gitDir), async () => {
+    const files = await filesThen(git, storedAt(homePath, nestId, versions, found));
+    const inFolder = [...files.values()].filter(({ path }) => isBelow(path, folder));
+    return new Map(inFolder.map(({ path, object }) => [path, object]));
+  });
+}
+
 /**
  * Sorted by path. A move shows as one file when the item's ID or exactly equal content proves it.
  * Any other move is a deleted and an added file.
@@ -86,16 +119,10 @@ export async function listDifferentFiles(
   after: FoundVersion,
 ): Promise<DifferentFile[]> {
   const paths = nestHistoryPaths(homePath, nestId);
-  const stored = (found: FoundVersion): Record<HistoryKind, Stored> => ({
-    main: { gitDir: paths.main.gitDir, version: versionThen(versions, found, "main") },
-    "device-only": {
-      gitDir: paths.deviceOnly.gitDir,
-      version: versionThen(versions, found, "device-only"),
-    },
-  });
   await assertCanOpen(homePath);
   return readTwice(dirname(paths.main.gitDir), async () => {
-    const [storedBefore, storedAfter] = [stored(before), stored(after)];
+    const storedBefore = storedAt(homePath, nestId, versions, before);
+    const storedAfter = storedAt(homePath, nestId, versions, after);
     const allBefore = await filesThen(git, storedBefore);
     const allAfter = await filesThen(git, storedAfter);
     const without = (files: Map<string, ListedFile>, others: Map<string, ListedFile>) =>

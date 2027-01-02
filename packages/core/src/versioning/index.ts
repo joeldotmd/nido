@@ -5,7 +5,12 @@ export {
   type FreeBytes,
   freeBytesAt,
 } from "./disk-space.js";
-export { excludedPages, listExcludedPages, measureFirstVersion } from "./current-files.js";
+export {
+  excludedPages,
+  listCurrentFiles,
+  listExcludedPages,
+  measureFirstVersion,
+} from "./current-files.js";
 export { HISTORY_BRANCH, openHistoryForReading } from "./history-store.js";
 export { type HistoryStatus, readHistoryStatus } from "./history-status.js";
 export {
@@ -66,7 +71,7 @@ export {
   savedFileToCompare,
 } from "./read/compare-versions.js";
 export { type DeletedItem, listDeletedItems } from "./read/deleted-items.js";
-export { type DifferentFile, listDifferentFiles } from "./read/different-files.js";
+export { type DifferentFile, listDifferentFiles, listFolderFiles } from "./read/different-files.js";
 export { type FileLookup, findFileAt, newestPath } from "./read/file-at-version.js";
 export type { FolderVersion } from "./read/folder-versions.js";
 export {

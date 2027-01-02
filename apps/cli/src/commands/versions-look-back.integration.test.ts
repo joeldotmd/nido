@@ -213,7 +213,7 @@ describe("a file that was edited, moved and deleted", () => {
       ),
     );
     expect(await run({ action: "show", version: third, path: "work" })).toEqual(
-      refused("Unable to show `work`: it's a folder. Choose a file in it."),
+      printed("work/plan.txt"),
     );
     expect(await run({ action: "show", version: first, path: "../other" })).toEqual(
       refused("Unable to show `../other`: that path is outside the Nest."),
@@ -468,4 +468,52 @@ test("without a path, compares everything that differs between two versions", as
   expect((await run({ action: "diff", version: fourth, against: first })).out.slice(2)).toEqual([
     "No differences.",
   ]);
+});
+
+test("a folder means all files in it", async () => {
+  await useHistory({ enabled: true, deviceOnlyFolders: ["diary"] });
+  await write("trip/a.txt", "a\n");
+  await write("trip/gone.txt", "gone\n");
+  await write("trip/deep/same.txt", "same\n");
+  await write("trip/old.txt", "one\ntwo\nthree\nfour\n");
+  await write("tripod.txt", "1\n");
+  await write("diary/day.txt", "one\n");
+  await save(1);
+  await write("tripod.txt", "2\n");
+  await move("trip/old.txt", "trip/new.txt");
+  await write("trip/a.txt", "b\n");
+  await save(2);
+  await rm(inNest("trip/gone.txt"));
+  await write("trip/added.txt", "added\n");
+  await write("diary/day.txt", "two\n");
+  const [first = "", second = ""] = (await run({ path: "tripod.txt" })).out.flatMap(
+    (line) => /^\| {2}(?:Added|Changed) \S+ {2}(\w{8})$/.exec(line)?.[1] ?? [],
+  );
+
+  const show = (path: string) => run({ action: "show", version: first, path });
+  const files = ["trip/a.txt", "trip/deep/same.txt", "trip/gone.txt", "trip/old.txt"];
+  expect(await show("trip")).toEqual(printed(...files));
+  expect(await show("diary")).toEqual(printed("diary/day.txt"));
+
+  const moved = ["", "trip/old.txt → trip/new.txt (Moved)"];
+  const changed = ["trip/a.txt", "- a", "+ b"];
+  const since = (path: string) => run({ action: "diff", version: first, path });
+  expect(await since("trip")).toEqual(
+    printed(
+      `Changes since version \`${first}\``,
+      ...["", ...changed],
+      ...["", "trip/added.txt (Added)", "+ added"],
+      ...["", "trip/gone.txt (Deleted)", "- gone"],
+      ...moved,
+    ),
+  );
+  expect((await since("trip/deep")).out.slice(2)).toEqual(["No differences."]);
+  expect((await since("diary")).out.slice(2)).toEqual(["diary/day.txt", "- one", "+ two"]);
+  expect(await since("nowhere")).toEqual(
+    refused(`Unable to compare \`nowhere\`: it isn't in version \`${first}\`.`),
+  );
+  for (const against of ["previous", first]) {
+    const { out } = await run({ action: "diff", version: second, path: "trip", against });
+    expect(out.slice(2)).toEqual([...changed, ...moved]);
+  }
 });

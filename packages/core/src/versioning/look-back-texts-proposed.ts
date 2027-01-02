@@ -38,7 +38,7 @@ export const lookBackText = {
       ? plural(total, "deleted item")
       : `The newest ${number(shown)} of ${plural(total, "deleted item")}`,
   lastVersion: (id: string) => `Last version: ${id}`,
-  probablyMovedTo: (path: string) => `Probably moved to ${code(path)}`,
+  probablyMovedTo: (path: string) => `This file may have been moved to ${code(path)}.`,
   onlyOnThisDevice: "Only on this device",
   nidoFiles: (count: number) => `${plural(count, "file")} in \`.nido\``,
   sameId: "Another file has the same ID. Its versions aren't listed here.",
@@ -58,7 +58,6 @@ export const lookBackText = {
     `Unable to ${what}: it isn't in version ${code(id)}.${
       showLast === null ? "" : ` Run ${code(showLast)} to see the last version that has it.`
     }`,
-  isFolder: (what: string) => `Unable to ${what}: it's a folder. Choose a file in it.`,
   wasAt: (path: string, before: string) => `${code(path)} was at ${code(before)} in this version.`,
   /** `saveCopy` is the command that writes the file somewhere else. */
   notText: (what: string, saveCopy: string) =>

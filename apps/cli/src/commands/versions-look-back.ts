@@ -11,8 +11,10 @@ import {
   findVersions,
   ownerName,
   type FoundVersion,
+  listCurrentFiles,
   listDeletedItems,
   listDifferentFiles,
+  listFolderFiles,
   lookBackText,
   type NestVersions,
   newestPath,
@@ -230,7 +232,12 @@ async function show(
     return void (await deps.page(versionLines(found, deps.timeZone), { startAt: "top" }));
   }
   const at = findFileAt(nest.versions, found, path);
-  if (at.kind === "folder") throw new Refusal(lookBackText.isFolder(what));
+  const { nestId } = nest.facts;
+  if (at.kind !== "file") {
+    const files = await listFolderFiles(nest.reader, nestId, nest.versions, found, path);
+    if (files.size > 0) return void (await deps.page([...files.keys()].sort(), { startAt: "top" }));
+  }
+  if (at.kind === "folder") throw notInVersion(what, found, null);
   if (at.kind === "none") {
     const last =
       at.lastVersion && `nido versions show ${shortId(at.lastVersion)} ${shellWord(typed)}`;
@@ -241,7 +248,6 @@ async function show(
     deps.printError(secondary(lookBackText.wasAt(typed, file.path)));
   }
   const maxBytes = deps.isTerminal ? TERMINAL_MAX_BYTES : Infinity;
-  const { nestId } = nest.facts;
   const content = await readSavedContent(nest.reader, nestId, history, file, maxBytes);
   const copy = `> ${shellWord(`old-${posix.basename(file.path)}`)}`;
   const open = `nido versions show ${shortId(found.version.id)} ${shellWord(typed)}`;
@@ -347,13 +353,20 @@ async function pairAt(
 
 type ChangedFiles = { files: (() => Promise<Pair | null>)[]; hasNidoFiles: boolean };
 
-/** Every file that differs between two versions. */
+const isIn = (folder: string | null, path: string | undefined) =>
+  folder === null || path?.startsWith(`${folder}/`) === true;
+
+/** Every file that differs between two versions, in the whole Nest or in one folder. */
 async function differentFiles(
   { reader, facts, versions }: Opened,
   before: FoundVersion,
   after: FoundVersion,
+  folder: string | null,
 ): Promise<ChangedFiles> {
-  const all = await listDifferentFiles(reader, facts.nestId, versions, before, after);
+  const differing = await listDifferentFiles(reader, facts.nestId, versions, before, after);
+  const all = differing.filter(
+    (one) => isIn(folder, one.before?.path) || isIn(folder, one.after?.path),
+  );
   const side = (file: DifferentFile["before"]): SideFile | null =>
     file && {
       path: file.path,
@@ -368,11 +381,19 @@ async function differentFiles(
   };
 }
 
-/** The files that one version changed. */
-function filesOfVersion(nest: Opened, { version }: FoundVersion, sides: Sides): ChangedFiles {
+/** The files that one version changed, in the whole Nest or in one folder. */
+function filesOfVersion(
+  nest: Opened,
+  { version }: FoundVersion,
+  sides: Sides,
+  folder: string | null,
+): ChangedFiles {
   const isBefore = sides.after !== "current";
+  const changed = version.files.filter(
+    ({ path, from }) => isIn(folder, path) || isIn(folder, from),
+  );
   const files = new Map(
-    version.files
+    changed
       .filter((file) => !isNidoFile(file))
       // One that another item replaced is there twice.
       .map(({ path, from }) => [path, isBefore ? from : undefined]),
@@ -382,8 +403,38 @@ function filesOfVersion(nest: Opened, { version }: FoundVersion, sides: Sides): 
       const pair = await pairAt(nest, sides, { path, from }, `compare \`${path}\``);
       return pair === "folder" ? null : pair;
     }),
-    hasNidoFiles: version.files.some(isNidoFile),
+    hasNidoFiles: changed.some(isNidoFile),
   };
+}
+
+/** Every file of a folder that isn't the same now, also the ones that are new since. */
+async function filesSince(
+  nest: Opened,
+  sides: Sides,
+  before: FoundVersion,
+  folder: string,
+): Promise<ChangedFiles> {
+  const { nestRoot, reader, facts, versions } = nest;
+  const saved = await listFolderFiles(reader, facts.nestId, versions, before, folder);
+  const current = (await listCurrentFiles(nestRoot, facts.settings)).filter((path) =>
+    isIn(folder, path),
+  );
+  const isSame = async (path: string) => {
+    const object = saved.get(path);
+    if (object === undefined) return false;
+    // One that can't be opened is reported once it's compared.
+    const now = await currentFileToCompare(nestRoot, path).catch(() => null);
+    return now?.object === object;
+  };
+  const files: ChangedFiles["files"] = [];
+  for (const path of [...new Set([...saved.keys(), ...current])].sort()) {
+    if (await isSame(path)) continue;
+    files.push(async () => {
+      const pair = await pairAt(nest, sides, { path }, `compare \`${path}\``);
+      return pair === "folder" ? null : pair;
+    });
+  }
+  return { files, hasNidoFiles: false };
 }
 
 async function linesOf({ before, after }: Pair): Promise<string[] | null> {
@@ -411,8 +462,10 @@ async function diff(
       { headerLines: [...title.map((line) => secondary(line)), ""], startAt: "top" },
     );
 
+  let folder: string | null = null;
+  let isKnown = true;
   if (path !== undefined) {
-    if (sides.after === "current" && isNidoFile({ path })) {
+    if (sides.after === "current" && isNidoFile({ path: `${path}/` })) {
       throw new Refusal(lookBackText.cannotCompareNidoFile(what));
     }
     // What this version moved here was somewhere else in the one before.
@@ -421,24 +474,37 @@ async function diff(
     );
     const from = request.against === "previous" ? moved?.from : undefined;
     const pair = await pairAt(nest, sides, { path, from }, what);
-    if (pair === "folder") throw new Refusal(lookBackText.isFolder(what));
-    if (pair === null) throw notInVersion(what, target, null);
-    return void (await show(
-      [sides.title],
-      [(await linesOf(pair)) ?? [lookBackText.noDifferences]],
-    ));
+    if (pair !== null && pair !== "folder") {
+      const lines = (await linesOf(pair)) ?? [lookBackText.noDifferences];
+      return void (await show([sides.title], [lines]));
+    }
+    folder = path;
+    isKnown = pair === "folder";
   }
 
   const { before, after } = sides;
   const isOther = request.against !== "previous" && before !== null && after !== "current";
   const { files, hasNidoFiles } = isOther
-    ? await differentFiles(nest, before, after)
-    : filesOfVersion(nest, target, sides);
+    ? await differentFiles(nest, before, after, folder)
+    : folder !== null && after === "current"
+      ? await filesSince(nest, sides, target, folder)
+      : filesOfVersion(nest, target, sides, folder);
+  if (folder !== null && !isKnown && files.length === 0) {
+    // A private folder is only in the other history.
+    const { reader, facts, versions } = nest;
+    const saved = await listFolderFiles(reader, facts.nestId, versions, target, folder);
+    if (saved.size === 0) throw notInVersion(what, target, null);
+  }
   const compared = files.slice(0, MAX_COMPARED_FILES);
   const blocks: string[][] = [];
+  const shown = new Set<string>();
   for (const read of compared) {
     if (deps.closed?.aborted) return;
     const pair = await read();
+    // A file that moved within a folder is found at both of its paths.
+    const key = JSON.stringify([pair?.before?.path, pair?.after?.path]);
+    if (shown.has(key)) continue;
+    shown.add(key);
     const lines = pair && (await linesOf(pair));
     if (lines) blocks.push(lines);
   }
@@ -448,7 +514,7 @@ async function diff(
     const { noDifferences, onlyNidoFilesDiffer } = lookBackText;
     blocks.push([hasNidoFiles && after !== "current" ? onlyNidoFilesDiffer : noDifferences]);
   }
-  const note = after === "current" ? [lookBackText.onlyFilesOfVersion] : [];
+  const note = after === "current" && folder === null ? [lookBackText.onlyFilesOfVersion] : [];
   await show([sides.title, ...note], blocks);
 }
 
