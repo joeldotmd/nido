@@ -113,6 +113,11 @@ export function SpeechModelCard({
   };
   /** While the mouse controls the card, moving focus between rows must keep it open. */
   const byMouse = useRef(false);
+  /**
+   * A key press wins over a mouse that only rests on the row. Otherwise this card could open
+   * late and close the next model’s. Moving the mouse gives it control again.
+   */
+  const byKey = useRef(false);
   /** Give the mouse time to reach the card even if it crosses another row. */
   const leaving = useRef(0);
   const stay = () => window.clearTimeout(leaving.current);
@@ -145,6 +150,7 @@ export function SpeechModelCard({
       window.clearTimeout(leaving.current);
       onCard.current = false;
       byMouse.current = false;
+      byKey.current = true;
       setOpen(false);
       setAll(null);
     };
@@ -192,7 +198,10 @@ export function SpeechModelCard({
           // The menu focuses each row the mouse crosses. Keep the card open as focus moves.
           if (!next && byMouse.current && reason === "trigger-focus") return;
           if (!next && reason === "trigger-hover") return leave();
-          if (next && reason === "trigger-hover") byMouse.current = true;
+          if (next && reason === "trigger-hover") {
+            if (byKey.current) return;
+            byMouse.current = true;
+          }
           show(next);
         }}
         disabled={disabled}
@@ -204,7 +213,11 @@ export function SpeechModelCard({
             // Track mouse entry even when the keyboard already opened the card.
             // Otherwise the card stays open when the mouse leaves.
             byMouse.current = event.pointerType === "mouse";
+            byKey.current = false;
             stay();
+          }}
+          onPointerMove={() => {
+            byKey.current = false;
           }}
           onPointerLeave={() => {
             if (!byMouse.current) return;
@@ -213,6 +226,7 @@ export function SpeechModelCard({
           }}
           onKeyDown={(event: KeyboardEvent) => {
             byMouse.current = false;
+            byKey.current = true;
             // Right opens the full language list and Left closes it.
             // Up and Down scroll the list before moving to another row.
             if (!open) return;
