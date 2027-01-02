@@ -221,6 +221,29 @@ export const Naming: Story = {
   },
 };
 
+/** Why a new property's name can't be saved runs under the value too, on one line. */
+export const NameTaken: Story = {
+  ...trip,
+  play: async () => {
+    await userEvent.click(await screen.findByRole("button", { name: "Add property" }));
+    await userEvent.click(await screen.findByText("Number"));
+    const name = await screen.findByRole("textbox", { name: "Property name" });
+    await waitFor(() => expect(name).toHaveFocus());
+    await userEvent.keyboard("Budget{Enter}");
+    const problem = await screen.findByRole("alert");
+    await expect(problem).toHaveTextContent(
+      "A property named “Budget” already exists on this page.",
+    );
+    const line = problem.getBoundingClientRect();
+    const field = name.getBoundingClientRect();
+    await expect(line.left).toBe(field.left);
+    await expect(line.top).toBeGreaterThanOrEqual(field.bottom);
+    await expect(line.right).toBeGreaterThan(field.right);
+    await expect(line.height).toBeLessThan(40);
+    await expect(screen.getByText("Empty").getBoundingClientRect().top).toBe(field.top);
+  },
+};
+
 /** A property's menu. */
 export const Menu: Story = {
   parameters: inTasks(task(PASSPORT)),
@@ -284,6 +307,8 @@ export const PhoneAdding: Story = {
     await waitFor(() => expect(screen.getByText("Existing properties")).toBeVisible());
   },
 };
+
+export const PhoneNameTaken: Story = { ...phone, ...NameTaken };
 
 export const PhoneMenu: Story = {
   ...phone,
