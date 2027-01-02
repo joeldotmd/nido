@@ -3,6 +3,5 @@
  * `tintOpenItem` is set.
  */
 export function landedClass(active: boolean, tintOpenItem: boolean): string | undefined {
-  if (!active) return "nido-just-uploaded";
-  return tintOpenItem ? "nido-just-uploaded nido-just-moved-open" : undefined;
+  return !active || tintOpenItem ? "nido-just-uploaded" : undefined;
 }

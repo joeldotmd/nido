@@ -8,6 +8,7 @@ import {
   useRef,
   type RefObject,
 } from "react";
+import type { ItemSelection } from "../several/item-selection";
 import type { DropSpot } from "./drop-spot";
 
 /** Sidebar lists where a drag can start or end. */
@@ -22,6 +23,8 @@ export type ListRows = {
   spotAt(element: Element): DropSpot | null;
   /** Returns the item under the pointer, or `null` outside an item row. */
   itemAt(element: Element): ItemSummary | null;
+  /** Use this list’s selection only if it includes the item being dragged. */
+  selection: ItemSelection | null;
   /** Height in pixels of the scroll area at each edge. */
   rowHeight: number;
   /** The element that scrolls when the list itself doesn’t, such as the page in Contents. */
@@ -37,8 +40,8 @@ export type DropTarget =
   | { trash: TrashShow };
 
 export type ItemDrags = {
-  /** The item and its source list when the drag started. */
-  dragged: { item: ItemSummary; list: DragList; element: HTMLElement } | null;
+  /** The items and their source list when the drag started. */
+  dragged: { items: readonly ItemSummary[]; list: DragList; element: HTMLElement } | null;
   target: DropTarget | null;
   /** Registers a list for dragging and dropping. Call the returned function to unregister it. */
   addList(list: DragList, element: HTMLElement, rows: () => ListRows): () => void;
@@ -58,9 +61,10 @@ export const ItemDragsContext = createContext<ItemDrags | null>(null);
 export const DraggingContext = createContext(false);
 
 /**
- * Register this list and return the dragged item’s path and the destination folder. Use them to
- * fade the item and highlight the folder. Both values are `null` when dragging is unavailable,
- * including in the demo. `copy` is `true` when a drop on the folder would copy the item.
+ * Register the list for drag and drop. Use `dragged` to fade the source rows and `target` to
+ * highlight the destination folder. Only the source list gets the dragged paths. Only the
+ * destination list gets the folder. Without a drag, `dragged` is empty, `target` is `null`, and
+ * `copy` is `false`.
  */
 export function useListDrags(list: DragList, element: HTMLElement | null, rows: ListRows) {
   const drags = useContext(ItemDragsContext);
@@ -76,11 +80,13 @@ export function useListDrags(list: DragList, element: HTMLElement | null, rows: 
   const target = drags?.target && "folder" in drags.target ? drags.target : null;
   const here = target?.element === element ? target : null;
   return {
-    dragged: dragged && dragged.element === element ? dragged.item.path : null,
+    dragged: dragged?.element === element ? dragged.items.map(({ path }) => path) : NO_PATHS,
     target: here?.folder ?? null,
     copy: here?.copy ?? false,
   };
 }
+
+const NO_PATHS: readonly string[] = [];
 
 /** Registers a Trash row as a drop target and returns whether to highlight it. */
 export function useTrashDrop(show: TrashShow, element: HTMLElement | null): boolean {
