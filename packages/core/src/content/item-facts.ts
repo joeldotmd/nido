@@ -8,7 +8,7 @@ import type { IdMap } from "./id-map.js";
 import { findItemByPath, findItemsByPath, type ItemLookupFileSystem } from "./item-lookup.js";
 import { listItems } from "./listing.js";
 import type { PageHeadCache } from "./page-head-cache.js";
-import { findTrashedAtPath } from "./trash-read.js";
+import { readTrashForPaths, trashedAtPathAmong } from "./trash-read.js";
 import { ContentInspectError } from "./types.js";
 
 export type ReadItemFactsOptions = {
@@ -35,20 +35,22 @@ export async function readItemFacts(
   const asked = [...new Set(paths)];
   const { items: found } = await findItemsByPath(root, asked, { fs: options.fs });
   const facts = new Map<string, ItemFacts | null>();
-  // The content history is one file, read at most once and only when something is gone.
+  // The content history and the trash are read at most once, and only when something is gone.
   let lastIds: Promise<Map<string, string>> | null = null;
+  let trash: ReturnType<typeof readTrashForPaths> | null = null;
   for (const path of asked) {
     try {
       const summary =
         found.get(path) ??
         (await presentAt(root, path, options)) ??
         (await movedFrom(root, path, await (lastIds ??= idsLastAt(root, options.fs)), options));
-      facts.set(
-        path,
-        summary
-          ? { summary, ...(await countItems(root, summary, options)) }
-          : { missing: true, ...(await findTrashedAtPath(root, posix.normalize(path))) },
-      );
+      if (summary) {
+        facts.set(path, { summary, ...(await countItems(root, summary, options)) });
+        continue;
+      }
+      const rows = await (trash ??= readTrashForPaths(root));
+      const trashed = await trashedAtPathAmong(root, rows, posix.normalize(path));
+      facts.set(path, { missing: true, ...trashed });
     } catch {
       facts.set(path, null);
     }
