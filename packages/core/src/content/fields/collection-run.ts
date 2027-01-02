@@ -6,6 +6,7 @@
 import { join, posix, relative, resolve, sep } from "node:path";
 import { nodeFileSystem } from "../../filesystem/filesystem.js";
 import { parseFrontmatter } from "../../utils/frontmatter.js";
+import type { ItemSummary } from "../content-contract.js";
 import type { HiddenRules } from "../hidden-rules.js";
 import type { IdMap } from "../id-map.js";
 import { listItems, type ListItemsFileSystem } from "../listing.js";
@@ -127,6 +128,18 @@ function tableView(
   return { name: "All", layout: "table", filter: null, sort: [], group: null, show };
 }
 
+/** Whether an entry in a Collection's listing is one of its items: the Pages in its folder. */
+export function isCollectionItem(
+  summary: ItemSummary,
+): summary is ItemSummary & Required<Pick<ItemSummary, "pageRepresentation">> {
+  // With `showHidden`, the listing has the Collection's own `page.md` too, which isn't an item.
+  return (
+    summary.kind === "page" &&
+    summary.pageRepresentation !== undefined &&
+    summary.hidden.revealedBy !== "implementation"
+  );
+}
+
 /**
  * Runs the view named `options.view` of the Collection at `path`, a page folder's Nest-relative
  * path. Throws `CollectionRunError` with `not-a-page` for anything else there but a page folder,
@@ -182,9 +195,7 @@ export async function runCollectionView(
 
   const items: CollectionItem[] = [];
   for (const summary of listing.items) {
-    if (summary.kind !== "page" || summary.pageRepresentation === undefined) continue;
-    // With `showHidden`, the listing has the Collection's own `page.md` too, which isn't an item.
-    if (summary.hidden.revealedBy === "implementation") continue;
+    if (!isCollectionItem(summary)) continue;
     const representation = summary.pageRepresentation;
     const pagePath =
       representation === "page-container" ? posix.join(summary.path, "page.md") : summary.path;

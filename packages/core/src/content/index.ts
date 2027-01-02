@@ -60,6 +60,7 @@ export {
   type ItemLookupFileSystem,
   type MissingItem,
 } from "./item-lookup.js";
+export { readItemFacts, type ReadItemFactsOptions } from "./item-facts.js";
 export { cleanNestTurn, nestTurnWaits, type QueuedNestTurn } from "./nest-turn-rule.js";
 export { nestChangesPath } from "./nest-turn-tickets.js";
 export type {
@@ -364,6 +365,8 @@ export type {
   BlockData,
   EnsuredItemId,
   ItemDetails,
+  ItemFacts,
+  ItemFactsByPath,
   ItemsById,
   ItemIssueCode,
   ItemKind,
