@@ -61,7 +61,7 @@ test("changes a page's properties, also while its text is being saved", async ({
     await page.keyboard.type("Place");
     await page.keyboard.press("Enter");
     await expect(
-      page.getByRole("combobox", { name: "Find or add a choice for Place" }),
+      page.getByRole("combobox", { name: "Find or create a choice for Place" }),
     ).toBeFocused();
     await page.keyboard.type("Lisbon");
     await page.keyboard.press("Enter");
@@ -166,6 +166,43 @@ Pack the lantern.
     await page.getByRole("menuitem", { name: "Number" }).click();
     await expect(name).toBeFocused();
     await closesOn(properties.getByRole("button", { name: "Add property" }));
+  } finally {
+    await rm(nido.at(folder), { recursive: true, force: true });
+  }
+});
+
+test("keeps the start field and Save button in view when editing a timed range in a short window", async ({
+  page,
+  nido,
+}) => {
+  const folder = "page-properties-low-window";
+  await page.setViewportSize({ width: 1280, height: 650 });
+  await mkdir(nido.at(folder), { recursive: true });
+  try {
+    await writeFile(
+      nido.at(folder, "page.md"),
+      `---
+title: Trip
+Budget: 1200
+Place: Lisbon
+Stay: 2027-01-15T14:30/2027-01-20T11:00
+nido:
+  schema: nido.page.v1
+  id: 01900000-0000-7000-8000-0000000a0007
+  fields:
+    Budget: { type: number }
+    Place: { type: text }
+    Stay: { type: date-range }
+---
+
+Pack the lantern.
+`,
+    );
+    await page.goto(`${nido.nestPath}/open?path=${folder}`);
+    await page.getByRole("button", { name: /^Stay: / }).click();
+    const panel = page.getByRole("dialog", { name: "Stay" });
+    await expect(panel.getByRole("textbox", { name: "Start" })).toBeInViewport({ ratio: 1 });
+    await expect(panel.getByRole("button", { name: "Save" })).toBeInViewport({ ratio: 1 });
   } finally {
     await rm(nido.at(folder), { recursive: true, force: true });
   }

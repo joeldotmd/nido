@@ -116,6 +116,13 @@ export const ICON_ROLES = defineIconRoles({
     hasActiveState: false,
     group: "navigation",
   },
+  "ui.settings.connected-apps": {
+    title: "Connected apps settings",
+    keywords: ["connected apps", "ChatGPT", "Claude", "access"],
+    default: { library: "lucide", name: "Plug" },
+    hasActiveState: false,
+    group: "navigation",
+  },
   "ui.settings.appearance": {
     title: "Appearance settings",
     keywords: ["appearance", "theme", "palette", "colors", "icons"],

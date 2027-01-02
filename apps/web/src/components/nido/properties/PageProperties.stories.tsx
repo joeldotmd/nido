@@ -42,7 +42,7 @@ function TitledProperties({
       </div>
       {data && layout !== "hidden" ? (
         <PageProperties
-          page={{ ...placeOf(page), title }}
+          page={placeOf(page)}
           read={data}
           editable={editable}
           layout={layout}
@@ -152,6 +152,54 @@ export const ADate: Story = {
   },
 };
 
+const travel: Pick<Story, "args" | "parameters"> = {
+  args: { title: "Trip to Lisbon" },
+  parameters: alone([
+    own(define("Leave", "date-time"), { kind: "date-time", dateTime: "2027-01-15T14:30" }),
+    own(define("Stay", "date-range"), {
+      kind: "date-range",
+      start: "2027-01-15",
+      end: "2027-01-20",
+    }),
+  ]),
+};
+
+/** A time that can't be read is marked, with a line that says what to type. */
+export const ADateAndTime: Story = {
+  ...travel,
+  play: async () => {
+    await userEvent.click(await screen.findByRole("button", { name: /^Leave: Jan 15, 2027/u }));
+    const time = await screen.findByRole("combobox", { name: "Time" });
+    await userEvent.clear(time);
+    await userEvent.type(time, "26:00{Enter}");
+    await expect(screen.getByRole("alert")).toBeVisible();
+  },
+};
+
+/** A time is typed, or picked from a list that opens at it. */
+export const ATime: Story = {
+  ...travel,
+  play: async () => {
+    await userEvent.click(await screen.findByRole("button", { name: /^Leave: Jan 15, 2027/u }));
+    await userEvent.click(await screen.findByRole("combobox", { name: "Time" }));
+    const row = screen.getByRole("option", { selected: true });
+    const list = screen.getByRole("listbox").getBoundingClientRect();
+    await waitFor(() => expect(row).toBeVisible());
+    await expect(row.getBoundingClientRect().top).toBeGreaterThanOrEqual(list.top);
+    await expect(row.getBoundingClientRect().bottom).toBeLessThanOrEqual(list.bottom);
+  },
+};
+
+/** A range has a field for each end. */
+export const ADateRange: Story = {
+  ...travel,
+  play: async () => {
+    await userEvent.click(await screen.findByRole("button", { name: /^Stay: Jan 15, 2027/u }));
+    await waitFor(() => expect(screen.getByRole("textbox", { name: "End" })).toBeVisible());
+    await expect(screen.getByRole("textbox", { name: "End" })).toHaveValue("Jan 20, 2027");
+  },
+};
+
 /** Add property: the ones the page leaves out, then a new one by its type. */
 export const Adding: Story = {
   parameters: inTasks([...task({ ...PASSPORT, Notes: EMPTY }), HIDDEN]),
@@ -195,6 +243,19 @@ export const AlwaysShownAndMisfits: Story = {
     }),
     own(define("Place", "text", "always"), EMPTY),
   ]),
+  play: async () => {
+    // Measure the words themselves, because a date's element is its whole button.
+    const middle = (element: HTMLElement) => {
+      const words = document.createRange();
+      words.selectNodeContents(element.firstChild ?? element);
+      const { top, height } = words.getBoundingClientRect();
+      return top + height / 2;
+    };
+    // The value lines up with its message.
+    const due = await screen.findByText("next week");
+    const invalid = screen.getByText("Invalid date");
+    await expect(Math.abs(middle(due) - middle(invalid))).toBeLessThan(2);
+  },
 };
 
 /** A page Nido can't write. */
@@ -210,6 +271,10 @@ export const PhoneDate: Story = {
     await waitFor(() => expect(screen.getByText("January 2027")).toBeVisible());
   },
 };
+
+export const PhoneDateAndTime: Story = { ...phone, ...ADateAndTime };
+export const PhoneTime: Story = { ...phone, ...ATime };
+export const PhoneDateRange: Story = { ...phone, ...ADateRange };
 
 export const PhoneAdding: Story = {
   ...phone,
@@ -294,6 +359,15 @@ export const CompactTooMany: Story = {
 export const CompactMisfit: Story = {
   args: { layout: "compact" },
   parameters: inTasks(task({ ...PASSPORT, Due: { kind: "written", written: "next week" } })),
+};
+
+/** The pointer on it says why. */
+export const CompactMisfitTooltip: Story = {
+  ...CompactMisfit,
+  play: async () => {
+    await userEvent.hover(await screen.findByRole("button", { name: /^Due: next week/u }));
+    await waitFor(() => expect(screen.getByText("Due: Invalid date")).toBeVisible());
+  },
 };
 
 export const CompactText: Story = {

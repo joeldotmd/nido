@@ -623,3 +623,80 @@ test("recovery waits for an upload outside both the source and destination", asy
   expect((await settledList()).transfers).toEqual([]);
   await expectMoved();
 });
+
+test("lists a move as running until the API saves the kept paths", async () => {
+  const { id } = await stoppedMove((p) => p.stage === "copying" && p.entries.copied >= 2);
+  const [copied] = await readdir(join(nest.path, "archive/trip"));
+  await writeFile(join(nest.path, "trip", copied!), "edited\n");
+  await app.close();
+  app = createBareRoutesApp();
+  let release = () => {};
+  const released = new Promise<void>((resolve) => (release = resolve));
+  let markRecovered = () => {};
+  const recovered = new Promise<void>((resolve) => (markRecovered = resolve));
+  /** Pauses after recovery removes the record so the test can request the list. */
+  class SlowQueue extends NestQueue {
+    override async run<T>(
+      nestId: string,
+      task: () => Promise<T>,
+      paths?: Parameters<NestQueue["run"]>[2],
+    ): Promise<T> {
+      const value = await super.run(nestId, task, paths);
+      markRecovered();
+      await released;
+      return value;
+    }
+  }
+  await registerTransferRoutes(app, {
+    homePath,
+    movingNests: new Set(),
+    idMaps: { forget() {} },
+    moves: new SlowQueue(),
+  });
+  try {
+    expect((await recover(id)).statusCode).toBe(202);
+    await recovered;
+    expect((await core.listUnfinishedTransfers(nest.path)).transfers).toEqual([]);
+    expect((await listTransfers()).json<UnfinishedTransfers>()).toEqual({
+      transfers: [expect.objectContaining({ id, running: true, progress: null })],
+      unreadable: [],
+    });
+  } finally {
+    release();
+  }
+  const kept = [{ id, paths: [`archive/trip/${copied}`] }];
+  expect(await settledList()).toEqual({ transfers: [], unreadable: [], kept });
+});
+
+test("recovery waits for a change in the source Nest before deleting the original file", async () => {
+  await writeFile(join(otherNest.path, "from-there.md"), "# There\n");
+  const plan = await core.planContentTransfer(
+    "move",
+    otherNest.path,
+    "from-there.md",
+    nest.path,
+    "from-there.md",
+  );
+  const fs = {
+    ...nodeFileSystem,
+    removeFile: async (path: string) => {
+      if (path === join(otherNest.path, "from-there.md")) throw new Error("simulated stop");
+      return nodeFileSystem.removeFile(path);
+    },
+  };
+  const approval = { confirmed: true, planId: plan.id, authority: "local-cli" } as const;
+  const stopped = await executeContentTransfer(plan, approval, { fs });
+  expect(stopped).toMatchObject({ status: "interrupted", recovery: "required" });
+
+  const held = await core.takeNestTurn(otherNest.path, { kind: "alone" }, { what: "change" });
+  try {
+    expect((await recover(plan.id)).statusCode).toBe(202);
+    await Bun.sleep(300);
+    expect(existsSync(join(otherNest.path, "from-there.md"))).toBe(true);
+  } finally {
+    await held.release();
+  }
+  expect((await settledList()).transfers).toEqual([]);
+  expect(existsSync(join(otherNest.path, "from-there.md"))).toBe(false);
+  expect(await readFile(join(nest.path, "from-there.md"), "utf8")).toBe("# There\n");
+});

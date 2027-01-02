@@ -1,11 +1,7 @@
-import {
-  mdastParser,
-  moveBlocksToFolder,
-  moveBlocksToPage,
-  type MoveBlocksOptions,
-} from "@nido/core";
+import { mdastParser, moveBlocksAction, runAction } from "@nido/core";
 import type { MoveBlocksAnswer, MoveBlocksBody } from "@nido/core/content-contract";
 import type { FastifyInstance } from "fastify";
+import { takeTurn } from "./action-turn.js";
 import { askedBy } from "./change-sender.js";
 import type { KeptIdMaps } from "./kept-id-maps.js";
 import { NestQueue } from "./nest-queue.js";
@@ -68,40 +64,31 @@ export async function registerBlockMoveRoutes(
     async (request, reply) =>
       withRegisteredNest(homePath, request.params.nestId, reply, async (nest) => {
         const { path, seen, revision, blocks, target, targetSeen, newPages } = request.body;
-        // Run the move exclusively because it can change the source, the destination, and pages
-        // that link to the blocks. Uploads can continue because no existing file or folder changes
-        // location.
-        const { answer, label } = await moves.run(
-          nest.id,
-          async () => {
-            const leaving = { path: counts.follow(nest.id, path, seen), revision, blocks };
-            const to = counts.follow(nest.id, target, targetSeen);
-            const options: MoveBlocksOptions = {
-              parser: mdastParser,
-              nestId: nest.id,
-              ...askedBy(request),
-              idMap: await idMaps.get(nest),
-              tableColumnPadding: await readWebTableColumnPadding(homePath),
-            };
-            if (newPages === undefined) {
-              const answer = await moveBlocksToPage(
-                nest.rootPath,
-                { ...leaving, target: to },
-                options,
-              );
-              return { answer, label: counts.label(nest.id) };
-            }
-            const answer = await moveBlocksToFolder(
-              nest.rootPath,
-              { ...leaving, folder: to, newPages },
-              { ...options, naming: await readPageNaming(homePath) },
-            );
-            // Refresh the ID map on the next lookup so the app can open new pages before the
-            // watcher reports them.
-            idMaps.forget(nest.id);
-            return { answer, label: counts.label(nest.id) };
+        let label = "";
+        const answer = await runAction(
+          moveBlocksAction,
+          { path, revision, blocks, target, newPages },
+          {
+            ...askedBy(request),
+            folder: nest.rootPath,
+            nestRoot: nest.rootPath,
+            nestId: nest.id,
+            parser: mdastParser,
+            naming: newPages === undefined ? undefined : await readPageNaming(homePath),
+            currentPath: (from) => counts.follow(nest.id, from, seen),
+            currentTarget: (to) => counts.follow(nest.id, to, targetSeen),
+            idMap: () => idMaps.get(nest),
+            tableColumnPadding: () => readWebTableColumnPadding(homePath),
+            inTurn: (turn, task) =>
+              takeTurn(moves, nest.id, turn, async () => {
+                const moved = await task();
+                // Refresh the ID map on the next lookup so the app can open new pages before the
+                // watcher reports them.
+                if (newPages !== undefined) idMaps.forget(nest.id);
+                label = counts.label(nest.id);
+                return moved;
+              }),
           },
-          [],
         );
         return reply
           .code(ANSWER_STATUS[answer.status])

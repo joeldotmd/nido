@@ -1,15 +1,11 @@
-import type {
-  CollectionItem,
-  FieldDefinition,
-  FieldValue,
-  FrontmatterValue,
-} from "@nido/core/fields-contract";
+import type { FieldDefinition, FieldValue, FrontmatterValue } from "@nido/core/fields-contract";
 import { useRef, useState, type ReactNode } from "react";
 import { cn } from "@/lib/utils";
 import { ChoiceChip } from "./ChoiceChip";
 import { ChoicePicker } from "./ChoicePicker";
 import { choicesOf, fieldText } from "./field-text";
 import { ignoreHeldEnter } from "./held-enter";
+import { changingChoice, couldnt, saving } from "./field-sentences";
 import { useChoiceChanges } from "./use-choice-changes";
 import { sayNotSaved } from "./say-not-saved";
 import type { SaveResult } from "./use-item-saves";
@@ -18,7 +14,6 @@ import { ValueTip } from "./ValueTip";
 
 /** A property's choices as chips. A click opens the picker; what's picked shows while it saves. */
 export function ChoiceCell({
-  item,
   definition,
   value,
   owner,
@@ -28,9 +23,9 @@ export function ChoiceCell({
   tip,
   before,
   after,
+  failed = couldnt(saving(definition.name)),
   onSave,
 }: {
-  item: Pick<CollectionItem, "title">;
   definition: FieldDefinition;
   value: FieldValue;
   owner: PropertyOwner;
@@ -44,7 +39,10 @@ export function ChoiceCell({
   before?: ReactNode;
   /** Shown after the saved value, such as what's wrong with it. */
   after?: ReactNode;
-  onSave(value: FrontmatterValue | null): Promise<SaveResult>;
+  /** What a notice says when the value wasn't saved. */
+  failed?: string;
+  /** `added` is the one new choice in `value`. */
+  onSave(value: FrontmatterValue | null, added?: string): Promise<SaveResult>;
 }) {
   const { name, type } = definition;
   const changeChoice = useChoiceChanges(owner);
@@ -64,12 +62,19 @@ export function ChoiceCell({
   };
   const pick = (next: string[]) => {
     setSent(next);
+    const [added, ...others] = next.filter(
+      (choice) =>
+        !picked.includes(choice) && definition.choices.every((known) => known.name !== choice),
+    );
     const turn = (sends.current += 1);
-    const saving = onSave(type === "multi-choice" && next.length > 0 ? next : (next[0] ?? null));
-    void saving.then((result) => {
+    const saved = onSave(
+      type === "multi-choice" && next.length > 0 ? next : (next[0] ?? null),
+      others.length === 0 ? added : undefined,
+    );
+    void saved.then((result) => {
       // A later pick has this one's choices too.
       if (turn === sends.current) setSent(null);
-      sayNotSaved(item.title, result);
+      sayNotSaved(failed, result);
     });
   };
 
@@ -108,7 +113,7 @@ export function ChoiceCell({
           onPick={pick}
           onChangeChoice={(choice, change) =>
             void changeChoice(definition, choice, change).then((result) =>
-              sayNotSaved(choice, result),
+              sayNotSaved(couldnt(changingChoice(choice, owner)), result),
             )
           }
           onClose={close}

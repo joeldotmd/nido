@@ -36,9 +36,7 @@ test("a reply whose agent dies keeps its text, and says why, and Retry answers t
 }) => {
   await page.goto(nido.nestPath);
   await startChat(page, nido.at("resources"), "crash");
-  const line = page.getByText("Connection interrupted. Check your connection and try again.", {
-    exact: true,
-  });
+  const line = page.getByText("Fake agent stopped unexpectedly.", { exact: true });
   await expect(page.getByText("Starting", { exact: true })).toBeVisible();
   // The visible line comes before the screen reader announcement.
   await expect(line.first()).toBeVisible();

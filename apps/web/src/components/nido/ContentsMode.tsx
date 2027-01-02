@@ -12,7 +12,8 @@ import { rememberedCount, useRememberCount } from "./list-shapes";
 import { LoadError } from "./LoadError";
 import { usePlaceholders } from "./page-loading";
 import { rowsThatFit } from "./placeholder-shapes";
-import { SelectableItems } from "./several/SelectableItems";
+import { useItemSelection } from "./several/item-selection";
+import { SelectionArea } from "./several/SelectableItems";
 import { useTrashedPlace } from "./trash/trashed-place";
 import { useShowHidden } from "./use-show-hidden";
 import { holdsItems } from "./upload/picked-files";
@@ -23,16 +24,19 @@ import { pageViewportClass } from "./viewport";
 import type { LayoutMode } from "./workspace-types";
 import { useWorkspace } from "./workspace-context";
 
+const NO_ITEMS: readonly ItemSummary[] = [];
+
 /**
  * Show the folder’s items as cards or a table in Core’s order. Render only the rows visible in
  * `scrollRef`, the page’s scroll container. While the folder loads, use its listing in memory for
  * placeholders. Otherwise, use this tab’s last item count, capped at the number of items that fit
- * in the window. If the count is unknown, fill the window. Drag a card or row to move the item.
- * Drop an item from Contents or the sidebar onto a folder to move it there. Drop it on a file or in
- * empty space to move it into the folder on screen. To copy with a mouse or pen, hold Alt (Option
- * on a Mac) as you drop the item. Files from the computer upload to the same destinations. Read
- * trashed folders from the trash and show their contents in a read-only table. Rows can’t open or
- * be dragged. The table has no menus, Add button, or drop targets.
+ * in the window. If the count is unknown, fill the window. Drag a selected card or row to move the
+ * whole selection. Drag an unselected item to move it on its own. Drop an item from Contents or the
+ * sidebar onto a folder to move it there. Drop it on a file or in empty space to move it into the
+ * folder on screen. To copy with a mouse or pen, hold Alt (Option on a Mac) as you drop the item.
+ * Files from the computer upload to the same destinations. Read trashed folders from the trash and
+ * show their contents in a read-only table. Rows can’t open or be dragged. The table has no menus,
+ * Add button, or drop targets.
  */
 export function ContentsMode({
   folder,
@@ -96,12 +100,14 @@ export function ContentsMode({
     return folder && holdsItems(folder) ? { folder } : null;
   };
   const drop = useUploadDrop(spotAt);
+  const selection = useItemSelection(trashed || !items ? NO_ITEMS : items);
   const [area, setArea] = useState<HTMLElement | null>(null);
   // Start scrolling within one table row of the top or bottom, even in the grid. Using a card’s
   // height would leave little room to drag without scrolling.
   const drags = useListDrags("contents", trashed ? null : area, {
     spotAt,
     itemAt,
+    selection,
     rowHeight: tableRowHeight,
     scrollRef,
   });
@@ -121,7 +127,7 @@ export function ContentsMode({
       ) : items?.length === 0 ? (
         <p className="text-ui-base text-muted-foreground py-10">Nothing inside</p>
       ) : (
-        <SelectableItems items={trashed ? null : items}>
+        <SelectionArea selection={trashed || !items ? null : selection}>
           {layout === "list" ? (
             <ContentsTable
               items={items ?? undefined}
@@ -129,7 +135,7 @@ export function ContentsMode({
               scrollRef={scrollRef}
               onShowDetails={onShowDetails}
               dropPath={dropPath}
-              draggedPath={drags.dragged}
+              draggedPaths={drags.dragged}
               readOnly={trashed !== null}
             />
           ) : (
@@ -139,10 +145,10 @@ export function ContentsMode({
               scrollRef={scrollRef}
               onShowDetails={onShowDetails}
               dropPath={dropPath}
-              draggedPath={drags.dragged}
+              draggedPaths={drags.dragged}
             />
           )}
-        </SelectableItems>
+        </SelectionArea>
       )}
       <FolderAddButton folder={folder} buttonRef={addButton} />
       {target ? (

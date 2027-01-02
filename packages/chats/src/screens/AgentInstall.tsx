@@ -79,8 +79,12 @@ function AgentTile({
 
 /** Agent tiles and the Favorites button share these classes. */
 const tile =
-  "focus-visible:ring-ring/50 rounded-choice-card shrink-0 outline-none focus-visible:ring-3";
-const selectedTile = "border-primary bg-primary/10 ring-primary/25 ring-3";
+  "focus-visible:ring-ring/50 rounded-choice-card shrink-0 outline-none focus-visible:ring-(length:--focus-ring-width)";
+const selectedTile =
+  "border-primary bg-primary/10 ring-primary/25 ring-(length:--focus-ring-width)";
+
+const tileSize =
+  "size-[calc(var(--control-height)+var(--size-unit)*5)] max-sm:min-h-(--touch-target-size) max-sm:min-w-(--touch-target-size)";
 
 /**
  * An agent's logo on its tile, as a button named by the agent and described as installed or not;
@@ -113,7 +117,7 @@ export function AgentLogo({
           <AgentTile
             agent={agent}
             dimmed={dimmed}
-            className={cn("size-14", selected && selectedTile)}
+            className={cn(tileSize, selected && selectedTile)}
             iconClassName="size-7"
           />
           <span id={describedBy} hidden>
@@ -138,7 +142,8 @@ export function FavoritesButton({ selected, onSelect }: { selected: boolean; onS
           onClick={onSelect}
           className={cn(
             tile,
-            "flex size-14 items-center justify-center border",
+            tileSize,
+            "flex items-center justify-center border",
             selected ? selectedTile : "hover:bg-accent border-transparent",
           )}
         >
@@ -229,7 +234,7 @@ export function InstallRow({
           <AgentTile
             agent={agent}
             dimmed={!agentInstalled(agent)}
-            className="size-11"
+            className="size-[calc(var(--control-height)+var(--size-unit)*2)]"
             iconClassName="size-6"
           />
         ) : null
@@ -261,23 +266,23 @@ export function InstallRowLayout({
       <div className="flex items-center gap-3">
         {mark}
         <div className="flex min-w-0 flex-1 flex-col">
-          <span className="text-ui-lg truncate font-semibold">{name}</span>
+          <span className="text-card-title truncate font-semibold">{name}</span>
           {view.status !== null ? (
-            <span className="text-muted-foreground text-ui-base">{view.status}</span>
+            <span className="text-muted-foreground text-card-description">{view.status}</span>
           ) : null}
         </div>
         {action !== null ? (
           <Button
             size="sm"
             variant={action.kind === "cancel" ? "outline" : "default"}
-            className="shrink-0 rounded-full px-4"
+            className="shrink-0 px-4"
             onClick={action.kind === "cancel" ? onCancel : onInstall}
           >
             {action.label}
           </Button>
         ) : null}
       </div>
-      <ul role="status" className="text-ui-base flex flex-col gap-2 empty:hidden">
+      <ul role="status" className="text-card-description flex flex-col gap-2 empty:hidden">
         {view.lines.map((line, index) => (
           <li
             // Using the changing download text as the key would restart the spinner.
@@ -331,10 +336,12 @@ export function AgentsCard({
       className="bg-card text-card-foreground shadow-nido-card rounded-card mx-auto flex w-full max-w-[456px] flex-col gap-4 border p-5"
     >
       <div className="flex flex-col items-center gap-1 text-center">
-        <h2 id={headingId} className="text-ui-lg font-semibold">
+        <h2 id={headingId} className="text-card-title font-semibold">
           Available agents
         </h2>
-        <p className="text-muted-foreground text-ui-base">Install an agent to get started.</p>
+        <p className="text-muted-foreground text-card-description">
+          Install an agent to get started.
+        </p>
       </div>
       <div className="flex flex-wrap justify-center gap-2">
         {agents.map((agent) => (

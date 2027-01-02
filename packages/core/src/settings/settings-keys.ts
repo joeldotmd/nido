@@ -60,7 +60,7 @@ import {
   TRANSPARENT_IMAGES_VALUES,
   TRASH_RETENTION_AMOUNT_LIMITS,
   TRASH_RETENTION_UNITS,
-  SIGN_OUT_AFTER_VALUES,
+  UNUSED_LIMIT_VALUES,
   TRASH_RETENTION_VALUES,
   VIDEO_CONTROL_IDS,
   VIDEO_CONTROLS_DEFAULT,
@@ -222,10 +222,16 @@ const settingsShape = {
     .default("nido-default")
     .describe("Interface icon theme ID."),
   "devices.signOutAfter": z
-    .enum(SIGN_OUT_AFTER_VALUES)
+    .enum(UNUSED_LIMIT_VALUES)
     .default("30-days")
     .describe(
       "How long a browser can stay signed in without being used: 7-days, 30-days, 90-days, or never.",
+    ),
+  "connectedApps.removeAfter": z
+    .enum(UNUSED_LIMIT_VALUES)
+    .default("30-days")
+    .describe(
+      "How long a connected app can stay on the list without being used: 7-days, 30-days, 90-days, or never.",
     ),
   "appearance.toastPosition": z
     .enum(TOAST_POSITIONS)
@@ -262,6 +268,16 @@ const settingsShape = {
     .default("glass")
     .describe(
       "Glass gives menus, floating buttons, and the message box in chats a translucent, blurred background in the theme's colors. Dark glass (dark-glass) darkens all of them except the message box and the Latest message button. Solid makes all of them opaque. Systems that ask for less transparency or more contrast always get solid.",
+    ),
+  "appearance.glassTransparency": z
+    .number()
+    .int()
+    .min(0)
+    .max(30)
+    .multipleOf(5)
+    .default(15)
+    .describe(
+      "How see-through glass is, in percent, from 0 to 30 in steps of 5: menus, preview controls, other floating buttons, and the message box in chats. Has no effect while appearance.surfaceStyle is solid.",
     ),
   "layout.views": PanelLayoutSchema.default(defaultPanelLayout()).describe(
     `The views in the left and right side panels' activity bars, from the top, each listed once: ${PANEL_VIEW_IDS.join(", ")}. A panel can have none. A view left out goes last in the panel it starts in: details in the right one, the others in the left one. Details always shows last in its panel.`,

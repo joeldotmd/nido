@@ -17,6 +17,7 @@ import { cn } from "@/lib/utils";
 export function PhonePanel({
   title,
   onClose,
+  onEscape,
   initialFocus,
   returnFocus,
   children,
@@ -24,6 +25,8 @@ export function PhonePanel({
   title: ReactNode;
   /** `away` is never true: the panel covers the page, so nothing else can take the focus. */
   onClose(away: boolean): void;
+  /** Use this when Escape should behave differently from tapping outside the panel. */
+  onEscape?: () => void;
   initialFocus?: RefObject<HTMLElement | null>;
   returnFocus: RefObject<HTMLElement | null>;
   children: ReactNode;
@@ -37,6 +40,7 @@ export function PhonePanel({
         data-on-keyboard={keyboardOpen ? "popover" : undefined}
         showCloseButton={false}
         aria-describedby={undefined}
+        onEscape={onEscape}
         onOpenAutoFocus={(event) => {
           if (!initialFocus) return;
           event.preventDefault();

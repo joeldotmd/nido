@@ -221,6 +221,11 @@ test("right-click in a cell: Row opens the row's actions at its side; Clear cont
     "Row",
     "Column",
     "Clear contents",
+    "Move up",
+    "Move down",
+    "Move to…",
+    "Copy",
+    "Duplicate",
     "Delete",
   ]);
 
@@ -245,6 +250,58 @@ test("right-click in a cell: Row opens the row's actions at its side; Clear cont
   await cellMenu(page).getByRole("menuitem", { name: "Clear contents" }).click();
   await expect.poll(() => saved(page, file)).toMatch(/\| Tent +\| +\| +189 \|/);
   await expect.poll(() => cursorBlock(page)).toBe("");
+});
+
+for (const { where, folder, lines } of [
+  { where: "on the page", folder: "rows-move-page", lines: (text: string) => text },
+  {
+    where: "in a quote",
+    folder: "rows-move-quote",
+    lines: (text: string) => text.replace(/^/gm, "> ").replace(/ $/gm, ""),
+  },
+  {
+    where: "in a list item",
+    folder: "rows-move-list",
+    lines: (text: string) => `- Pack.\n\n${text.replace(/^(?=.)/gm, "  ")}`,
+  },
+])
+  test(`one undo restores the table ${where} after Move up or Duplicate`, async ({
+    page,
+    nido,
+  }) => {
+    const start = `${lines(`First.\n\n${table}\n\nLast.`)}\n`;
+    const { file } = await openPage(page, nido, folder, start);
+    const body = async () => (await saved(page, file)).replace(/^---\n[\s\S]*?\n---\n/, "");
+    const pick = async (name: string) => {
+      await page.locator(".nido-page-content td", { hasText: "Stove" }).click({ button: "right" });
+      await cellMenu(page).getByRole("menuitem", { name, exact: true }).click();
+      await expect(cellMenu(page)).toHaveCount(0);
+    };
+    await pick("Move up");
+    await expect.poll(body).toBe(`${lines(`${table}\n\nFirst.\n\nLast.`)}\n`);
+    await page.keyboard.press(`${mod}+z`);
+    await expect.poll(body).toBe(start);
+
+    await pick("Duplicate");
+    await expect.poll(body).toBe(`${lines(`First.\n\n${table}\n\n${table}\n\nLast.`)}\n`);
+    await page.keyboard.press(`${mod}+z`);
+    await expect.poll(body).toBe(start);
+  });
+
+test("right-clicking a cell and choosing Move to… opens the window for the whole table", async ({
+  page,
+  nido,
+}) => {
+  await openPage(page, nido, "rows-move-to", `Before.\n\n${table}\n`);
+  await page.locator(".nido-page-content td", { hasText: "Stove" }).click({ button: "right" });
+  await cellMenu(page).getByRole("menuitem", { name: "Move to…" }).click();
+  const window = page.getByRole("dialog", { name: "Move to", exact: true });
+  await expect(window).toBeVisible();
+  await expect(cellMenu(page)).toHaveCount(0);
+  await expect(page.locator("table.nido-picked-block, .nido-picked-block table")).toHaveCount(1);
+  await expect(window).toBeFocused();
+  await page.keyboard.press("Escape");
+  await expect(window).toHaveCount(0);
 });
 
 test("the Menu key opens the right-click menu for the cursor's cell, and the keyboard picks", async ({

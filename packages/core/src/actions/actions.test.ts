@@ -10,6 +10,7 @@ const WITHOUT_FILES: ReadonlySet<Feature> = new Set([
   "nests",
   "setup",
   "own-devices",
+  "connections",
 ]);
 
 describe("the list of actions", () => {

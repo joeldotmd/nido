@@ -31,7 +31,7 @@ test("picks, adds and recolors a choice from a Collection's table", async ({ pag
     await writeFile(pageOf("passport"), "---\ntitle: Passport\nArea: Admin\n---\n");
     await page.goto(`${nido.nestPath}/open?path=${folder}`);
     const cell = (value: string) => page.getByRole("button", { name: `Area: ${value}` });
-    const field = page.getByRole("combobox", { name: "Find or add a choice for Area" });
+    const field = page.getByRole("combobox", { name: "Find or create a choice for Area" });
 
     await cell("Admin").click();
     await expect(field).toBeFocused();

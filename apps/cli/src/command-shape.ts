@@ -1,3 +1,4 @@
+import { MCP_ACTIONS } from "./commands/connected-apps.js";
 import { DAEMON_ACTIONS } from "./commands/daemon-status.js";
 import { NEST_ACTIONS } from "./commands/nests.js";
 import { SETTINGS_ACTION_NAMES } from "./commands/settings.js";
@@ -25,9 +26,10 @@ export const AREAS: Readonly<
 export type WebAction = WebServiceAction | "pair";
 export const WEB_ACTIONS: readonly WebAction[] = [...WEB_SERVICE_ACTIONS, "pair"];
 
-export const SERVICES: Readonly<Record<"web" | "daemon", readonly string[]>> = {
+export const SERVICES: Readonly<Record<"web" | "daemon" | "mcp", readonly string[]>> = {
   web: WEB_ACTIONS,
   daemon: DAEMON_ACTIONS,
+  mcp: MCP_ACTIONS,
 };
 
 /** Every action word in use. A new one is added here, where a reviewer sees it. */
@@ -56,6 +58,7 @@ export const ACTION_WORDS: readonly string[] = [
   "diff",
   "on",
   "off",
+  "remove",
 ];
 
 export type AreaOrService = keyof typeof AREAS | keyof typeof SERVICES;
@@ -70,7 +73,8 @@ export function wrongActionMessage(name: AreaOrService, typed: string, action: s
   // This line's wording has no comma before "or".
   const choices =
     quoted.length > 1 ? `${quoted.slice(0, -1).join(", ")} or ${quoted.at(-1)}` : quoted[0];
-  return `Unable to run \`nido ${typed} ${action}\`: this action does not exist. Use ${choices}.`;
+  const refusal = `Unable to run \`nido ${typed} ${action}\`: this action does not exist.`;
+  return choices === undefined ? refusal : `${refusal} Use ${choices}.`;
 }
 
 /**

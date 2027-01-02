@@ -24,3 +24,25 @@ export function formatDuration(milliseconds: number): DurationText {
     spoken: parts.map((part) => unit(part.count, part.name)).join(" "),
   };
 }
+
+const MINUTE_MS = 60_000;
+const HOUR_MS = 60 * MINUTE_MS;
+const DAY_MS = 24 * HOUR_MS;
+
+const startOfDay = (time: number) => new Date(time).setHours(0, 0, 0, 0);
+
+/** How long ago something happened, in one unit: "5m ago", "2h ago", "yesterday", "3d ago". */
+export function timeAgo(time: number, now: number): DurationText {
+  const ago = Math.max(now - time, 0);
+  // Round because local midnights can be 23h or 25h apart when clocks change.
+  const days = Math.round((startOfDay(now) - startOfDay(time)) / DAY_MS);
+  if (ago >= DAY_MS && days === 1) return { text: "yesterday", spoken: "yesterday" };
+  const { text, spoken } = formatDuration(
+    ago >= DAY_MS
+      ? days * DAY_MS
+      : ago >= HOUR_MS
+        ? Math.floor(ago / HOUR_MS) * HOUR_MS
+        : Math.max(Math.floor(ago / MINUTE_MS), 1) * MINUTE_MS,
+  );
+  return { text: `${text} ago`, spoken: `${spoken} ago` };
+}

@@ -139,6 +139,8 @@ function ReadOnlyPhoneList({ items }: { items: ItemSummary[] }) {
   );
 }
 
+const NO_PATHS: readonly string[] = [];
+
 /**
  * Items as table rows. Only the rows on screen are drawn. While the items load, `placeholders` take
  * their place: rows of the same size, not usable yet. A `readOnly` table, as a trashed folder's,
@@ -153,7 +155,7 @@ export function ContentsTable({
   onShowDetails,
   showType = true,
   dropPath = null,
-  draggedPath = null,
+  draggedPaths = NO_PATHS,
   readOnly = false,
   titles = false,
 }: {
@@ -164,8 +166,8 @@ export function ContentsTable({
   showType?: boolean;
   /** Highlight the folder’s row if a drop would move or upload items into it. */
   dropPath?: string | null;
-  /** Fade the row for the item being dragged. */
-  draggedPath?: string | null;
+  /** Fade the rows for the items being dragged. */
+  draggedPaths?: readonly string[];
   readOnly?: boolean;
   titles?: boolean;
 }) {
@@ -215,7 +217,7 @@ export function ContentsTable({
                 item.path === dropPath
                   ? "nido-drop-target"
                   : selection?.has(item.path) && "nido-selected",
-                item.path === draggedPath && "opacity-50",
+                draggedPaths.includes(item.path) && "opacity-50",
               )}
             >
               <TableCell data-nido-part="list-cell" className="pl-(--contents-row-padding-start)">

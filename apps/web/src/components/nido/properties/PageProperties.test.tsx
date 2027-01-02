@@ -114,7 +114,7 @@ async function changedElsewhere(...fields: PageField[]) {
   return sent;
 }
 
-const value = (name: string) => screen.findByRole("button", { name });
+const value = (name: string | RegExp) => screen.findByRole("button", { name });
 const labels = () =>
   [...document.querySelectorAll<HTMLElement>("[data-property]")].map((row) => row.dataset.property);
 async function openMenu(name: string) {
@@ -165,10 +165,29 @@ describe("PageProperties", () => {
         layout,
       });
       expect(screen.getByRole("button", { name: "Budget: 1200" })).toBeVisible();
-      expect(screen.getAllByText("This value can't be shown or edited here.")).toHaveLength(2);
-      expect(screen.queryByRole("button", { name: /^(Rooms|Plan)/u })).toBeNull();
+      expect(screen.getAllByText("Value unavailable.")).toHaveLength(2);
+      expect(
+        screen.queryByRole("button", { name: /^(Rooms|Plan): (?!Value unavailable)/u }),
+      ).toBeNull();
     },
   );
+
+  it("says that a value too large to show can't be edited, on focus and on a tap", async () => {
+    await show([{ ...ROOMS, value: { kind: "written", written: null } }], {
+      cut: true,
+      layout: "compact",
+    });
+    const value = screen.getByRole("button", { name: "Rooms: Value unavailable." });
+    expect(screen.queryByText("This value is too large to edit in the app.")).toBeNull();
+    act(() => value.focus());
+    expect(await screen.findByText("This value is too large to edit in the app.")).toBeVisible();
+    await userEvent.keyboard("{Escape}");
+    await waitFor(() =>
+      expect(screen.queryByText("This value is too large to edit in the app.")).toBeNull(),
+    );
+    await userEvent.pointer([{ keys: "[TouchA]", target: value }]);
+    expect(await screen.findByText("This value is too large to edit in the app.")).toBeVisible();
+  });
 
   it("saves typed text with Enter, and keeps the old value with Escape", async () => {
     const sent = await show([BUDGET]);
@@ -205,7 +224,7 @@ describe("PageProperties", () => {
     const sent = await show([{ name: "count", definition: null, value: count }]);
     await userEvent.click(await value("count: 5"));
     await userEvent.keyboard("x{Enter}");
-    expect(screen.getByRole("alert")).toHaveTextContent("Enter a number, such as 1200.");
+    expect(screen.getByRole("alert")).toHaveTextContent("Enter a number like 1200");
     await userEvent.keyboard("{Backspace}0{Enter}");
     await waitFor(() => expect(sent).toMatchObject([{ body: { name: "count", value: 50 } }]));
   });
@@ -217,7 +236,7 @@ describe("PageProperties", () => {
     const budget = property("Budget", "number", { kind: "number", number: 900 });
     let sent = await changedElsewhere(budget, LEAVE);
     await userEvent.keyboard("{Enter}");
-    expect(await screen.findByText("“Budget” was changed elsewhere.")).toBeVisible();
+    expect(await screen.findByText("The property changed elsewhere.")).toBeVisible();
     expect(sent).toEqual([]);
     await userEvent.keyboard("{Escape}");
 
@@ -225,7 +244,7 @@ describe("PageProperties", () => {
     const leave = property("Leave", "date", { kind: "date", date: "2027-04-02" });
     sent = await changedElsewhere(budget, leave);
     await userEvent.click(await screen.findByRole("button", { name: "Clear" }));
-    expect(await screen.findByText("“Leave” was changed elsewhere.")).toBeVisible();
+    expect(await screen.findByText("“Leave” couldn't be saved.")).toBeVisible();
     expect(sent).toEqual([]);
     expect(await value("Leave: Apr 2, 2027")).toBeVisible();
   });
@@ -234,7 +253,7 @@ describe("PageProperties", () => {
     const sent = await show([BUDGET]);
     await userEvent.click(await value("Budget: 1200"));
     await userEvent.keyboard(" about{Enter}");
-    expect(screen.getByRole("alert")).toHaveTextContent("Enter a number, such as 1200.");
+    expect(screen.getByRole("alert")).toHaveTextContent("Enter a number like 1200");
     expect(screen.getByRole("textbox", { name: "Budget" })).toHaveValue("1200 about");
     expect(sent).toEqual([]);
   });
@@ -274,7 +293,7 @@ describe("PageProperties", () => {
     expect(field).toHaveFocus();
     await userEvent.clear(field);
     await userEvent.type(field, "next week{Enter}");
-    expect(picker.getByRole("alert")).toHaveTextContent("Enter a date, such as Jan 6, 2027.");
+    expect(picker.getByRole("alert")).toHaveTextContent("Enter a date like Jan 15, 2027");
     await userEvent.clear(field);
     await userEvent.type(field, "Apr 2, 2027");
     // The calendar follows what's typed.
@@ -303,16 +322,12 @@ describe("PageProperties", () => {
       await userEvent.type(field, typed);
     };
     await type("Apr 2, 2027{Escape}");
-    await type("next week");
-    await userEvent.click(screen.getByRole("textbox", { name: "Page text" }));
-    expect(await value("Leave: Mar 12, 2027")).toBeVisible();
-    expect(sent).toEqual([]);
     await type("Apr 2, 2027");
     await userEvent.click(screen.getByRole("textbox", { name: "Page text" }));
     await waitFor(() => expect(sent).toMatchObject([{ body: { value: "2027-04-02" } }]));
   });
 
-  it.each(["Apr 2, 2027", "next week", ""])(
+  it.each(["Apr 2, 2027", ""])(
     "leaves the focus in the page's text when it's clicked with “%s” typed in a date",
     async (typed) => {
       await show([LEAVE]);
@@ -328,6 +343,257 @@ describe("PageProperties", () => {
       expect(screen.queryByRole("dialog")).toBeNull();
     },
   );
+
+  it.each<PropertyLayout>(["full", "compact"])(
+    "keeps a day that can't be read, saying so, and drops it with the next click away in %s",
+    async (layout) => {
+      const sent = await show([LEAVE], { layout });
+      await userEvent.click(await value("Leave: Mar 12, 2027"));
+      const field = await screen.findByRole("textbox", { name: "Leave" });
+      await userEvent.clear(field);
+      await userEvent.type(field, "next week");
+      const text = screen.getByRole("textbox", { name: "Page text" });
+      await userEvent.click(text);
+      expect(screen.getByRole("alert")).toHaveTextContent("Enter a date like Jan 15, 2027");
+      expect(field).toHaveValue("next week");
+      await userEvent.click(text);
+      await waitFor(() => expect(screen.queryByRole("dialog", { name: "Leave" })).toBeNull());
+      expect(await value("Leave: Mar 12, 2027")).toBeVisible();
+      expect(sent).toEqual([]);
+    },
+  );
+
+  it.each([
+    ["saves a day typed when its row goes away", "Apr 2, 2027", "2027-04-02"],
+    ["says so when a row goes away with a day that can't be read", "next week", null],
+  ])("%s", async (_, typed, saved) => {
+    const sent = await show([LEAVE]);
+    await userEvent.click(await value("Leave: Mar 12, 2027"));
+    const field = await screen.findByRole("textbox", { name: "Leave" });
+    await userEvent.clear(field);
+    await userEvent.type(field, typed);
+    // Without a press elsewhere, which would save it first.
+    fireEvent.click(screen.getByRole("button", { name: "Properties" }));
+    if (saved === null)
+      expect(await screen.findByText("Enter a date like Jan 15, 2027.")).toBeVisible();
+    else await waitFor(() => expect(sent).toMatchObject([{ body: { value: saved } }]));
+  });
+
+  it.each<[PropertyLayout, FieldDefinition["type"], FieldValue, string, string]>(
+    (["full", "compact"] as const).flatMap((layout) => [
+      [
+        layout,
+        "url",
+        { kind: "url", url: "https://example.com" },
+        "example",
+        "Enter a link like https://example.com",
+      ],
+      [
+        layout,
+        "email",
+        { kind: "email", email: "sam@example.com" },
+        "sam@",
+        "Enter an email like a@b.com",
+      ],
+      [
+        layout,
+        "phone",
+        { kind: "phone", phone: "+1 555 0100" },
+        "call me",
+        "Enter a number like +1 555 0100",
+      ],
+    ]),
+  )(
+    "in %s, keeps a %s that doesn't fit where it's typed and sends nothing",
+    async (layout, type, saved, typed, reason) => {
+      const sent = await show([property("Trip", type, saved)], { layout });
+      await userEvent.click(await value(/^Trip: /u));
+      const field = await screen.findByRole("textbox", { name: "Trip" });
+      await userEvent.clear(field);
+      await userEvent.type(field, `${typed}{Enter}`);
+      expect(screen.getByRole("alert")).toHaveTextContent(reason);
+      expect(field).toHaveValue(typed);
+      expect(sent).toEqual([]);
+    },
+  );
+
+  const START = property("Start", "date-time", {
+    kind: "date-time",
+    dateTime: "2027-01-15T14:30:45",
+  });
+  const STAY = property("Stay", "date-range", {
+    kind: "date-range",
+    start: "2027-01-15",
+    end: "2027-01-20",
+  });
+
+  it.each<PropertyLayout>(["full", "compact"])(
+    "changes a date and time in two fields, keeping its seconds, in %s",
+    async (layout) => {
+      const sent = await show([START], { layout });
+      await userEvent.click(await value(/^Start: Jan 15, 2027, 2:30\sPM$/u));
+      const time = await screen.findByRole("combobox", { name: "Time" });
+      await userEvent.clear(time);
+      await userEvent.type(time, "26:00{Enter}");
+      expect(screen.getByRole("alert")).toHaveTextContent("Enter a time like 2:30 PM");
+      expect(time).toBeInvalid();
+      expect(time).toHaveFocus();
+      expect(sent).toEqual([]);
+      await userEvent.clear(time);
+      await userEvent.type(time, "2:45 PM");
+      // A day picked waits for Save, since the time may change too.
+      await userEvent.click(screen.getByRole("button", { name: /January 16/u }));
+      expect(screen.getByRole("textbox", { name: "Date" })).toHaveValue("Jan 16, 2027");
+      expect(sent).toEqual([]);
+      await userEvent.click(screen.getByRole("button", { name: "Save" }));
+      await waitFor(() => expect(sent).toMatchObject([{ body: { value: "2027-01-16T14:45:45" } }]));
+    },
+  );
+
+  it("picks a time from a list that goes along with what's typed", async () => {
+    const sent = await show([START]);
+    await userEvent.click(await value(/^Start: /u));
+    const time = await screen.findByRole("combobox", { name: "Time" });
+    expect(screen.queryByRole("listbox")).toBeNull();
+    await userEvent.click(time);
+    expect(screen.getByRole("option", { selected: true }).textContent).toMatch(/^2:30\sPM$/u);
+    const active = () =>
+      document.getElementById(time.getAttribute("aria-activedescendant") ?? "")?.textContent;
+    await userEvent.clear(time);
+    await userEvent.type(time, "4");
+    expect(active()).toMatch(/^4:00\sPM$/u);
+    await userEvent.keyboard("{ArrowDown}{Enter}");
+    expect(time).toHaveDisplayValue(/^4:30\sPM$/u);
+    expect(screen.queryByRole("listbox")).toBeNull();
+    expect(sent).toEqual([]);
+    // Escape closes the list first, then the editor.
+    await userEvent.click(time);
+    await userEvent.click(screen.getByRole("option", { name: /^5:00\sPM$/u }));
+    expect(time).toHaveFocus();
+    await userEvent.click(time);
+    await userEvent.keyboard("{Escape}");
+    expect(screen.queryByRole("listbox")).toBeNull();
+    expect(screen.getByRole("dialog", { name: "Start" })).toBeVisible();
+    await userEvent.keyboard("{Enter}");
+    await waitFor(() => expect(sent).toMatchObject([{ body: { value: "2027-01-15T17:00:45" } }]));
+  });
+
+  it.each([
+    ["Enter", () => userEvent.keyboard("{Enter}")],
+    ["Save", () => userEvent.click(screen.getByRole("button", { name: "Save" }))],
+    ["a click away", () => userEvent.click(screen.getByRole("textbox", { name: "Page text" }))],
+  ])("saves a time that isn't in the list as it's typed, with %s", async (_, leave) => {
+    const start: FieldValue = { kind: "date-time", dateTime: "2027-01-15T14:30" };
+    const sent = await show([property("Start", "date-time", start)]);
+    await userEvent.click(await value(/^Start: /u));
+    const time = await screen.findByRole("combobox", { name: "Time" });
+    await userEvent.clear(time);
+    await userEvent.type(time, "4:03 PM");
+    expect(screen.getByRole("listbox")).toBeVisible();
+    await leave();
+    await waitFor(() => expect(sent).toMatchObject([{ body: { value: "2027-01-15T16:03" } }]));
+    expect(await value(/^Start: Jan 15, 2027, 4:03\sPM$/u)).toBeVisible();
+  });
+
+  it("changes a time in a range that holds times", async () => {
+    const sent = await show([
+      property("Stay", "date-range", {
+        kind: "date-range",
+        start: "2027-01-15T14:30",
+        end: "2027-01-20T11:00",
+      }),
+    ]);
+    await userEvent.click(await value(/^Stay: /u));
+    const time = await screen.findByRole("combobox", { name: "End time" });
+    await userEvent.clear(time);
+    await userEvent.type(time, "4{Enter}");
+    await waitFor(() =>
+      expect(sent).toMatchObject([{ body: { value: "2027-01-15T14:30/2027-01-20T16:00" } }]),
+    );
+  });
+
+  it.each([
+    ["Save", () => userEvent.click(screen.getByRole("button", { name: "Save" }))],
+    [
+      "Enter in a date field",
+      () => userEvent.type(screen.getByRole("textbox", { name: "Start" }), "{Enter}"),
+    ],
+  ])("keeps the missing time hint visible after %s", async (_, save) => {
+    await show([
+      property("Stay", "date-range", {
+        kind: "date-range",
+        start: "2027-01-15T14:30",
+        end: "2027-01-20T11:00",
+      }),
+    ]);
+    await userEvent.click(await value(/^Stay: /u));
+    const time = await screen.findByRole("combobox", { name: "End time" });
+    await userEvent.clear(time);
+    await save();
+    expect(await screen.findByText("Add a time to both dates or neither")).toBeVisible();
+    expect(time).toHaveFocus();
+    expect(screen.queryByRole("listbox", { name: "Times" })).toBeNull();
+  });
+
+  it("moves the calendar along with a date as it's typed, with no error", async () => {
+    const sent = await show([LEAVE]);
+    await userEvent.click(await value("Leave: Mar 12, 2027"));
+    const field = await screen.findByRole("textbox", { name: "Leave" });
+    const selected = () =>
+      screen.queryByRole("gridcell", { selected: true })?.querySelector("button")?.dataset.day;
+    await userEvent.clear(field);
+    await userEvent.type(field, "11/");
+    expect(screen.getByText(/^November \d{4}$/u)).toBeVisible();
+    expect(selected()).toBeUndefined();
+    await userEvent.type(field, "6");
+    expect(selected()).toMatch(/-11-06$/u);
+    await userEvent.type(field, "/2028");
+    expect(selected()).toBe("2028-11-06");
+    expect(screen.queryByRole("alert")).toBeNull();
+    await userEvent.keyboard("{Enter}");
+    await waitFor(() => expect(sent).toMatchObject([{ body: { value: "2028-11-06" } }]));
+  });
+
+  it("picks a range's days for the field typed in last", async () => {
+    const sent = await show([STAY]);
+    await userEvent.click(await value("Stay: Jan 15, 2027 – Jan 20, 2027"));
+    await userEvent.click(await screen.findByRole("textbox", { name: "End" }));
+    await userEvent.click(screen.getByRole("button", { name: /January 12/u }));
+    expect(screen.getByRole("textbox", { name: "End" })).toHaveValue("Jan 12, 2027");
+    await userEvent.click(screen.getByRole("button", { name: "Save" }));
+    expect(screen.getByRole("alert")).toHaveTextContent("The end comes before the start");
+    await userEvent.click(screen.getByRole("textbox", { name: "Start" }));
+    await userEvent.click(screen.getByRole("button", { name: /January 11/u }));
+    await userEvent.click(screen.getByRole("button", { name: "Save" }));
+    await waitFor(() => expect(sent).toMatchObject([{ body: { value: "2027-01-11/2027-01-12" } }]));
+  });
+
+  it("asks for the end once a new range has its start", async () => {
+    const sent = await show([
+      property("Stay", "date-range", { kind: "date-range", start: "2027-01-15", end: null }),
+    ]);
+    await userEvent.click(await value("Stay: Jan 15, 2027"));
+    await userEvent.click(await screen.findByRole("button", { name: /January 12/u }));
+    expect(screen.getByRole("textbox", { name: "End" })).toHaveFocus();
+    await userEvent.click(screen.getByRole("button", { name: /January 14/u }));
+    await userEvent.click(screen.getByRole("button", { name: "Save" }));
+    await waitFor(() => expect(sent).toMatchObject([{ body: { value: "2027-01-12/2027-01-14" } }]));
+  });
+
+  it("opens a value that doesn't fit with how to correct it, and leaves it when nothing changed", async () => {
+    const sent = await show([
+      property("Due", "date", { kind: "written", written: "next week" }),
+      property("Budget", "number", { kind: "written", written: "about 900" }),
+    ]);
+    await userEvent.click(await value("Due: next week"));
+    expect(await screen.findByRole("alert")).toHaveTextContent("Enter a date like Jan 15, 2027");
+    await userEvent.click(screen.getByRole("textbox", { name: "Page text" }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    await userEvent.click(await value("Budget: about 900"));
+    expect(await screen.findByRole("alert")).toHaveTextContent("Enter a number like 1200");
+    await userEvent.keyboard("{Escape}");
+    expect(sent).toEqual([]);
+  });
 
   it("closes the calendar with a second click on the date, saving what was typed", async () => {
     const sent = await show([LEAVE]);
@@ -361,8 +627,30 @@ describe("PageProperties", () => {
       property("Due", "date", { kind: "written", written: "next week" }),
       property("Status", "status", { kind: "choice", choice: "Waiting" }),
     ]);
-    expect(await value("Due: next week")).toHaveTextContent("Not a date");
-    expect(await value("Status: Waiting")).toHaveTextContent("Not in the list of choices");
+    expect((await value("Due: next week")).textContent).toBe("next weekInvalid date");
+    expect((await value("Status: Waiting")).textContent).toBe("Waiting");
+  });
+
+  it("says in one line what's wrong with a range that ends first, and a list with an empty item", async () => {
+    await show([
+      property("Trip", "date-range", { kind: "written", written: "2027-01-20/2027-01-15" }),
+      property("Tags", "multi-choice", { kind: "written", written: ["travel", null] }),
+    ]);
+    expect(screen.getByText("Trip").closest("[data-property]")).toHaveTextContent(
+      "Jan 20, 2027 – Jan 15, 2027Invalid date range",
+    );
+    expect(screen.getByText("Tags").closest("[data-property]")).toHaveTextContent("Invalid choice");
+  });
+
+  it("shows a date with no type in words", async () => {
+    const sent = await show([
+      { name: "due", definition: null, value: { kind: "written", written: "2027-01-15" } },
+    ]);
+    await userEvent.click(await value("due: Jan 15, 2027"));
+    const field = screen.getByRole("textbox", { name: "due" });
+    await userEvent.clear(field);
+    await userEvent.type(field, "Jan 16, 2027{Enter}");
+    await waitFor(() => expect(sent).toMatchObject([{ body: { value: { date: "2027-01-16" } } }]));
   });
 
   it("only shows a list that has no kind, which text would replace", async () => {
@@ -426,7 +714,7 @@ describe("PageProperties", () => {
     await waitFor(() => expect(name).toHaveFocus());
     await userEvent.keyboard("Budget{Enter}");
     expect(await screen.findByRole("alert")).toHaveTextContent(
-      "This page already has a property named “Budget”.",
+      "A property named “Budget” already exists on this page.",
     );
     await userEvent.clear(name);
     await userEvent.type(name, "Nights{Enter}");
@@ -474,7 +762,7 @@ describe("PageProperties", () => {
     await pick("Text");
     await userEvent.keyboard("Mood");
     letGo();
-    expect(await screen.findByText("The change to “Budget” wasn't saved.")).toBeVisible();
+    expect(await screen.findByText("“Budget” couldn't be added.")).toBeVisible();
     expect(screen.getByRole("textbox", { name: "Property name" })).toHaveValue("Mood");
     await userEvent.keyboard("{Enter}");
     await waitFor(() => expect(screen.getByRole("textbox", { name: "Mood" })).toHaveFocus());
@@ -659,18 +947,59 @@ describe("PageProperties", () => {
     ]);
   });
 
-  it("says why a change wasn't saved", async () => {
+  it.each([
+    [["a"], "The file for one page is set to read-only."],
+    [["a", "b"], "The files for 2 pages are set to read-only."],
+  ])("says why a change wasn't saved, with %j read-only", async (paths, why) => {
     await show([BUDGET], { shared: ["Budget"] });
     server.use(
       http.post("*/v1/nests/:nestId/items/collection/change", () =>
-        HttpResponse.json({ status: "items-read-only", paths: ["a", "b"] }, { status: 409 }),
+        HttpResponse.json({ status: "items-read-only", paths }, { status: 409 }),
       ),
     );
     await userEvent.click(
       within(await openMenu("Budget")).getByRole("menuitem", { name: "Rename" }),
     );
     await userEvent.type(await screen.findByRole("textbox", { name: "Property name" }), "s{Enter}");
-    expect(await screen.findByRole("alert")).toHaveTextContent("2 pages in “Tasks” are read-only.");
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      `“Budget” couldn't be renamed.${why}`,
+    );
+  });
+
+  it("doesn't repeat the page's name when a choice of its own property isn't changed", async () => {
+    const choices = [{ name: "Home", group: null, color: null }];
+    await show([
+      property("Area", "single-choice", { kind: "choice", choice: "Home" }, { choices }),
+    ]);
+    server.use(
+      http.post("*/v1/nests/:nestId/items/fields/change", () =>
+        HttpResponse.json({ status: "read-only", paths: [PAGE.path] }, { status: 409 }),
+      ),
+    );
+    await userEvent.click(await value("Area: Home"));
+    await userEvent.click(await screen.findByRole("button", { name: "Change Home" }));
+    await userEvent.click(await screen.findByRole("button", { name: "Red" }));
+    expect(await screen.findByText("“Home” couldn't be changed.")).toBeVisible();
+    expect(screen.getByText("This page's file is set to read-only.")).toBeVisible();
+  });
+
+  it("says which property a refused deletion was for", async () => {
+    await show([BUDGET], { shared: ["Budget"] });
+    server.use(
+      http.post("*/v1/nests/:nestId/items/collection/change", () =>
+        HttpResponse.json({ status: "read-only", paths: ["tasks/page.md"] }, { status: 409 }),
+      ),
+    );
+    await userEvent.click(
+      within(await openMenu("Budget")).getByRole("menuitem", { name: "Delete property" }),
+    );
+    await userEvent.click(
+      within(await screen.findByRole("dialog", { name: "Delete property" })).getByRole("button", {
+        name: "Delete property",
+      }),
+    );
+    expect(await screen.findByText("“Budget” couldn't be deleted.")).toBeVisible();
+    expect(screen.getByText("The file for “Tasks” is set to read-only.")).toBeVisible();
   });
 
   it("says once that a deletion may not have been saved when the server fails", async () => {
@@ -688,16 +1017,14 @@ describe("PageProperties", () => {
         name: "Delete property",
       }),
     );
-    expect(
-      await screen.findByText("The change to “Budget” may not have been saved."),
-    ).toBeVisible();
-    expect(screen.queryByText(/wasn't saved|try again/iu)).toBeNull();
+    expect(await screen.findByText("“Budget” may not have been deleted.")).toBeVisible();
+    expect(screen.queryByText(/couldn't|try again/iu)).toBeNull();
   });
 
   it.each([
-    [["a"], "one page"],
-    [["a", "b"], "2 pages"],
-  ])("says how many pages a saved change couldn't reach: %j", async (paths, pages) => {
+    [["a"], "One page skipped."],
+    [["a", "b"], "2 pages skipped."],
+  ])("says how many pages a saved change couldn't reach: %j", async (paths, reason) => {
     await show([BUDGET], { shared: ["Budget"] });
     server.use(
       http.post("*/v1/nests/:nestId/items/collection/change", () =>
@@ -716,9 +1043,8 @@ describe("PageProperties", () => {
       within(await openMenu("Budget")).getByRole("menuitem", { name: /^Type /u }),
     );
     await userEvent.click(await screen.findByRole("menuitem", { name: "Text" }));
-    expect(
-      await screen.findByText(`The change to “Budget” wasn't saved on ${pages}.`),
-    ).toBeVisible();
+    expect(await screen.findByText("The change to “Budget” was saved.")).toBeVisible();
+    expect(screen.getByText(reason)).toBeVisible();
   });
 
   it("changes a property again from a fresh read when the file changed in between", async () => {
@@ -776,6 +1102,78 @@ describe("PageProperties", () => {
     const picker = within(await screen.findByRole("dialog", { name: "Leave" }));
     await userEvent.click(picker.getByRole("button", { name: "Today" }));
     await waitFor(() => expect(screen.getByRole("button", { name: /^Leave: /u })).toHaveFocus());
+  });
+
+  it.each([
+    ["date", LEAVE, "Leave", "textbox", "Leave", "Apr 2, 2027"],
+    ["date with a time", START, "Start", "textbox", "Date", "Apr 2, 2027"],
+  ] as const)(
+    "cancels a typed %s with Escape on a phone",
+    async (_, shown, name, role, at, typed) => {
+      phone = true;
+      const sent = await show([shown]);
+      const button = await value(new RegExp(`^${name}: `, "u"));
+      const before = button.getAttribute("aria-label");
+      await userEvent.click(button);
+      const field = await screen.findByRole(role, { name: at });
+      await userEvent.clear(field);
+      await userEvent.type(field, typed);
+      await userEvent.keyboard("{Escape}");
+      await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+      await waitFor(() => expect(button).toHaveFocus());
+      expect(button.getAttribute("aria-label")).toBe(before);
+      expect(sent).toEqual([]);
+    },
+  );
+
+  it("closes an open time list with the first Escape on a phone, then cancels", async () => {
+    phone = true;
+    const sent = await show([START]);
+    await userEvent.click(await value(/^Start: /u));
+    const time = await screen.findByRole("combobox", { name: "Time" });
+    await userEvent.clear(time);
+    await userEvent.type(time, "4p");
+    expect(screen.getByRole("listbox")).toBeVisible();
+    await userEvent.keyboard("{Escape}");
+    expect(screen.queryByRole("listbox")).toBeNull();
+    expect(screen.getByRole("dialog", { name: "Start" })).toBeVisible();
+    expect(time).toHaveDisplayValue("4p");
+    await userEvent.keyboard("{Escape}");
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    expect(sent).toEqual([]);
+  });
+
+  it.each([
+    ["an empty part of its menu", (menu: HTMLElement) => userEvent.click(menu)],
+    [
+      "the month's name",
+      (menu: HTMLElement) => userEvent.click(within(menu).getByText("April 2027")),
+    ],
+  ])("cancels a typed date with Escape after a click on %s", async (_, click) => {
+    const sent = await show([LEAVE]);
+    await userEvent.click(await value("Leave: Mar 12, 2027"));
+    const field = await screen.findByRole("textbox", { name: "Leave" });
+    await userEvent.clear(field);
+    await userEvent.type(field, "Apr 2, 2027");
+    await click(screen.getByRole("dialog"));
+    expect(field).not.toHaveFocus();
+    await userEvent.keyboard("{Escape}");
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    expect(await value("Leave: Mar 12, 2027")).toHaveFocus();
+    expect(sent).toEqual([]);
+  });
+
+  it("cancels a typed date with Escape on a phone when nothing has the focus", async () => {
+    phone = true;
+    const sent = await show([LEAVE]);
+    await userEvent.click(await value("Leave: Mar 12, 2027"));
+    const field = await screen.findByRole("textbox", { name: "Leave" });
+    await userEvent.clear(field);
+    await userEvent.type(field, "Apr 2, 2027");
+    act(() => field.blur());
+    await userEvent.keyboard("{Escape}");
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    expect(sent).toEqual([]);
   });
 
   it("shows its menus as panels on a phone", async () => {
@@ -898,7 +1296,7 @@ describe("PageProperties", () => {
       const budget = property("Budget", "number", { kind: "number", number: 900 });
       const sent = await changedElsewhere(budget, untyped);
       await userEvent.keyboard("{Enter}");
-      expect(await screen.findByText("“Budget” was changed elsewhere.")).toBeVisible();
+      expect(await screen.findByText("The property changed elsewhere.")).toBeVisible();
       expect(await value("Budget: 900")).toBeVisible();
       expect(sent).toEqual([]);
 
@@ -953,6 +1351,16 @@ describe("PageProperties", () => {
       await waitFor(() => expect(sent).toMatchObject([{ body: { value: 12000 } }]));
     });
 
+    it("keeps the old value with Escape on a phone", async () => {
+      phone = true;
+      const sent = await show([BUDGET], compact);
+      await userEvent.click(await value("Budget: 1200"));
+      await userEvent.type(await screen.findByRole("textbox", { name: "Budget" }), "5{Escape}");
+      await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+      expect(await value("Budget: 1200")).toHaveFocus();
+      expect(sent).toEqual([]);
+    });
+
     it("keeps the old value with Escape, and clears it with Clear", async () => {
       const sent = await show([BUDGET, BOOKED], compact);
       await userEvent.click(await value("Budget: 1200"));
@@ -973,7 +1381,7 @@ describe("PageProperties", () => {
       const menu = within(await menuOf("Budget"));
       await userEvent.type(menu.getByRole("textbox"), " or so");
       await userEvent.click(document.body);
-      expect(menu.getByRole("alert")).toHaveTextContent("Enter a number, such as 1200.");
+      expect(menu.getByRole("alert")).toHaveTextContent("Enter a number like 1200");
       await userEvent.click(document.body);
       await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
       expect(await value("Budget: 1200")).toBeVisible();

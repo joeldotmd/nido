@@ -2,7 +2,7 @@ import { cleanup, renderHook } from "@testing-library/react";
 import { Editor } from "@tiptap/react";
 import { afterEach, expect, it } from "vitest";
 import { pageExtensions } from "./page-schema";
-import { useTypedInSight } from "./typed-menu-place";
+import { addRoomAtEnd, useTypedInSight } from "./typed-menu-place";
 
 afterEach(() => {
   cleanup();
@@ -37,3 +37,24 @@ it("adds padding to a short page immediately and restores the original padding a
   expect(page.style.transitionProperty).toBe("color");
   editor.destroy();
 });
+
+it.each(["first", "last"])(
+  "removes each control's padding separately when the toolbar closes %s",
+  (order) => {
+    const page = document.createElement("div");
+    page.style.paddingBottom = "10px";
+    page.style.transitionProperty = "color";
+    document.body.append(page);
+    const removeToolbar = addRoomAtEnd(page, 44);
+    const removeMenu = addRoomAtEnd(page, 200);
+    expect(page.style.paddingBottom).toBe("254px");
+    const [one, other] =
+      order === "first" ? [removeToolbar, removeMenu] : [removeMenu, removeToolbar];
+    one();
+    expect(page.style.paddingBottom).toBe(order === "first" ? "210px" : "54px");
+    expect(page.style.transitionProperty).toBe("none");
+    other();
+    expect(page.style.paddingBottom).toBe("10px");
+    expect(page.style.transitionProperty).toBe("color");
+  },
+);

@@ -10,7 +10,7 @@ import {
 } from "@nido/ui";
 import { useEffect, useEffectEvent, useState } from "react";
 import {
-  deviceErrorReason,
+  accessErrorReason,
   endDeviceCode,
   makeDeviceCode,
   type MadeDeviceCode,
@@ -147,7 +147,7 @@ function AddDeviceBody({ onAdded }: { onAdded: (browser: string) => void }) {
       </Button>
       {Boolean(error) && (
         <DialogError
-          message={deviceErrorReason(error)}
+          message={accessErrorReason(error)}
           className="mt-[calc(var(--dialog-footer-gap)-0.75rem)]"
         />
       )}

@@ -4,6 +4,7 @@ import { useState } from "react";
 import { itemLink } from "@/routes/item-address";
 import { ItemIcon } from "../ItemIcon";
 import { useNewTabLink } from "../open-item";
+import { titleNotSaved } from "../title-sentences";
 import { useWorkspace } from "../workspace-context";
 import { EditableCell } from "./EditableCell";
 import { useItemSaves } from "./use-item-saves";
@@ -15,7 +16,7 @@ import { placeOf } from "./use-page-turns";
  */
 export function TitleCell({ item, opens }: { item: CollectionItem; opens: boolean }) {
   const { nestParam } = useWorkspace();
-  const { saveTitle } = useItemSaves(placeOf(item));
+  const { saveTitle } = useItemSaves(placeOf(item), { title: item.title });
   const [undone, setUndone] = useState(0);
   const destination = itemLink(nestParam, { ...item, kind: "page" });
   const { handlers } = useNewTabLink({ id: item.id, path: item.path }, destination);
@@ -36,7 +37,7 @@ export function TitleCell({ item, opens }: { item: CollectionItem; opens: boolea
         <>
           <EditableCell
             label="Title"
-            itemTitle={item.title}
+            failed={titleNotSaved(item.title)}
             text={item.title}
             show={(text) => text}
             undone={undone}

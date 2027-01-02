@@ -1,4 +1,10 @@
-import { AttachmentSchema, AttachmentUploadQuerySchema, ChatsLimits } from "@nido/chats/contract";
+import {
+  AttachmentSchema,
+  AttachmentUploadQuerySchema,
+  ChatsLimits,
+  UploadParamsSchema,
+  UploadRemovedSchema,
+} from "@nido/chats/contract";
 import type { FastifyInstance } from "fastify";
 import { z } from "zod";
 import { byteBody } from "./chats-byte-body.js";
@@ -21,5 +27,13 @@ export function registerChatsAttachmentsRoute(
     const search = new URLSearchParams({ name: query.name });
     const path = `/v1/nests/${encodeURIComponent(params.nestId)}/chats/attachments?${search}`;
     return pass(reply, params.nestId, () => chats.sendBytes(path, body), AttachmentSchema);
+  });
+
+  app.delete("/v1/nests/:nestId/chats/attachments/:uploadId", async (request, reply) => {
+    const params = checked(UploadParamsSchema, request.params, reply);
+    if (!params) return reply;
+    const { nestId, uploadId } = params;
+    const path = `/v1/nests/${encodeURIComponent(nestId)}/chats/attachments/${uploadId}`;
+    return pass(reply, nestId, () => chats.send("DELETE", path), UploadRemovedSchema);
   });
 }

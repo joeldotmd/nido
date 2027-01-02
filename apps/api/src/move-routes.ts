@@ -27,7 +27,7 @@ import {
   type MovePreviewEdits,
 } from "@nido/core/move-review";
 import type { FastifyInstance, FastifyReply } from "fastify";
-import { takeTurn } from "./action-turn.js";
+import { otherNestOf, takeTurn } from "./action-turn.js";
 import { errorReply } from "./error-reply.js";
 import type { KeptIdMaps } from "./kept-id-maps.js";
 import {
@@ -489,14 +489,16 @@ function registerOperationRoutes(
             // The destination can appear in listings before the transfer finishes.
             // An upload there could interrupt the transfer, so protect both paths until it ends.
             inTurn: async (turn, task) => {
-              const { value, label } = await takeTurn(moves, nest.id, turn, async () => {
+              const run = async () => {
                 if (!unchanged(source) || !unchanged(target)) throw pathsChanged(operation);
                 return counts.during(nest.id, task, {
                   after: () => idMaps.forget(nest.id),
                   changes: (result) => transferChanges(operation, source, target, result),
                   failed: unsureUnlessNothing(...touchedBy(operation, source, target)),
                 });
-              });
+              };
+              const other = await otherNestOf(homePath, nest, turn);
+              const { value, label } = await takeTurn(moves, nest.id, turn, run, other);
               finished = label;
               return value;
             },

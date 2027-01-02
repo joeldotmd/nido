@@ -22,7 +22,7 @@ export {
   type HtmlScriptsRead,
   isSimpleSettingKey,
   SETTING_CHOICES,
-  signOutAfterDays,
+  unusedLimitDays,
   SORT_ORDER_CHOICES,
   SORT_ORDER_FIELD_TEXT,
   sortDirectionChoices,

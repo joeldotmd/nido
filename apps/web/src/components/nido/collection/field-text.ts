@@ -1,24 +1,25 @@
-import type {
-  FieldType,
-  FieldValue,
-  FrontmatterValue,
-  PageField,
-} from "@nido/core/fields-contract";
+import type { FieldType, FieldValue, PageField } from "@nido/core/fields-contract";
 
-// A property's value as text: as a cell shows it, as a cell's input starts, and back from what was
-// typed. Core checks everything typed here but numbers, whose text isn't a number until it's read.
+// A property's value as text: as the file has it, as a cell shows it, and as its input starts
+// (`read-typed.ts` reads it back).
 
 const day = new Intl.DateTimeFormat("en-US", { dateStyle: "medium", timeZone: "UTC" });
 const moment = new Intl.DateTimeFormat("en-US", { dateStyle: "medium", timeStyle: "short" });
+const momentDay = new Intl.DateTimeFormat("en-US", { dateStyle: "medium" });
+const momentTime = new Intl.DateTimeFormat("en-US", { timeStyle: "short" });
 
-/** A date, or a date and time on the reader's clock; as written when the browser can't read it. */
-function dateText(written: string): string {
+/**
+ * A date, or a date and time on the reader's clock, or only its `part`; as written when the browser
+ * can't read it.
+ */
+export function dateText(written: string, part?: "day" | "time"): string {
   const date = new Date(written);
   if (Number.isNaN(date.getTime())) return written;
-  return /^\d{4}-\d{2}-\d{2}$/u.test(written) ? day.format(date) : moment.format(date);
+  if (/^\d{4}-\d{2}-\d{2}$/u.test(written)) return day.format(date);
+  return (part === "day" ? momentDay : part === "time" ? momentTime : moment).format(date);
 }
 
-/** What a cell's input starts with: the value as the file has it. */
+/** The value as the file has it. */
 export function typedText(value: FieldValue): string {
   switch (value.kind) {
     case "empty":
@@ -61,6 +62,10 @@ export function fieldText(value: FieldValue): string {
       return value.end === null
         ? dateText(value.start)
         : `${dateText(value.start)} – ${dateText(value.end)}`;
+    case "written":
+      return typeof value.written === "string" && isDate(value.written)
+        ? dateText(value.written)
+        : typedText(value);
     default:
       return typedText(value);
   }
@@ -111,67 +116,28 @@ export const canBeEdited = (type: FieldType | null, value: FieldValue): boolean 
   return type !== null || typeof value.written !== "object" || isList(value.written);
 };
 
-type ReadText = { value: FrontmatterValue | null } | { problem: string };
-
-/** Show this message when a date is incomplete. */
-export const UNFINISHED_DATE = "Enter a date, such as 2027-01-15.";
-
-/**
- * Match the date and time formats Core writes without quotes. `isDate` also checks that the
- * calendar day exists.
- */
+/** A date the file can hold without quotes, with or without a time. */
 const DATE =
   /^(\d{4}-\d{2}-\d{2})(?:[T ](?:[01]\d|2[0-3]):[0-5]\d(?::[0-5]\d(?:\.\d{1,9})?)?(?:Z|[+-](?:[01]\d|2[0-3]):[0-5]\d)?)?$/u;
-function isDate(text: string): boolean {
+/** Whether `text` is such a date, on a day that exists. */
+export function isDate(text: string): boolean {
   const day = DATE.exec(text)?.[1];
   if (day === undefined) return false;
   const date = new Date(`${day}T00:00:00Z`);
   return !Number.isNaN(date.getTime()) && date.toISOString().startsWith(day);
 }
 
-/**
- * Return the value to save, null to clear the field, or a validation error. For untyped properties,
- * use `saved` to interpret the input.
- */
-export function readFieldText(
-  type: FieldType | null,
-  typed: string,
-  saved: FieldValue = { kind: "empty" },
-): ReadText {
-  const text = typed.trim();
-  if (text === "") return { value: null };
-  if (type === "number") return readNumber(text);
-  if (type !== null || saved.kind !== "written") return { value: text };
-  const { written } = saved;
-  switch (typeof written) {
-    case "number":
-      return readNumber(text);
-    case "boolean": {
-      const word = text.toLowerCase();
-      return word === "true" || word === "false"
-        ? { value: word === "true" }
-        : { problem: "Enter true or false." };
-    }
-    case "object":
-      return readList(text);
-    default:
-      if (!isDate(String(written)) || !DATE.test(text)) return { value: text };
-      // Save dates as dates so the writer doesn't put quotes around them.
-      return isDate(text) ? { value: { date: text } } : { problem: UNFINISHED_DATE };
-  }
+/** What's wrong with a written date range whose ends are both dates; null when that isn't known. */
+export function rangeProblem(written: unknown): "ends-first" | "mixed" | null {
+  if (typeof written !== "string") return null;
+  const [start = "", end = "", ...rest] = written.split("/");
+  if (rest.length > 0 || !isDate(start) || !isDate(end)) return null;
+  if (start.includes(":") !== end.includes(":")) return "mixed";
+  // As Core does: moments when both ends have a time zone, else what's written.
+  const zoned = OFFSET.test(start) && OFFSET.test(end);
+  const at = (text: string) =>
+    Date.parse(zoned || !text.includes(":") ? text : `${text.replace(OFFSET, "")}Z`);
+  return at(end) < at(start) ? "ends-first" : null;
 }
-
-const readNumber = (text: string): ReadText =>
-  /^[+-]?(\d+\.?\d*|\.\d+)(e[+-]?\d+)?$/iu.test(text) && Number.isFinite(Number(text))
-    ? { value: Number(text) }
-    : { problem: "Enter a number, such as 1200." };
-
-function readList(text: string): ReadText {
-  try {
-    const value: unknown = JSON.parse(text);
-    if (isList(value)) return { value };
-  } catch {
-    // Use the same message for invalid JSON and lists containing non-text values.
-  }
-  return { problem: 'Enter a list of text values, such as ["forms", "urgent"].' };
-}
+/** The time zone that ends a written time. */
+export const OFFSET = /(?:Z|[+-]\d{2}:\d{2})$/u;

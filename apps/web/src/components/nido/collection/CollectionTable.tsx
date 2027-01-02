@@ -15,6 +15,7 @@ import { NewItemRow } from "./NewItemRow";
 import { TitleCell } from "./TitleCell";
 import type { PropertyOwner } from "./use-property-changes";
 import { placeOf } from "./use-page-turns";
+import { couldnt, quoted } from "./field-sentences";
 import { sayNotSaved } from "./say-not-saved";
 import { useViewColumns } from "./use-view-columns";
 import { ValueCell } from "./ValueCell";
@@ -125,8 +126,8 @@ export function CollectionTable({
   /** The Collection, unless only the item's own page defines the property. */
   const ownerOf = (name: string, item: ViewItem): PropertyOwner =>
     collection?.fields.some((field) => field.name === name)
-      ? { kind: "collection", ...place }
-      : { kind: "page", ...placeOf(item) };
+      ? { kind: "collection", title, ...place }
+      : { kind: "page", title: item.title, ...placeOf(item) };
 
   return (
     <Table
@@ -163,7 +164,7 @@ export function CollectionTable({
                     refocus.current = !left && stays === true;
                     setAdding((now) => (now?.id === id ? null : now));
                   } else if (!head?.isConnected) {
-                    sayNotSaved(name, result);
+                    sayNotSaved(couldnt({ what: quoted(name), done: "added" }), result);
                   }
                   return result;
                 }}

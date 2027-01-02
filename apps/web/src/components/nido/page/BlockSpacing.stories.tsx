@@ -126,6 +126,10 @@ export const Images: Story = {
     await expect(await gapsOf(canvasElement)).toEqual([20, 20, 20, 20, 20, 20, 14, 6]);
     // Check that the image fills the paragraph's height so the measured gap matches the visible gap.
     for (const shown of canvasElement.querySelectorAll(".nido-image-only > [data-nido-image]")) {
+      // Until Chrome lays out a block, its height is a guess (`content-visibility: auto`).
+      await waitFor(() =>
+        expect(shown.checkVisibility({ contentVisibilityAuto: true })).toBe(true),
+      );
       const { top, bottom } = shown.getBoundingClientRect();
       const line = shown.parentElement!.getBoundingClientRect();
       await expect([

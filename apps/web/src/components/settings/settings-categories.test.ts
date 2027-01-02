@@ -85,7 +85,7 @@ describe("settingsGroups", () => {
         group.categories.map((category) => category.label),
       ]),
     ).toEqual([
-      ["App", ["General", "Devices"]],
+      ["App", ["General", "Devices", "Connected apps"]],
       ["Workspace", ["Appearance", "Editor"]],
       ["Content", ["Files"]],
       ["Features", ["Explorer", "Pages", "Chats"]],
@@ -105,14 +105,28 @@ describe("the Devices category", () => {
   });
 });
 
+describe("the Connected apps category", () => {
+  it("lists the apps, then Automatic removal in a section of its own", () => {
+    expect(
+      settingsCategory("connected-apps").sections.map((section) => [section.label, section.blocks]),
+    ).toEqual([
+      ["Apps with access", [{ kind: "connected-apps" }]],
+      ["Automatic removal", [{ kind: "setting", setting: "connectedApps.removeAfter" }]],
+    ]);
+  });
+});
+
 describe("the Appearance category", () => {
-  it("puts the Style template cards in Style after Theme, then Surface style in Surfaces", () => {
+  it("puts the Style template cards in Style after Theme, then Surface style and Transparency in Surfaces", () => {
     expect(
       settingsCategory("appearance").sections.map((section) => [section.label, section.blocks]),
     ).toEqual([
       ["Theme", [{ kind: "setting", setting: "appearance.theme" }]],
       ["Style", [{ kind: "style-template" }, { kind: "setting", setting: "appearance.size" }]],
-      ["Surfaces", [{ kind: "setting", setting: "appearance.surfaceStyle" }]],
+      [
+        "Surfaces",
+        [{ kind: "setting", setting: "appearance.surfaceStyle" }, { kind: "glass-transparency" }],
+      ],
       ["Icons", expect.any(Array)],
       ["Notifications", [{ kind: "setting", setting: "appearance.toastPosition" }]],
       ["Maximize", [{ kind: "setting", setting: "maximize.hide" }]],

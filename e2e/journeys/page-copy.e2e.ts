@@ -115,6 +115,26 @@ test("Copy in a block's menu copies that block as written, without its ID, and c
   expect(await readFile(file, "utf8")).toBe(opened);
 });
 
+test("Copy in a cell's right-click menu copies only the table, even inside a quote", async ({
+  page,
+  nido,
+}) => {
+  const copies = await watchCopies(page);
+  const table = "| Item | Price |\n| --- | ---: |\n| **Tent** | 189 |";
+  const quoted = `Before.\n\n${table}\n\nAfter.`.replace(/^(?=.)/gm, "> ").replace(/^$/gm, ">");
+  const { file, opened } = await openPage(page, nido, "copy-table", `${quoted}\n`);
+  await page.locator(".nido-page-content td", { hasText: "189" }).click({ button: "right" });
+  const menu = page.getByRole("menu", { name: "Table actions" });
+  await menu.getByRole("menuitem", { name: "Copy", exact: true }).click();
+  await expect(menu).toHaveCount(0);
+  await expect.poll(async () => (await copies()).length).toBe(1);
+  const [copied] = await copies();
+  expect(copied?.["text/plain"]).toBe(table);
+  expect(copied?.["text/html"]).toContain("<strong>Tent</strong>");
+  expect(copied?.["text/html"]).not.toContain("blockquote");
+  expect(await readFile(file, "utf8")).toBe(opened);
+});
+
 test("a block copied from its menu keeps its box, language and links in another page", async ({
   page,
   nido,

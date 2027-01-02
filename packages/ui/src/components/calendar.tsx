@@ -20,20 +20,24 @@ const WEEK_DAYS = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Satu
  */
 function Calendar({
   value,
+  month = null,
   today,
   onPick,
   className,
 }: {
   value: string | null;
+  /** When no date is selected, pass the first day of the month to display. */
+  month?: string | null;
   today: string;
   onPick(day: string): void;
   className?: string;
 }) {
   // The day the arrow keys are at; its month is the one shown.
-  const [at, setAt] = React.useState({ value, day: value ?? today });
-  if (at.value !== value) setAt({ value, day: value ?? at.day });
+  const [at, setAt] = React.useState({ value, month, day: value ?? month ?? today });
+  if (at.value !== value || at.month !== month)
+    setAt({ value, month, day: value ?? month ?? at.day });
   const { day } = at;
-  const go = (to: string) => setAt({ value, day: to });
+  const go = (to: string) => setAt({ value, month, day: to });
 
   const grid = React.useRef<HTMLTableElement>(null);
   const takesFocus = React.useRef(false);

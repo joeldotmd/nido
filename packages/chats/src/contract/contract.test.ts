@@ -36,6 +36,7 @@ import {
   TurnRecordSchema,
   AttachmentSchema,
   AttachmentUploadQuerySchema,
+  UploadRemovedSchema,
   attachmentKind,
   type AttachmentKind,
 } from "./index";
@@ -62,6 +63,7 @@ import {
   isWaitingMessageAnswer,
   isTurnRecord,
   isAttachment,
+  isUploadRemoved,
 } from "./guards";
 
 const thread = "CONV-6f1c0a9be4d27c3a5b8e9f10";
@@ -258,6 +260,12 @@ const cases: Case[] = [
       size: 20_480,
     },
     guard: isAttachment,
+  },
+  {
+    name: "upload removed",
+    schema: UploadRemovedSchema,
+    value: { removed: true },
+    guard: isUploadRemoved,
   },
   {
     name: "new thread",
@@ -545,6 +553,7 @@ describe("the Chats contract", () => {
       { ...turn, startedAt: "2026-12-01T14:02:11+01:00" },
     ],
     ["an unknown turn status", TurnRecordSchema, { ...turn, status: "done" }],
+    ["an unknown interruption", TurnRecordSchema, { ...turn, interruption: "power-lost" }],
     [
       "a negative line count",
       TurnRecordSchema,
@@ -758,6 +767,11 @@ describe("the browser's guards", () => {
   test("the schema and browser guard accept a null transcript path before the first turn", () => {
     const value = { ...head, path: null, turns: 0 };
     expect([ThreadHeadSchema.safeParse(value).success, isThreadHead(value)]).toEqual([true, true]);
+  });
+
+  test("a page accepts a turn whose cause only a newer server knows", () => {
+    expect(isTurnRecord({ ...turn, interruption: "power-lost" })).toBe(true);
+    expect(isTurnRecord({ ...turn, interruption: 1 })).toBe(false);
   });
 
   test("both check the messages that wait in a chat's head", () => {

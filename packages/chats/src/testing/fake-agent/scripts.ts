@@ -63,6 +63,8 @@ export type ScriptStep =
   | { type: "hang" }
   /** The turn fails with this message. */
   | { type: "fail"; message: string; code?: number }
+  /** The agent ends the turn as cancelled, though the client didn't cancel it. */
+  | { type: "cancel" }
   /** The program writes this to stderr and exits with code 1, mid-turn. */
   | { type: "crash"; stderr: string };
 
@@ -366,6 +368,11 @@ export const fakeAgentScripts = {
   ],
   /** A turn that never sends anything and never ends, even when cancelled. */
   silent: [{ type: "hang" }],
+  /**
+   * A reply that the agent ends as cancelled by itself, as Claude Code's adapter does when the
+   * system stops it.
+   */
+  cancelled: [{ type: "say", chunks: ["Starting"] }, { type: "cancel" }],
   /** A reply that starts, then a program that dies. */
   crash: [
     { type: "say", chunks: ["Starting"] },

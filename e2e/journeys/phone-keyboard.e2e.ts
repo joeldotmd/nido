@@ -211,7 +211,7 @@ nido:
       );
       await page.goto(`${nido.nestPath}/open?path=${folder}`);
       await page.getByRole("button", { name: "Area: Admin" }).tap();
-      const field = page.getByRole("combobox", { name: "Find or add a choice for Area" });
+      const field = page.getByRole("combobox", { name: "Find or create a choice for Area" });
       await field.tap();
       const background = await pageBackground(page);
       await keyboard.open();
