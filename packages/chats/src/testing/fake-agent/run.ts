@@ -1,4 +1,4 @@
-import { readFile } from "node:fs/promises";
+import { mkdir, readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
 import type { FakeTodo, FakeTool, ScriptStep } from "./scripts";
 
@@ -197,6 +197,13 @@ export async function runTurn({
         await wire.say(firstLine ?? "", crypto.randomUUID());
         break;
       }
+      case "write":
+        for (const [name, text] of Object.entries(step.files)) {
+          const file = path.resolve(cwd, name);
+          await mkdir(path.dirname(file), { recursive: true });
+          await writeFile(file, text);
+        }
+        break;
       case "say-parts":
         await wire.say(parts, crypto.randomUUID());
         break;

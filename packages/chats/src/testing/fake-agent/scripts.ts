@@ -42,6 +42,8 @@ export type ScriptStep =
    * folder, then replies with the file's first line. A prompt that links no file skips it.
    */
   | { type: "read-link" }
+  /** Writes these files in the chat's folder, by their path in it. */
+  | { type: "write"; files: Readonly<Record<string, string>> }
   /** Lists each prompt part by type, with the MIME type and byte count for each image. */
   | { type: "say-parts" }
   /** A question with two or more choices. The reply names the choice. */
@@ -333,6 +335,27 @@ export const fakeAgentScripts = {
         "map.md#upcoming-milestones) and noted why in [Decisions](/projects/software-project/product/decisions).\n\n",
         "The timer now reads its limit from [timer.ts](src/timer.ts:3). The old [notes](planning/old-notes.md) are gone.\n\n",
         "The [release guide](https://example.com/guide) lists the next steps.",
+      ],
+    },
+  ],
+  /**
+   * Writes two pages, one in its own folder, and a code file. Links to the first alone on a line
+   * and to the second in a sentence.
+   */
+  "write-pages": [
+    {
+      type: "write",
+      files: {
+        "planning/launch-plan/page.md": "---\ntitle: Launch plan\n---\n\nWe launch in May.\n",
+        "planning/milestones.md": "# Milestones\n\n- Beta\n- Launch\n",
+        "src/countdown.ts": "// The timer\n\nconst LIMIT = 30;\n",
+      },
+    },
+    {
+      type: "say",
+      chunks: [
+        "The launch plan is ready:\n\n[Launch plan](planning/launch",
+        "-plan)\n\nEach step is in [Milestones](planning/milestones.md), and the timer stops after 30 minutes.",
       ],
     },
   ],

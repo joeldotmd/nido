@@ -1,19 +1,26 @@
-import { mkdir, writeFile } from "node:fs/promises";
-import { chatsTest as test, expect } from "../support/fixtures.js";
+import { mkdir, rm, writeFile } from "node:fs/promises";
+import type { Page } from "@playwright/test";
+import { chatsTest as test, expect, type ChatsNido } from "../support/fixtures.js";
+
+/** Starts a chat in the software project with the message `text`, which names a fake reply. */
+async function startChat(page: Page, nido: ChatsNido, text: string) {
+  const started = await page.request.post(`/v1/nests/${nido.personal.id}/chats/threads`, {
+    data: {
+      folder: nido.at("projects", "software-project"),
+      choice: { agent: "fake", model: null, effort: null, mode: null },
+      message: { key: crypto.randomUUID(), text },
+    },
+  });
+  expect(started.ok(), await started.text()).toBe(true);
+  const { thread } = (await started.json()) as { thread: { id: string } };
+  return thread;
+}
 
 test("opens links to items in Nido, at the heading or line they name", async ({ page, nido }) => {
   const project = (...parts: string[]) => nido.at("projects", "software-project", ...parts);
   await mkdir(project("src"), { recursive: true });
   await writeFile(project("src", "timer.ts"), "// The timer\n\nconst LIMIT = 30;\n");
-  const started = await page.request.post(`/v1/nests/${nido.personal.id}/chats/threads`, {
-    data: {
-      folder: project(),
-      choice: { agent: "fake", model: null, effort: null, mode: null },
-      message: { key: crypto.randomUUID(), text: "links" },
-    },
-  });
-  expect(started.ok(), await started.text()).toBe(true);
-  const { thread } = (await started.json()) as { thread: { id: string } };
+  const thread = await startChat(page, nido, "links");
   const link = (name: string) => page.getByRole("link", { name, exact: true });
 
   await page.goto(`${nido.nestPath}/chats/${thread.id}`);
@@ -41,4 +48,35 @@ test("opens links to items in Nido, at the heading or line they name", async ({ 
   await page.getByRole("tab", { name: "links" }).click();
   await link("notes").click();
   await expect(page.getByText(/Nothing in this Nest has this address/)).toBeVisible();
+});
+
+test("shows cards and chips for what a reply wrote, as the items are now", async ({
+  page,
+  nido,
+}) => {
+  const thread = await startChat(page, nido, "write-pages");
+  const plan = nido.at("projects", "software-project", "planning", "launch-plan", "page.md");
+  const cards = page.locator("[data-item-card]");
+
+  await page.goto(`${nido.nestPath}/chats/${thread.id}`);
+  // The link alone on its line, then the two pages the reply wrote.
+  await expect(cards).toHaveText([
+    /^Launch plan/,
+    /^Launch plan.*\+5 −0/,
+    /^milestones\.md.*\+4 −0/,
+  ]);
+  await expect(page.getByRole("link", { name: "Milestones", exact: true })).toBeVisible();
+  const chip = page.getByRole("link", { name: "countdown.ts 3 lines added, 0 lines removed" });
+  await chip.hover();
+  await expect(page.getByRole("tooltip")).toContainText(
+    "projects/software-project/src/countdown.ts",
+  );
+
+  await writeFile(plan, "---\ntitle: Spring launch\n---\n\nWe launch in May.\n");
+  await expect(cards.first()).toContainText("Spring launch");
+  await rm(nido.at("projects", "software-project", "planning", "milestones.md"));
+  await expect(cards.last()).toContainText("Deleted");
+
+  await chip.click();
+  await expect(page.locator(".cm-line", { hasText: "const LIMIT = 30;" })).toBeVisible();
 });
