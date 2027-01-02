@@ -687,6 +687,32 @@ describe("undoing a move with Replace", () => {
     });
   }
 
+  test.each([
+    { name: "undo", text: "old notes\n", change: replaceOldNotes },
+    {
+      name: "redo",
+      text: "# Notes\n",
+      change: async () => (await undone(await replaceOldNotes())).id,
+    },
+  ])("$name waits for an upload with the same name and finishes both steps", async (undoing) => {
+    const changeId = await undoing.change();
+    const upload = await arrivingUpload("archive", "notes.md");
+    let undoId = "";
+    try {
+      undoId = await startUndo(changeId);
+      await Bun.sleep(200);
+      expect((await undoState(undoId)).state).toBe("running");
+    } finally {
+      upload.finish();
+    }
+    // The name stays taken while the upload finishes. Without a choice for that name, the upload
+    // gets a 409.
+    expect((await upload.answer).statusCode).toBe(409);
+
+    expect(await undoEnded(undoId)).toMatchObject({ state: "complete" });
+    expect(await text("archive/notes.md")).toBe(undoing.text);
+  });
+
   test("targets the restored file when the listing was read during the restore", async () => {
     const changeId = await replaceOldNotes();
     let undoId = "";
