@@ -68,7 +68,7 @@ import {
 } from "@nido/core/versioning";
 import { getDaemonStatus } from "@nido/daemon";
 import { existsSync } from "node:fs";
-import { access, constants, stat } from "node:fs/promises";
+import { access, constants, lstat, stat } from "node:fs/promises";
 import { userInfo } from "node:os";
 import { join } from "node:path";
 import { danger, secondary, warning } from "../ui/style.js";
@@ -311,6 +311,7 @@ async function saverProblem(
   return (
     replacedText(await findReplacedFolder(homePath, nestId)) ??
     (await readOnlyDisk(homePath)) ??
+    (await fullDisk(homePath, deps)) ??
     (await noAccess(homePath, monitor, deps)) ?? [SAVE_FAILED_TEXT]
   );
 }
@@ -333,8 +334,10 @@ async function otherOwner(
   monitor: Monitor,
   deps: VersionsCommandDeps,
 ): Promise<readonly string[] | null> {
-  const found = await stat(join(homePath, ".nido", "versioning", "status")).catch(() => null);
-  const account = found && (await deps.accountOf(pid));
+  const found = await lstat(join(homePath, ".nido", "versioning", "status")).catch(() => null);
+  // Anything else there isn't the monitor's folder, which the status names.
+  if (!found?.isDirectory()) return null;
+  const account = await deps.accountOf(pid);
   if (!account || account.id === found.uid) return null;
   return noAccess(homePath, monitor, deps, pid);
 }
