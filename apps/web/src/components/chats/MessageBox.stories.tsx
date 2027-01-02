@@ -652,6 +652,40 @@ export const DictationModelFacts: Story = {
   },
 };
 
+/** After a key press, a mouse resting on a model doesn't bring that model's card back. */
+export const DictationModelFactsKeys: Story = {
+  args: { dictation: twoModels() },
+  play: async ({ canvasElement }) => {
+    const menu = within(document.body);
+    const dictate = within(canvasElement).getByRole("button", { name: "Dictate" });
+    // Press a key just as the mouse has rested on Parakeet long enough to open its card.
+    const pressOnParakeet = async (key: string) => {
+      dictate.focus();
+      fireEvent.contextMenu(dictate);
+      const parakeet = await menu.findByRole("menuitemradio", { name: "Parakeet" });
+      await userEvent.hover(parakeet);
+      const card = await menu.findByRole("tooltip");
+      await expect(card).toHaveTextContent("Parakeet");
+      // The key press waits while the page is busy. By then, the mouse has rested long enough,
+      // and the card still has to finish zooming in before it can close.
+      const zoom = card.animate({ opacity: [1, 1] }, 1000);
+      setTimeout(() => fireEvent.keyDown(parakeet, { key }));
+      const busyUntil = performance.now() + 500;
+      while (performance.now() < busyUntil);
+      await zoom.finished;
+    };
+
+    await pressOnParakeet("ArrowDown");
+    await waitFor(() => expect(menu.getByRole("tooltip")).toHaveTextContent("Whisper small"));
+    await userEvent.keyboard("{Escape}{Escape}");
+    await waitFor(() => expect(menu.queryByRole("menu")).toBeNull());
+
+    await pressOnParakeet("Escape");
+    await waitFor(() => expect(menu.queryByRole("tooltip")).toBeNull());
+    await expect(menu.getByRole("menu")).toBeVisible();
+  },
+};
+
 /** In a narrow window, the card opens above the menu so every model stays within reach. */
 export const DictationModelFactsNarrow: Story = {
   globals: { viewport: { value: "phone" } },
