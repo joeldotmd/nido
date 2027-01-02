@@ -4,6 +4,7 @@ import { ApiError } from "@/api/api-client";
 import { ResultUnknownError } from "@/api/page-field-queries";
 import {
   changing,
+  changingChoice,
   choiceChangeProblem,
   couldnt,
   fieldAnswerProblem,
@@ -61,45 +62,80 @@ describe("fieldAnswerProblem", () => {
 });
 
 describe("choiceChangeProblem", () => {
+  const attempt = { what: "“Garden”", done: "renamed" };
+  const names = { property: "Area", to: "Yard" };
   it.each([
     [
-      "read-only",
+      { status: "read-only" },
       "The file for “Tasks” is set to read-only.",
       "This page's file is set to read-only.",
     ],
     [
-      "not-permitted",
+      { status: "not-permitted" },
       "You don't have permission to edit “Tasks”.",
       "You don't have permission to edit this page.",
     ],
     [
-      "refused",
+      { status: "refused", reason: "collection-unreadable" },
       "Some properties in “Tasks” couldn't be read.",
       "Some properties on this page couldn't be read.",
     ],
+    [
+      { status: "items-read-only", paths: ["tasks/a", "tasks/b"] },
+      "The files for 2 pages are set to read-only.",
+      "The files for 2 pages are set to read-only.",
+    ],
+    [
+      { status: "refused", reason: "choices" },
+      "Keep at least one choice for “Area”.",
+      "Keep at least one choice for “Area”.",
+    ],
+    [
+      { status: "refused", reason: "no-such-choice" },
+      "The choice changed elsewhere.",
+      "The choice changed elsewhere.",
+    ],
     [null, "The choice changed elsewhere.", "The choice changed elsewhere."],
-    ["changed-again", "Try again.", "Try again."],
+    [{ status: "changed-again" }, "Try again.", "Try again."],
   ] satisfies [Parameters<typeof choiceChangeProblem>[0], string, string][])(
-    "says why a change was %s",
-    (status, inCollection, onPage) => {
-      const failed = "“Garden” couldn't be changed.";
-      expect(choiceChangeProblem(status, "Garden", TASKS)).toBe(`${failed}\n${inCollection}`);
-      expect(choiceChangeProblem(status, "Garden", PAGE)).toBe(`${failed}\n${onPage}`);
+    "says what couldn't be done, then why: %j",
+    (answer, inCollection, onPage) => {
+      const failed = "“Garden” couldn't be renamed.";
+      expect(choiceChangeProblem(answer, attempt, names, TASKS)).toBe(`${failed}\n${inCollection}`);
+      expect(choiceChangeProblem(answer, attempt, names, PAGE)).toBe(`${failed}\n${onPage}`);
     },
   );
 
   it.each([
-    ["read-only", "“Garden” couldn't be changed.\nThe file for “Trip” is set to read-only."],
-    ["not-permitted", "“Garden” couldn't be changed.\nYou don't have permission to edit “Trip”."],
-    ["refused", "“Garden” couldn't be changed.\nSome properties in “Trip” couldn't be read."],
-    [null, "“Garden” couldn't be changed on “Trip”.\nThe choice changed elsewhere."],
-    ["changed-again", "“Garden” couldn't be changed on “Trip”.\nTry again."],
+    [
+      { status: "read-only" },
+      "“Garden” couldn't be renamed.\nThe file for “Trip” is set to read-only.",
+    ],
+    [
+      { status: "not-permitted" },
+      "“Garden” couldn't be renamed.\nYou don't have permission to edit “Trip”.",
+    ],
+    [
+      { status: "refused", reason: "collection-unreadable" },
+      "“Garden” couldn't be renamed.\nSome properties in “Trip” couldn't be read.",
+    ],
+    [null, "“Garden” couldn't be renamed on “Trip”.\nThe choice changed elsewhere."],
+    [{ status: "changed-again" }, "“Garden” couldn't be renamed on “Trip”.\nTry again."],
   ] satisfies [Parameters<typeof choiceChangeProblem>[0], string][])(
-    "names the page once in a table: %s",
-    (status, problem) => {
-      expect(choiceChangeProblem(status, "Garden", { kind: "page", title: "Trip" })).toBe(problem);
+    "names the page only once in a table error: %j",
+    (answer, problem) => {
+      const trip: Place = { kind: "page", title: "Trip" };
+      const renaming = changingChoice("Garden", trip, "renamed");
+      expect(choiceChangeProblem(answer, renaming, names, trip)).toBe(problem);
     },
   );
+
+  it("says a name is taken", () => {
+    const taken = { status: "refused", reason: "name-taken" } as const;
+    expect(choiceChangeProblem(taken, attempt, names, TASKS)).toBe(
+      "A choice named “Yard” already exists in “Area”.",
+    );
+  });
 });
 
 describe("changing", () => {

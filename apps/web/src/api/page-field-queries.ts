@@ -325,8 +325,9 @@ export function useSavePageField(nestId: string) {
             if ("added" in each) for (const choice of each.added) added.add(choice);
           },
         );
-        // The last two don't say whether a choice was added to the Collection's field first.
-        changed = ["saved", "changed-again", "not-permitted"].includes(answer.status);
+        // Refresh the Collection even if the value save failed. The new choice may already have been
+        // added.
+        changed = ["saved", "changed-again", "not-permitted", "read-only"].includes(answer.status);
         return "added" in answer ? { ...answer, added: [...added] } : answer;
       } finally {
         if (changed || added.size > 0) {

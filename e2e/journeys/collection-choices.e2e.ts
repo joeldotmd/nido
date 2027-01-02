@@ -1,7 +1,10 @@
 import { mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import { expect, test } from "../support/fixtures.js";
 
-test("picks, adds and recolors a choice from a Collection's table", async ({ page, nido }) => {
+test("selects, creates, recolors, renames and deletes a choice in a Collection table", async ({
+  page,
+  nido,
+}) => {
   // Its own folder: the worker's Home is shared with the other journeys.
   const folder = "collection-choices-journey";
   const pageOf = (...path: string[]) => nido.at(folder, ...path, "page.md");
@@ -58,6 +61,27 @@ test("picks, adds and recolors a choice from a Collection's table", async ({ pag
     const saved = await readFile(pageOf(), "utf8");
     expect(saved).toMatch(/Garden[^-]*green/u);
     expect(saved).toMatch(/Home[^-]*orange/u);
+
+    const name = menu.getByRole("textbox", { name: "Choice name" });
+    await name.fill("Yard");
+    await name.press("Enter");
+    await expect(page.getByRole("option", { name: "Yard" })).toBeVisible();
+    await expect(field).toBeFocused();
+    expect(await readFile(pageOf("passport"), "utf8")).toContain("Area: Yard");
+    expect(await readFile(pageOf(), "utf8")).toMatch(/Yard[^-]*green/u);
+
+    await page.getByRole("option", { name: "Yard" }).hover();
+    await page.getByRole("button", { name: "Change Yard" }).click();
+    await page
+      .getByRole("dialog", { name: "Yard", exact: true })
+      .getByRole("button", { name: "Delete choice" })
+      .click();
+    const question = page.getByRole("dialog", { name: "Delete choice" });
+    await expect(question).toContainText("This will remove “Yard” from 1 page in “Choices”.");
+    await question.getByRole("button", { name: "Delete" }).click();
+    await expect(cell("Empty")).toBeVisible();
+    expect(await readFile(pageOf("passport"), "utf8")).not.toContain("Yard");
+    expect(await readFile(pageOf(), "utf8")).not.toContain("Yard");
   } finally {
     await rm(nido.at(folder), { recursive: true, force: true });
   }

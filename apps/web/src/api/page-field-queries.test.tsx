@@ -272,8 +272,11 @@ describe("useSavePageField", () => {
     expect(queryClient.getQueryState(collection)?.isInvalidated).toBe(true);
   });
 
-  it("reads the Collection again when the page can't be written, as a choice may be added", async () => {
-    respondInTurn([403, { status: "not-permitted" }]);
+  it.each([
+    [403, { status: "not-permitted" }],
+    [409, { status: "read-only", paths: ["Tasks/write-docs.md"] }],
+  ])("reads the Collection again on a %i, as a choice may be added", async (status, refusal) => {
+    respondInTurn([status, refusal]);
     const { queryClient, wrapper } = setup();
     const collection = pageFieldKeys.fields(nestId, "Tasks");
     const otherNest = pageFieldKeys.fields("work-1", "Tasks");
@@ -284,7 +287,7 @@ describe("useSavePageField", () => {
     await act(async () => {
       answer = await result.current.mutateAsync({ start, name: "status", value: "Blocked" });
     });
-    expect(answer).toEqual({ status: "not-permitted" });
+    expect(answer).toEqual(refusal);
     expect(queryClient.getQueryState(collection)?.isInvalidated).toBe(true);
     expect(queryClient.getQueryState(otherNest)?.isInvalidated).toBe(false);
   });

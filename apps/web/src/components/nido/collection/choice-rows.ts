@@ -21,18 +21,21 @@ const same = (one: string, other: string) => one.toLowerCase() === other.toLower
 /**
  * What the picker lists for `query`: the picked values its property doesn't list, to add; the
  * choices whose names have the query in them, a status's under its group; then the query itself, to
- * add, unless a choice has that name, whatever its capitals.
+ * add, unless a choice has that name, whatever its capitals. The choice named `kept` stays listed.
  */
 export function choiceSections(
   { type, choices }: Pick<FieldDefinition, "type" | "choices">,
   picked: readonly string[],
   query: string,
+  kept?: string,
 ): ChoiceSection[] {
   const wanted = query.trim();
   const found = (name: string) => name.toLowerCase().includes(wanted.toLowerCase());
   const unlisted = picked.filter((name) => !choices.some((choice) => choice.name === name));
   const rows = (some: readonly FieldChoice[]): ChoiceRow[] =>
-    some.filter(({ name }) => found(name)).map((choice) => ({ kind: "choice", choice }));
+    some
+      .filter(({ name }) => found(name) || name === kept)
+      .map((choice) => ({ kind: "choice", choice }));
   const taken = [...unlisted, ...choices.map(({ name }) => name)].some((name) =>
     same(name, wanted),
   );

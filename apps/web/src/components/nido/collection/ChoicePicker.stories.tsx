@@ -26,7 +26,7 @@ function OpenPicker({
   const [definition, setDefinition] = useState(first);
   const [picked, setPicked] = useState(start);
   const [open, setOpen] = useState(true);
-  const changeChoice = (name: string, change: ChoiceChange) =>
+  const changeChoice = (name: string, change: ChoiceChange | { name: string }) =>
     setDefinition({
       ...definition,
       choices: definition.choices.map((known) =>
@@ -60,7 +60,25 @@ function OpenPicker({
               choices: [...definition.choices, ...added.map((name) => choice(name, null, group))],
             });
           }}
-          onChangeChoice={changeChoice}
+          choiceActions={{
+            onChange: changeChoice,
+            onRename: async (name, to) => {
+              if (definition.choices.some((known) => known.name === to)) {
+                return {
+                  saved: false,
+                  problem: `A choice named “${to}” already exists in “${definition.name}”.`,
+                };
+              }
+              changeChoice(name, { name: to });
+              setPicked(picked.map((each) => (each === name ? to : each)));
+              return { saved: true };
+            },
+            onDelete: (name) => {
+              const choices = definition.choices.filter((known) => known.name !== name);
+              setDefinition({ ...definition, choices });
+              setPicked(picked.filter((each) => each !== name));
+            },
+          }}
           onClose={() => setOpen(false)}
         />
       ) : null}
@@ -77,7 +95,7 @@ const meta = {
     docs: {
       description: {
         component:
-          "Picks a property's choices: one, which closes it, or several, each with a checkbox. Typing finds a choice, or offers to add what was typed. “…” on a choice changes its color, and a status's group. On a phone it's a panel at the bottom of the screen, which grows with its choices and then scrolls.",
+          "Picks a property's choices: one, which closes it, or several, each with a checkbox. Typing finds a choice, or offers to add what was typed. “…” on a choice renames it, changes its color and a status's group, or deletes it. On a phone it's a panel at the bottom of the screen, which grows with its choices and then scrolls.",
       },
       story: { inline: false, height: "32rem" },
     },
@@ -130,8 +148,8 @@ export const Adding: Story = {
   },
 };
 
-/** “…” on a status: its group and its color. */
-export const AChoicesMenu: Story = {
+/** The status menu shows the name, group, color and Delete choice. */
+export const StatusMenu: Story = {
   args: { definition: demoField("Status"), picked: ["To do"] },
   play: async () => {
     await field();
@@ -141,6 +159,20 @@ export const AChoicesMenu: Story = {
     await waitFor(() =>
       expect(menu.getByRole("button", { name: "Blue", pressed: true })).toBeVisible(),
     );
+  },
+};
+
+/** The field keeps the proposed name and explains why it's taken. */
+export const NameTaken: Story = {
+  play: async () => {
+    await field();
+    await userEvent.click(screen.getByRole("button", { name: "Change Home" }));
+    const name = await screen.findByRole("textbox", { name: "Choice name" });
+    await userEvent.clear(name);
+    await userEvent.type(name, "Admin{Enter}");
+    const problem = await screen.findByRole("alert");
+    await expect(problem).toHaveTextContent("A choice named “Admin” already exists in “Area”.");
+    await waitFor(() => expect(problem).toBeVisible());
   },
 };
 

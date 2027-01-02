@@ -1047,6 +1047,31 @@ describe("PageProperties", () => {
     expect(screen.getByText(reason)).toBeVisible();
   });
 
+  it("confirms property deletion and reports how many pages were skipped", async () => {
+    await show([BUDGET], { shared: ["Budget"] });
+    server.use(
+      http.post("*/v1/nests/:nestId/items/collection/change", () =>
+        HttpResponse.json({
+          status: "saved",
+          text: "",
+          revision: "r2",
+          issues: [],
+          view: null,
+          skipped: [{ path: "a", reason: "changed" }],
+          blocks: null,
+        }),
+      ),
+    );
+    await userEvent.click(
+      within(await openMenu("Budget")).getByRole("menuitem", { name: "Delete property" }),
+    );
+    const dialog = within(await screen.findByRole("dialog", { name: "Delete property" }));
+    await userEvent.click(dialog.getByRole("button", { name: "Delete property" }));
+    expect(await screen.findByText("The property “Budget” was deleted.")).toBeVisible();
+    expect(screen.getByText("One page skipped.")).toBeVisible();
+    expect(screen.queryByText(/was saved/u)).toBeNull();
+  });
+
   it("changes a property again from a fresh read when the file changed in between", async () => {
     const sent = await show([BUDGET]);
     let refused = 0;
