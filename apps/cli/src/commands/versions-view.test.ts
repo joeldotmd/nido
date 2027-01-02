@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, expect, test } from "bun:test";
-import type { LineChange } from "@nido/core/versioning";
+import type { FoundVersion, LineChange, SavedFile, SavedVersion } from "@nido/core/versioning";
 import { configureCliColor } from "../ui/style.js";
 import {
   differenceLines,
@@ -68,23 +68,23 @@ test("a file can't send commands to the terminal, and color only adds to the sig
 
 test("names can't send commands to the terminal either", () => {
   const bad = "\u001b[2J";
-  const file = {
+  const file: SavedFile = {
     path: `${bad}b`,
     from: `a/${bad}a`,
     object: "",
     size: 0,
     what: "changed",
-  } as const;
-  const version = {
+  };
+  const version: SavedVersion = {
     ...{ v: 1, id: "a1b2c3d4", parents: [], time: "2026-11-10T09:00:00.000Z", files: [file] },
     ...{ name: bad, note: bad, deviceName: bad, client: bad },
-  } as const;
-  const found = { version: { ...version, parents: [], files: [file] }, history: "main" } as const;
+  };
+  const found: FoundVersion = { version, history: "main" };
   const comparison = { kind: "same" } as const;
   const lines = [
     ...fileEntry({ ...found, file, hasNewContent: true }).lines,
     ...versionLines(found),
-    ...differenceLines({ before: file.from, after: file.path, comparison }),
+    ...differenceLines({ before: `${bad}a`, after: file.path, comparison }),
     ...differenceLines({ before: null, after: file.path, comparison }),
   ];
   expect(lines.join("\n").match(/\[2J/g)?.length).toBeGreaterThan(10);
