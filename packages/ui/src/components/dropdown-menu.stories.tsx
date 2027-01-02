@@ -172,9 +172,9 @@ export const Solid: Story = {
   },
 };
 
-/** Dark glass should change the menu’s colors without changing its layout. */
-export const DarkGlass: Story = {
-  globals: { surface: "dark-glass" },
+/** Inverted glass should change the menu’s colors without changing its layout. */
+export const InvertedGlass: Story = {
+  globals: { surface: "inverted-glass" },
   play: async ({ canvasElement }) => {
     const { menu, box } = await openMenu(canvasElement);
     await waitFor(() => expect(menu).toHaveClass("dark"));
@@ -246,7 +246,7 @@ export const SubmenuSurface: Story = {
       for (const [surface, background, blur] of [
         ["glass", /[,/] ?0\.85\)$/, "blur(12px)"],
         ["solid", /^(?!rgba)[^/]+$/, "blur(0px)"],
-        ["dark-glass", /[,/] ?0\.85\)$/, "blur(12px)"],
+        ["inverted-glass", /[,/] ?0\.85\)$/, "blur(12px)"],
       ] as const) {
         root.dataset.surface = surface;
         await waitFor(() => expect(fill(menu).backgroundColor).toMatch(background));

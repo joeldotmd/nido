@@ -12,6 +12,7 @@ import { createPortal } from "react-dom";
 import type { TypedMenuState } from "./slash-menu";
 import { closePageSearch, pageSearchOf } from "./page-search-menu";
 import { PHONE_BAR_HEIGHT } from "./phone-bar";
+import { OnGlass } from "../OnGlass";
 import { PageSearchRows } from "./PageSearchRows";
 import { useMarkedPage, type PagesFound } from "./use-marked-page";
 import { useTypedInSight } from "./typed-menu-place";
@@ -196,7 +197,7 @@ function OpenSearch({
       onMouseDown={keepFocus}
       onPointerDown={keepFocus}
     >
-      {contents}
+      <OnGlass glass={!phone}>{contents}</OnGlass>
     </div>,
     container,
   );

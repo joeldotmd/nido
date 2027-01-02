@@ -1,9 +1,10 @@
 import type { ItemSummary } from "@nido/core/content-contract";
-import { UiIcon } from "@nido/ui";
+import { cn, UiIcon, useGlassTheme } from "@nido/ui";
 import type { Ref } from "react";
 import { createPortal } from "react-dom";
 import { ItemIcon } from "../ItemIcon";
 import { contentKind, itemTitle } from "../item-labels";
+import { OnGlass } from "../OnGlass";
 import { itemsText } from "../several/several-sentences";
 
 /** Offset the label to keep the pointer and the drop destination visible. */
@@ -47,25 +48,31 @@ export function DragLabel({
   titled: boolean;
   ref: Ref<HTMLDivElement>;
 }) {
+  const surface = useGlassTheme();
   const [item] = items;
   if (!item) return null;
   return createPortal(
     <div
+      {...surface}
       ref={ref}
       aria-hidden="true"
       data-drag-label=""
-      className="nido-floating-surface text-navigation rounded-control pointer-events-none fixed top-0 left-0 z-60 flex w-max max-w-60 items-center gap-(--tree-row-gap) px-(--drop-label-padding-x) py-(--drop-label-padding-y)"
+      className={cn(
+        surface.className,
+        "nido-floating-surface text-navigation rounded-control pointer-events-none fixed top-0 left-0 z-60 flex w-max max-w-60 items-center gap-(--tree-row-gap) px-(--drop-label-padding-x) py-(--drop-label-padding-y)",
+      )}
     >
-      {items.length > 1 ? (
-        <>
+      <OnGlass>
+        {items.length > 1 ? (
           <UiIcon icon="ui.projection.pages" />
-          <span>{itemsText(items.length)}</span>
-        </>
-      ) : (
-        <>
+        ) : (
           <ItemIcon kind={contentKind(item)} name={item.name} layout={item.collectionLayout} />
-          <span className="truncate">{titled ? itemTitle(item) : item.name}</span>
-        </>
+        )}
+      </OnGlass>
+      {items.length > 1 ? (
+        <span>{itemsText(items.length)}</span>
+      ) : (
+        <span className="truncate">{titled ? itemTitle(item) : item.name}</span>
       )}
     </div>,
     document.body,

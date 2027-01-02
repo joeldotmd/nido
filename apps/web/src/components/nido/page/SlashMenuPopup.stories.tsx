@@ -201,9 +201,11 @@ export const HeadingsSurface: Story = {
       return { backgroundColor, backdropFilter, color };
     };
     try {
-      for (const surface of ["glass", "solid", "dark-glass"]) {
+      for (const surface of ["glass", "solid", "inverted-glass"]) {
         root.dataset.surface = surface;
-        await waitFor(() => expect(menu.classList.contains("dark")).toBe(surface === "dark-glass"));
+        await waitFor(() =>
+          expect(menu.classList.contains("dark")).toBe(surface === "inverted-glass"),
+        );
         // Read it outside waitFor, which runs again on every change to the page.
         const glass = menuGlass(menu);
         await waitFor(() => expect(look(menu)).toMatchObject(glass));

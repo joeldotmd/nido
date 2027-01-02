@@ -120,6 +120,33 @@ export const Solid: Story = {
   },
 };
 
+const look = () => {
+  const { colorScheme, color } = getComputedStyle(toolbar());
+  return { colorScheme, color };
+};
+
+/** With Inverted glass, the toolbar is dark in the Light theme, with light text. */
+export const InvertedGlass: Story = {
+  globals: { surface: "inverted-glass" },
+  play: async () => {
+    await waitFor(() => expect(toolbar()).toBeVisible());
+    await waitFor(() =>
+      expect(look()).toEqual({ colorScheme: "dark", color: "oklch(0.95514 0 0)" }),
+    );
+  },
+};
+
+/** In the Dark theme, it's light, with dark text. */
+export const InvertedGlassDark: Story = {
+  globals: { surface: "inverted-glass", theme: "dark" },
+  play: async () => {
+    await waitFor(() => expect(toolbar()).toBeVisible());
+    await waitFor(() =>
+      expect(look()).toEqual({ colorScheme: "light", color: "oklch(0.28908 0 0)" }),
+    );
+  },
+};
+
 /** Bold text: Bold has its gray circle. */
 export const BoldOn: Story = {
   args: { marks: ["bold"] },

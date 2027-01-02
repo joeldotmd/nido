@@ -2,6 +2,7 @@ import type { IconRoleId } from "@nido/core/icon-roles";
 import {
   cn,
   UiIcon,
+  useGlassTheme,
   useOnScreenKeyboard,
   useOnScreenKeyboardBottom,
   usePortalContainer,
@@ -294,6 +295,7 @@ function Handle({
   open: boolean;
   onPress: () => void;
 }) {
+  const surface = useGlassTheme();
   return (
     <button
       type="button"
@@ -310,8 +312,10 @@ function Handle({
       onClick={onPress}
     >
       <span
+        {...surface}
         aria-hidden
         className={cn(
+          surface.className,
           "nido-floating-surface rounded-menu absolute flex items-center justify-center border-(length:--menu-border-width) border-(--menu-edge) shadow-(--menu-shadow)",
           open && "border-primary bg-primary text-primary-foreground",
         )}

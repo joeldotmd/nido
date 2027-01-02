@@ -1,5 +1,5 @@
 import type { IconRoleId } from "@nido/core/icon-roles";
-import { Button, cn, UiIcon, usePortalContainer } from "@nido/ui";
+import { Button, cn, UiIcon, useGlassTheme, usePortalContainer } from "@nido/ui";
 import type { Editor } from "@tiptap/react";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
@@ -188,6 +188,7 @@ export function SelectionToolbar({ editor, hidden }: { editor: Editor; hidden: b
   }, [editor]);
 
   const visible = shown !== null && !hidden;
+  const surface = useGlassTheme();
 
   // Placed over the text after each change, and again as the Page scrolls, the window resizes or the Page's width changes.
   useLayoutEffect(() => {
@@ -259,10 +260,14 @@ export function SelectionToolbar({ editor, hidden }: { editor: Editor; hidden: b
   );
   return createPortal(
     <div
+      {...surface}
       ref={toolbarRef}
       role="toolbar"
       aria-label="Text styles"
-      className="nido-floating-surface rounded-menu fixed z-50 inline-flex items-center gap-0.5 border-(--floating-edge) p-1"
+      className={cn(
+        surface.className,
+        "nido-floating-surface rounded-menu fixed z-50 inline-flex items-center gap-0.5 border-(--floating-edge) p-1",
+      )}
       style={{ left: 0, top: 0, visibility: "hidden" }}
       // The selection and the focus stay in the Page.
       onMouseDown={(event) => event.preventDefault()}

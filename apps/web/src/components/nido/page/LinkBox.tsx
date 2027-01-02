@@ -21,6 +21,7 @@ import {
 } from "react";
 import { aboveKeyboard } from "../above-keyboard";
 import { readLinkBox, REFUSAL_PAUSE_MS, refusalShown, type LinkBoxRefusal } from "./link-box-rules";
+import { OnGlass } from "../OnGlass";
 import { PageSearchRows } from "./PageSearchRows";
 import { useMarkedPage, type PagesFound } from "./use-marked-page";
 
@@ -178,7 +179,7 @@ export function LinkBox({
     <div className={chip === null ? "contents" : cn(FIELD_FRAME, !keyboard && FIELD_ON_GLASS)}>
       {chip === null ? null : (
         <span className="bg-background dark:bg-accent text-menu rounded-chip -ml-1.5 inline-flex h-[26px] min-w-0 flex-none items-center gap-1.5 pr-1 pl-2">
-          {chip.icon}
+          <OnGlass glass={!keyboard}>{chip.icon}</OnGlass>
           <span className="truncate">{chip.name}</span>
           <button
             type="button"
@@ -232,15 +233,17 @@ export function LinkBox({
               keyboard ? "max-h-[180px]" : "max-h-[280px]",
             )}
           >
-            <PageSearchRows
-              pages={found.pages}
-              nestName={pageSearch.nestName}
-              active={row}
-              rowId={rowId}
-              phone={keyboard}
-              onPoint={mark}
-              onPick={(page) => pageSearch.onPick(page, withText ? text : null)}
-            />
+            <OnGlass glass={!keyboard}>
+              <PageSearchRows
+                pages={found.pages}
+                nestName={pageSearch.nestName}
+                active={row}
+                rowId={rowId}
+                phone={keyboard}
+                onPoint={mark}
+                onPick={(page) => pageSearch.onPick(page, withText ? text : null)}
+              />
+            </OnGlass>
           </div>
         )}
       </div>

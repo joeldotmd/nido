@@ -12,6 +12,7 @@ import { useEffect, useId, useRef } from "react";
 import { useItemByPath } from "@/api/content-queries";
 import { baseName } from "@/lib/nest-path";
 import { ItemIcon } from "../ItemIcon";
+import { OnGlass } from "../OnGlass";
 import { ItemIconSkeleton } from "../ItemIconSkeleton";
 import { OpenInPanelMenu } from "../OpenInPanelMenu";
 import type { PanelPosition } from "../workspace-context";
@@ -58,7 +59,11 @@ function Place({ place, id }: { place: LinkPlace; id: string }) {
     >
       {place.kind === "web" ? <UiIcon icon="nido.link.web" /> : null}
       {place.kind === "heading" ? <UiIcon icon="nido.link.heading" /> : null}
-      {place.kind === "item" ? <LinkedItemIcon path={place.path} /> : null}
+      {place.kind === "item" ? (
+        <OnGlass>
+          <LinkedItemIcon path={place.path} />
+        </OnGlass>
+      ) : null}
       {/* A long address ends in "…"; the whole of it shows on hover. */}
       <span className="min-w-0 truncate" title={text}>
         {text}

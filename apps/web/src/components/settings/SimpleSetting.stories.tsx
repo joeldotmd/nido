@@ -1,7 +1,7 @@
 import type { SettingsSnapshot } from "@nido/core/settings-contract";
 import type { Meta, StoryObj } from "@storybook/react-vite";
 import { useState } from "react";
-import { expect, userEvent, waitFor, within } from "storybook/test";
+import { expect, fireEvent, userEvent, waitFor, within } from "storybook/test";
 import { SettingsContext } from "@/settings/settings-context";
 import type { SettingsStreamState } from "@/settings/settings-stream";
 import { SimpleSetting } from "./SimpleSetting";
@@ -276,5 +276,62 @@ export const SaveRequestFails: Story = {
       ),
     );
     await expect(canvas.getByRole("radio", { name: "Light" })).toBeChecked();
+  },
+};
+
+const inverted = "Dark in light mode, light in dark mode.";
+const tooltip = () => within(document.body).queryByRole("tooltip");
+
+/** Inverted glass explains itself on hover and keyboard focus, and always to screen readers. */
+export const ChoiceWithTooltip: Story = {
+  args: { settingKey: "appearance.surfaceStyle" },
+  decorators: [withSettings(live("nido-light"))],
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    const radio = canvas.getByRole("radio", { name: "Inverted glass" });
+    await expect(radio).toHaveAccessibleDescription(inverted);
+    await expect(canvas.getByRole("radio", { name: "Glass" })).not.toHaveAccessibleDescription();
+
+    await userEvent.hover(canvas.getByText("Inverted glass"));
+    await waitFor(() => expect(tooltip()).toHaveTextContent(inverted));
+    await userEvent.unhover(canvas.getByText("Inverted glass"));
+    await waitFor(() => expect(tooltip()).toBeNull());
+  },
+};
+
+/** The arrow keys reach Inverted glass, which shows its tooltip while it has the focus. */
+export const ChoiceTooltipOnFocus: Story = {
+  ...ChoiceWithTooltip,
+  tags: ["!autodocs"],
+  // The choice stays shown while its save is on the way.
+  beforeEach: withFetch(() => new Promise(() => {})),
+  play: async ({ canvasElement }) => {
+    await userEvent.tab();
+    await expect(within(canvasElement).getByRole("radio", { name: "Glass" })).toHaveFocus();
+    await expect(tooltip()).toBeNull();
+    await userEvent.keyboard("{ArrowRight}");
+    await waitFor(() => expect(tooltip()).toHaveTextContent(inverted));
+    await userEvent.keyboard("{ArrowRight}");
+    await waitFor(() => expect(tooltip()).toBeNull());
+  },
+};
+
+/** A tap on the name chooses Inverted glass and shows its tooltip until the next tap. */
+export const ChoiceTooltipOnTap: Story = {
+  ...ChoiceTooltipOnFocus,
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    const touch = { pointerType: "touch", button: 0, bubbles: true } as const;
+    const label = canvas.getByText("Inverted glass");
+    fireEvent.pointerDown(label, touch);
+    fireEvent.pointerUp(label, touch);
+    await expect(fireEvent.touchEnd(label)).toBe(true);
+    fireEvent.click(label, { detail: 1 });
+    await waitFor(() =>
+      expect(canvas.getByRole("radio", { name: "Inverted glass" })).toBeChecked(),
+    );
+    await waitFor(() => expect(tooltip()).toHaveTextContent(inverted));
+    fireEvent.pointerDown(document.body, touch);
+    await waitFor(() => expect(tooltip()).toBeNull());
   },
 };

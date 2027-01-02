@@ -1,4 +1,4 @@
-import { Button, UiIcon } from "@nido/ui";
+import { Button, UiIcon, useGlassTheme } from "@nido/ui";
 import type { ReactNode, RefObject } from "react";
 import { cn } from "@/lib/utils";
 import { InfoTooltip } from "./InfoTooltip";
@@ -41,10 +41,13 @@ export function SearchRow({
 }) {
   const size = phone ? "size-11" : undefined;
   const iconSize = phone ? 20 : 16;
+  const surface = useGlassTheme(!phone);
   return (
     <div
+      {...surface}
       role="search"
       className={cn(
+        surface.className,
         "flex items-center",
         phone
           ? "bg-background border-divider w-full shrink-0 border-y ps-1"

@@ -82,8 +82,7 @@ async function colorThemeChoice(page: Page, name: "Dark" | "System") {
   await page.getByRole("button", { name: "Settings" }).first().click();
   const settings = page.getByRole("dialog", { name: "Settings" });
   await settings.getByRole("button", { name: "Appearance" }).click();
-  // Exact, since Surface style has a Dark glass choice.
-  return settings.getByRole("radio", { name, exact: true });
+  return settings.getByRole("radio", { name });
 }
 
 test.describe("on a light system", () => {

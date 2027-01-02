@@ -652,6 +652,38 @@ export const DictationModelFacts: Story = {
   },
 };
 
+/** The card has the same glass and text colors as the menu next to it. */
+const cardMatchesMenu = async (canvasElement: HTMLElement, mode: "light" | "dark") => {
+  const dictate = within(canvasElement).getByRole("button", { name: "Dictate" });
+  const body = within(document.body);
+  dictate.focus();
+  fireEvent.contextMenu(dictate);
+  await userEvent.hover(await body.findByText("Parakeet"));
+  const card = await body.findByRole("tooltip");
+  await waitFor(() => expect(card).toBeVisible());
+  const menu = body.getByRole("menu");
+  const look = (element: HTMLElement) => {
+    const { colorScheme, color, backgroundColor, backdropFilter } = getComputedStyle(element);
+    return { colorScheme, color, backgroundColor, backdropFilter };
+  };
+  await waitFor(() => expect(look(card)).toEqual(look(menu)));
+  await expect(look(card)).toMatchObject({ colorScheme: mode, backdropFilter: "blur(12px)" });
+};
+
+/** With Inverted glass, the menu and the card are dark in the Light theme. */
+export const DictationModelFactsInverted: Story = {
+  args: { dictation: twoModels() },
+  globals: { surface: "inverted-glass" },
+  play: ({ canvasElement }) => cardMatchesMenu(canvasElement, "dark"),
+};
+
+/** In the Dark theme, the menu and the card are light. */
+export const DictationModelFactsInvertedDark: Story = {
+  ...DictationModelFactsInverted,
+  globals: { surface: "inverted-glass", theme: "dark" },
+  play: ({ canvasElement }) => cardMatchesMenu(canvasElement, "light"),
+};
+
 /** After a key press, a mouse resting on a model doesn't bring that model's card back. */
 export const DictationModelFactsKeys: Story = {
   args: { dictation: twoModels() },

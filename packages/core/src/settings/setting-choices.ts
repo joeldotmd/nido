@@ -112,7 +112,7 @@ export const PAGE_NAME_SEPARATOR_VALUES = ["dash", "underscore", "period", "spac
 export const PAGE_NAME_CASE_VALUES = ["lowercase", "keep"] as const;
 // From which zoom bitmap images show their pixels, in display order; the default is from-300.
 export const PIXELATED_FROM_VALUES = ["from-200", "from-300", "from-400", "never"] as const;
-export const SURFACE_STYLE_VALUES = ["glass", "solid", "dark-glass"] as const;
+export const SURFACE_STYLE_VALUES = ["glass", "inverted-glass", "solid"] as const;
 // How much room controls take, in display order; the default is normal. `@nido/ui`'s `tokens.css`
 // scales its size unit by 0.9 for small and 1.1 for large.
 export const SIZE_VALUES = ["small", "normal", "large"] as const;
@@ -230,7 +230,12 @@ export const AUDIO_CONTROL_IDS = ["volume", "speed", "loop"] as const;
 /** The audio controls Preview controls show by default; the rest wait in More controls. */
 export const AUDIO_CONTROLS_DEFAULT: readonly (typeof AUDIO_CONTROL_IDS)[number][] = ["volume"];
 
-export type SettingChoice<T extends string = string> = { value: T; label: string };
+/** `description` says more about a choice whose name needs it. It shows in a tooltip. */
+export type SettingChoice<T extends string = string> = {
+  value: T;
+  label: string;
+  description?: string;
+};
 
 /** At least one choice, so the first can stand in before a value is known. */
 export type SettingChoices<T extends string = string> = readonly [
@@ -241,9 +246,13 @@ export type SettingChoices<T extends string = string> = readonly [
 function choices<T extends string>(
   ids: readonly [T, ...T[]],
   labels: Record<T, string>,
+  descriptions: Partial<Record<T, string>> = {},
 ): SettingChoices<T> {
   const [first, ...rest] = ids;
-  const choice = (value: T) => ({ value, label: labels[value] });
+  const choice = (value: T): SettingChoice<T> => {
+    const description = descriptions[value];
+    return { value, label: labels[value], ...(description !== undefined && { description }) };
+  };
   return [choice(first), ...rest.map(choice)];
 }
 
@@ -384,11 +393,11 @@ export const SETTING_CHOICES = {
     medium: "Medium",
     large: "Large",
   }),
-  "appearance.surfaceStyle": choices(SURFACE_STYLE_VALUES, {
-    glass: "Glass",
-    solid: "Solid",
-    "dark-glass": "Dark glass",
-  }),
+  "appearance.surfaceStyle": choices(
+    SURFACE_STYLE_VALUES,
+    { glass: "Glass", "inverted-glass": "Inverted glass", solid: "Solid" },
+    { "inverted-glass": "Dark in light mode, light in dark mode." },
+  ),
   "preview.controlsPosition": choices(PREVIEW_CONTROLS_POSITIONS, {
     "bottom-right": "Bottom right",
     "bottom-center": "Bottom center",

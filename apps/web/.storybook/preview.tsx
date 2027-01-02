@@ -69,8 +69,8 @@ const preview: Preview = {
         icon: "contrast",
         items: [
           { value: "glass", title: "Glass (default)" },
+          { value: "inverted-glass", title: "Inverted glass" },
           { value: "solid", title: "Solid" },
-          { value: "dark-glass", title: "Dark glass" },
         ],
         dynamicTitle: true,
       },

@@ -99,6 +99,28 @@ export const Glass: Story = {
   },
 };
 
+/** With Surface style set to Inverted glass, the button is dark in the Light theme. */
+export const InvertedGlass: Story = {
+  ...Glass,
+  globals: { surface: "inverted-glass" },
+  play: async ({ canvasElement }) => {
+    const { color, colorScheme } = getComputedStyle(within(canvasElement).getByRole("button"));
+    await expect(colorScheme).toBe("dark");
+    await expect(color).toBe("oklch(0.95514 0 0)");
+  },
+};
+
+/** In the Dark theme, it's light. */
+export const InvertedGlassDark: Story = {
+  ...Glass,
+  globals: { surface: "inverted-glass", theme: "dark" },
+  play: async ({ canvasElement }) => {
+    const { color, colorScheme } = getComputedStyle(within(canvasElement).getByRole("button"));
+    await expect(colorScheme).toBe("light");
+    await expect(color).toBe("oklch(0.28908 0 0)");
+  },
+};
+
 /** With Surface style set to Solid, nothing shows through the button. */
 export const Solid: Story = {
   ...Glass,
