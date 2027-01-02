@@ -91,6 +91,8 @@ describe("links to items in a reply", () => {
           "[the plan](plan.md)",
           "See [the plan](plan.md).",
           "- [the plan](plan.md)",
+          "1. First\n\n   [the plan](plan.md)",
+          "> [the plan](plan.md)",
           "[the code](src)",
           "Two tasks:\n[tasks](tasks)",
         ].join("\n\n")}
@@ -99,7 +101,7 @@ describe("links to items in a reply", () => {
     await waitFor(() => expect(cards()).toHaveLength(2));
     expect(cards()[0]).toMatch(/^Launch planPage · /);
     expect(cards()[1]).toMatch(/^TasksCollection · 12 items · /);
-    expect(screen.getAllByRole("link", { name: "the plan" })).toHaveLength(2);
+    expect(screen.getAllByRole("link", { name: "the plan" })).toHaveLength(4);
     expect(screen.getByRole("link", { name: "the code" })).toBeVisible();
     // All of them in one request, each path once.
     expect(asked).toEqual([["site/plan.md", "site/src", "site/tasks"]]);
@@ -112,6 +114,21 @@ describe("links to items in a reply", () => {
     expect(cards()).toEqual([]);
     change(<ReplyText text={`${text}\n`} streaming />);
     await waitFor(() => expect(cards()).toHaveLength(1));
+  });
+
+  it("keeps a card while the same link comes in again below it", async () => {
+    const plan = "[the plan](plan.md)";
+    const change = show(<ReplyText text={`${plan}\n`} streaming />);
+    await waitFor(() => expect(cards()).toHaveLength(1));
+    const card = document.querySelector("[data-item-card]");
+    for (const more of [`\nNow see ${plan}`, `\nNow see ${plan} for the`, `\n${plan}`, plan]) {
+      change(<ReplyText text={`${plan}\n${more}`} streaming />);
+      expect(cards()).toHaveLength(1);
+      expect(document.querySelector("[data-item-card]")).toBe(card);
+    }
+    // The last line is done with the reply.
+    change(<ReplyText text={`${plan}\n\n${plan}`} />);
+    expect(cards()).toHaveLength(2);
   });
 
   it("follows a moved item, and says when one is in the trash or not found", async () => {
@@ -151,6 +168,35 @@ describe("what a reply changed", () => {
     await waitFor(() => expect(asked).toHaveLength(1));
   });
 
+  it("shows a Page that has a new path once, also when the text has its card", async () => {
+    const moved = { ...file("old.md"), added: 0 };
+    // `site/old.md` is at `archive/old.md` now.
+    const above = { ...actions, places: { ...actions.places!, folder: "/nest" } };
+    const files = [
+      { ...moved, path: "site/old.md" },
+      { ...moved, path: "archive/old.md", added: 9 },
+    ];
+    facts["archive/old.md"] = facts["site/old.md"]!;
+    show(
+      <ItemLinks value={above}>
+        <ChangedItems turn={{ id: "t", files }} />
+      </ItemLinks>,
+    );
+    await waitFor(() => expect(cards()).toEqual([expect.stringMatching(/^Old planPage · \+9 −1/)]));
+    cleanup();
+    show(<ItemLinks value={above}>{chat([{ text: "[it](site/old.md)", files }])}</ItemLinks>);
+    await waitFor(() => expect(cards()).toEqual([expect.stringMatching(/^Old planPage · \+9 −1/)]));
+  });
+
+  it("asks for at most 100 items in one request", async () => {
+    const files = Array.from({ length: 101 }, (_, index) => file(`src/${index}.ts`));
+    show(<ChangedItems turn={{ id: "t", files }} />);
+    fireEvent.click(screen.getByRole("button", { name: "Show 50 more" }));
+    fireEvent.click(screen.getByRole("button", { name: "Show 39 more" }));
+    await waitFor(() => expect(new Set(asked.flat()).size).toBe(101));
+    expect(Math.max(...asked.map(({ length }) => length))).toBeLessThanOrEqual(100);
+  });
+
   it("shows a long list of cards or chips in steps", async () => {
     const many = (end: string) => Array.from({ length: 70 }, (_, index) => file(`${index}${end}`));
     show(<ChangedItems turn={{ id: "t", files: [...many(".md"), ...many(".ts")] }} />);
@@ -161,17 +207,21 @@ describe("what a reply changed", () => {
     expect(chips()).toHaveLength(62);
     click("Show 8 more");
     expect(chips()).toHaveLength(70);
+    expect(chips()[62]).toHaveFocus();
     expect(screen.queryByRole("button", { name: /^Show/ })).toBeNull();
 
     click(/^70 pages/);
     expect(cards()).toHaveLength(50);
     click("Show 20 more");
     expect(cards()).toHaveLength(70);
+    expect(document.querySelectorAll("[data-item-card]")[50]).toContainElement(
+      document.activeElement as HTMLElement,
+    );
     expect(screen.queryByRole("button", { name: /^Show/ })).toBeNull();
     await waitFor(() => expect(asked.flat().length).toBeGreaterThan(0));
   });
 
-  const chat = (replies: { text: string; files: string[] }[]) => (
+  const chat = (replies: { text: string; files: (string | ReturnType<typeof file>)[] }[]) => (
     <ChatView
       agentName={() => "Codex"}
       items={replies.map(({ text }, index) => ({
@@ -186,7 +236,7 @@ describe("what a reply changed", () => {
             id: `t${index}`,
             status: "done",
             endedAt: "2027-01-02T10:00:00.000Z",
-            files: files.map(file),
+            files: files.map((each) => (typeof each === "string" ? file(each) : each)),
           }) as unknown as TurnRecord,
       )}
       turnFooter={({ turn }) => <ChangedItems turn={turn} />}

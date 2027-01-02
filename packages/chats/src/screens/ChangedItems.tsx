@@ -1,5 +1,5 @@
 import { Button } from "@nido/ui";
-import { memo, use, useId, useState } from "react";
+import { memo, use, useId, useLayoutEffect, useRef, useState } from "react";
 import { changedItems, lineWords, type ChangedItem } from "../client";
 import type { TurnRecord } from "../contract";
 import { ItemCard, ItemChip, ItemLinks } from "./ItemParts";
@@ -32,6 +32,7 @@ export const ChangedItems = memo(function ChangedItems({
   const { pages: changed, others } = changedItems(files, actions.places);
   const pages = changed.filter(({ path }) => !inText(path));
   if (pages.length === 0 && others.length === 0) return null;
+  const paths = new Set(changed.map(({ path }) => path));
   const folds = pages.length > MOST_CARDS;
   const words = lineWords(total(pages));
   const count = `${pages.length.toLocaleString()} pages`;
@@ -49,11 +50,24 @@ export const ChangedItems = memo(function ChangedItems({
         />
       ) : null}
       {showsPages ? (
-        <ul id={cardsId} className="flex min-w-0 flex-col">
+        <ul id={cardsId} className="flex min-w-0 flex-col empty:hidden">
           {pages.slice(0, mostPages).map((page) => (
-            <li key={page.written}>
-              <ItemCard path={page.path} name={page.written} lines={page} />
-            </li>
+            <actions.Item
+              key={page.written}
+              path={page.path ?? page.written}
+              read={page.path !== null}
+            >
+              {({ path: now }) =>
+                // An old path of a Page that has a card already, so the Page isn't shown twice.
+                page.path !== null &&
+                now !== page.path &&
+                (inText(now) || paths.has(now)) ? null : (
+                  <li>
+                    <ItemCard path={page.path} name={page.written} lines={page} />
+                  </li>
+                )
+              }
+            </actions.Item>
           ))}
         </ul>
       ) : null}
@@ -74,10 +88,26 @@ export const ChangedItems = memo(function ChangedItems({
   );
 });
 
+/** Comes right after its list. Focus goes to the first new item, as this button can go away. */
 function ShowMore({ left, onMore }: { left: number; onMore: () => void }) {
+  const from = useRef<{ list: Element; shown: number } | null>(null);
+  useLayoutEffect(() => {
+    const first = from.current?.list.children[from.current.shown];
+    from.current = null;
+    first?.querySelector<HTMLElement>("a, button")?.focus();
+  }, [left]);
   if (left <= 0) return null;
   return (
-    <Button variant="ghost" size="sm" className="self-start" onClick={onMore}>
+    <Button
+      variant="ghost"
+      size="sm"
+      className="self-start"
+      onClick={({ currentTarget }) => {
+        const list = currentTarget.previousElementSibling;
+        from.current = list && { list, shown: list.children.length };
+        onMore();
+      }}
+    >
       Show {Math.min(left, STEP)} more
     </Button>
   );

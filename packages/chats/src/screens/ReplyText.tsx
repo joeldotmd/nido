@@ -3,7 +3,7 @@ import { createElement, memo, type ComponentProps } from "react";
 import { defaultRehypePlugins, Streamdown, type Components, type ControlsConfig } from "streamdown";
 import { codeBlock } from "./CodeBlock";
 import { codeColors, streamingCodeColors } from "./code-colors";
-import { pathLinks, ReplyLink, UnfinishedLine, type HtmlNode } from "./ReplyLink";
+import { pathLinks, ReplyLink, Streaming, type HtmlNode } from "./ReplyLink";
 import { canKeep, keepingTrees, keptBlocks, keptRemarkPlugins } from "./kept-replies";
 
 /**
@@ -184,7 +184,7 @@ export const ReplyText = memo(function ReplyText({
   const canCopy = "clipboard" in navigator;
   return (
     <div className="nido-markdown nido-reply">
-      <UnfinishedLine value={streaming ? text.slice(text.lastIndexOf("\n") + 1) : ""}>
+      <Streaming value={streaming}>
         <Streamdown
           controls={canCopy ? withCopy : withoutCopy}
           icons={icons}
@@ -198,7 +198,7 @@ export const ReplyText = memo(function ReplyText({
         >
           {text}
         </Streamdown>
-      </UnfinishedLine>
+      </Streaming>
     </div>
   );
 });

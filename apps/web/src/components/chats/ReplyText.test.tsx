@@ -29,7 +29,7 @@ describe("ReplyText", () => {
   });
 
   it("draws a path link that holds half an emoji", () => {
-    render(<ReplyText text={"[the file](notes-\ud83d.md)"} />);
+    render(<ReplyText text={'<a href="notes-\ud83d.md">the file</a>'} />);
     expect(screen.getByText("the file")).toBeVisible();
   });
 

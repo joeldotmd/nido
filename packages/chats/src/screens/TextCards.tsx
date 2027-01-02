@@ -54,14 +54,22 @@ export function TurnText({ turn, children }: { turn: Turn | undefined; children:
   return <TextTurn value={value}>{children}</TextTurn>;
 }
 
-/** The card of a link alone on its line. */
-export function TextCard({ path, hash }: { path: string; hash: string }) {
+/** The card of a link alone on its line. `now` is where its item is, when it moved from `path`. */
+export function TextCard({ path, now, hash }: { path: string; now: string; hash: string }) {
   const turn = use(TextTurn);
   const show = use(Show);
-  const key = turn && keyOf(turn.id, path);
+  const key = turn && keyOf(turn.id, now);
+  const oldKey = turn && now !== path ? keyOf(turn.id, path) : null;
   // Before the browser paints, so a card below never shows first and then goes away.
   useLayoutEffect(() => (key === null ? undefined : show(key)), [key, show]);
-  return <ItemCard path={path} hash={hash} lines={turn?.pages.get(pageAt(path))} />;
+  useLayoutEffect(() => (oldKey === null ? undefined : show(oldKey)), [oldKey, show]);
+  return (
+    <ItemCard
+      path={path}
+      hash={hash}
+      lines={turn?.pages.get(pageAt(now)) ?? turn?.pages.get(pageAt(path))}
+    />
+  );
 }
 
 /** Whether the text of a turn's reply shows a card for the item at `path`. */

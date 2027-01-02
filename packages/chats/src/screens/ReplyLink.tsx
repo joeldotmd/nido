@@ -18,12 +18,19 @@ export type HtmlNode = {
   properties?: Record<string, unknown>;
   children?: HtmlNode[];
   value?: string;
+  /** Where it was in the Markdown it came from. */
+  position?: { end: { offset?: number } };
 };
 
 /** Marks a path link on its way through the address checks, with the path as written after it. */
 const PUT_ASIDE = "/?nido-item=";
 /** The same for a path link alone on its line, which shows as a card when it leads to a Page. */
 const ALONE = "/?nido-card=";
+/**
+ * The same while nothing ends its line. In a reply that's still coming in, text can follow there, so
+ * it isn't a card yet: turning back into a link would make the reply jump.
+ */
+const ALONE_SO_FAR = "/?nido-card-so-far=";
 
 /**
  * Puts each link written as a path aside under an address the checks leave as it is. They would
@@ -31,20 +38,21 @@ const ALONE = "/?nido-card=";
  * through the checks unchanged.
  */
 export function pathLinks() {
-  function visit(node: HtmlNode, inBlock: boolean) {
+  function visit(node: HtmlNode, inBlock: boolean, text: string) {
     const own = inBlock || KEEPS_LINKS.has(node.tagName ?? "");
     node.children?.forEach((child, index, line) => {
       const href = child.tagName === "a" ? child.properties?.href : undefined;
       if (child.properties && typeof href === "string" && isPathLink(href)) {
         const alone =
           !own && node.tagName === "p" && endsLine(line[index - 1]) && startsLine(line[index + 1]);
-        child.properties.href =
-          (alone ? ALONE : PUT_ASIDE) + encodeURIComponent(href.toWellFormed());
+        const lineEnds = text.includes("\n", child.position?.end.offset);
+        const mark = !alone ? PUT_ASIDE : lineEnds ? ALONE : ALONE_SO_FAR;
+        child.properties.href = mark + encodeURIComponent(href.toWellFormed());
       }
-      visit(child, own);
+      visit(child, own, text);
     });
   }
-  return (tree: HtmlNode) => visit(tree, false);
+  return (tree: HtmlNode, file: unknown) => visit(tree, false, String(file));
 }
 
 /** Links in these stay links, so a list of links stays a list. */
@@ -57,28 +65,11 @@ const endsLine = (node: HtmlNode | undefined) =>
 const startsLine = (node: HtmlNode | undefined) =>
   node === undefined || node.tagName === "br" || /^[ \t]*(?:\n|$)/u.test(node.value ?? "x");
 
-/**
- * The last line of a reply that's still coming in, or "" otherwise. Text can still follow a link
- * there, so it isn't a card yet: turning back into a link would make the reply jump.
- */
-export const UnfinishedLine = createContext("");
+/** Whether the reply is still coming in. */
+export const Streaming = createContext(false);
 
 /** A Markdown file is a Page, and a folder linked on its own line is most often one. */
 const looksLikePage = (path: string) => isPageName(path) || !nameOf(path).includes(".");
-
-/** Whether `line` holds a link to `written`. */
-function links(line: string, written: string): boolean {
-  const plain = (href: string) => {
-    try {
-      return decodeURIComponent(href);
-    } catch {
-      return href;
-    }
-  };
-  return [...line.matchAll(/\]\(\s*(?:<([^>]*)>|([^\s)]*))/gu)].some(
-    ([, angled, bare]) => plain(angled ?? bare ?? "") === plain(written),
-  );
-}
 
 const linkClass = "wrap-anywhere font-medium text-primary underline";
 
@@ -94,12 +85,13 @@ export function ReplyLink({
   node: _node,
   ...rest
 }: ComponentProps<"a"> & { node?: unknown }) {
-  if (href?.startsWith(PUT_ASIDE) || href?.startsWith(ALONE)) {
-    const put = new URLSearchParams(href.slice(1));
+  const streaming = use(Streaming);
+  const mark = [PUT_ASIDE, ALONE, ALONE_SO_FAR].find((each) => href?.startsWith(each));
+  if (href !== undefined && mark !== undefined) {
     return (
       <PathLink
-        written={put.get("nido-item") ?? put.get("nido-card") ?? ""}
-        alone={put.has("nido-card")}
+        written={[...new URLSearchParams(href.slice(1)).values()][0] ?? ""}
+        alone={mark === ALONE || (mark === ALONE_SO_FAR && !streaming)}
       >
         {children}
       </PathLink>
@@ -171,7 +163,7 @@ function PathLink({
     );
   }
   const shown = { actions, path: item.path, hash: item.hash, children };
-  return alone ? <LoneLink {...shown} written={written} /> : <InlineLink {...shown} />;
+  return alone ? <LoneLink {...shown} /> : <InlineLink {...shown} />;
 }
 
 type ShownLink = { actions: ItemLinkActions; path: string; hash: string; children: ReactNode };
@@ -189,17 +181,16 @@ function InlineLink({ actions, path, hash, children }: ShownLink) {
 }
 
 /**
- * A card once its line is done and it leads to a Page or Collection; any other item stays a link.
+ * A card when it leads to a Page or Collection; any other item stays a link.
  * Until the item is known, its name says which is likely, so most cards don't replace a link late.
  */
-function LoneLink({ written, ...link }: ShownLink & { written: string }) {
+function LoneLink(link: ShownLink) {
   const { actions, path, hash } = link;
-  const unfinished = links(use(UnfinishedLine), written);
   return (
     <actions.Item path={path} read>
       {(item) =>
-        !unfinished && (item.isPage ?? looksLikePage(path)) ? (
-          <TextCard path={path} hash={hash} />
+        (item.isPage ?? looksLikePage(path)) ? (
+          <TextCard path={path} now={item.path} hash={hash} />
         ) : (
           <InlineLink {...link} />
         )
