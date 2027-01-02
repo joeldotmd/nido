@@ -1,9 +1,11 @@
+import { textWithEdits } from "@nido/core/page-text";
 import { undo } from "@tiptap/pm/history";
 import type { Node } from "@tiptap/pm/model";
 import { NodeSelection, TextSelection, type Transaction } from "@tiptap/pm/state";
 import { Editor, type JSONContent } from "@tiptap/react";
 import { afterEach, describe, expect, it } from "vitest";
 import { blocksAt } from "./block-actions";
+import { pageEditsSince } from "./page-edits";
 import { pageExtensions } from "./page-schema";
 import { PageKeys } from "./page-keys";
 import { FROM_CORE, PageTyping } from "./page-typing";
@@ -830,6 +832,35 @@ describe('the "+" beside a block', () => {
         const expected = outside.replace("*", `callout(calloutTitle(Title), Body., ${made})`);
         adds({ page, at: "", bullet: [], toDo: [], below: [] }, name, [expected]);
       });
+    });
+
+    it.each([
+      "Text",
+      "Heading 1",
+      "Bulleted list",
+      "Numbered list",
+      "To-do",
+      "Quote",
+      "Code block",
+    ])("keeps an empty heading's ID in the saved file when replacing it with %s", (name) => {
+      const id = "01900000-0000-7000-8000-00000000000a";
+      const marker = `<!-- nido:block-id=${id} -->\n`;
+      const heading = { type: "heading", attrs: { level: 2, key: "b0", blockId: id } };
+      const shown = editing([heading]);
+      const start = shown.state.doc;
+      addRowBelow(shown, row(name));
+      type(shown, "New");
+      const saved = textWithEdits(`${marker}##\n`, pageEditsSince(start, shown.state.doc));
+      // A quote's line has the ID, as with the Quote key.
+      expect(saved).toContain(name === "Quote" ? `> ${marker}> New` : marker);
+      expect(saved).toContain("New");
+
+      const inside = editing([{ ...callout, content: [...callout.content!, heading] }]);
+      cursorIn(inside, "");
+      addRowBelow(inside, row(name));
+      const kept: unknown[] = [];
+      inside.state.doc.descendants((node) => void kept.push(node.attrs.blockId));
+      expect(kept.filter((value) => value === id)).toHaveLength(1);
     });
 
     it("joins a new list with one of its kind beside it in a callout in a bullet", () => {

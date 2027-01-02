@@ -10,7 +10,7 @@ import { exitSuggestion, Suggestion, type SuggestionMount } from "@tiptap/sugges
 import { closeHistory, undo } from "@tiptap/pm/history";
 import { blocksAtCursor, HOLDERS, inPair, WHOLE_BLOCKS, type Blocks } from "./block-actions";
 import { addCallout } from "./callout-kinds";
-import { runPageKey } from "./page-keys";
+import { runPageKey, setBlocks } from "./page-keys";
 import { FROM_CORE, inOneLine } from "./page-typing";
 import type { SlashBlockRow } from "./slash-menu-items";
 import { addTable } from "./table-add-delete";
@@ -312,11 +312,8 @@ export function addRowBelow(editor: Editor, row: SlashBlockRow): boolean {
     if (around === null) addEmptyBlock(editor, blocks, false);
     else addLineBelowList(editor, around);
     // Block keys would take an empty heading out of its callout before changing it.
-    const { $from } = editor.state.selection;
-    if ($from.parent.type.name === "heading") {
-      const { paragraph } = state.schema.nodes;
-      editor.view.dispatch(editor.state.tr.setBlockType($from.pos, $from.pos, paragraph!));
-    }
+    const line = editor.state.selection.$from.parent;
+    if (line.type.name === "heading") editor.commands.command(setBlocks("paragraph"));
     added = makeRow(editor, row, true);
   }
   editor.view.dispatch(closeHistory(editor.state.tr));
