@@ -221,7 +221,7 @@ export const Naming: Story = {
   },
 };
 
-/** Why a new property's name can't be saved runs under the value too, on one line. */
+/** The duplicate name error fits on one line below the name and value. */
 export const NameTaken: Story = {
   ...trip,
   play: async () => {

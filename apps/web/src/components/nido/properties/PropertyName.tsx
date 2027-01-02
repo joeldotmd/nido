@@ -8,7 +8,7 @@ import { useNameEdit } from "./use-name-edit";
 /**
  * A property's name being typed, for a new property or a new name. Enter or clicking away saves it;
  * a name that can't be saved stays, with why under it. A blank one, or Escape, changes nothing.
- * Its parts sit in the row's grid, so that line can run under the value too.
+ * The name field and error share the row's grid so the error can span both columns.
  */
 export function PropertyName({
   type,
