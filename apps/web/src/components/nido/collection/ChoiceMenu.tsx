@@ -37,7 +37,7 @@ export function ChoiceMenu({
   /** Set when Escape closes the menu: the typed name isn't saved. */
   escaped: RefObject<boolean>;
   onEscape(): void;
-  /** Return to the choices after Enter or Delete choice. */
+  /** Return to the choices after pressing Enter or choosing Delete. */
   onClose(): void;
 }) {
   const { name } = choice;
@@ -132,7 +132,7 @@ export function ChoiceMenu({
           }}
         >
           <UiIcon icon="ui.action.move-to-trash" size={18} />
-          Delete choice
+          Delete
         </button>
       </div>
     </>

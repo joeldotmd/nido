@@ -74,7 +74,7 @@ test("selects, creates, recolors, renames and deletes a choice in a Collection t
     await page.getByRole("button", { name: "Change Yard" }).click();
     await page
       .getByRole("dialog", { name: "Yard", exact: true })
-      .getByRole("button", { name: "Delete choice" })
+      .getByRole("button", { name: "Delete" })
       .click();
     const question = page.getByRole("dialog", { name: "Delete choice" });
     await expect(question).toContainText("This will remove “Yard” from 1 page in “Choices”.");

@@ -11,7 +11,7 @@ export function Problem({ id, message }: { id?: string; message: string }) {
       id={id}
       data-problem=""
       role={id === undefined ? undefined : "alert"}
-      className="bg-status-warning text-status-warning-foreground text-ui-xs rounded-notice inline-flex max-w-full items-start gap-1.5 px-2.5 py-1 leading-5"
+      className="text-destructive-text text-ui-xs inline-flex max-w-full items-start gap-1.5 px-2.5 py-1 leading-5"
     >
       <UiIcon icon="ui.status.error" size={14} className="mt-0.75" />
       {/* A value beside it lines up with this text, not the icon. */}
