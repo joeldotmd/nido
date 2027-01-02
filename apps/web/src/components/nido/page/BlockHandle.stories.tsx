@@ -496,3 +496,34 @@ export const NothingToDrop: Story = {
     await expect(line()).toBeNull();
   },
 };
+
+/** A drag that starts while the menu is still closing goes on when the menu has closed. */
+export const DragWhileMenuCloses: Story = {
+  tags: ["motion"],
+  play: async ({ canvasElement }) => {
+    const text = (words: string | RegExp) => within(canvasElement).getByText(words);
+    const first = text(/We get the keys/);
+    const last = text("The new address goes to the bank first.");
+    await point(canvasElement, first);
+    await userEvent.click(handle());
+    await rows();
+    const box = handle().getBoundingClientRect();
+    const from = { clientX: box.left + 9, clientY: middle(box) };
+    fireEvent.keyDown(screen.getByRole("menu"), { key: "Escape" });
+    await waitFor(() => expect(handle()).toHaveAttribute("aria-expanded", "false"));
+    await expect(screen.queryByRole("menu")).not.toBeNull();
+    fireEvent.pointerDown(handle(), { ...mouse, ...from });
+    fireEvent.pointerMove(handle(), { ...mouse, ...from, clientY: from.clientY + 20 });
+    await waitFor(() => expect(copy()).not.toBeNull());
+    await waitFor(() => expect(screen.queryByRole("menu")).toBeNull());
+    const over = last.getBoundingClientRect();
+    const to = { clientX: over.left + 5, clientY: middle(over) };
+    fireEvent.pointerMove(last, { ...mouse, ...to });
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    await expect(copy()).not.toBeNull();
+    await expect(offLevel(last)).toBeGreaterThan(100);
+    fireEvent.keyDown(document.body, { key: "Escape" });
+    fireEvent.pointerUp(handle(), { ...mouse, ...to });
+    await waitFor(() => expect(copy()).toBeNull());
+  },
+};

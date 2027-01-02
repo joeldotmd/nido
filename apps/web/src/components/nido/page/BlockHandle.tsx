@@ -295,7 +295,8 @@ export function BlockHandle({
         open={open}
         onOpenChange={change}
         onOpenChangeComplete={(opened) => {
-          if (opened) return;
+          // A drag can start while the menu is still closing.
+          if (opened || busy.current !== "menu") return;
           busy.current = null;
           updateRef.current();
         }}

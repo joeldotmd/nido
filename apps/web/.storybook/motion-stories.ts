@@ -4,6 +4,7 @@
 export const motionStoryFiles = [
   "src/components/chats/StatusLine.stories.tsx",
   "src/components/nido/ConnectionNotice.stories.tsx",
+  "src/components/nido/page/BlockHandle.stories.tsx",
   "src/components/nido/preview/PreviewMode.stories.tsx",
   "../../packages/ui/src/components/context-menu.stories.tsx",
   "../../packages/ui/src/components/dialog.stories.tsx",
