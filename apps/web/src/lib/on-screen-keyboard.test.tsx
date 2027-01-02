@@ -2,6 +2,7 @@
 import { act, renderHook } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
+  onScreenKeyboardFullHeight,
   onScreenKeyboardHeight,
   onScreenKeyboardOpen,
   onScreenKeyboardTop,
@@ -163,6 +164,20 @@ describe("useOnScreenKeyboardBottom", () => {
   });
 });
 
+describe("onScreenKeyboardFullHeight", () => {
+  it("reports the full keyboard height as the page scrolls underneath", () => {
+    field.focus();
+    expect(onScreenKeyboardFullHeight()).toBe(0);
+    openKeyboard();
+    expect(onScreenKeyboardFullHeight()).toBe(320);
+    viewport.set({ height: 480, offsetTop: 120 });
+    expect(onScreenKeyboardHeight()).toBe(200);
+    expect(onScreenKeyboardFullHeight()).toBe(320);
+    closeKeyboard();
+    expect(onScreenKeyboardFullHeight()).toBe(0);
+  });
+});
+
 /** A browser that ends the page above the keyboard, so the visible part is as tall as the window. */
 describe("when the browser resizes the page for the keyboard", () => {
   let touch: boolean;
@@ -215,6 +230,16 @@ describe("when the browser resizes the page for the keyboard", () => {
     viewport.set({ height: 390 });
     expect(onScreenKeyboardOpen()).toBe(true);
     expect(onScreenKeyboardHeight()).toBe(0);
+  });
+
+  it("reports the full keyboard height when the browser shrinks the viewport", () => {
+    field.focus();
+    resizePage(390, 448);
+    expect(onScreenKeyboardFullHeight()).toBe(354);
+    viewport.set({ height: 390 });
+    expect(onScreenKeyboardFullHeight()).toBe(354);
+    resizePage(390, 802);
+    expect(onScreenKeyboardFullHeight()).toBe(0);
   });
 
   it("still detects the keyboard after the field loses focus", () => {

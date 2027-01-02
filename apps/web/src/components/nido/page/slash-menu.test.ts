@@ -1,15 +1,19 @@
+import { textWithEdits } from "@nido/core/page-text";
 import { undo } from "@tiptap/pm/history";
 import type { Node } from "@tiptap/pm/model";
-import { TextSelection, type Transaction } from "@tiptap/pm/state";
+import { NodeSelection, TextSelection, type Transaction } from "@tiptap/pm/state";
 import { Editor, type JSONContent } from "@tiptap/react";
 import { afterEach, describe, expect, it } from "vitest";
 import { blocksAt } from "./block-actions";
+import { pageEditsSince } from "./page-edits";
 import { pageExtensions } from "./page-schema";
 import { PageKeys } from "./page-keys";
 import { FROM_CORE, PageTyping } from "./page-typing";
 import { HEADING_ROWS, SLASH_ROWS, slashMatches, type SlashBlockRow } from "./slash-menu-items";
 import {
   addBlockBeside,
+  addRowBelow,
+  blocksToAddBelow,
   closesUntypedMenu,
   inCallout,
   pickSlashRow,
@@ -444,6 +448,490 @@ describe('the "+" beside a block', () => {
     add(shown, "A");
     pickSlashRow(shown, slashMenuOf(shown).state!.range, row("Text"));
     expect(outline(shown)).toEqual(["bulletList(listItem(A))", "|"]);
+  });
+
+  /** Puts the cursor at the end of the text `value`. */
+  const cursorIn = (shown: Editor, value: string) => {
+    let end = -1;
+    shown.state.doc.descendants((node, position) => {
+      if (node.isTextblock && node.textContent === value && end < 0) {
+        end = position + node.nodeSize - 1;
+      }
+    });
+    shown.view.dispatch(shown.state.tr.setSelection(TextSelection.create(shown.state.doc, end)));
+  };
+
+  const TABLE = `table(${["Header", "Cell", "Cell"]
+    .map((cell, line) => {
+      const one = `table${cell}()`;
+      const first = line === 0 ? `table${cell}(|)` : one;
+      return `tableRow(${[first, one, one].join(", ")})`;
+    })
+    .join(", ")})`;
+  const ROWS: [string, string][] = [
+    ["Text", "|"],
+    ["Heading 1", "heading(|)"],
+    ["Heading 6", "heading(|)"],
+    ["Bulleted list", "bulletList(listItem(|))"],
+    ["Numbered list", "orderedList(listItem(|))"],
+    ["To-do", "bulletList(listItem[ ](|))"],
+    ["Quote", "blockquote(|)"],
+    ["Code block", "nidoCode(|)"],
+    ["Table", TABLE],
+    ["Callout", "callout(calloutTitle(), |)"],
+  ];
+
+  describe("adding a block from the phone toolbar", () => {
+    it.each(ROWS)("adds %s below the current block in one undo step", (name, expected) => {
+      const shown = editing([words("A"), words("B")]);
+      // Typing just before stays, and so does the block when what's typed in it is undone.
+      type(shown, "a");
+      const before = shown.state.doc;
+      expect(addRowBelow(shown, row(name))).toBe(true);
+      expect(outline(shown)).toEqual(["Aa", expected, "B"]);
+      expect(slashMenuOf(shown).state).toBeNull();
+      const added = shown.state.doc;
+      type(shown, "x");
+      undo(shown.state, shown.view.dispatch);
+      expect(shown.state.doc.eq(added)).toBe(true);
+      undo(shown.state, shown.view.dispatch);
+      expect(shown.state.doc.eq(before)).toBe(true);
+    });
+
+    it.each(ROWS)("replaces an empty block with %s", (name, expected) => {
+      const shown = editing([paragraph(), words("B")]);
+      const before = shown.state.doc;
+      addRowBelow(shown, row(name));
+      expect(outline(shown)).toEqual([expected, "B"]);
+      if (name === "Text") return;
+      undo(shown.state, shown.view.dispatch);
+      expect(shown.state.doc.eq(before)).toBe(true);
+    });
+
+    it("adds a divider and moves the cursor past it in one undo step", () => {
+      const shown = editing([words("A"), words("B")]);
+      const before = shown.state.doc;
+      addRowBelow(shown, row("Divider"));
+      expect(shapes(shown).slice(0, 2)).toEqual(["paragraph:A", "horizontalRule:"]);
+      expect(shown.state.selection.$from.parent.isTextblock).toBe(true);
+      expect(shown.state.selection.from).toBeGreaterThan(4);
+      undo(shown.state, shown.view.dispatch);
+      expect(shown.state.doc.eq(before)).toBe(true);
+    });
+
+    const table: JSONContent = {
+      type: "table",
+      content: [
+        {
+          type: "tableRow",
+          content: [{ type: "tableHeader", content: [words("Cell")] }],
+        },
+      ],
+    };
+    it.each<[string, JSONContent, string]>([
+      ["a callout when the cursor is in its title", callout, "Title"],
+      ["a table when the cursor is in a cell", table, "Cell"],
+      ["a code block", { type: "nidoCode", content: [text("let a")] }, "let a"],
+      ["a quote", { type: "blockquote", content: [words("A")] }, "A"],
+    ])("inserts a block below %s", (_name, block, at) => {
+      const shown = editing([block, words("After.")]);
+      cursorIn(shown, at);
+      const before = shown.state.doc;
+      const blocks = blocksToAddBelow(shown.state)!;
+      expect(inCallout(shown.state, blocks.from)).toBe(false);
+      addRowBelow(shown, row("Callout"));
+      expect(outline(shown).slice(1)).toEqual(["callout(calloutTitle(), |)", "After."]);
+      expect(shown.state.doc.child(0).eq(before.child(0))).toBe(true);
+      undo(shown.state, shown.view.dispatch);
+      expect(shown.state.doc.eq(before)).toBe(true);
+    });
+
+    it("adds a block inside the callout body and omits Callout from the menu", () => {
+      const shown = editing([callout]);
+      cursorIn(shown, "Body.");
+      expect(inCallout(shown.state, blocksToAddBelow(shown.state)!.from)).toBe(true);
+      addRowBelow(shown, row("Heading 2"));
+      expect(outline(shown)).toEqual(["callout(calloutTitle(Title), Body., heading(|))"]);
+    });
+  });
+
+  describe("adding a block from a list with the phone toolbar", () => {
+    const numbers = (...content: JSONContent[]): JSONContent => ({ type: "orderedList", content });
+    const cell = { type: "tableHeader", content: [words("Cell")] };
+    const table: JSONContent = { type: "table", content: [{ type: "tableRow", content: [cell] }] };
+    const quote = (...content: JSONContent[]): JSONContent => ({ type: "blockquote", content });
+    const inBody: JSONContent = {
+      type: "callout",
+      attrs: { kind: "tip" },
+      content: [{ type: "calloutTitle", content: [text("Title")] }, list(item("A"), item("B"))],
+    };
+    const CALLOUT = "callout(calloutTitle(Title), Body.)";
+    const CELL = "table(tableRow(tableHeader(Cell)))";
+
+    /** A list with the cursor at some text, and the page after adding each kind of block. */
+    type Place = {
+      page: JSONContent[];
+      at: string;
+      bullet: string[];
+      toDo: string[];
+      /** The page with `*` where every other block goes, a numbered list among them. */
+      below: string[];
+    };
+    const PLACES: Record<string, Place> = {
+      "a bullet": {
+        page: [list(item("A"), item("B")), words("After.")],
+        at: "A",
+        bullet: ["bulletList(listItem(A), listItem(|), listItem(B))", "After."],
+        toDo: ["bulletList(listItem(A), listItem[ ](|), listItem(B))", "After."],
+        below: ["bulletList(listItem(A), listItem(B))", "*", "After."],
+      },
+      "a nested bullet": {
+        page: [list(item("A", {}, list(item("A1"), item("A2"))), item("B"))],
+        at: "A1",
+        bullet: [
+          "bulletList(listItem(A, bulletList(listItem(A1), listItem(|), listItem(A2))), listItem(B))",
+        ],
+        toDo: [
+          "bulletList(listItem(A, bulletList(listItem(A1), listItem[ ](|), listItem(A2))), listItem(B))",
+        ],
+        below: [
+          "bulletList(listItem(A, bulletList(listItem(A1), listItem(A2))), listItem(B))",
+          "*",
+        ],
+      },
+      "a bullet in a callout": {
+        page: [inBody, words("After.")],
+        at: "A",
+        bullet: [
+          "callout(calloutTitle(Title), bulletList(listItem(A), listItem(|), listItem(B)))",
+          "After.",
+        ],
+        toDo: [
+          "callout(calloutTitle(Title), bulletList(listItem(A), listItem[ ](|), listItem(B)))",
+          "After.",
+        ],
+        below: ["callout(calloutTitle(Title), bulletList(listItem(A), listItem(B)), *)", "After."],
+      },
+      "a table in a bullet": {
+        page: [list(item("A", {}, table), item("B"))],
+        at: "Cell",
+        bullet: [`bulletList(listItem(A, ${CELL}), listItem(|), listItem(B))`],
+        toDo: [`bulletList(listItem(A, ${CELL}), listItem[ ](|), listItem(B))`],
+        below: [`bulletList(listItem(A, ${CELL}), listItem(B))`, "*"],
+      },
+      "a bullet in a quote": {
+        page: [quote(list(item("A"), item("B"))), words("After.")],
+        at: "A",
+        bullet: ["blockquote(bulletList(listItem(A), listItem(|), listItem(B)))", "After."],
+        toDo: ["blockquote(bulletList(listItem(A), listItem[ ](|), listItem(B)))", "After."],
+        below: ["blockquote(bulletList(listItem(A), listItem(B)), *)", "After."],
+      },
+      "a quote in a bullet": {
+        page: [list(item("A", {}, quote(words("Q"))), item("B"))],
+        at: "Q",
+        bullet: ["bulletList(listItem(A, blockquote(Q)), listItem(|), listItem(B))"],
+        toDo: ["bulletList(listItem(A, blockquote(Q)), listItem[ ](|), listItem(B))"],
+        below: ["bulletList(listItem(A, blockquote(Q)), listItem(B))", "*"],
+      },
+      "a callout in a quote in a bullet": {
+        page: [list(item("A", {}, quote(callout)), item("B"))],
+        at: "Body.",
+        bullet: [`bulletList(listItem(A, blockquote(${CALLOUT})), listItem(|), listItem(B))`],
+        toDo: [`bulletList(listItem(A, blockquote(${CALLOUT})), listItem[ ](|), listItem(B))`],
+        below: [`bulletList(listItem(A, blockquote(${CALLOUT})), listItem(B))`, "*"],
+      },
+      "a callout in a bullet in a quote": {
+        page: [quote(list(item("A", {}, callout), item("B"))), words("After.")],
+        at: "Body.",
+        bullet: [
+          `blockquote(bulletList(listItem(A, ${CALLOUT}), listItem(|), listItem(B)))`,
+          "After.",
+        ],
+        toDo: [
+          `blockquote(bulletList(listItem(A, ${CALLOUT}), listItem[ ](|), listItem(B)))`,
+          "After.",
+        ],
+        below: [`blockquote(bulletList(listItem(A, ${CALLOUT}), listItem(B)), *)`, "After."],
+      },
+      "an empty bullet between others": {
+        page: [list(item("A"), item(""), item("B"))],
+        at: "",
+        bullet: ["bulletList(listItem(A), listItem(|), listItem(B))"],
+        toDo: ["bulletList(listItem(A), listItem[ ](|), listItem(B))"],
+        below: ["bulletList(listItem(A), listItem(B))", "*"],
+      },
+      "the only bullet, empty": {
+        page: [words("Above."), list(item("")), words("After.")],
+        at: "",
+        bullet: ["Above.", "bulletList(listItem(|))", "After."],
+        toDo: ["Above.", "bulletList(listItem[ ](|))", "After."],
+        below: ["Above.", "*", "After."],
+      },
+    };
+    const OTHERS: [string, string][] = [
+      ["Text", "|"],
+      ["Heading 1", "heading(|)"],
+      ["Numbered list", "orderedList(listItem(|))"],
+      ["Quote", "blockquote(|)"],
+      ["Code block", "nidoCode(|)"],
+      ["Callout", "callout(calloutTitle(), |)"],
+      [
+        "Table",
+        `table(${["tableHeader(|), tableHeader(), tableHeader()", ...Array<string>(2).fill("tableCell(), tableCell(), tableCell()")].map((cells) => `tableRow(${cells})`).join(", ")})`,
+      ],
+    ];
+
+    /** Adds `name` at `place`, expects `outline`, then expects one undo to restore the page. */
+    const adds = (place: Place, name: string, expected: string[]) => {
+      const shown = editing(place.page);
+      cursorIn(shown, place.at);
+      const before = shown.state.doc;
+      expect(addRowBelow(shown, row(name))).toBe(true);
+      expect(outline(shown)).toEqual(expected);
+      if (shown.state.doc.eq(before)) return;
+      undo(shown.state, shown.view.dispatch);
+      expect(shown.state.doc.eq(before)).toBe(true);
+    };
+
+    describe.each(Object.entries(PLACES))("from %s", (_name, place) => {
+      it("adds a bullet to the same list", () => adds(place, "Bulleted list", place.bullet));
+      it("adds a to-do to the same list", () => adds(place, "To-do", place.toDo));
+      it.each(OTHERS)("adds %s below the whole list", (name, block) => {
+        // In a quote, Quote adds a line of that quote.
+        const made = name === "Quote" && place.page[0]?.type === "blockquote" ? "|" : block;
+        adds(
+          place,
+          name,
+          place.below.map((line) => line.replace("*", made)),
+        );
+      });
+      it("adds a divider below the whole list", () => {
+        const shown = editing(place.page);
+        cursorIn(shown, place.at);
+        const before = shown.state.doc;
+        addRowBelow(shown, row("Divider"));
+        const index = place.below.findIndex((line) => line.includes("*"));
+        const [list] = place.below[index]!.split("*");
+        expect(outline(shown).slice(0, index)).toEqual(place.below.slice(0, index));
+        expect(outline(shown)[index]).toContain(`${list}horizontalRule()`);
+        undo(shown.state, shown.view.dispatch);
+        expect(shown.state.doc.eq(before)).toBe(true);
+      });
+    });
+
+    it("keeps the numbers of a numbered list, and starts a bulleted list below it", () => {
+      const page = [numbers(item("A"), item("B"))];
+      const place = { page, at: "A", bullet: [], toDo: [], below: [] };
+      const two = "orderedList(listItem(A), listItem(B))";
+      adds(place, "Numbered list", ["orderedList(listItem(A), listItem(|), listItem(B))"]);
+      adds(place, "To-do", ["orderedList(listItem(A), listItem[ ](|), listItem(B))"]);
+      adds(place, "Bulleted list", [two, "bulletList(listItem(|))"]);
+    });
+
+    it("adds a numbered item at the end of a numbered list that holds the bullet", () => {
+      const page = [numbers(item("A", {}, list(item("A1"))), item("B"))];
+      adds({ page, at: "A1", bullet: [], toDo: [], below: [] }, "Numbered list", [
+        "orderedList(listItem(A, bulletList(listItem(A1))), listItem(B), listItem(|))",
+      ]);
+    });
+
+    it("adds blocks below the last of several selected bullets, and below their list", () => {
+      for (const [name, expected] of [
+        ["To-do", ["bulletList(listItem(A), listItem(B), listItem[ ](|), listItem(C))"]],
+        ["Text", ["bulletList(listItem(A), listItem(B), listItem(C))", "|"]],
+      ] as const) {
+        const shown = editing([list(item("A"), item("B"), item("C"))]);
+        const before = shown.state.doc;
+        shown.view.dispatch(shown.state.tr.setSelection(TextSelection.create(before, 3, 9)));
+        addRowBelow(shown, row(name));
+        expect(outline(shown)).toEqual(expected);
+        undo(shown.state, shown.view.dispatch);
+        expect(shown.state.doc.eq(before)).toBe(true);
+      }
+    });
+
+    it("keeps a block added in the body of a callout in a bullet, and not one from its title", () => {
+      const page = [list(item("A", {}, callout), item("B"))];
+      const held = "bulletList(listItem(A, callout(calloutTitle(Title), Body.";
+      const place = { page, bullet: [], toDo: [], below: [] };
+      adds({ ...place, at: "Body." }, "Heading 1", [`${held}, heading(|))), listItem(B))`]);
+      adds({ ...place, at: "Title" }, "Heading 1", [`${held})), listItem(B))`, "heading(|)"]);
+    });
+
+    describe.each<[string, JSONContent[], string, string]>([
+      [
+        "the body of a callout in a bullet",
+        [list(item("A", {}, callout), item("B"))],
+        "Body.",
+        "bulletList(listItem(A, callout(calloutTitle(Title), Body., *)), listItem(B))",
+      ],
+      [
+        "the body of a callout in a numbered to-do",
+        [numbers(item("A", { checked: false }, callout), item("B"))],
+        "Body.",
+        "orderedList(listItem[ ](A, callout(calloutTitle(Title), Body., *)), listItem(B))",
+      ],
+      [
+        "a list in a callout in a bullet",
+        [list(item("X", {}, inBody), item("Y"))],
+        "B",
+        "bulletList(listItem(X, callout(calloutTitle(Title), bulletList(listItem(A), listItem(B)), *)), listItem(Y))",
+      ],
+      [
+        "a list in a quote in a bullet",
+        [list(item("X", {}, quote(list(item("A"), item("B")))), item("Y"))],
+        "B",
+        "bulletList(listItem(X, blockquote(bulletList(listItem(A), listItem(B)), *)), listItem(Y))",
+      ],
+      [
+        "a numbered list in a quote in a bullet",
+        [list(item("X", {}, quote(numbers(item("A"), item("B")))), item("Y"))],
+        "B",
+        "bulletList(listItem(X, blockquote(orderedList(listItem(A), listItem(B)), *)), listItem(Y))",
+      ],
+      [
+        "a list in a callout in a quote",
+        [quote(inBody, words("Q"))],
+        "B",
+        "blockquote(callout(calloutTitle(Title), bulletList(listItem(A), listItem(B)), *), Q)",
+      ],
+    ])("from %s", (_name, page, at, outside) => {
+      const place = { page, at, bullet: [], toDo: [], below: [] };
+      const inList = at === "B";
+      const same = outside.includes("orderedList(listItem(A), listItem(B))")
+        ? "Numbered list"
+        : "Bulleted list";
+      it.each(ROWS)("keeps %s in the same callout or quote", (name, made) => {
+        // The editor keeps a callout out of another one.
+        if (name === "Callout" && outside.includes("callout(")) return;
+        const box = name === "To-do" ? "[ ]" : "";
+        if (inList && (name === same || name === "To-do")) {
+          adds(place, name, [
+            outside.replace("listItem(B)), *", `listItem(B), listItem${box}(|))`),
+          ]);
+          return;
+        }
+        const inQuote = /blockquote\((bullet|ordered)List/.test(outside);
+        adds(place, name, [outside.replace("*", name === "Quote" && inQuote ? "|" : made)]);
+      });
+    });
+
+    describe.each<[string, (callout: JSONContent) => JSONContent, string]>([
+      ["a callout", (inside) => inside, "*"],
+      [
+        "a callout in a bullet",
+        (inside) => list(item("A", {}, inside), item("B")),
+        "bulletList(listItem(A, *), listItem(B))",
+      ],
+    ])("from an empty heading in %s", (_name, around, outside) => {
+      it.each(ROWS)("replaces it with %s", (name, made) => {
+        // The editor keeps a callout out of another one.
+        if (name === "Callout") return;
+        const heading = { type: "heading", attrs: { level: 2 } };
+        const page = [around({ ...callout, content: [...callout.content!, heading] })];
+        const expected = outside.replace("*", `callout(calloutTitle(Title), Body., ${made})`);
+        adds({ page, at: "", bullet: [], toDo: [], below: [] }, name, [expected]);
+      });
+    });
+
+    it.each([
+      "Text",
+      "Heading 1",
+      "Bulleted list",
+      "Numbered list",
+      "To-do",
+      "Quote",
+      "Code block",
+    ])("keeps an empty heading's ID in the saved file when replacing it with %s", (name) => {
+      const id = "01900000-0000-7000-8000-00000000000a";
+      const marker = `<!-- nido:block-id=${id} -->\n`;
+      const heading = { type: "heading", attrs: { level: 2, key: "b0", blockId: id } };
+      const shown = editing([heading]);
+      const start = shown.state.doc;
+      addRowBelow(shown, row(name));
+      type(shown, "New");
+      const saved = textWithEdits(`${marker}##\n`, pageEditsSince(start, shown.state.doc));
+      // A quote's line has the ID, as with the Quote key.
+      expect(saved).toContain(name === "Quote" ? `> ${marker}> New` : marker);
+      expect(saved).toContain("New");
+
+      const inside = editing([{ ...callout, content: [...callout.content!, heading] }]);
+      cursorIn(inside, "");
+      addRowBelow(inside, row(name));
+      const kept: unknown[] = [];
+      inside.state.doc.descendants((node) => void kept.push(node.attrs.blockId));
+      expect(kept.filter((value) => value === id)).toHaveLength(1);
+    });
+
+    it("joins a new list with one of its kind beside it in a callout in a bullet", () => {
+      const body = (...content: JSONContent[]): JSONContent => ({
+        ...callout,
+        content: [callout.content![0]!, ...content],
+      });
+      const held = (inside: string) => [
+        `bulletList(listItem(A, callout(calloutTitle(Title), ${inside})))`,
+      ];
+      const place = { bullet: [], toDo: [], below: [] };
+      const from = (at: string, ...content: JSONContent[]) => ({
+        ...place,
+        page: [list(item("A", {}, body(...content)))],
+        at,
+      });
+      const one = list(item("1"));
+      const two = list(item("2"));
+      adds(
+        from("Body.", words("Body."), one),
+        "Bulleted list",
+        held("Body., bulletList(listItem(|), listItem(1))"),
+      );
+      adds(from("", one, paragraph()), "To-do", held("bulletList(listItem(1), listItem[ ](|))"));
+      adds(
+        from("", one, paragraph(), two),
+        "Bulleted list",
+        held("bulletList(listItem(1), listItem(|), listItem(2))"),
+      );
+    });
+
+    it("adds a block below a divider selected in a callout", () => {
+      const inside = { ...callout, content: [...callout.content!, { type: "horizontalRule" }] };
+      const shown = editing([inside]);
+      const at = shown.state.doc.content.size - 2;
+      shown.view.dispatch(shown.state.tr.setSelection(NodeSelection.create(shown.state.doc, at)));
+      addRowBelow(shown, row("Heading 1"));
+      expect(outline(shown)).toEqual([
+        "callout(calloutTitle(Title), Body., horizontalRule(), heading(|))",
+      ]);
+    });
+
+    it("adds an item without a box below a to-do, and one with an empty box below a ticked one", () => {
+      const page = [list(item("A", { checked: true }))];
+      const place = { page, at: "A", bullet: [], toDo: [], below: [] };
+      adds(place, "Bulleted list", ["bulletList(listItem[x](A), listItem(|))"]);
+      adds(place, "To-do", ["bulletList(listItem[x](A), listItem[ ](|))"]);
+    });
+  });
+
+  it("undoes a block picked below a selected divider on a phone in one step", () => {
+    for (const name of ["Heading 1", "To-do", "Table", "Text"]) {
+      const shown = editing([words("A"), { type: "horizontalRule" }, words("B")]);
+      shown.view.dispatch(shown.state.tr.setSelection(NodeSelection.create(shown.state.doc, 3)));
+      const before = shown.state.doc;
+      addBlockBeside(shown, blocksToAddBelow(shown.state)!, false, true);
+      expect(outline(shown)).toEqual(["A", "horizontalRule()", "|", "B"]);
+      pickSlashRow(shown, slashMenuOf(shown).state!.range, row(name));
+      expect(slashMenuOf(shown).state).toBeNull();
+      expect(outline(shown)).toHaveLength(4);
+      undo(shown.state, shown.view.dispatch);
+      expect(shown.state.doc.eq(before)).toBe(true);
+    }
+  });
+
+  it("keeps earlier typing when it reuses an empty block and one undo is asked for", () => {
+    const shown = editing([words("A"), paragraph()], 1);
+    shown.view.dispatch(shown.state.tr.insertText("Typed. ", 1));
+    addBlockBeside(shown, blocksToAddBelow(shown.state)!, false, true);
+    pickSlashRow(shown, slashMenuOf(shown).state!.range, row("Quote"));
+    expect(outline(shown)).toEqual(["Typed. A", "blockquote(|)"]);
   });
 
   it('ignores Enter held on the "+" until it\'s released, then takes a new one', () => {

@@ -139,8 +139,8 @@ it("closes the Table menu on Escape", () => {
   expect(screen.queryByRole("menu", { name: "Table actions" })).toBeNull();
 });
 
-describe("phone toolbar after a tap whose cursor moves late", () => {
-  /** Tap the page while the cursor is below the toolbar. The browser's cursor hasn't moved yet. */
+describe("phone toolbar when the cursor moves after a delay", () => {
+  /** Simulate a tap below the toolbar before the browser updates the cursor position. */
   function tap() {
     open(paragraph("Above."), paragraph("Below."));
     const scroller = editor.view.dom.parentElement!;
@@ -183,7 +183,7 @@ describe("phone toolbar after a tap whose cursor moves late", () => {
     expect(scrollBy).toHaveBeenCalledTimes(1);
   });
 
-  it("doesn't scroll for a selection change more than a second after a tap", () => {
+  it("ignores selection changes more than 1s after a tap", () => {
     const scrollBy = tap();
     vi.advanceTimersByTime(1100);
     select(11);

@@ -7,14 +7,14 @@ import {
 } from "@tiptap/pm/state";
 import { Extension, type Editor, type Range } from "@tiptap/react";
 import { exitSuggestion, Suggestion, type SuggestionMount } from "@tiptap/suggestion";
-import { closeHistory } from "@tiptap/pm/history";
-import { WHOLE_BLOCKS, type Blocks } from "./block-actions";
+import { closeHistory, undo } from "@tiptap/pm/history";
+import { blocksAtCursor, HOLDERS, inPair, WHOLE_BLOCKS, type Blocks } from "./block-actions";
 import { addCallout } from "./callout-kinds";
-import { runPageKey } from "./page-keys";
+import { runPageKey, setBlocks } from "./page-keys";
 import { FROM_CORE, inOneLine } from "./page-typing";
 import type { SlashBlockRow } from "./slash-menu-items";
 import { addTable } from "./table-add-delete";
-import { isListItem, rowAround } from "./tiptap-to-page-blocks";
+import { isList, isListItem, rowAround } from "./tiptap-to-page-blocks";
 import { mountAt } from "./typed-menu-place";
 
 /**
@@ -34,7 +34,11 @@ export type TypedMenuState = {
  * The open "/" menu. The "+" beside a block opens it with nothing typed. Only a `typed` "/" holds
  * the menu open.
  */
-export type SlashMenuState = TypedMenuState & { typed: boolean };
+export type SlashMenuState = TypedMenuState & {
+  typed: boolean;
+  /** Undo the empty block added for this menu together with the block picked. */
+  oneStep?: boolean;
+};
 
 /**
  * What the "/" menu shows and how it takes keys, shared between the editor and the menu drawn
@@ -120,14 +124,19 @@ function emptyLineIn({ doc }: EditorState, { from, to }: Blocks): number | null 
   return empty ? from + 2 : null;
 }
 
+/** Apply `transaction` with the cursor at `line`, in view and ready for typing. */
+function putCursorAt(editor: Editor, transaction: Transaction, line: number) {
+  transaction.setSelection(TextSelection.create(transaction.doc, line)).scrollIntoView();
+  editor.view.dispatch(transaction);
+  editor.commands.focus();
+}
+
 /**
- * Adds an empty block below `blocks`, or `above` them, and opens the block menu on it without a "/".
- * Beside a list item it's an item, with an empty box beside a to-do; anywhere else it's a paragraph.
- * If `blocks` is an empty block, the menu opens on that one. Closing the menu leaves the block empty
- * with the cursor in it.
+ * Place the cursor in a new block below or above the selection. Reuse an empty block. Next to a
+ * list item, add another item with an unchecked box for a to-do. Elsewhere, add a paragraph.
  */
-export function addBlockBeside(editor: Editor, blocks: Blocks, above = false) {
-  const { state, view } = editor;
+function addEmptyBlock(editor: Editor, blocks: Blocks, above: boolean) {
+  const { state } = editor;
   const transaction = closeHistory(state.tr).setMeta(WHOLE_BLOCKS, true);
   let line = emptyLineIn(state, blocks);
   if (line === null) {
@@ -144,9 +153,16 @@ export function addBlockBeside(editor: Editor, blocks: Blocks, above = false) {
       line = place + 1;
     }
   }
-  transaction.setSelection(TextSelection.create(transaction.doc, line));
-  view.dispatch(transaction.scrollIntoView());
-  editor.commands.focus();
+  putCursorAt(editor, transaction, line);
+}
+
+/**
+ * Open the block menu in an empty block without typing /. Closing the menu leaves the cursor in
+ * that block. Set `oneStep` to undo the new block and the picked type together.
+ */
+export function addBlockBeside(editor: Editor, blocks: Blocks, above = false, oneStep = false) {
+  const adds = emptyLineIn(editor.state, blocks) === null;
+  addEmptyBlock(editor, blocks, above);
   const { from } = editor.state.selection;
   const rect = cursorRect(editor, from);
   const store = slashMenuOf(editor);
@@ -156,6 +172,8 @@ export function addBlockBeside(editor: Editor, blocks: Blocks, above = false) {
     query: "",
     range: { from, to: from },
     typed: false,
+    // An empty block is used as it is, so there's no new block to undo.
+    oneStep: oneStep && adds,
     rect,
     mount: mountAt(rect),
   });
@@ -169,15 +187,137 @@ export function addBlockBeside(editor: Editor, blocks: Blocks, above = false) {
  * and a new callout, of the row's kind or a note, with the cursor in its body.
  */
 export function pickSlashRow(editor: Editor, range: Range, row: SlashBlockRow): boolean {
+  const open = slashMenuOf(editor).state;
   // "Text" in an empty line changes nothing, so no edit would close the menu.
-  if (slashMenuOf(editor).state?.typed === false) closeSlashMenu(editor);
+  if (open?.typed === false) closeSlashMenu(editor);
+  // Any edit closes the menu, so the last undo step is still the empty block.
+  if (open?.oneStep && undo(editor.state, editor.view.dispatch)) return addRowBelow(editor, row);
   const cleared = editor.chain().focus().deleteRange(range).run();
-  if (!cleared) return false;
-  if (row.id === "table") return addTable(editor);
-  if (row.id === "callout") return addCallout(editor, row.kind ?? "note");
+  return cleared && makeRow(editor, row);
+}
+
+/**
+ * Turn the empty block at the cursor into the selected type. Set `joins` to include the preceding
+ * edit in the same undo step.
+ */
+function makeRow(editor: Editor, row: SlashBlockRow, joins = false): boolean {
+  if (row.id === "table") return addTable(editor, joins);
+  if (row.id === "callout") return addCallout(editor, row.kind ?? "note", joins);
   if (row.command === null) return editor.chain().focus().setHorizontalRule().run();
-  if (rowAround(editor.state.selection.$from) !== row.id) runPageKey(editor, row.command);
+  const { $from } = editor.state.selection;
+  if (joins) {
+    // The line is new or empty and in no list of its own, but its callout or quote may be in a list
+    // item or quote. Text and Quote must leave that one as it is.
+    if (row.id === "text" && $from.parent.type.name === "paragraph") return true;
+    if (row.id === "quote") {
+      if ($from.node(-1).type.name === "blockquote") return true;
+      return editor.chain().focus().wrapIn("blockquote").run();
+    }
+    runPageKey(editor, row.command);
+    return true;
+  }
+  if (rowAround($from) !== row.id) runPageKey(editor, row.command);
   return true;
+}
+
+/** Find the blocks to insert after. Return null if + can't add a block here. */
+export function blocksToAddBelow(state: EditorState): Blocks | null {
+  const blocks = blocksAtCursor(state);
+  return blocks === null || inPair(state, blocks) ? null : blocks;
+}
+
+/**
+ * Find the list item around the selection, or `blocks` when they're several items, and the
+ * outermost list that holds it, both within the same callout or quote. Return null outside a list.
+ */
+function listAround(
+  { selection }: EditorState,
+  blocks: Blocks,
+): { item: Blocks; list: Blocks } | null {
+  const { $from, $to } = selection;
+  let item: Blocks | null = null;
+  let list: Blocks | null = null;
+  for (let depth = $from.sharedDepth($to.pos); depth > 0; depth -= 1) {
+    const node = $from.node(depth);
+    const around = { from: $from.before(depth), to: $from.after(depth) };
+    if (isListItem(node)) item ??= around;
+    else if (isList(node)) {
+      list = around;
+      item ??= blocks;
+    } else if (node.type.name === "blockquote" && list !== null) break;
+    // From its title or in a quote, a callout counts as part of the block to add below.
+    else if (HOLDERS.has(node.type.name) && blocks.from >= $from.start(depth)) break;
+  }
+  return item && list && { item, list };
+}
+
+/** Add an item to the same list below `item`, or reuse `item` if it's empty. */
+function addItem(editor: Editor, item: Blocks, checked: false | null) {
+  const { state } = editor;
+  const { listItem, paragraph } = state.schema.nodes;
+  const transaction = closeHistory(state.tr).setMeta(WHOLE_BLOCKS, true);
+  let line = emptyLineIn(state, item);
+  if (line === null) {
+    transaction.insert(item.to, listItem!.create({ checked }, paragraph!.create()));
+    line = item.to + 2;
+  } else if (state.doc.nodeAt(item.from)?.attrs.checked !== checked) {
+    transaction.setNodeAttribute(item.from, "checked", checked);
+  }
+  putCursorAt(editor, transaction, line);
+}
+
+/** Add an empty line below `list`. It replaces `item` if that's empty. */
+function addLineBelowList(editor: Editor, { item, list }: { item: Blocks; list: Blocks }) {
+  const { state } = editor;
+  const transaction = closeHistory(state.tr).setMeta(WHOLE_BLOCKS, true);
+  const line = state.schema.nodes.paragraph!.create();
+  let place = list.to;
+  if (emptyLineIn(state, item) !== null) {
+    const $item = state.doc.resolve(item.from);
+    // A list with only this item goes too.
+    const only = $item.parent.childCount === 1;
+    const from = only ? $item.before() : item.from;
+    const to = only ? $item.after() : item.to;
+    if (from === list.from) place = from;
+    // Delete first: undo joins the picked type with the change beside it.
+    else place = transaction.delete(from, to).mapping.map(place);
+  }
+  if (place === list.from) transaction.replaceWith(list.from, list.to, line);
+  else transaction.insert(place, line);
+  putCursorAt(editor, transaction, place + 1);
+}
+
+/** Whether `row` adds an item to the list that starts at `position`. A to-do fits either kind. */
+function fitsList({ doc }: EditorState, position: number, row: SlashBlockRow): boolean {
+  const { name } = doc.resolve(position).parent.type;
+  if (row.id === "toDo") return true;
+  return row.id === (name === "orderedList" ? "numberedList" : "bulletedList");
+}
+
+/**
+ * Insert the selected type below the current block or replace an empty block. In a list, a list
+ * type of the same list adds an item below the current one. Every other type goes below the whole
+ * list, so the existing items stay as they are. Undo removes the insertion separately from typing
+ * before or after it.
+ */
+export function addRowBelow(editor: Editor, row: SlashBlockRow): boolean {
+  const { state } = editor;
+  const blocks = blocksToAddBelow(state);
+  if (blocks === null) return false;
+  const around = listAround(state, blocks);
+  let added = true;
+  if (around !== null && fitsList(state, around.item.from, row)) {
+    addItem(editor, around.item, row.id === "toDo" ? false : null);
+  } else {
+    if (around === null) addEmptyBlock(editor, blocks, false);
+    else addLineBelowList(editor, around);
+    // Block keys would take an empty heading out of its callout before changing it.
+    const line = editor.state.selection.$from.parent;
+    if (line.type.name === "heading") editor.commands.command(setBlocks("paragraph"));
+    added = makeRow(editor, row, true);
+  }
+  editor.view.dispatch(closeHistory(editor.state.tr));
+  return added;
 }
 
 /** Whether `position` is inside a callout, where the "/" menu offers no "Callout". */
