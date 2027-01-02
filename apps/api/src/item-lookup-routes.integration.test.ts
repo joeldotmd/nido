@@ -8,9 +8,11 @@ import {
   createPageHeadCache,
   moveToTrash,
   refreshNestCatalog,
+  updateSettings,
   type ApiErrorBody,
   type EnsuredItemId,
   type ItemDetails,
+  type ItemFactsByPath,
   type ItemsById,
   type ItemSummary,
   type NameSearchResult,
@@ -81,6 +83,58 @@ describe("GET /v1/nests/:nestId/items/by-path", () => {
     const none = await app.inject({ method: "GET", url: `/v1/nests/${nest.id}/items/by-path` });
     expect(none.statusCode).toBe(400);
     expect(none.json()).toMatchObject({ error: { code: "invalid-request" } });
+  });
+});
+
+describe("POST /v1/nests/:nestId/items/facts", () => {
+  const facts = (payload: object, nestId = nest.id) =>
+    app.inject({ method: "POST", url: `/v1/nests/${nestId}/items/facts`, payload });
+
+  test("answers many paths at once, and changes nothing", async () => {
+    await moveToTrash(nest.path, "inbox/notes.log", { authority: "local-api" });
+    const page = (await byPath("areas/health")).json<ItemSummary>();
+    const before = await readFile(join(nest.path, "areas/health/page.md"), "utf8");
+    const paths = ["areas/health", "inbox/notes.log", "inbox/nothing.md", "../elsewhere"];
+    const response = await facts({ paths });
+    expect(response.statusCode).toBe(200);
+    expect(response.body).not.toContain(dir);
+    expect(response.json<ItemFactsByPath>().items).toEqual({
+      "areas/health": { summary: page },
+      "inbox/notes.log": {
+        missing: true,
+        trash: expect.objectContaining({ path: "inbox/notes.log" }),
+      },
+      "inbox/nothing.md": { missing: true },
+      "../elsewhere": { missing: true },
+    });
+    expect(await readFile(join(nest.path, "areas/health/page.md"), "utf8")).toBe(before);
+  });
+
+  test("counts a Collection's Pages by the settings for hidden files", async () => {
+    await mkdir(join(nest.path, "Tasks"));
+    await writeFile(
+      join(nest.path, "Tasks/page.md"),
+      "---\nnido:\n  schema: nido.page.v1\n  collection:\n    views: [{name: All, layout: board}]\n---\n",
+    );
+    for (const name of ["one.md", "two.draft.md"]) {
+      await writeFile(join(nest.path, "Tasks", name), "Task\n");
+    }
+    const count = async () =>
+      (await facts({ paths: ["Tasks"] })).json<ItemFactsByPath>().items["Tasks"];
+    expect(await count()).toMatchObject({ itemCount: 2 });
+    await updateSettings(homePath, { client: "web", set: { "files.hide": ["**/*.draft.md"] } });
+    expect(await count()).toMatchObject({ itemCount: 1 });
+  });
+
+  test("takes 1 to 100 paths, in a Nest it knows", async () => {
+    const many = (count: number) => Array.from({ length: count }, (_, at) => `gone-${at}.md`);
+    expect((await facts({ paths: many(100) })).statusCode).toBe(200);
+    for (const paths of [[], many(101), [""]]) {
+      const refused = await facts({ paths });
+      expect(refused.statusCode).toBe(400);
+      expect(refused.json()).toMatchObject({ error: { code: "invalid-request" } });
+    }
+    expect((await facts({ paths: ["a.md"] }, createId())).statusCode).toBe(404);
   });
 });
 

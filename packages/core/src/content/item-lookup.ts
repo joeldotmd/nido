@@ -73,7 +73,7 @@ export async function findItemByPath(
 export async function findItemsByPath(
   nestRoot: string,
   paths: readonly string[],
-  options: { maxTimeMs?: number; fs?: ItemLookupFileSystem } = {},
+  options: { maxTimeMs?: number; idMap?: IdMap; fs?: ItemLookupFileSystem } = {},
 ): Promise<{ items: Map<string, ItemSummary>; notLookedUp: number }> {
   // Most paths share parent folders, so reuse their file details.
   const fs = detailsOnce(options.fs ?? nodeFileSystem);
@@ -95,7 +95,7 @@ export async function findItemsByPath(
         ids,
         fs,
         undefined,
-        undefined,
+        options.idMap,
         collectionFolders,
       );
       if (item && !isInternal(entry.path)) summary = item.summary;

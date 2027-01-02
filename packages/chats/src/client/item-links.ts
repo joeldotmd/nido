@@ -60,26 +60,36 @@ function plainPath(path: string): string | null {
  * Nest's top, as on a Page. `:12` after a name becomes `#L12`.
  */
 export function linkedItem(href: string, places: LinkPlaces): LinkedItem | { kind: "outside" } {
-  const outside = { kind: "outside" } as const;
   const hashAt = href.indexOf("#");
   const beforeHash = hashAt === -1 ? href : href.slice(0, hashAt);
   const withLine = beforeHash.split("?")[0]!;
   const line = /^(.*?[^/:]):(\d+)(?::\d+)?$/su.exec(withLine);
   const hash = hashAt === -1 ? (line ? `L${line[2]}` : "") : decoded(href.slice(hashAt + 1));
 
+  const name = decoded(line ? line[1]! : withLine);
+  // A full path outside the Nest reads as one from the Nest's top, as `/projects/a.md` is meant.
+  const fromTop = name.startsWith("/") ? (plainPath(name)?.slice(1) ?? null) : null;
+  const at = itemAt(name, places) ?? fromTop;
+  return at === null ? { kind: "outside" } : { kind: "item", path: at || ".", hash };
+}
+
+/**
+ * The path in the Nest of the item at `written`, a plain path read as `linkedItem` reads a link's.
+ * Null when it's outside the Nest.
+ */
+export function itemAt(written: string, places: LinkPlaces): string | null {
   const windows = places.nestFolders.some((folder) => WINDOWS_DRIVE.test(folder));
   const slashes = (path: string) => (windows ? path.replaceAll("\\", "/") : path);
-  const written = slashes(decoded(line ? line[1]! : withLine));
-  const full = /^(?:\/|~(?:\/|$))/u.test(written) || WINDOWS_DRIVE.test(written);
-  const path = plainPath(full ? written : `${slashes(places.folder)}/${written}`);
-  if (path === null) return outside;
+  const named = slashes(written);
+  const full = /^(?:\/|~(?:\/|$))/u.test(named) || WINDOWS_DRIVE.test(named);
+  const path = plainPath(full ? named : `${slashes(places.folder)}/${named}`);
+  if (path === null) return null;
 
   for (const name of places.nestFolders) {
     const top = plainPath(slashes(name));
     if (top === null) continue;
-    if (path === top) return { kind: "item", path: ".", hash };
-    if (path.startsWith(`${top}/`)) return { kind: "item", path: path.slice(top.length + 1), hash };
+    if (path === top) return ".";
+    if (path.startsWith(`${top}/`)) return path.slice(top.length + 1);
   }
-  if (!written.startsWith("/")) return outside;
-  return { kind: "item", path: path.slice(1) || ".", hash };
+  return null;
 }

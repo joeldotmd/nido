@@ -1,5 +1,15 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
-import { mkdir, mkdtemp, open, readdir, readFile, realpath, rm, writeFile } from "node:fs/promises";
+import {
+  mkdir,
+  mkdtemp,
+  open,
+  readdir,
+  readFile,
+  realpath,
+  rename,
+  rm,
+  writeFile,
+} from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join, relative } from "node:path";
 import {
@@ -183,6 +193,27 @@ describe("checkpoints in a folder that isn't a Git repository", () => {
     ]);
     expect(await checkpoints.changes(after.id, after.id)).toEqual([]);
     await expect(checkpoints.changes("HEAD", after.id)).rejects.toThrow("isn't a checkpoint ID");
+  });
+
+  test("counts a renamed file once, at its new path, with its real lines", async () => {
+    const { state, folder } = await places();
+    const text = Array.from({ length: 9 }, (_, line) => `line ${line}\n`).join("");
+    await write(folder, { "plan.md": text, "old/a.md": `a ${text}`, "old/b.md": `b ${text}` });
+    const checkpoints = await openFolderCheckpoints(state, { path: folder });
+    const before = await checkpoints.take("CONV-1");
+
+    await rename(join(folder, "plan.md"), join(folder, "launch\tplan.md"));
+    await writeFile(join(folder, "launch\tplan.md"), `${text}one more\n`);
+    await rename(join(folder, "old"), join(folder, "new"));
+    await write(folder, { "z.md": "z\n" });
+    const after = await checkpoints.take("CONV-1");
+
+    expect(await checkpoints.changes(before.id, after.id)).toEqual([
+      { path: "launch\tplan.md", added: 1, removed: 0 },
+      { path: "new/a.md", added: 0, removed: 0 },
+      { path: "new/b.md", added: 0, removed: 0 },
+      { path: "z.md", added: 1, removed: 0 },
+    ]);
   });
 
   test("leaves out a file over 10 MiB, also one that grew past it", async () => {

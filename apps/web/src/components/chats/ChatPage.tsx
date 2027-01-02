@@ -15,6 +15,7 @@ import {
 import { agentInstalled } from "@nido/chats/client";
 import {
   ChatView,
+  ChangedItems,
   ItemLinks,
   AgentInstallCard,
   AgentMenu,
@@ -392,20 +393,23 @@ export function ChatPage({ chatId }: { chatId: string }) {
               )}
               turns={inFrame?.turns}
               turnFooter={({ turn, text, last, complete }) => (
-                <TurnFooter
-                  text={startsLoaded(turn.id) ? text : null}
-                  loadText={complete ? undefined : () => wholeReply(turn.id)}
-                  status={turn.status}
-                  stopReason={turn.stopReason}
-                  interruption={turn.interruption}
-                  agentName={nameOf(turn.agent)}
-                  explained={turn.status === "stopped" && denyStopped(turn.id)}
-                  onRetry={
-                    missing === null && last && canRetry(turn) && filesSaved(turn.id)
-                      ? () => retryReply(turn.id)
-                      : undefined
-                  }
-                />
+                <>
+                  <ChangedItems turn={turn} />
+                  <TurnFooter
+                    text={startsLoaded(turn.id) ? text : null}
+                    loadText={complete ? undefined : () => wholeReply(turn.id)}
+                    status={turn.status}
+                    stopReason={turn.stopReason}
+                    interruption={turn.interruption}
+                    agentName={nameOf(turn.agent)}
+                    explained={turn.status === "stopped" && denyStopped(turn.id)}
+                    onRetry={
+                      missing === null && last && canRetry(turn) && filesSaved(turn.id)
+                        ? () => retryReply(turn.id)
+                        : undefined
+                    }
+                  />
+                </>
               )}
               start={
                 older.error !== null ? (

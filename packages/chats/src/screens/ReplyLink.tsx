@@ -1,6 +1,15 @@
-import { cn, Tooltip, TooltipContent, TooltipTrigger, useMenuSurface } from "@nido/ui";
-import { createContext, use, useState, type ComponentProps, type MouseEvent } from "react";
-import { isPathLink, linkedItem, type ChatsHost, type LinkPlaces } from "../client";
+import { cn, Tooltip, TooltipTrigger } from "@nido/ui";
+import { createContext, use, useState, type ComponentProps, type ReactNode } from "react";
+import { isPageName, isPathLink, linkedItem, nameOf } from "../client";
+import {
+  ItemLinks,
+  ItemWithTip,
+  openOn,
+  TIP_IN_TEXT,
+  TipContent,
+  type ItemLinkActions,
+} from "./ItemParts";
+import { TextCard } from "./TextCards";
 
 /** The parts of an HTML tree the replies' own steps read: elements, attributes and children. */
 export type HtmlNode = {
@@ -9,10 +18,19 @@ export type HtmlNode = {
   properties?: Record<string, unknown>;
   children?: HtmlNode[];
   value?: string;
+  /** Where it was in the Markdown it came from. */
+  position?: { end: { offset?: number } };
 };
 
 /** Marks a path link on its way through the address checks, with the path as written after it. */
 const PUT_ASIDE = "/?nido-item=";
+/** The same for a path link alone on its line, which shows as a card when it leads to a Page. */
+const ALONE = "/?nido-card=";
+/**
+ * The same while nothing ends its line. In a reply that's still coming in, text can follow there, so
+ * it isn't a card yet: turning back into a link would make the reply jump.
+ */
+const ALONE_SO_FAR = "/?nido-card-so-far=";
 
 /**
  * Puts each link written as a path aside under an address the checks leave as it is. They would
@@ -20,23 +38,38 @@ const PUT_ASIDE = "/?nido-item=";
  * through the checks unchanged.
  */
 export function pathLinks() {
-  function visit(node: HtmlNode) {
-    const href = node.tagName === "a" ? node.properties?.href : undefined;
-    if (node.properties && typeof href === "string" && isPathLink(href)) {
-      node.properties.href = PUT_ASIDE + encodeURIComponent(href.toWellFormed());
-    }
-    node.children?.forEach(visit);
+  function visit(node: HtmlNode, inBlock: boolean, text: string) {
+    const own = inBlock || KEEPS_LINKS.has(node.tagName ?? "");
+    node.children?.forEach((child, index, line) => {
+      const href = child.tagName === "a" ? child.properties?.href : undefined;
+      if (child.properties && typeof href === "string" && isPathLink(href)) {
+        const alone =
+          !own && node.tagName === "p" && endsLine(line[index - 1]) && startsLine(line[index + 1]);
+        const lineEnds = text.includes("\n", child.position?.end.offset);
+        const mark = !alone ? PUT_ASIDE : lineEnds ? ALONE : ALONE_SO_FAR;
+        child.properties.href = mark + encodeURIComponent(href.toWellFormed());
+      }
+      visit(child, own, text);
+    });
   }
-  return (tree: HtmlNode) => visit(tree);
+  return (tree: HtmlNode, file: unknown) => visit(tree, false, String(file));
 }
 
-export type ItemLinkActions = Pick<ChatsHost, "openFile" | "itemAddress"> & {
-  /** Null while the chat's folder or the Nest's isn't known yet. */
-  places: LinkPlaces | null;
-};
+/** Links in these stay links, so a list of links stays a list. */
+const KEEPS_LINKS = new Set(["li", "blockquote", "table"]);
 
-/** What links to items in the replies below need; without it they show as plain text. */
-export const ItemLinks = createContext<ItemLinkActions | null>(null);
+/** Whether a new line starts after `node`, or nothing is before it. */
+const endsLine = (node: HtmlNode | undefined) =>
+  node === undefined || node.tagName === "br" || /(?:^|\n)[ \t]*$/u.test(node.value ?? "x");
+/** Whether the line ends before `node`, or nothing is after it. */
+const startsLine = (node: HtmlNode | undefined) =>
+  node === undefined || node.tagName === "br" || /^[ \t]*(?:\n|$)/u.test(node.value ?? "x");
+
+/** Whether the reply is still coming in. */
+export const Streaming = createContext(false);
+
+/** A Markdown file is a Page, and a folder linked on its own line is most often one. */
+const looksLikePage = (path: string) => isPageName(path) || !nameOf(path).includes(".");
 
 const linkClass = "wrap-anywhere font-medium text-primary underline";
 
@@ -52,9 +85,14 @@ export function ReplyLink({
   node: _node,
   ...rest
 }: ComponentProps<"a"> & { node?: unknown }) {
-  if (href?.startsWith(PUT_ASIDE)) {
+  const streaming = use(Streaming);
+  const mark = [PUT_ASIDE, ALONE, ALONE_SO_FAR].find((each) => href?.startsWith(each));
+  if (href !== undefined && mark !== undefined) {
     return (
-      <PathLink written={new URLSearchParams(href.slice(1)).get("nido-item") ?? ""}>
+      <PathLink
+        written={[...new URLSearchParams(href.slice(1)).values()][0] ?? ""}
+        alone={mark === ALONE || (mark === ALONE_SO_FAR && !streaming)}
+      >
         {children}
       </PathLink>
     );
@@ -77,12 +115,11 @@ export function ReplyLink({
 const OUTSIDE = "This link points outside the Nest.";
 
 /** Opens nothing and says why: on hover and keyboard focus, and on a tap, a click or Enter. */
-function OutsideLink({ children }: { children: ComponentProps<"a">["children"] }) {
+function OutsideLink({ children }: { children: ReactNode }) {
   const [open, setOpen] = useState(false);
-  const surface = useMenuSurface();
   return (
     <Tooltip open={open} onOpenChange={setOpen}>
-      <TooltipTrigger asChild tapOpens closeOnClick={false}>
+      <TooltipTrigger asChild tapOpens closeOnClick={false} className={TIP_IN_TEXT}>
         <a
           className="nido-link-broken wrap-anywhere"
           role="link"
@@ -101,29 +138,19 @@ function OutsideLink({ children }: { children: ComponentProps<"a">["children"] }
           {children}
         </a>
       </TooltipTrigger>
-      <TooltipContent
-        {...surface}
-        side="top"
-        align="start"
-        sideOffset={6}
-        collisionPadding={8}
-        className={cn(
-          "max-w-[min(24rem,calc(100vw-1rem))] border-(length:--menu-border-width) border-(--menu-edge) shadow-(--menu-shadow)",
-          surface.className,
-        )}
-      >
-        {OUTSIDE}
-      </TooltipContent>
+      <TipContent>{OUTSIDE}</TipContent>
     </Tooltip>
   );
 }
 
 function PathLink({
   written,
+  alone,
   children,
 }: {
   written: string;
-  children: ComponentProps<"a">["children"];
+  alone: boolean;
+  children: ReactNode;
 }) {
   const actions = use(ItemLinks);
   if (!actions?.places) return <span>{children}</span>;
@@ -135,27 +162,39 @@ function PathLink({
       <span>{children}</span>
     );
   }
-  const open = (event: MouseEvent) => {
-    event.preventDefault();
-    actions.openFile(item.path, event, item.hash);
-  };
+  const shown = { actions, path: item.path, hash: item.hash, children };
+  return alone ? <LoneLink {...shown} /> : <InlineLink {...shown} />;
+}
+
+type ShownLink = { actions: ItemLinkActions; path: string; hash: string; children: ReactNode };
+
+function InlineLink({ actions, path, hash, children }: ShownLink) {
   return (
-    <a
-      className={linkClass}
-      data-streamdown="link"
-      href={actions.itemAddress(item.path, item.hash)}
-      onClick={(event) => {
-        if (!event.shiftKey && !event.altKey) open(event);
-      }}
-      onAuxClick={(event) => {
-        if (event.button === 1) open(event);
-      }}
-      onMouseDown={(event) => {
-        // The middle button would start the browser's autoscroll.
-        if (event.button === 1) event.preventDefault();
-      }}
-    >
-      {children}
-    </a>
+    <ItemWithTip path={path} className={TIP_IN_TEXT}>
+      {(item) => (
+        <a className={linkClass} data-streamdown="link" {...openOn(actions, item.path, hash)}>
+          {children}
+        </a>
+      )}
+    </ItemWithTip>
+  );
+}
+
+/**
+ * A card when it leads to a Page or Collection; any other item stays a link.
+ * Until the item is known, its name says which is likely, so most cards don't replace a link late.
+ */
+function LoneLink(link: ShownLink) {
+  const { actions, path, hash } = link;
+  return (
+    <actions.Item path={path} read>
+      {(item) =>
+        (item.isPage ?? looksLikePage(path)) ? (
+          <TextCard path={path} now={item.path} hash={hash} />
+        ) : (
+          <InlineLink {...link} />
+        )
+      }
+    </actions.Item>
   );
 }

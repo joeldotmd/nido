@@ -224,6 +224,16 @@ describe("what a change makes stale", () => {
     expect(stale({ type: "reset" })).toBe(true);
   });
 
+  it("an item's facts: a change to it or its Pages, and any change once it's elsewhere", () => {
+    const facts = contentKeys.itemFacts(nestId, "notes");
+    const elsewhere: NestChangeEvent = { type: "folder-changed", path: "inbox" };
+    expect(isStaleAfter(nestId, { type: "folder-changed", path: "notes/plan" }, facts)).toBe(true);
+    expect(isStaleAfter(nestId, elsewhere, facts)).toBe(false);
+    expect(isStaleAfter(nestId, { type: "trash-changed" }, facts)).toBe(false);
+    expect(isStaleAfter(nestId, elsewhere, facts, true)).toBe(true);
+    expect(isStaleAfter(nestId, { type: "trash-changed" }, facts, true)).toBe(true);
+  });
+
   it("reset: everything about the Nest", () => {
     expect(staleKeys({ type: "reset" }, keys)).toEqual(
       Object.keys(keys).filter((name) => name !== "otherNest" && name !== "nests"),

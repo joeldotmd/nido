@@ -9,6 +9,9 @@ export type AddressKind = "p" | "d" | "f" | "r";
 /** The most IDs the API's `GET /v1/items?ids=` takes in one request. */
 export const MAX_IDS_PER_LOOKUP = 100;
 
+/** The most paths the API's `POST /v1/nests/:nestId/items/facts` takes in one request. */
+export const MAX_PATHS_PER_LOOKUP = 100;
+
 const COMPACT_ID = /^[0-9a-f]{32}$/i;
 const ID_SUFFIX = /(?:^|-)([0-9a-f]{32})$/i;
 

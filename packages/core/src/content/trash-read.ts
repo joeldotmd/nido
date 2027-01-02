@@ -336,9 +336,23 @@ export async function findTrashedAtPath(
   nestRoot: string,
   path: string,
 ): Promise<TrashedFor | null> {
-  const [newest] = await trashRows(() => listTrashAt(nestRoot, path));
+  return trashedAtPathAmong(nestRoot, await readTrashForPaths(nestRoot), path);
+}
+
+/** The Nest's trash, to find what it holds for many paths in one read with `trashedAtPathAmong`. */
+export function readTrashForPaths(nestRoot: string): Promise<TrashListItem[]> {
+  return trashRows(() => listTrash(nestRoot));
+}
+
+/** `findTrashedAtPath`, among rows already read. */
+export async function trashedAtPathAmong(
+  nestRoot: string,
+  rows: readonly TrashListItem[],
+  path: string,
+): Promise<TrashedFor | null> {
+  const newest = rows.find((row) => (row.path ?? row.name) === path);
   if (newest) return { trash: markOf(newest) };
-  for (const row of await trashRows(() => listTrash(nestRoot))) {
+  for (const row of rows) {
     const folder = row.path ?? row.name;
     if (path.startsWith(`${folder}/`) && !(await nodeFileSystem.stat(join(nestRoot, folder)))) {
       return { insideTrashed: { entryId: row.id, path: folder } };
@@ -361,11 +375,13 @@ export async function findTrashedForId(
 ): Promise<(TrashedFor & { nestId: string }) | null> {
   const found = await index.find(homePath, id, { nestId });
   if (!found) return null;
-  const { nest, entry, own } = found;
+  return { nestId: found.nest.id, ...trashedForEntry(found) };
+}
+
+/** What an entry found by ID says: the item itself, or the folder it was in. */
+export function trashedForEntry({ entry, own }: Pick<TrashedById, "entry" | "own">): TrashedFor {
+  const { id: entryId, path, trashedAt } = entry;
   return own
-    ? {
-        nestId: nest.id,
-        trash: { entryId: entry.id, path: entry.path, trashedAt: entry.trashedAt, expiresAt: null },
-      }
-    : { nestId: nest.id, insideTrashed: { entryId: entry.id, path: entry.path } };
+    ? { trash: { entryId, path, trashedAt, expiresAt: null } }
+    : { insideTrashed: { entryId, path } };
 }

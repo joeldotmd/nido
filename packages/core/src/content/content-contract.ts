@@ -135,6 +135,21 @@ export type ItemsById = {
   unreadable?: string[];
 };
 
+/**
+ * What cards and tooltips show for an item asked for by path: the item as it is now, which can be
+ * at another path when it moved, or that it's gone, with what the trash holds for it.
+ */
+export type ItemFacts =
+  | {
+      summary: ItemSummary;
+      /** How many items a Collection has. Omitted for any other item. */
+      itemCount?: number;
+    }
+  | { missing: true; trash?: TrashedMark; insideTrashed?: InsideTrashed };
+
+/** Each path as asked, with its item's facts, or null when the item couldn't be read. */
+export type ItemFactsByPath = { items: Record<string, ItemFacts | null> };
+
 /** An item's stable ID, given or found. */
 export type EnsuredItemId = {
   id: string;

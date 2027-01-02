@@ -42,7 +42,8 @@ export type FolderCheckpoints = {
   check(id: string): Promise<CheckpointCheck>;
   /**
    * The files that differ between two checkpoints, with the lines added and removed in each, as
-   * folder-relative paths with `/`. A binary file counts no lines.
+   * folder-relative paths with `/`. A binary file counts no lines. A renamed file is one change, at
+   * its new path.
    */
   changes(from: string, to: string): Promise<CheckpointChange[]>;
 };
@@ -252,16 +253,26 @@ async function changesBetween(
   for (const id of [from, to]) {
     if (!/^[0-9a-f]{40}$/.test(id)) throw new Error(`${JSON.stringify(id)} isn't a checkpoint ID.`);
   }
-  // With `-z`, each file is `<added>\t<removed>\t<path>` and a NUL. A binary file has `-` counts.
-  const output = await runGit(["diff-tree", "-r", "-z", "--numstat", "--no-renames", from, to], {
+  // With `-z`, each file is `<added>\t<removed>\t<path>` and a NUL. A binary file has `-` counts. A
+  // renamed one has no path there, and its old and new path follow, each with a NUL. Past the limit
+  // Git finds only files that are still the same, as it compares each old file with each new one.
+  const output = await runGit(["diff-tree", "-r", "-z", "--numstat", "-M", "-l200", from, to], {
     directory: database.folder,
     env: database.env,
   });
-  return nulSeparated(output).map((entry) => {
-    const [added = "-", removed = "-", ...path] = entry.split("\t");
-    const count = (value: string) => (value === "-" ? 0 : Number(value));
-    return { path: path.join("\t"), added: count(added), removed: count(removed) };
-  });
+  const count = (value: string) => (value === "-" ? 0 : Number(value));
+  const changes: CheckpointChange[] = [];
+  const entries = nulSeparated(output).values();
+  for (const entry of entries) {
+    const [added = "-", removed = "-", ...rest] = entry.split("\t");
+    let path = rest.join("\t");
+    if (path === "") {
+      entries.next();
+      path = entries.next().value ?? "";
+    }
+    changes.push({ path, added: count(added), removed: count(removed) });
+  }
+  return changes;
 }
 
 const queues = new Map<string, Promise<unknown>>();

@@ -31,6 +31,7 @@ import { type ActivityIndicator, StatusLine } from "./StatusLine";
 import { type LoadStep, StepBlock, type StepLoadError, StepSheet } from "./StepDetail";
 import { StepRow } from "./StepRow";
 import { SummaryRow } from "./SummaryRow";
+import { TextCards, TurnText } from "./TextCards";
 import { ThinkingRow } from "./ThinkingRow";
 import { TodoList } from "./TodoList";
 
@@ -213,6 +214,7 @@ export function Timeline({
     : undefined;
   // By default, the list appears after the text even while the agent is writing it.
   const newestId = shown.findLast(({ kind }) => kind !== "plan")?.id;
+  const turnOf = new Map(turns?.map((turn) => [turn.id, turn]));
   const folds = turns ? replyFolds(shown, turns, finishedReplies) : [];
   const foldOf = new Map(folds.flatMap((fold) => fold.items.map((item) => [item.id, fold])));
   const summaryId = (fold: ReplyFold) => `${ids}-${fold.summary.id}-row`;
@@ -408,7 +410,9 @@ export function Timeline({
         const streaming = working && item.id === newestId;
         return (
           <div key={item.id} data-row-id={item.id} className="min-w-0" {...tracksFocus(item.id)}>
-            <ReplyText text={item.text} streaming={streaming} />
+            <TurnText turn={turnOf.get(item.turnId ?? "")}>
+              <ReplyText text={item.text} streaming={streaming} />
+            </TurnText>
           </div>
         );
       }
@@ -419,8 +423,10 @@ export function Timeline({
   return (
     <div ref={column} className={timelineColumn}>
       {start}
-      {footersAfter(-1)}
-      {draw(parts, false).flatMap((row, index) => [row, ...footersAfter(index)])}
+      <TextCards>
+        {footersAfter(-1)}
+        {draw(parts, false).flatMap((row, index) => [row, ...footersAfter(index)])}
+      </TextCards>
       <StatusLine status={status} replied={replied} indicator={indicator} />
       {end}
       {sheet && loadStep ? (

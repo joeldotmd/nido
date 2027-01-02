@@ -12,6 +12,7 @@ import { isNestChangeEvent } from "./api-guards";
 import { contentKeys, nestPath } from "./content-queries";
 import { useDataSource } from "./data-source";
 import { followEventStream, parseEventData } from "./event-stream";
+import { areElsewhere } from "./item-facts";
 
 /** The folders whose contents `event` changed. */
 function changedFolders(event: NestChangeEvent): string[] {
@@ -65,6 +66,7 @@ const isPagesOnly = (queryKey: QueryKey) => {
 const PATH_ANSWERS: readonly unknown[] = [
   "folder",
   "item",
+  "facts",
   "text",
   "document",
   "audio-details",
@@ -77,7 +79,8 @@ const PATH_ANSWERS: readonly unknown[] = [
  * folder touches its listing, what's directly inside it, `page.md` included, and the listing its
  * own row is in; a moved or deleted folder touches everything inside. Items by ID are read again
  * after any change outside the trash, because a move or delete may arrive only as folder changes,
- * but a `missing` one only when the change could bring it back or the trash changed. A Collection's
+ * but a `missing` one only when the change could bring it back or the trash changed. Facts of an
+ * item that's `missing` from its path follow any change, as it can be back or move on anywhere. A Collection's
  * view follows a change to its folder or to a page folder in it. Lists across the Nest and
  * pages-only listings follow any change to its files.
  */
@@ -91,12 +94,14 @@ export function isStaleAfter(
   if (event.type === "trash-changed") {
     return (
       (scope === "nest" && keyNestId === nestId && answer === "trash") ||
-      (scope === "item" && missing)
+      (scope === "item" && missing) ||
+      (answer === "facts" && keyNestId === nestId && missing)
     );
   }
   if (scope === "item") return !missing || couldBringBack(event, keyNestId);
   if (scope !== "nest" || keyNestId !== nestId) return false;
   if (event.type === "reset" || answer === "search") return true;
+  if (answer === "facts" && missing) return true;
   if (event.type === "catalog-changed") return false;
   if (answer === "projects" || answer === "pages" || isPagesOnly(queryKey)) return true;
   if (!PATH_ANSWERS.includes(answer) || typeof path !== "string") return false;
@@ -110,9 +115,9 @@ export function isStaleAfter(
   return (
     folders.includes(path) ||
     folders.includes(parentPath(path)) ||
-    // A change to a child folder's `page.md` can affect both the parent listing and a Collection
-    // view.
-    ((answer === "folder" || answer === "collection") &&
+    // A change to a child folder's `page.md` can affect the parent listing, a Collection view and
+    // its number of items.
+    ((answer === "folder" || answer === "collection" || answer === "facts") &&
       folders.some((folder) => parentPath(folder) === path)) ||
     gone.some((goneFrom) => path.startsWith(`${goneFrom}/`))
   );
@@ -178,7 +183,9 @@ export function useNestChanges(nestId: string) {
         const events = pending;
         pending = [];
         const stale = ({ queryKey, state }: Query) => {
-          const missing = state.error instanceof ApiError && state.error.code === "item-not-found";
+          const missing =
+            (state.error instanceof ApiError && state.error.code === "item-not-found") ||
+            (queryKey[2] === "facts" && areElsewhere(state.data, queryKey[3]));
           return events.some((change) => isStaleAfter(nestId, change, queryKey, missing));
         };
         // Invalidating joins a first read still running, which may have read before the change.

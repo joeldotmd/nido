@@ -4,6 +4,7 @@ import type {
   EnsuredItemId,
   InsideTrashed,
   ItemDetails,
+  ItemFactsByPath,
   ItemListing,
   ItemsById,
   DeletePreview,
@@ -149,6 +150,22 @@ export function isItemsById(value: unknown): value is ItemsById {
     ) &&
     (value.unreadable === undefined ||
       (Array.isArray(value.unreadable) && value.unreadable.every(isString)))
+  );
+}
+
+/** `POST /items/facts`. */
+export function isItemFactsByPath(value: unknown): value is ItemFactsByPath {
+  return (
+    isRecord(value) &&
+    isRecord(value.items) &&
+    Object.values(value.items).every(
+      (facts) =>
+        facts === null ||
+        (isRecord(facts) &&
+          (facts.missing === true ||
+            (isItemSummary(facts.summary) &&
+              (facts.itemCount === undefined || isNumber(facts.itemCount))))),
+    )
   );
 }
 

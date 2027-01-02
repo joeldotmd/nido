@@ -1,4 +1,7 @@
-import { describe, expect, test } from "bun:test";
+import { afterAll, describe, expect, test } from "bun:test";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import path from "node:path";
 import * as v1 from "@agentclientprotocol/sdk/unstable";
 import * as v2 from "@agentclientprotocol/sdk/experimental/v2/unstable";
 import { z } from "zod";
@@ -11,7 +14,9 @@ import { fakeAgentV2 } from "./v2";
 // in, so a message the fake agent got wrong fails here. `fake-agent.integration.test.ts` runs the
 // real program.
 
-const cwd = "/work/repo";
+// One script writes files here.
+const cwd = mkdtempSync(path.join(tmpdir(), "nido-fake-agent-"));
+afterAll(() => rmSync(cwd, { recursive: true, force: true }));
 
 /**
  * What the client answers: the option it picks for a tool and for a plan, and its choice. With
@@ -274,6 +279,7 @@ describe.each([
     ],
     ["markdown", yes, "end_turn", [...fakeAgentScripts.markdown[0].chunks]],
     ["links", yes, "end_turn", [...fakeAgentScripts.links[0].chunks]],
+    ["write-pages", yes, "end_turn", [...fakeAgentScripts["write-pages"][1].chunks]],
     ["code", yes, "end_turn", [...fakeAgentScripts.code[0].chunks]],
     ["other-code", yes, "end_turn", [...fakeAgentScripts["other-code"][0].chunks]],
     ["own-mode", yes, "end_turn", ["I edit without asking now."]],
@@ -370,6 +376,7 @@ describe.each([
         "todo",
         "todo-slow",
         "write-outside",
+        "write-pages",
       ].sort(),
     );
   });
