@@ -636,6 +636,12 @@ export class Chat {
     if (turn.prompted) this.#cancel(turn, turn.prompted.connection);
   }
 
+  /** What the chat is doing now. The index can be behind when a save failed. */
+  get state(): ThreadState {
+    const last = this.parts.file.transcript.turns.at(-1);
+    return this.#headState ?? stateOf(last?.record.status ?? null);
+  }
+
   /** The agent and settings selected for the next turn. */
   get next(): AgentChoice {
     return this.#state.next;

@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, expect, test } from "bun:test";
+import { afterEach, beforeEach, expect, spyOn, test } from "bun:test";
 import { existsSync } from "node:fs";
 import { mkdir, mkdtemp, readFile, utimes, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -9,6 +9,7 @@ import { longChat, writeLongChat, type LongChat } from "../../testing/long-chat"
 import { clientInfo } from "../acp/test-agents";
 import { Uploads } from "../attachments/uploads";
 import { ChatsEngine } from "../engine/engine";
+import { ChatIndex } from "../index/chat-index";
 import { readThreadState, writeThreadState } from "../thread-state/state";
 import { transcriptPath } from "../transcript/place";
 import { readTranscript } from "../transcript/read";
@@ -148,6 +149,45 @@ test("reopens an interrupted chat when a saved thread event lacks path and risky
   const { turns } = await threads.timeline(nestId, id, { limit: 50 });
   expect(turns.at(-1)).toMatchObject({ status: "interrupted", endedAt: expect.any(String) });
   expect(existsSync(places(chat).events)).toBe(false);
+});
+
+test("a chat shows its reply as ended when the index couldn't save that", async () => {
+  const chat = longChat({ turns: 3, image: "/photo.png" });
+  await save(chat);
+  await restart();
+  const { id } = chat.transcript.head;
+  const write = ChatIndex.prototype.indexTranscript;
+  let refused = 0;
+  const broken = spyOn(ChatIndex.prototype, "indexTranscript").mockImplementation(function (
+    this: ChatIndex,
+    transcript,
+  ) {
+    if (transcript.turns.at(-1)?.record.status === "running") return write.call(this, transcript);
+    refused += 1;
+    throw new Error("database is locked");
+  });
+  try {
+    // The stub agent never starts, so the reply ends as failed.
+    const { turnId } = await threads.send(nestId, id, { key: "message-1", text: "Ping" });
+    const ended = async () => {
+      const last = (await threads.timeline(nestId, id, { limit: 1 })).turns.at(-1);
+      return last?.id === turnId && last.endedAt !== null;
+    };
+    while (!(await ended())) await Bun.sleep(5);
+    while (existsSync(places(chat).events)) await Bun.sleep(5);
+  } finally {
+    broken.mockRestore();
+  }
+  expect(refused).toBe(1);
+  expect((await threads.head(nestId, id)).state).toBe("failed");
+  expect((await threads.list(nestId)).map(({ state }) => state)).toEqual(["failed"]);
+
+  await threads.close();
+  await engine.close();
+  await restart();
+  // Search opens the chat.
+  await threads.search(nestId, id, { q: "Ping", after: 0 });
+  expect((await threads.head(nestId, id)).state).toBe("failed");
 });
 
 /** Simulates Nido stopping mid-reply and returns the time the reply started. */
