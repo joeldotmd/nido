@@ -167,13 +167,14 @@ function lockWatch(
  * record at once. If hard links are unavailable, create the lock exclusively and write it in
  * place. Return false if the path is already taken.
  */
-async function placeLock(
-  fs: ProcessLockFileSystem,
+export async function placeLock(
+  fs: Pick<ProcessLockFileSystem, "writeTextExclusive" | "linkExclusive" | "syncFile" | "remove">,
   path: string,
   text: string,
   platform: NodeJS.Platform,
   mode: number | undefined,
   sync: boolean,
+  temp = nidoTempName(path, createId()),
 ): Promise<boolean> {
   const write = async (target: string) => {
     await fs.writeTextExclusive(target, text, mode);
@@ -197,7 +198,6 @@ async function placeLock(
     }
   };
   if (!fs.linkExclusive) return inPlace();
-  const temp = nidoTempName(path, createId());
   try {
     await write(temp);
     await fs.linkExclusive(temp, path);
