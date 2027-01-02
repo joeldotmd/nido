@@ -2372,7 +2372,7 @@ test(
   crashTestMs,
 );
 
-for (const lost of [false, ...Array.from({ length: 120 }, () => true)]) {
+for (const lost of [false, ...Array.from({ length: 360 }, () => true)]) {
   test(
     `a restart in version 2 sends a hand-off again, link and all, when the agent never got it${lost ? ", though the stop lost its event line" : ""}`,
     async () => {
