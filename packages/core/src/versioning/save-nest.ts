@@ -67,6 +67,7 @@ export type SaveNestInput = SaveText & {
   overdueChanges?: ReadonlySet<string> | undefined;
   /** Cancels the save, also for a time limit. Versions being written are still finished. */
   signal?: AbortSignal | undefined;
+  /** Saving takes longer with it, because Git starts more often. */
   onProgress?: ((progress: SaveProgress) => void) | undefined;
   /**
    * Gets the new place of a damaged history right after it was moved. Tell the user from here: if
@@ -227,7 +228,8 @@ async function trySave(
 
   const total = countFiles(list.main, savesDeviceOnly ? wantedDeviceOnly : new Map());
   const totals = { totalFiles: total.files, totalBytes: total.bytes };
-  input.onProgress?.({ files: 0, bytes: 0, ...totals });
+  const { onProgress } = input;
+  onProgress?.({ files: 0, bytes: 0, ...totals });
   const before = { main: { files: 0, bytes: 0 }, "device-only": countFiles(list.main) };
 
   const changedRecords = new Set<string>();
@@ -243,12 +245,14 @@ async function trySave(
       now: context.now(),
       freeBytes: context.freeBytes,
       signal,
-      onProgress: (files, bytes) =>
-        input.onProgress?.({
-          files: before[kind].files + files,
-          bytes: before[kind].bytes + bytes,
-          ...totals,
-        }),
+      onProgress:
+        onProgress &&
+        ((files, bytes) =>
+          onProgress({
+            files: before[kind].files + files,
+            bytes: before[kind].bytes + bytes,
+            ...totals,
+          })),
     });
   const prepared: PreparedSnapshot[] = [];
   try {

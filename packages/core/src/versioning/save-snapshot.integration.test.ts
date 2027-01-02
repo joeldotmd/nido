@@ -270,6 +270,27 @@ describe("saveSnapshot", () => {
     expect(await show("a.md")).toBe("one\n");
   });
 
+  test("starts Git more often only when the progress is shown", async () => {
+    const names = Array.from({ length: 1001 }, (_, index) => `f${index}.txt`);
+    for (const name of names) await writeTestFile(workTree, name, "one");
+    let batches = 0;
+    const counting: GitRunner = {
+      program: git.program,
+      run: (args, options) => {
+        if (args[0] === "update-index" && args.includes("--add")) batches += 1;
+        return git.run(args, options);
+      },
+    };
+    const progress: number[] = [];
+    const onProgress = (files: number) => void progress.push(files);
+    await saveSnapshot(input(await wanted(...names), { git: counting, onProgress }));
+    expect(progress).toEqual([1000, 1001]);
+    expect(batches).toBe(2);
+    for (const name of names) await writeTestFile(workTree, name, "two!");
+    await saveSnapshot(input(await wanted(...names), { git: counting }));
+    expect(batches).toBe(3);
+  });
+
   test.skipIf(!canLockFolders)(
     "hashes the files before an unreadable one again on their own, not after every later one",
     async () => {

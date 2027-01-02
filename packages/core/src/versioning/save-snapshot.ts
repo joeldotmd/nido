@@ -68,7 +68,7 @@ const EMPTY_TREE = "4b825dc642cb6eb9a060e54bf8d69288fbee4904";
 // but keep batches large enough to avoid frequent process starts on Windows.
 const BATCH_FILES = { min: 1000, max: 10_000 };
 const BATCH_BYTES = { min: 100 * 1024 ** 2, max: 1024 ** 3 };
-/** Progress is only known after a batch, so a large save gets about this many. */
+/** Progress is only known after a batch, so a large save that shows it gets about this many. */
 const PROGRESS_STEPS = 50;
 const WRITE_TIMEOUT_MS = 10 * 60_000;
 /** How often a file that changed during the save is read again. */
@@ -155,8 +155,8 @@ async function hashPaths(
   const runs = [entries.map(([path, facts]) => ({ path, size: facts?.size ?? 0 }))];
   let done = 0;
   let doneBytes = 0;
-  const maxFiles = batchSize(BATCH_FILES, entries.length);
-  const maxBytes = batchSize(BATCH_BYTES, totalBytes(entries));
+  const maxFiles = onProgress ? batchSize(BATCH_FILES, entries.length) : BATCH_FILES.max;
+  const maxBytes = onProgress ? batchSize(BATCH_BYTES, totalBytes(entries)) : BATCH_BYTES.max;
   for (let run = runs.shift(); run !== undefined; run = runs.shift()) {
     if (run.length === 0) continue;
     let count = 0;
