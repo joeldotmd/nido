@@ -2439,22 +2439,21 @@
   --link: var(--glass-link);
 }
 
+/* Divider lines are see-through, since a fixed gray would match the glass over some pages: black in
+   a light menu, white in a dark one. */
 .nido-menu-surface {
   --accent: var(--glass-accent);
+  --border: rgb(0 0 0 / 0.15);
+  --divider: var(--border);
 }
 
-/* Lines in a dark menu. A fixed gray would match the glass over a white page. */
 .dark .nido-menu-surface:not(.light),
 .dark.nido-menu-surface {
   --border: rgb(255 255 255 / 0.15);
-  --divider: var(--border);
 }
 
-/* Lines in a light menu on a dark page, with Inverted glass. A fixed gray would match the glass
-   there. Fields keep the light theme's gray, which --input otherwise takes from --border. */
+/* Fields keep the light theme's gray, which --input otherwise takes from --border here. */
 .light.nido-menu-surface {
-  --border: rgb(0 0 0 / 0.15);
-  --divider: var(--border);
   --input: oklch(0.88837 0 0);
 }
 

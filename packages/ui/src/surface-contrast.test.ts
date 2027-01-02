@@ -126,11 +126,9 @@ const light = new Map([...declarations(":root,\n.light"), ...derived]);
 const dark = new Map([...derived, ...declarations(".dark")]);
 const root = new Map([...shared, ...light]);
 
-/** What only menus and popovers with the dark theme's colors set. */
+/** What only menus and popovers set, and the dark ones on top of that. */
+const menu = declarations(".nido-menu-surface");
 const darkMenu = declarations(".dark .nido-menu-surface:not(.light),\n.dark.nido-menu-surface");
-
-/** What only light menus on a dark page set, with Inverted glass. */
-const lightMenu = declarations(".light.nido-menu-surface");
 
 const themes = { light: [root], dark: [dark, root] };
 const backdrops = {
@@ -230,22 +228,18 @@ describe("glass", () => {
       expect(contrast(row, solid)).toBeGreaterThanOrEqual(1.2);
     });
 
-    // Light menus on a light page keep a fixed line color, which stays visible there.
-    const menu = { "the dark theme": darkMenu, "light glass on a dark page": lightMenu }[look];
-    if (menu !== undefined) {
-      it(`keeps a menu's divider lines apart from the menu over any gray in ${look}`, () => {
-        const line = token("--border", [menu, ...rules]);
-        const apart = (surface: Rgba) =>
-          expect(contrast(over(line, surface), surface)).toBeGreaterThanOrEqual(1.3);
-        for (const opacity of opacities) {
-          for (let gray = 0; gray <= 255; gray += 5) {
-            const backdrop = parseColor(`rgb(${gray} ${gray} ${gray} / 1)`);
-            apart(over(token("--glass-fill", rules, opacity), backdrop));
-          }
+    it(`keeps a menu's divider lines apart from the menu over any gray in ${look}`, () => {
+      const line = token("--border", isDark ? [darkMenu, menu] : [menu]);
+      const apart = (surface: Rgba) =>
+        expect(contrast(over(line, surface), surface)).toBeGreaterThanOrEqual(1.3);
+      for (const opacity of opacities) {
+        for (let gray = 0; gray <= 255; gray += 5) {
+          const backdrop = parseColor(`rgb(${gray} ${gray} ${gray} / 1)`);
+          apart(over(token("--glass-fill", rules, opacity), backdrop));
         }
-        apart(token("--popover", rules));
-      });
-    }
+      }
+      apart(token("--popover", rules));
+    });
 
     // Inline code in a menu: a solid patch, tinted with the text's own color.
     it(`keeps gray inline code at 4.5:1 in ${look}`, () => {
