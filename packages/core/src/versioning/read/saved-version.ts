@@ -49,22 +49,33 @@ export type SavedVersion = {
 
 export const lookupLine = (version: SavedVersion) => `${JSON.stringify(version)}\n`;
 
+const WHATS: ReadonlySet<unknown> = new Set(["added", "changed", "deleted"]);
 const isText = (value: unknown) => typeof value === "string";
+const isGitId = (value: unknown) => typeof value === "string" && /^[0-9a-f]{40}$/u.test(value);
+const isTime = (value: unknown) =>
+  typeof value === "string" && /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3}Z$/u.test(value);
 
 function isSavedFile(value: unknown): boolean {
   if (!isPlainObject(value)) return false;
-  return isText(value.path) && isText(value.what) && isText(value.object);
+  const { path, what, object, size } = value;
+  const isNamed = isText(path) && path !== "" && WHATS.has(what);
+  return isNamed && isGitId(object) && Number.isInteger(size) && Number(size) >= 0;
 }
 
 /**
- * Only Nido writes these lines, so this looks for damage and for another format. A full schema
- * check would take twice as long as reading the JSON.
+ * Only Nido writes these lines, so this looks for damage and for another format. It checks what a
+ * version needs, and not the optional fields: a full schema check would take much longer.
  */
 function isSavedVersion(value: unknown): value is SavedVersion {
   if (!isPlainObject(value) || value.v !== 1) return false;
   const { id, parents, time, name, files } = value;
-  const isNamed = isText(id) && isText(time) && isText(name);
-  return isNamed && Array.isArray(parents) && Array.isArray(files) && files.every(isSavedFile);
+  if (!isGitId(id) || !isTime(time) || !isText(name)) return false;
+  return (
+    Array.isArray(parents) &&
+    parents.every(isGitId) &&
+    Array.isArray(files) &&
+    files.every(isSavedFile)
+  );
 }
 
 function parseLine(line: string): SavedVersion | null {
