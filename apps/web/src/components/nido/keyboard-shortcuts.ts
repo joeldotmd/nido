@@ -105,6 +105,8 @@ export const COMMAND_SHORTCUTS = {
   "chats.new": [{ code: "KeyN", modifiers: ["primary"], appWindow: true }],
   // Stops the reply in the chat that shows, wherever the focus is (`ChatPage.tsx`).
   "chats.stop": [{ code: "Period", modifiers: ["primary"] }],
+  // Turns following a growing reply on or off in the chat that shows (`chats/use-follow-setting.ts`).
+  "chats.toggleFollowReplies": [{ code: "KeyS", modifiers: ["alt", "shift"] }],
   // Only the message field handles this shortcut. See `chats/use-next-mode.ts`.
   "chats.nextMode": [{ code: "Tab", modifiers: ["shift"], passes: true }],
   // Saves an open Page now, wherever the focus is (`PageMode.tsx`).

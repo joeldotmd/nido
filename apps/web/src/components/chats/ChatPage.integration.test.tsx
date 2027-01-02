@@ -1484,6 +1484,42 @@ describe("writing in a chat", () => {
     expect(fireEvent.keyDown(button, { key: "Tab", code: "Tab", shiftKey: true })).toBe(true);
   });
 
+  it("turns automatic scrolling off and on by shortcut while typing, and says so", async () => {
+    const saved: unknown[] = [];
+    const following = (on: boolean): SettingsStreamState => ({
+      connection: "live",
+      snapshot: {
+        status: "ok",
+        revision: "0".repeat(64),
+        client: "web",
+        values: { ...DEFAULT_SETTING_VALUES, "chats.conversation.followReplies": on },
+        sources: DEFAULT_SETTING_SOURCES,
+        issues: [],
+      },
+      ready: true,
+    });
+    server.use(
+      http.patch("/v1/settings", async ({ request }) => {
+        saved.push(await request.json());
+        return HttpResponse.json({ status: "ok" });
+      }),
+    );
+    const { setSettings } = renderNido(`${nest}/chats/${chatId}`, following(true));
+    const box = await screen.findByRole("textbox", { name: /^Message / }, firstPage);
+    fireEvent.keyDown(box, { code: "KeyS", key: "S", altKey: true, shiftKey: true });
+    await waitFor(() =>
+      expect(saved).toEqual([
+        { set: { "chats.conversation.followReplies": false }, client: "web" },
+      ]),
+    );
+    expect(await screen.findByText("Automatic scrolling off")).toBeVisible();
+    setSettings(following(false));
+    fireEvent.keyDown(box, { code: "KeyS", key: "S", altKey: true, shiftKey: true });
+    expect(await screen.findByText("Automatic scrolling on")).toBeVisible();
+    // The second notice replaces the first.
+    expect(screen.queryByText("Automatic scrolling off")).not.toBeInTheDocument();
+  });
+
   it("keeps the Bypass permissions warning until the new mode is saved", async () => {
     const answer = Promise.withResolvers<void>();
     const { stream, box } = await openChat();
